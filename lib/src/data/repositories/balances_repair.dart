@@ -2,6 +2,8 @@ import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../domain/ledger/message_twins.dart';
+import '../../domain/statements/statement_dedupe.dart';
+import '../../features/currency/application/currency_controller.dart';
 import '../database/app_database.dart';
 import 'app_settings_repository.dart';
 import 'journal_repository.dart';
@@ -33,8 +35,11 @@ const balancesRepairKey = 'ledger.balancesRepaired';
 /// added it (decision 0026 item 5), is an own transfer. The accounts it
 /// made before that was asked stay, as added; version 4 gives agent
 /// withdrawals and deposits stored before they moved to and from a cash
-/// account their side there ([linkStoredAgentCash]).
-const balancesRepairVersion = 4;
+/// account their side there ([linkStoredAgentCash]); version 5 merges the
+/// statement lines stored beside a payment in another currency, such as a
+/// card payment abroad, into it ([mergeStatementCopiesAbroad]), and reposts
+/// the journal, where such a payment now moves its account by what it took.
+const balancesRepairVersion = 5;
 
 /// The readers' versions as one text, such as `0.4.0 kcb@0.4.2,mpesa@0.5.0`:
 /// the engine's [engine] and each pack's in [packs], by pack id, in order.
@@ -52,6 +57,8 @@ String readersVersion(String engine, Map<String, String> packs) {
 ///   in ([TwinMatch.walletCredit]) kept as two transactions, which doubled
 ///   the wallet: merged as new messages now merge ([mergeStoredWalletCredits]);
 /// * rows made twice from one message ([removeMessageCopies]);
+/// * a statement's line for a payment its message gave in another
+///   currency, stored beside it ([mergeStatementCopiesAbroad]);
 /// * own transfers paired by amount and time that what the messages print
 ///   now rules out ([unpairRuledOutMoves]);
 /// * money sent to or received from M-Shwari, Ziidi or Etica, stored as
@@ -125,7 +132,8 @@ Future<LeakRepair?> repairSpaceLeakOnce(
 Future<BalancesRepair> repairBalances(AppDatabase db) async {
   final fixed = await db.transaction(
     () async => (
-      copies: await removeMessageCopies(db),
+      copies:
+          await removeMessageCopies(db) + await mergeStatementCopiesAbroad(db),
       walletCredits: await mergeStoredWalletCredits(db),
       unpaired: await unpairRuledOutMoves(db),
     ),
@@ -254,6 +262,102 @@ Future<int> removeMessageCopies(AppDatabase db) async {
     removed++;
   }
   return removed;
+}
+
+/// Merges each statement line stored beside a payment its message gave in
+/// another currency than its account, such as a card payment abroad in
+/// dollars on a shilling account: before statements matched them, the
+/// line for it was added too, so the money came off the account and
+/// counted as spending twice. A line is such a copy when it is the same way
+/// on the same account, in the account's currency, on the payment's day
+/// (or within [defaultDedupeWindow] of a time it prints), with no
+/// reference of the same kind that differs, and the two amounts agree as
+/// a card payment and its account's debit do ([cardAmountsAgree]), the
+/// closest first. The payment stays, taking what the person set on the
+/// line, and the line's amount as the rate they got ([rateGotFrom]) when
+/// it has none. Returns how many lines were merged.
+Future<int> mergeStatementCopiesAbroad(AppDatabase db) async {
+  final currencies = {
+    for (final a in await db.select(db.accounts).get()) a.id: a.currency,
+  };
+  final rows =
+      await (db.select(db.transactions)..orderBy([
+            (t) => OrderingTerm.asc(t.occurredAt),
+            (t) => OrderingTerm.asc(t.id),
+          ]))
+          .get();
+  final payments = [
+    for (final r in rows)
+      if (r.source == TransactionSource.sms &&
+          r.kind != TransactionKind.correction &&
+          currencies[r.accountId] != null &&
+          currencies[r.accountId] != r.currency)
+        r,
+  ];
+  if (payments.isEmpty) return 0;
+  final converter = await CurrencyController.storedConverter(db);
+  final lines = [
+    for (final r in rows)
+      if (r.source == TransactionSource.statement &&
+          currencies[r.accountId] == r.currency)
+        r,
+  ];
+  bool sameDay(TransactionRecord line, TransactionRecord payment) {
+    final apart = payment.occurredAt.difference(line.occurredAt);
+    // A line with only a date is at the start of its day.
+    return apart.abs() <= defaultDedupeWindow ||
+        (!apart.isNegative && apart < const Duration(days: 1));
+  }
+
+  bool receiptsDiffer(TransactionRecord a, TransactionRecord b) {
+    final ra = a.receiptNo?.trim().toUpperCase() ?? '';
+    final rb = b.receiptNo?.trim().toUpperCase() ?? '';
+    return ra.isNotEmpty && ra.length == rb.length && ra != rb;
+  }
+
+  final used = <int>{};
+  var merged = 0;
+  for (final payment in payments) {
+    final currency = currencies[payment.accountId]!;
+    final inAccount = recordIn(payment, currency, converter);
+    if (inAccount == null) continue;
+    TransactionRecord? best;
+    for (final line in lines) {
+      if (used.contains(line.id) ||
+          line.accountId != payment.accountId ||
+          line.direction != payment.direction ||
+          !sameDay(line, payment) ||
+          receiptsDiffer(line, payment) ||
+          !cardAmountsAgree(
+            foreignInBase: inAccount,
+            accountInBase: line.amountMinor,
+          )) {
+        continue;
+      }
+      if (best == null ||
+          (line.amountMinor - inAccount).abs() <
+              (best.amountMinor - inAccount).abs()) {
+        best = line;
+      }
+    }
+    if (best == null) continue;
+    used.add(best.id);
+    if (payment.fxRateMicros == null) {
+      final rate = rateGotFrom(
+        payment,
+        best.amountMinor,
+        currency,
+        atDayRates: inAccount,
+      );
+      if (rate != null) {
+        await DriftTransactionsRepository(db)
+            .setRateGot(payment.id, currency: currency, rate: rate);
+      }
+    }
+    await _removeInto(db, best, payment);
+    merged++;
+  }
+  return merged;
 }
 
 /// Removes [copy], the same money as [kept]: what the person set on the

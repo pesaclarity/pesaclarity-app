@@ -16,9 +16,11 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
+import 'package:pesaclarity/src/data/repositories/balances_repair.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/rate_history_repository.dart';
 import 'package:pesaclarity/src/data/repositories/review_inbox_repository.dart';
+import 'package:pesaclarity/src/data/repositories/statement_imports_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
@@ -29,9 +31,11 @@ import 'package:pesaclarity/src/features/accounts/domain/institution.dart';
 import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
 import 'package:pesaclarity/src/features/sms/application/sms_ingestor.dart';
+import 'package:pesaclarity/src/features/statements/application/statement_importer.dart';
 import 'package:ujumbe/ujumbe.dart';
 
 import '../domain/fixtures.dart';
+import '../helpers/statement_samples.dart';
 import '../helpers/test_app.dart';
 
 int usd(int dollars, [int cents = 0]) => dollars * 100 + cents;
@@ -180,6 +184,51 @@ void main() {
     balanceAfterMinor: Value(balance),
   );
 
+  /// A KCB statement for November with only dates, read from [lines]:
+  /// (day, amount, balance, reference).
+  StatementImporter kcbStatement(
+    List<(int, int, int, String)> lines, {
+    required int opening,
+    required int closing,
+    required CurrencyConverter converter,
+  }) => StatementImporter(
+    extractor: FakePdfTextExtractor({'kcb': mpesaStatementPages()}),
+    read: (_) async => StatementRead(
+      institutionId: 'kcb',
+      periodStart: DateTime.utc(2026, 11),
+      periodEnd: DateTime.utc(2026, 11, 30),
+      transactions: [
+        for (final (day, amount, balance, ref) in lines)
+          ParsedTransaction(
+            packId: 'kcb_statement',
+            packVersion: '0.1.0',
+            ruleId: 'card',
+            type: TransactionType.bank,
+            direction: Direction.outgoing,
+            amountMinor: amount,
+            currency: 'KES',
+            // Midnight in East Africa Time: the statement prints dates only.
+            time: DateTime.utc(2026, 11, day - 1, 21),
+            timeFromMessage: true,
+            rawHash: 'statement-$ref',
+            balanceMinor: balance,
+            receipt: ref,
+          ),
+      ],
+      openingBalanceMinor: opening,
+      closingBalanceMinor: closing,
+      unreadCount: 0,
+      datesOnly: true,
+      utcOffset: const Duration(hours: 3),
+    ),
+    accounts: DriftAccountsRepository(db, converter: converter),
+    transactions: DriftTransactionsRepository(db, converter: converter),
+    imports: DriftStatementImportsRepository(db),
+    institutions: institutionCatalogue,
+    now: () => DateTime.utc(2026, 12, 1, 9),
+    converter: converter,
+  );
+
   group('a card payment in dollars on a shilling account', () {
     test("comes off once: the balance is the next message's, and it "
         'matches', () async {
@@ -270,6 +319,74 @@ void main() {
       expect(await JournalRepository(db).openGaps(), isEmpty);
       final november = await totals(eat(2026, 11, 1, 0), eat(2026, 12, 1, 0));
       expect(november.spendingMinor, kes(1300 + 200));
+      await expectBooksBalance();
+    });
+
+    test('a statement that lists it in shillings adds only what the '
+        'messages missed', () async {
+      await keepRate(11, 10, 130);
+      final converter = await CurrencyController.storedConverter(db);
+      final kcb = await account('KCB', 'KES', kes(20000));
+      await DriftTransactionsRepository(
+        db,
+        converter: converter,
+      ).addNew([tx(kcb, eat(2026, 11, 10, 9), usd(10), currency: 'USD')]);
+
+      final outcome = await kcbStatement(
+        [
+          (10, kes(1300), kes(18700), 'FT26314AAAA1'),
+          (11, kes(200), kes(18500), 'FT26315AAAA2'),
+        ],
+        opening: kes(20000),
+        closing: kes(18500),
+        converter: converter,
+      ).importPdf(fakePdf('kcb'));
+      final summary = (outcome as StatementImported).summary;
+      expect((summary.addedCount, summary.duplicateCount), (1, 1));
+      expect(summary.gapMinor, 0);
+
+      final shown = (await balancesAt(eat(2026, 12, 1, 9))).accounts.single;
+      expect(shown.heldMinor, kes(18500));
+      expect(shown.check.gaps, isEmpty);
+      final november = await totals(eat(2026, 11, 1, 0), eat(2026, 12, 1, 0));
+      expect(november.spendingMinor, kes(1300 + 200));
+      await expectBooksBalance();
+    });
+
+    test('a statement line for what the bank took becomes the rate the '
+        'person got', () async {
+      // The day's rate gives KES 1,300 for USD 10.00; the bank took 1,250.
+      await keepRate(11, 10, 130);
+      final converter = await CurrencyController.storedConverter(db);
+      final kcb = await account('KCB', 'KES', kes(20000));
+      await DriftTransactionsRepository(
+        db,
+        converter: converter,
+      ).addNew([tx(kcb, eat(2026, 11, 10, 9), usd(10), currency: 'USD')]);
+
+      final outcome = await kcbStatement(
+        [
+          (10, kes(1250), kes(18750), 'FT26314AAAA1'),
+          (11, kes(200), kes(18550), 'FT26315AAAA2'),
+        ],
+        opening: kes(20000),
+        closing: kes(18550),
+        converter: converter,
+      ).importPdf(fakePdf('kcb'));
+      final summary = (outcome as StatementImported).summary;
+      expect((summary.addedCount, summary.duplicateCount), (1, 1));
+      expect(summary.gapMinor, 0);
+      final card = await (db.select(
+        db.transactions,
+      )..where((t) => t.currency.equals('USD'))).getSingle();
+      // One shilling bought USD 0.008.
+      expect((card.fxRateCurrency, card.fxRateMicros), ('KES', 8000));
+
+      final shown = (await balancesAt(eat(2026, 12, 1, 9))).accounts.single;
+      expect(shown.heldMinor, kes(18550));
+      expect(shown.check.gaps, isEmpty);
+      final november = await totals(eat(2026, 11, 1, 0), eat(2026, 12, 1, 0));
+      expect(november.spendingMinor, kes(1250 + 200));
       await expectBooksBalance();
     });
   });
@@ -417,6 +534,52 @@ void main() {
       )..where((j) => j.reverses.isNotNull())).get();
       expect(reversals, isNotEmpty);
       expect((await journal.sync()).changed, isFalse);
+      await expectBooksBalance();
+    });
+
+    test('a statement line stored beside the card payment it repeats is '
+        'merged once', () async {
+      await keepRate(11, 10, 130);
+      final kcb = await account('KCB', 'KES', kes(20000));
+      // As earlier versions stored them: the card payment from its
+      // message, and both of the statement's lines, the card payment's in
+      // shillings among them.
+      await DriftTransactionsRepository(db).addNew([
+        tx(kcb, eat(2026, 11, 10, 9), usd(10), currency: 'USD'),
+        tx(
+          kcb,
+          DateTime.utc(2026, 11, 9, 21),
+          kes(1300),
+          balance: kes(18700),
+          receipt: 'FT26314AAAA1',
+          source: TransactionSource.statement,
+        ),
+        tx(
+          kcb,
+          DateTime.utc(2026, 11, 10, 21),
+          kes(200),
+          balance: kes(18500),
+          receipt: 'FT26315AAAA2',
+          source: TransactionSource.statement,
+        ),
+      ]);
+      final settings = DriftAppSettingsRepository(db);
+      await settings.writeJson(balancesRepairKey, {'version': 4});
+      final month = (eat(2026, 11, 1, 0), eat(2026, 12, 1, 0));
+      expect((await totals(month.$1, month.$2)).spendingMinor, kes(2800));
+
+      final repaired = await repairBalancesOnce(db);
+      expect(repaired!.copies, 1);
+      final rows = await db.select(db.transactions).get();
+      expect(
+        [for (final r in rows) (r.amountMinor, r.currency)],
+        [(usd(10), 'USD'), (kes(200), 'KES')],
+      );
+      expect((await totals(month.$1, month.$2)).spendingMinor, kes(1500));
+      final shown = (await balancesAt(eat(2026, 12, 1, 9))).accounts.single;
+      expect(shown.heldMinor, kes(18500));
+      expect(shown.check.gaps, isEmpty);
+      expect(await repairBalancesOnce(db), isNull);
       await expectBooksBalance();
     });
 

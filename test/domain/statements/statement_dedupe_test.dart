@@ -177,5 +177,57 @@ void main() {
         [null],
       );
     });
+
+    group('a card payment its message gave in dollars', () {
+      // USD 10.00, about KES 1,300 at the day's rate.
+      DedupeFields card({int inShillings = 130000}) => DedupeFields(
+        amountMinor: 1000,
+        direction: TransactionDirection.outflow,
+        occurredAt: DateTime.utc(2026, 9, 2, 18, 6),
+        inLineCurrencyMinor: inShillings,
+      );
+
+      test("matches the line for it in the account's currency, the closest "
+          'first', () {
+        expect(
+          matchStatementLines(
+            [
+              _fields(
+                at: day,
+                amount: 125000,
+                receipt: 'FT26245AAA01',
+                dayOnly: true,
+              ),
+              _fields(
+                at: day,
+                amount: 129000,
+                receipt: 'FT26245AAA02',
+                dayOnly: true,
+              ),
+            ],
+            [LedgerCandidate(3, card())],
+            dayOffset: eat,
+          ),
+          [null, 3],
+        );
+      });
+
+      test('never by its amount, another day or beyond the card rule', () {
+        // KES 10.00 on its day is not USD 10.00.
+        expect(match(_fields(at: day, amount: 1000, dayOnly: true), card()), [
+          null,
+        ]);
+        expect(
+          match(
+            _fields(at: DateTime.utc(2026, 9, 2, 21), dayOnly: true),
+            card(inShillings: 150000),
+          ),
+          [null],
+          reason: 'the next day in Nairobi',
+        );
+        // KES 1,500 for about 1,300: more than the 10% a card allows.
+        expect(match(_fields(at: day, dayOnly: true), card()), [null]);
+      });
+    });
   });
 }

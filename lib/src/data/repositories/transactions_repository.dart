@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/money/exchange_rates.dart';
+import '../../core/money/money.dart';
 import '../../domain/categories/default_categories.dart';
 import '../../domain/ledger/balances.dart';
 import '../../domain/ledger/cross_currency_transfers.dart';
@@ -990,6 +991,64 @@ Converted? convertRecord(
   gotCurrency: record.fxRateCurrency,
   gotRate: record.fxRateMicros == null ? null : record.fxRateMicros! / 1e6,
 );
+
+/// What [record] moved in [currency], such as a card payment in dollars in
+/// the shillings of the account it was paid from: at the rate the person
+/// got when it is against [currency], else at the rates of its day. Null
+/// with no rate.
+int? recordIn(
+  TransactionRecord record,
+  String currency,
+  CurrencyConverter converter,
+) => converter
+    .convertTo(
+      record.amountMinor,
+      record.currency,
+      currency,
+      record.occurredAt,
+      gotCurrency: record.fxRateCurrency,
+      gotRate: record.fxRateMicros == null ? null : record.fxRateMicros! / 1e6,
+    )
+    ?.minor;
+
+/// The rate the person got for [record], a payment in another currency,
+/// when its account's own statement line says it took [accountMinor] of
+/// [currency]: one [currency] bought this much of the payment's currency,
+/// as [TransactionsRepository.setRateGot] keeps it. Null when [atDayRates],
+/// what the rates of its day give, is at least as close: kept in
+/// millionths, a rate can only come close to [accountMinor].
+double? rateGotFrom(
+  TransactionRecord record,
+  int accountMinor,
+  String currency, {
+  required int? atDayRates,
+}) {
+  if (accountMinor <= 0 || record.amountMinor <= 0) return null;
+  double major(int minor, String code) {
+    var value = minor.toDouble();
+    for (var d = minorUnitDigits(code); d > 0; d--) {
+      value /= 10;
+    }
+    return value;
+  }
+
+  final rate =
+      major(record.amountMinor, record.currency) /
+      major(accountMinor, currency);
+  final micros = (rate * 1e6).round();
+  if (micros <= 0) return null;
+  final atRate = convertMinor(
+    record.amountMinor,
+    from: record.currency,
+    to: currency,
+    rate: 1e6 / micros,
+  );
+  if (atDayRates != null &&
+      (atRate - accountMinor).abs() >= (atDayRates - accountMinor).abs()) {
+    return null;
+  }
+  return rate;
+}
 
 /// The person's savings accounts, and the category money moved into them is
 /// filed under.
