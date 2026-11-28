@@ -8,6 +8,7 @@ import '../../domain/categories/default_categories.dart';
 import '../../domain/ledger/balances.dart';
 import '../../domain/ledger/cross_currency_transfers.dart';
 import '../../domain/ledger/ledger_entry.dart';
+import '../../domain/ledger/message_identity.dart';
 import '../../domain/ledger/own_accounts.dart';
 import '../../domain/ledger/own_transfers.dart';
 import '../../domain/payees/payee_directory.dart';
@@ -210,7 +211,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
         for (final transaction in transactions) {
           // The same message read again (a catch-up and the live stream,
           // Read messages again, a recheck) is the row it already made,
-          // whatever its time or account read as this time.
+          // whatever its account read as this time (see isSameMessage).
           if (await _messageStored(transaction)) continue;
           final key = transaction.dedupeKey.present
               ? transaction.dedupeKey.value
@@ -297,20 +298,29 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }
 
   /// Whether [transaction]'s message already made a row: one whose own
-  /// message it is.
+  /// message it is (see [isSameMessage]).
   Future<bool> _messageStored(TransactionsCompanion transaction) async {
     final hash = transaction.messageHash.present
         ? transaction.messageHash.value
         : null;
     if (hash == null) return false;
+    final at = transaction.occurredAt.value;
+    final code = printsCode(
+      transaction.receiptNo.present ? transaction.receiptNo.value : null,
+    );
     final t = _db.transactions;
-    final row =
+    final rows =
         await (_db.selectOnly(t)
-              ..addColumns([t.id])
-              ..where(t.messageHash.equals(hash))
-              ..limit(1))
-            .getSingleOrNull();
-    return row != null;
+              ..addColumns([t.occurredAt, t.receiptNo])
+              ..where(t.messageHash.equals(hash)))
+            .get();
+    return rows.any(
+      (r) => isSameMessage(
+        storedAt: r.read(t.occurredAt)!,
+        at: at,
+        namesItself: code || printsCode(r.read(t.receiptNo)),
+      ),
+    );
   }
 
   Future<bool> _hasDedupeKey(

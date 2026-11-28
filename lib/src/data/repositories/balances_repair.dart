@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../domain/ledger/message_identity.dart';
 import '../../domain/ledger/message_twins.dart';
 import '../database/app_database.dart';
 import 'app_settings_repository.dart';
@@ -220,38 +221,56 @@ Future<int> mergeStoredWalletCredits(AppDatabase db) async {
 
 /// Removes rows made twice from one message: a second row with the same
 /// message as another, or one whose message another row already holds as
-/// its twin. The oldest row stays. Returns how many were removed.
+/// its twin. The oldest row stays. Two rows from one text that prints
+/// neither its time nor a code are two messages unless they arrived
+/// together (see [isSameMessage]). Returns how many were removed.
 Future<int> removeMessageCopies(AppDatabase db) async {
   final rows = await (db.select(
     db.transactions,
   )..orderBy([(t) => OrderingTerm.asc(t.id)])).get();
-  final byHash = <String, TransactionRecord>{};
-  for (final r in rows) {
-    if (r.messageHash case final h?) byHash.putIfAbsent(h, () => r);
-  }
+  bool same(TransactionRecord a, TransactionRecord b) => isSameMessage(
+    storedAt: a.occurredAt,
+    at: b.occurredAt,
+    namesItself: printsCode(a.receiptNo) || printsCode(b.receiptNo),
+  );
+  // The rows kept for each message text, oldest first.
+  final byHash = <String, List<TransactionRecord>>{};
   var removed = 0;
   final gone = <int>{};
   for (final r in rows) {
     final hash = r.messageHash;
     if (hash == null) continue;
-    final kept = byHash[hash]!;
-    if (kept.id != r.id) {
-      await _removeInto(db, r, kept);
-      gone.add(r.id);
-      removed++;
+    final kept = byHash[hash] ??= [];
+    final first = kept.where((k) => same(k, r)).firstOrNull;
+    if (first == null) {
+      kept.add(r);
+      continue;
     }
+    await _removeInto(db, r, first);
+    gone.add(r.id);
+    removed++;
   }
   for (final r in rows) {
     final twin = r.twinMessageHash;
     if (twin == null || gone.contains(r.id)) continue;
-    final copy = byHash[twin];
-    if (copy == null || copy.id == r.id || gone.contains(copy.id)) continue;
-    if (copy.accountId != r.accountId || copy.amountMinor != r.amountMinor) {
-      continue;
+    for (final copy in byHash[twin] ?? const <TransactionRecord>[]) {
+      if (copy.id == r.id || gone.contains(copy.id)) continue;
+      if (copy.accountId != r.accountId || copy.amountMinor != r.amountMinor) {
+        continue;
+      }
+      // A twin is merged only within a day of its row (see twinMatch); a
+      // text with no code of its own within minutes.
+      final gap = copy.occurredAt.difference(r.occurredAt).abs();
+      if (gap >
+          (printsCode(copy.receiptNo) ? sameReceiptWindow : twinWindow) +
+              sameArrivalWindow) {
+        continue;
+      }
+      await _removeInto(db, copy, r);
+      gone.add(copy.id);
+      removed++;
+      break;
     }
-    await _removeInto(db, copy, r);
-    gone.add(copy.id);
-    removed++;
   }
   return removed;
 }

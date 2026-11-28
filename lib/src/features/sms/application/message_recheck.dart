@@ -9,6 +9,7 @@ import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/sacco_links.dart';
 import '../../../data/repositories/savings_links.dart';
 import '../../../domain/accounts/mpesa_family.dart';
+import '../../../domain/ledger/message_identity.dart';
 import '../../accounts/domain/institution.dart';
 import '../data/sms_source.dart';
 import 'sms_capture_providers.dart';
@@ -114,7 +115,7 @@ class MessageRecheck {
       ]..sort((a, b) => a.time.compareTo(b.time));
       final stored = await _storedByHash({for (final p in parsed) p.rawHash});
       for (final p in parsed) {
-        final row = stored[p.rawHash];
+        final row = _rowOf(stored[p.rawHash], p);
         if (row == null) continue;
         // A message about money on another institution's account, such as
         // KCB confirming an M-Pesa payment, belongs on that account.
@@ -174,10 +175,32 @@ class MessageRecheck {
     );
   }
 
-  Future<Map<String, TransactionRecord>> _storedByHash(
+  /// Of [rows], stored from messages with [p]'s text, the one [p]'s message
+  /// made (see [isSameMessage]).
+  static TransactionRecord? _rowOf(
+    List<TransactionRecord>? rows,
+    ParsedTransaction p,
+  ) {
+    final namesItself = p.timeFromMessage || printsCode(p.receipt);
+    TransactionRecord? best;
+    Duration gap(TransactionRecord r) => r.occurredAt.difference(p.time).abs();
+    for (final r in rows ?? const <TransactionRecord>[]) {
+      if (!isSameMessage(
+        storedAt: r.occurredAt,
+        at: p.time,
+        namesItself: namesItself,
+      )) {
+        continue;
+      }
+      if (best == null || gap(r) < gap(best)) best = r;
+    }
+    return best;
+  }
+
+  Future<Map<String, List<TransactionRecord>>> _storedByHash(
     Set<String> hashes,
   ) async {
-    final found = <String, TransactionRecord>{};
+    final found = <String, List<TransactionRecord>>{};
     final list = hashes.toList();
     // SQLite caps the number of values in one query.
     for (var i = 0; i < list.length; i += 500) {
@@ -189,7 +212,7 @@ class MessageRecheck {
         _db.transactions,
       )..where((t) => t.messageHash.isIn(chunk))).get();
       for (final row in rows) {
-        found[row.messageHash!] = row;
+        (found[row.messageHash!] ??= []).add(row);
       }
     }
     return found;

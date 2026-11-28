@@ -14,6 +14,7 @@ import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/accounts/mpesa_family.dart';
 import '../../../domain/accounts/mpesa_lines.dart';
 import '../../../domain/enums.dart' show AccountType;
+import '../../../domain/ledger/message_identity.dart';
 import '../../../domain/reader/reading_template.dart';
 import '../../../domain/savings/savings_product.dart' show mshwariBalanceIn;
 import '../../accounts/domain/institution.dart';
@@ -276,7 +277,7 @@ class SmsIngestor {
     };
     final reads = _reads;
     final known = reads == null
-        ? const <String, StoredReading>{}
+        ? const <String, List<StoredReading>>{}
         : await reads.stored(hashes);
     final inReview = reads == null
         ? const <String, (int, bool)>{}
@@ -291,9 +292,33 @@ class SmsIngestor {
             for (final hash in hashes)
               if (!known.containsKey(hash) && !setAside.contains(hash)) hash,
           });
+    // The transaction [p]'s message made, if it is stored: one from a
+    // message with the same text that, unless the text prints its time or
+    // code, arrived at the same time (see isSameMessage).
+    StoredReading? storedOf(ParsedTransaction p) {
+      final namesItself = p.timeFromMessage || printsCode(p.receipt);
+      StoredReading? best;
+      for (final s in known[p.rawHash] ?? const <StoredReading>[]) {
+        final at = s.record.occurredAt;
+        if (!isSameMessage(
+          storedAt: at,
+          at: p.time,
+          namesItself: namesItself,
+        )) {
+          continue;
+        }
+        if (best == null ||
+            at.difference(p.time).abs() <
+                best.record.occurredAt.difference(p.time).abs()) {
+          best = s;
+        }
+      }
+      return best;
+    }
+
     // Stored before, set aside, dealt with in review, or in another space.
-    bool settled(String hash) =>
-        known.containsKey(hash) ||
+    bool settled(String hash, {ParsedTransaction? parsed}) =>
+        (parsed == null ? known.containsKey(hash) : storedOf(parsed) != null) ||
         setAside.contains(hash) ||
         elsewhere.contains(hash) ||
         (inReview[hash]?.$2 ?? false);
@@ -331,7 +356,7 @@ class SmsIngestor {
         if (result is! ParsedTransaction ||
             accountOn(result) != mpesaInstitutionId ||
             isPochiOwnAccount(result.ownAccount) ||
-            (!again && settled(result.rawHash))) {
+            (!again && settled(result.rawHash, parsed: result))) {
           continue;
         }
         order.add(i);
@@ -374,9 +399,9 @@ class SmsIngestor {
             }
           }
           final line = lineReads[i];
-          if (settled(rawHash)) {
+          if (settled(rawHash, parsed: result)) {
             settledCount++;
-            final row = known[rawHash];
+            final row = storedOf(result);
             if (again && row != null && reads != null) {
               if (await _readAgain(
                 reads,
@@ -568,7 +593,7 @@ class SmsIngestor {
         final now = await reads.stored({
           for (final row in rows) ?row.messageHash.value,
         });
-        for (final row in now.values) {
+        for (final row in now.values.expand((r) => r)) {
           changes.add(ReadChange(packId, accountId, row.record.occurredAt));
         }
       }
