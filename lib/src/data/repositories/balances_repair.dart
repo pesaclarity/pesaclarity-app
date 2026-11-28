@@ -5,6 +5,7 @@ import '../../domain/ledger/message_identity.dart';
 import '../../domain/ledger/message_twins.dart';
 import '../database/app_database.dart';
 import 'app_settings_repository.dart';
+import 'fuliza_split_repair.dart';
 import 'journal_repository.dart';
 import 'message_links.dart';
 import 'message_twins_store.dart';
@@ -15,12 +16,14 @@ import 'transactions_repository.dart';
 
 /// What one [repairBalances] run changed: notices merged into M-Pesa's
 /// own messages, copies removed, own transfers the rules now rule out
-/// unmatched, and own transfers paired.
+/// unmatched, own transfers paired, and payments and Fuliza draws put back
+/// apart.
 typedef BalancesRepair = ({
   int walletCredits,
   int copies,
   int unpaired,
   int paired,
+  int fulizaSplit,
 });
 
 /// Where a space's settings keep the version of [repairBalances] it ran,
@@ -34,8 +37,10 @@ const balancesRepairKey = 'ledger.balancesRepaired';
 /// added it (decision 0026 item 5), is an own transfer. The accounts it
 /// made before that was asked stay, as added; version 4 gives agent
 /// withdrawals and deposits stored before they moved to and from a cash
-/// account their side there ([linkStoredAgentCash]).
-const balancesRepairVersion = 4;
+/// account their side there ([linkStoredAgentCash]); version 5 puts back
+/// apart a payment Fuliza paid for in full and Fuliza's notice for it
+/// ([splitFulizaNotices]).
+const balancesRepairVersion = 5;
 
 /// The readers' versions as one text, such as `0.4.0 kcb@0.4.2,mpesa@0.5.0`:
 /// the engine's [engine] and each pack's in [packs], by pack id, in order.
@@ -59,7 +64,9 @@ String readersVersion(String engine, Map<String, String> packs) {
 ///   plain payments: once the person added that product, each becomes an
 ///   own transfer with its account ([syncSavingsAccounts]); until they
 ///   answer, each waits as one (see `FamilyHold`). Payments the person
-///   matched by hand or said went elsewhere stay as they are.
+///   matched by hand or said went elsewhere stay as they are;
+/// * a payment Fuliza paid for in full and Fuliza's notice for it, which
+///   print one code, kept as one ([splitFulizaNotices]).
 ///
 /// Then matches own transfers again over the whole history, with what the
 /// readers now read, and reposts the whole journal from the records, which
@@ -129,6 +136,7 @@ Future<BalancesRepair> repairBalances(AppDatabase db) async {
       copies: await removeMessageCopies(db),
       walletCredits: await mergeStoredWalletCredits(db),
       unpaired: await unpairRuledOutMoves(db),
+      fulizaSplit: await splitFulizaNotices(db),
     ),
   );
   // Turns the money moved to and from the M-Pesa family's accounts the
@@ -143,6 +151,7 @@ Future<BalancesRepair> repairBalances(AppDatabase db) async {
     walletCredits: fixed.walletCredits,
     unpaired: fixed.unpaired,
     paired: paired,
+    fulizaSplit: fixed.fulizaSplit,
   );
 }
 

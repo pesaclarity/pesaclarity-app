@@ -208,14 +208,25 @@ class DriftTransactionsRepository implements TransactionsRepository {
         final inserted = <int>[];
         // Stored transactions a second message changed.
         final changed = <int>[];
-        for (final transaction in transactions) {
+        for (var transaction in transactions) {
           // The same message read again (a catch-up and the live stream,
           // Read messages again, a recheck) is the row it already made,
           // whatever its account read as this time (see isSameMessage).
           if (await _messageStored(transaction)) continue;
-          final key = transaction.dedupeKey.present
+          var key = transaction.dedupeKey.present
               ? transaction.dedupeKey.value
               : null;
+          // The same code, amount and minute on money the other way or of
+          // another kind is another transaction: a payment Fuliza paid for
+          // in full and Fuliza's notice for it print one code.
+          if (key != null && await _otherMoneyHasKey(transaction, key)) {
+            key = keyOfItsOwn(
+              key,
+              transaction.direction.value,
+              transaction.kind.present ? transaction.kind.value : null,
+            );
+            transaction = transaction.copyWith(dedupeKey: Value(key));
+          }
           if (key != null && await _hasDedupeKey(transaction, key)) {
             // The same receipt and minute from another message, such as
             // M-Pesa's own and KCB's confirmation of one payment: keep what
@@ -321,6 +332,30 @@ class DriftTransactionsRepository implements TransactionsRepository {
         namesItself: code || printsCode(r.read(t.receiptNo)),
       ),
     );
+  }
+
+  /// Whether a stored transaction on [transaction]'s account has [key] and
+  /// is money the other way or of another kind (see [sameMoneyKind]).
+  Future<bool> _otherMoneyHasKey(
+    TransactionsCompanion transaction,
+    String key,
+  ) async {
+    final row =
+        await (_db.select(_db.transactions)
+              ..where(
+                (t) =>
+                    t.accountId.equals(transaction.accountId.value) &
+                    t.dedupeKey.equals(key),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return row != null &&
+        !sameMoneyKind(
+          row.direction,
+          row.kind,
+          transaction.direction.value,
+          transaction.kind.present ? transaction.kind.value : null,
+        );
   }
 
   Future<bool> _hasDedupeKey(

@@ -644,10 +644,15 @@ class SmsIngestor {
   }) async {
     final row = stored.record;
     if (stored.touched || row.currency != parsed.currency) return false;
-    final fresh = transactionFromParsed(
+    var fresh = transactionFromParsed(
       parsed,
       accountId: row.accountId,
     ).copyWith(otherBalanceMinor: Value(otherBalance));
+    // Kept under a key of its own beside other money with its code: it
+    // keeps that key.
+    if (isKeyOfItsOwn(row.dedupeKey, fresh.dedupeKey.value)) {
+      fresh = fresh.copyWith(dedupeKey: Value(row.dedupeKey));
+    }
     final readBy = readByOf(parsed);
     if (!readsDifferently(row, fresh)) {
       if (row.readBy != readBy) await reads.stamp(row.id, readBy);
