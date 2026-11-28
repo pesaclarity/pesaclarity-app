@@ -162,13 +162,24 @@ class TransactionDetail {
 }
 
 class DriftTransactionsRepository implements TransactionsRepository {
-  DriftTransactionsRepository(this._db, {this._converter});
+  DriftTransactionsRepository(
+    this._db, {
+    this._converter,
+    this._inAccountCurrency = false,
+  });
 
   final AppDatabase _db;
 
   /// Converts ledger entries into the base currency; none leaves them as
   /// stored.
   final CurrencyConverter? _converter;
+
+  /// Whether ledger entries convert into their account's currency rather
+  /// than the base: what each moved its account by, as an account's
+  /// balance is kept and checked. A card payment in dollars on a shilling
+  /// account then reads in shillings, at the rate the bank took for it
+  /// (the rate the person got) or else the rates of its day.
+  final bool _inAccountCurrency;
 
   @override
   Stream<List<TransactionRecord>> watchRecent({int limit = 50, int? tagId}) {
@@ -461,6 +472,12 @@ class DriftTransactionsRepository implements TransactionsRepository {
         .get();
     final read = _RowReader(_db);
     final records = <int, TransactionRecord>{};
+    final ownCurrency = _inAccountCurrency && _converter != null
+        ? {
+            for (final a in await _db.select(_db.accounts).get())
+              a.id: a.currency,
+          }
+        : null;
     final entries = [
       for (final row in rows)
         _toLedgerEntry(
@@ -472,8 +489,14 @@ class DriftTransactionsRepository implements TransactionsRepository {
           savings: savings,
           waiting: waiting,
           repaysFamilyLoan: row.data['repays_family_loan'] == 1,
+          into: ownCurrency == null
+              ? null
+              : ownCurrency[row.data['account_id']! as int] ??
+                    row.data['currency']! as String,
         ),
     ];
+    // What an exchange cost is read in the base, not an account's currency.
+    if (ownCurrency != null) return entries;
     return _withExchangeCosts(entries, records, categories);
   }
 
@@ -1001,21 +1024,33 @@ LedgerEntry _toLedgerEntry(
   _IntoSavings? savings,
   _Waiting? waiting,
   bool repaysFamilyLoan = false,
+  String? into,
 }) {
-  // Amounts in another currency are converted into the base one, at the
-  // rate the person got or else the rates of their day; with no rate they
-  // keep their own currency, so totals in the base leave them out.
-  final conversion = converter == null || record.currency == converter.base
+  // Amounts in another currency are converted into [into], else the base
+  // one, at the rate the person got or else the rates of their day; with
+  // no rate they keep their own currency, so totals in the base leave them
+  // out.
+  final to = into ?? converter?.base;
+  final conversion = converter == null || to == null || record.currency == to
       ? null
-      : convertRecord(record, converter);
+      : converter.convertTo(
+          record.amountMinor,
+          record.currency,
+          to,
+          record.occurredAt,
+          gotCurrency: record.fxRateCurrency,
+          gotRate: record.fxRateMicros == null
+              ? null
+              : record.fxRateMicros! / 1e6,
+        );
   final converted = conversion != null;
   int? inBase(int? minor) => minor == null || !converted
       ? minor
       : convertMinor(
           minor,
           from: record.currency,
-          to: converter!.base,
-          rate: 1 / conversion.baseBuys,
+          to: to!,
+          rate: 1 / conversion.buys,
         );
   final applied = applyPayee(
     payee == null
@@ -1059,10 +1094,10 @@ LedgerEntry _toLedgerEntry(
     id: record.id,
     accountId: record.accountId,
     occurredAt: record.occurredAt,
-    amountMinor: converted ? conversion.baseMinor : record.amountMinor,
+    amountMinor: converted ? conversion.minor : record.amountMinor,
     direction: record.direction,
     kind: record.kind ?? TransactionKind.bank,
-    currency: converted ? converter!.base : record.currency,
+    currency: converted ? to! : record.currency,
     feeMinor: inBase(record.feeMinor)!,
     payeeId: record.payeeId,
     categoryId: parent?.id ?? categoryId,
