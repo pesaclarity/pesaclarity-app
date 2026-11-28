@@ -1,7 +1,11 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
+import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
+import 'package:pesaclarity/src/data/repositories/balances_repair.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/message_reads_repository.dart';
 import 'package:pesaclarity/src/data/repositories/review_inbox_repository.dart';
@@ -10,6 +14,7 @@ import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
 import 'package:pesaclarity/src/domain/ledger/not_yet_sorted.dart';
 import 'package:pesaclarity/src/features/accounts/domain/institution.dart';
+import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
 import 'package:pesaclarity/src/features/sms/application/sms_ingestor.dart';
 import 'package:ujumbe/ujumbe.dart';
 
@@ -97,6 +102,37 @@ void main() {
     await ingestor.ingest([_mistake, _takenBack], mpesa, again: true);
 
     expect(await november(), (income: 0, moneyIn: 0, waiting: 0, unsorted: 0));
+  });
+
+  test('the journal an earlier version posted is posted again once after '
+      'the update', () async {
+    await ingestor.ingest([_mistake, _takenBack], mpesa);
+    // The journal as an earlier version left it: posted without the tie,
+    // and nothing in the records changed since.
+    await (db.update(db.transactions)
+          ..where((t) => t.kind.equalsValue(TransactionKind.reversal)))
+        .write(const TransactionsCompanion(linkedReceiptNo: Value(null)));
+    await JournalRepository(db).sync();
+    await (db.update(
+      db.transactions,
+    )..where((t) => t.kind.equalsValue(TransactionKind.reversal))).write(
+      const TransactionsCompanion(linkedReceiptNo: Value('TKB0000001')),
+    );
+    await db.delete(db.journalDirty).go();
+    expect((await november()).unsorted, kes(5000));
+
+    final c = ProviderContainer(
+      overrides: [appDatabaseProvider.overrideWithValue(db)],
+    );
+    addTearDown(c.dispose);
+    // The repair on update ran already for these readers.
+    await DriftAppSettingsRepository(db).writeJson(balancesRepairKey, {
+      'version': balancesRepairVersion,
+      'readers': c.read(readersVersionProvider),
+    });
+    await c.read(pairHistoryOnceProvider.future);
+
+    expect((await november()).unsorted, 0);
   });
 
   test('a reversal whose payment is not in the records still takes money '
