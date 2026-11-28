@@ -5,6 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:pesaclarity/src/config/server_config.dart';
+import 'package:pesaclarity/src/core/network/connection_errors.dart';
+import 'package:pesaclarity/src/core/network/pinned_http_client.dart';
+import 'package:pesaclarity/src/core/network/trusted_roots.dart';
 import 'package:pesaclarity/src/core/share/share_codec.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
@@ -18,6 +22,7 @@ import 'package:pesaclarity/src/features/sharing/application/group_sync_controll
 import 'package:pesaclarity/src/features/sharing/application/share_providers.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
 
+import '../../core/network/test_certificate.dart';
 import '../../helpers/fake_sync_server.dart';
 import '../../helpers/share_phones.dart';
 
@@ -342,6 +347,21 @@ void main() {
     );
   });
 
+  test('a certificate the pinned client refuses waits like a lost '
+      'connection', () async {
+    final (me, _) = await _space();
+    final server = ScriptedServer();
+    final c = _container(me, server.client);
+    await c.read(groupSyncProvider.notifier).turnOn();
+    server.pullErrors.addAll(
+      List.filled(4, const CertificatePinningException('not a pinned host')),
+    );
+    await c.read(groupSyncProvider.notifier).sync();
+    final view = await c.read(groupSyncProvider.future);
+    expect(view.phase, GroupSyncPhase.offline);
+    expect(server.pullErrors, isEmpty);
+  });
+
   test('a refusal is a problem with its reason, not retried', () async {
     final (me, _) = await _space();
     final server = ScriptedServer();
@@ -586,5 +606,104 @@ void main() {
     expect(view.phase, GroupSyncPhase.error);
     expect(view.problem, 'batch_id_taken');
     expect(await jane.payees(), ['Naivas', 'Rent']);
+  });
+
+  group('the client sync uses', () {
+    late HttpServer own;
+    late HttpServer other;
+    final asked = <String>[];
+
+    Future<void> answer(HttpServer server) async {
+      server.listen((request) async {
+        asked.add('${request.requestedUri.scheme} ${request.uri.path}');
+        request.response.write(jsonEncode({'batches': <Object>[], 'next': 7}));
+        await request.response.close();
+      }, onError: (_) {});
+    }
+
+    setUp(() async {
+      asked.clear();
+      // Our own backend, with a certificate from the test root, and a
+      // test server somebody named with GROUP_SYNC_URL, on plain http.
+      own = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        serverContext(),
+      );
+      other = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      await answer(own);
+      await answer(other);
+    });
+    tearDown(() async {
+      await own.close(force: true);
+      await other.close(force: true);
+    });
+
+    GroupSyncClientFactory factory(List<String> roots) {
+      final c = ProviderContainer(
+        overrides: [
+          serverBaseUrlProvider.overrideWithValue(
+            Uri.parse('https://127.0.0.1:${own.port}'),
+          ),
+          httpClientFactoryProvider.overrideWithValue(
+            HttpClientFactory(
+              TrustedRoots.parse(hosts: '127.0.0.1', roots: roots.join(',')),
+            ),
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
+      return c.read(groupSyncClientFactoryProvider);
+    }
+
+    test('is the pinned one for our own server', () async {
+      // Only the pins trust the test root: the phone's own authorities do
+      // not, so a plain client could not connect.
+      final client = factory([testRootDer, otherRootsDer[0]])(
+        Uri.parse('https://127.0.0.1:${own.port}'),
+        'a-made-up-space-id',
+        randomBytes(32),
+      );
+      addTearDown(client.close);
+      expect((await client.pull(0)).next, 7);
+      expect(asked, ['https /v1/spaces/a-made-up-space-id/batches']);
+    });
+
+    test('refuses our own server under a certificate from elsewhere, '
+        'before sending anything', () async {
+      final client = factory(otherRootsDer)(
+        Uri.parse('https://127.0.0.1:${own.port}'),
+        'a-made-up-space-id',
+        randomBytes(32),
+      );
+      addTearDown(client.close);
+      // To the app that is no connection, as for sign-in and the vault.
+      await expectLater(client.pull(0), throwsA(predicate(isConnectionError)));
+      expect(asked, isEmpty);
+    });
+
+    test('is the plain one for a server named with GROUP_SYNC_URL', () async {
+      // The pinned client would refuse it: plain http, to no pinned host.
+      final client = factory([testRootDer, otherRootsDer[0]])(
+        Uri.parse('http://127.0.0.1:${other.port}'),
+        'a-made-up-space-id',
+        randomBytes(32),
+      );
+      addTearDown(client.close);
+      expect((await client.pull(0)).next, 7);
+      expect(asked, ['http /v1/spaces/a-made-up-space-id/batches']);
+    });
+
+    test('knows our own server by scheme, host and port', () {
+      final own = Uri.parse('https://api.example.test');
+      expect(isOwnServer(Uri.parse('https://api.example.test'), own), isTrue);
+      expect(isOwnServer(Uri.parse('https://sync.example.test'), own), isFalse);
+      expect(isOwnServer(Uri.parse('http://api.example.test'), own), isFalse);
+      expect(
+        isOwnServer(Uri.parse('https://api.example.test:8443'), own),
+        isFalse,
+      );
+      expect(isOwnServer(Uri.parse('https://api.example.test'), null), isFalse);
+    });
   });
 }

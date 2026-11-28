@@ -1,11 +1,12 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import '../../../config/server_config.dart';
+import '../../../core/network/connection_errors.dart';
+import '../../../core/network/pinned_http_client.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/app_settings_repository.dart';
@@ -74,17 +75,33 @@ final groupSyncServerProvider = Provider<Uri?>(
       ref.watch(serverBaseUrlProvider),
 );
 
+/// Whether [server] is the app's own backend ([own]), which sign-in and
+/// the vault talk to as well.
+bool isOwnServer(Uri server, Uri? own) =>
+    own != null &&
+    server.scheme == own.scheme &&
+    server.host == own.host &&
+    server.port == own.port;
+
 typedef GroupSyncClientFactory = GroupSyncClient Function(
   Uri server,
   String space,
   List<int> seed,
 );
 
-final groupSyncClientFactoryProvider = Provider<GroupSyncClientFactory>(
-  (ref) =>
-      (server, space, seed) =>
-          GroupSyncClient(server: server, space: space, seed: seed),
-);
+/// Sync with our own backend goes through the pinned client, as sign-in
+/// and the vault do. A server named with `GROUP_SYNC_URL` is somebody's
+/// test server, with certificates we do not choose: the plain client.
+final groupSyncClientFactoryProvider = Provider<GroupSyncClientFactory>((ref) {
+  final own = ref.watch(serverBaseUrlProvider);
+  final clients = ref.watch(httpClientFactoryProvider);
+  return (server, space, seed) => GroupSyncClient(
+    server: server,
+    space: space,
+    seed: seed,
+    httpClient: isOwnServer(server, own) ? IOClient(clients.create()) : null,
+  );
+});
 
 /// How long to wait before each new try after a passing problem (no
 /// connection, the server busy).
@@ -150,12 +167,12 @@ class GroupSyncView {
 
 enum TurnOnResult { on, needsPremium, failed }
 
-/// Problems that pass by themselves: tried again with backoff. A body the
-/// server gave up waiting for (408) is one, on a slow connection.
+/// Problems that pass by themselves: tried again with backoff. The server
+/// out of reach is one, as everywhere in the app (a certificate the pinned
+/// client refuses included: a captive portal, say), and so is a body the
+/// server gave up waiting for on a slow connection (408).
 bool _passing(Object e) =>
-    e is SocketException ||
-    e is http.ClientException ||
-    e is TimeoutException ||
+    isConnectionError(e) ||
     (e is GroupSyncException &&
         (e.status >= 500 || e.status == 408 || e.code == 'rate_limited'));
 
@@ -164,9 +181,7 @@ const _waitingCodes = {'offline', 'rate_limited', 'too_slow'};
 
 String _codeOf(Object e) => switch (e) {
   GroupSyncException(:final code) => code,
-  SocketException() ||
-  http.ClientException() ||
-  TimeoutException() => 'offline',
+  _ when isConnectionError(e) => 'offline',
   _ => 'unknown',
 };
 
