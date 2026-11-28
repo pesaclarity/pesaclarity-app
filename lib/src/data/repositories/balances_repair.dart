@@ -10,20 +10,22 @@ import 'journal_repository.dart';
 import 'message_links.dart';
 import 'message_twins_store.dart';
 import 'own_moves.dart';
+import 'quiet_account_sides.dart';
 import 'savings_links.dart';
 import 'space_leak_repair.dart';
 import 'transactions_repository.dart';
 
 /// What one [repairBalances] run changed: notices merged into M-Pesa's
 /// own messages, copies removed, own transfers the rules now rule out
-/// unmatched, own transfers paired, and payments and Fuliza draws put back
-/// apart.
+/// unmatched, own transfers paired, payments and Fuliza draws put back
+/// apart, and sides written on accounts that get no messages.
 typedef BalancesRepair = ({
   int walletCredits,
   int copies,
   int unpaired,
   int paired,
   int fulizaSplit,
+  int quietSides,
 });
 
 /// Where a space's settings keep the version of [repairBalances] it ran,
@@ -39,7 +41,9 @@ const balancesRepairKey = 'ledger.balancesRepaired';
 /// withdrawals and deposits stored before they moved to and from a cash
 /// account their side there ([linkStoredAgentCash]); version 5 puts back
 /// apart a payment Fuliza paid for in full and Fuliza's notice for it
-/// ([splitFulizaNotices]).
+/// ([splitFulizaNotices]), and gives money the person said moved to or from
+/// an account that gets no messages its side there
+/// ([writeStoredQuietSides]).
 const balancesRepairVersion = 5;
 
 /// The readers' versions as one text, such as `0.4.0 kcb@0.4.2,mpesa@0.5.0`:
@@ -66,7 +70,10 @@ String readersVersion(String engine, Map<String, String> packs) {
 ///   answer, each waits as one (see `FamilyHold`). Payments the person
 ///   matched by hand or said went elsewhere stay as they are;
 /// * a payment Fuliza paid for in full and Fuliza's notice for it, which
-///   print one code, kept as one ([splitFulizaNotices]).
+///   print one code, kept as one ([splitFulizaNotices]);
+/// * money the person said moved to or from an account that gets no
+///   messages, such as cash, still waiting for its other side
+///   ([writeStoredQuietSides]).
 ///
 /// Then matches own transfers again over the whole history, with what the
 /// readers now read, and reposts the whole journal from the records, which
@@ -137,6 +144,7 @@ Future<BalancesRepair> repairBalances(AppDatabase db) async {
       walletCredits: await mergeStoredWalletCredits(db),
       unpaired: await unpairRuledOutMoves(db),
       fulizaSplit: await splitFulizaNotices(db),
+      quietSides: await writeStoredQuietSides(db),
     ),
   );
   // Turns the money moved to and from the M-Pesa family's accounts the
@@ -152,6 +160,7 @@ Future<BalancesRepair> repairBalances(AppDatabase db) async {
     unpaired: fixed.unpaired,
     paired: paired,
     fulizaSplit: fixed.fulizaSplit,
+    quietSides: fixed.quietSides,
   );
 }
 

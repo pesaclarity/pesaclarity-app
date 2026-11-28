@@ -20,6 +20,7 @@ import 'message_links.dart';
 import 'message_twins_store.dart';
 import 'own_moves.dart';
 import 'payees_repository.dart';
+import 'quiet_account_sides.dart';
 import 'sacco_links.dart';
 import 'savings_links.dart';
 
@@ -100,9 +101,9 @@ abstract interface class TransactionsRepository {
 
   /// Marks [id] as money moved to or from the person's own [accountId], or
   /// clears that with null, then pairs it if its other side is here. Naming
-  /// a savings account the app keeps writes the other side there at once,
-  /// since no message will bring it; an entry on such an account names no
-  /// other account.
+  /// a savings account the app keeps, or an account that gets no messages
+  /// such as cash, writes the other side there at once, since no message
+  /// will bring it; an entry on a savings account names no other account.
   Future<void> setTransferAccount(int id, int? accountId);
 
   /// Pairs the person unmatched.
@@ -824,6 +825,8 @@ class DriftTransactionsRepository implements TransactionsRepository {
         transferAccountId: Value(null),
       ),
     );
+    // A side written on an account that gets no messages goes with it.
+    await removeQuietSides(_db, [id, partnerId]);
   });
 
   @override
@@ -836,9 +839,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
           TransactionsCompanion(transferAccountId: Value(accountId)),
         );
     if (row.isEmpty) return;
-    // A savings account the app keeps gets, or loses, its side at once.
+    // A savings account the app keeps gets, or loses, its side at once, and
+    // so does an account that gets no messages, such as cash.
     await linkSavingsPayments(_db, [id]);
     await syncSaccos(_db, transactionIds: [id]);
+    await writeQuietSide(_db, id);
     if (accountId == null) return;
     final at = row.single.occurredAt;
     await pairOwnTransfers(from: at, to: at);
