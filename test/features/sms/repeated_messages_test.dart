@@ -194,9 +194,10 @@ void main() {
       // full by these readers.
       await ingest([_october, _lunchOne]);
       final c = container();
-      await c
-          .read(readAgainControllerProvider.notifier)
-          .noteFullRead([bank], at: now, messages: 4);
+      await DriftAppSettingsRepository(db).writeJson(
+        ReadAgainController.settingsKey,
+        LastRead(readers: ReaderVersions.of([bank]), at: now).toJson(),
+      );
 
       await c.read(readAgainControllerProvider.notifier).readIfNewer([bank]);
       expect(await rows(), hasLength(4));
@@ -205,6 +206,16 @@ void main() {
       await db.delete(db.transactions).go();
       await c.read(readAgainControllerProvider.notifier).readIfNewer([bank]);
       expect(await rows(), isEmpty);
+    });
+
+    test('a first scan by this version is not read again for it', () async {
+      final c = container();
+      await c
+          .read(readAgainControllerProvider.notifier)
+          .noteFullRead([bank], at: now, messages: 4);
+      final reads = source.reads.length;
+      await c.read(readAgainControllerProvider.notifier).readIfNewer([bank]);
+      expect(source.reads, hasLength(reads));
     });
 
     test('accounts whose messages print a time or a code are not read '

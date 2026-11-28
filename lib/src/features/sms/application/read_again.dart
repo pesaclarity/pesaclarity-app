@@ -306,6 +306,8 @@ class ReadAgainController extends Notifier<ReadAgainState> {
         messages: messages,
       ),
     );
+    // Read by these readers, so nothing like it was dropped.
+    await _noteRepeatsRead();
   }
 
   Future<bool> _run({required bool automatic, DateTime? since}) async {
