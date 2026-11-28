@@ -28,7 +28,8 @@ class PremiumLicence {
 
   final bool active;
 
-  /// What the sync server checks when the owner makes the space.
+  /// What the sync server checks when the owner makes the space, and when
+  /// the owner's phone renews it.
   final String? token;
 }
 
@@ -125,12 +126,17 @@ class GroupSyncView {
 
 enum TurnOnResult { on, needsPremium, failed }
 
-/// Problems that pass by themselves: tried again with backoff.
+/// Problems that pass by themselves: tried again with backoff. A body the
+/// server gave up waiting for (408) is one, on a slow connection.
 bool _passing(Object e) =>
     e is SocketException ||
     e is http.ClientException ||
     e is TimeoutException ||
-    (e is GroupSyncException && (e.status >= 500 || e.code == 'rate_limited'));
+    (e is GroupSyncException &&
+        (e.status >= 500 || e.status == 408 || e.code == 'rate_limited'));
+
+/// The problems shown as waiting for a connection, not as an error.
+const _waitingCodes = {'offline', 'rate_limited', 'too_slow'};
 
 String _codeOf(Object e) => switch (e) {
   GroupSyncException(:final code) => code,
@@ -184,8 +190,7 @@ class GroupSyncController extends AsyncNotifier<GroupSyncView> {
       phase = GroupSyncPhase.waitingToBeAdded;
     } else if (!settings.on) {
       phase = GroupSyncPhase.off;
-    } else if (settings.problem == 'offline' ||
-        settings.problem == 'rate_limited') {
+    } else if (_waitingCodes.contains(settings.problem)) {
       phase = GroupSyncPhase.offline;
     } else if (settings.problem != null) {
       phase = GroupSyncPhase.error;
@@ -222,15 +227,12 @@ class GroupSyncController extends AsyncNotifier<GroupSyncView> {
     state = AsyncData(await _view());
   }
 
-  GroupSync? _sync(ShareRepository repo, String spaceId, List<int> seed) {
+  /// A client for the open space, to be closed after use; null when the
+  /// build names no server.
+  GroupSyncClient? _client(String space, List<int> seed) {
     final server = ref.read(groupSyncServerProvider);
     if (server == null) return null;
-    final client = ref.read(groupSyncClientFactoryProvider)(
-      server,
-      spaceId,
-      seed,
-    );
-    return GroupSync(repo, client, SettingsSyncCursorStore(_settings));
+    return ref.read(groupSyncClientFactoryProvider)(server, space, seed);
   }
 
   /// The owner turns sync on: needs Premium. Members cannot.
@@ -241,13 +243,8 @@ class GroupSyncController extends AsyncNotifier<GroupSyncView> {
     if (!licence.active) return TurnOnResult.needsPremium;
     final repo = _repo!;
     final s = (await repo.state())!;
-    final server = ref.read(groupSyncServerProvider);
-    if (server == null) return TurnOnResult.failed;
-    final client = ref.read(groupSyncClientFactoryProvider)(
-      server,
-      s.spaceShareId,
-      s.seed,
-    );
+    final client = _client(s.spaceShareId, s.seed);
+    if (client == null) return TurnOnResult.failed;
     final settings = await GroupSyncSettings.read(_settings);
     try {
       await client.createSpace(licence.token!);
@@ -263,6 +260,8 @@ class GroupSyncController extends AsyncNotifier<GroupSyncView> {
       await settings.copyWith(on: true, problem: _codeOf(e)).write(_settings);
       await _refresh();
       return TurnOnResult.on;
+    } finally {
+      client.close();
     }
     await settings.copyWith(on: true, clearProblem: true).write(_settings);
     await sync();
@@ -276,18 +275,14 @@ class GroupSyncController extends AsyncNotifier<GroupSyncView> {
     if (!view.owner) return;
     final repo = _repo!;
     final s = (await repo.state())!;
-    final server = ref.read(groupSyncServerProvider);
-    if (server != null) {
+    final client = _client(s.spaceShareId, s.seed);
+    if (client != null) {
       try {
-        await ref
-            .read(groupSyncClientFactoryProvider)(
-              server,
-              s.spaceShareId,
-              s.seed,
-            )
-            .deleteSpace();
+        await client.deleteSpace();
       } catch (_) {
         // Offline: members are refused once the space is gone anyway.
+      } finally {
+        client.close();
       }
     }
     await SettingsSyncCursorStore(_settings).clear(s.spaceShareId);
@@ -309,55 +304,66 @@ class GroupSyncController extends AsyncNotifier<GroupSyncView> {
     if (view.owner && !view.on) return;
     final repo = _repo!;
     final s = (await repo.state())!;
-    final sync = _sync(repo, s.spaceShareId, s.seed);
-    if (sync == null) return;
+    final client = _client(s.spaceShareId, s.seed);
+    if (client == null) return;
+    final sync = GroupSync(
+      repo,
+      client,
+      SettingsSyncCursorStore(_settings),
+      nowMillis: () => ref.read(clockProvider)().millisecondsSinceEpoch,
+    );
+    // The owner's phone renews a space whose licence has run out.
+    final licence = view.owner ? ref.read(premiumLicenceProvider).token : null;
     _syncing = true;
     await _refresh();
     final delays = ref.read(groupSyncBackoffProvider);
     var settings = await GroupSyncSettings.read(_settings);
     try {
       for (var attempt = 0; ; attempt++) {
+        Object failure;
         try {
-          if (view.owner) await sync.updateMembers();
           final r = await sync.syncOnce(
             spaceName: ref.read(activeSpaceProvider).name,
+            licence: licence,
           );
-          settings = settings.copyWith(
-            on: true,
-            lastSyncAt: ref.read(clockProvider)().millisecondsSinceEpoch,
-            clearProblem: true,
-            readOnly: r.readOnly,
-          );
+          // What came in shows, whatever became of the rest.
           if (r.received > 0) ref.invalidate(shareOverviewProvider);
-          break;
-        } on GroupSyncException catch (e) {
-          if (!view.owner && e.code == 'not_found') {
+          final failed = r.failure;
+          if (failed == null) {
+            settings = settings.copyWith(
+              on: true,
+              lastSyncAt: ref.read(clockProvider)().millisecondsSinceEpoch,
+              clearProblem: true,
+              readOnly: r.readOnly,
+            );
+            break;
+          }
+          failure = failed;
+        } catch (e) {
+          failure = e;
+        }
+        if (failure is GroupSyncException && !view.owner) {
+          if (failure.code == 'not_found') {
             // The owner has not turned it on, or turned it off.
             await SettingsSyncCursorStore(_settings).clear(s.spaceShareId);
             settings = const GroupSyncSettings();
             break;
           }
-          if (!view.owner && e.code == 'not_member') {
-            settings = settings.copyWith(on: false, problem: e.code);
+          if (failure.code == 'not_member') {
+            settings = settings.copyWith(on: false, problem: failure.code);
             break;
           }
-          if (_passing(e) && attempt < delays.length) {
-            await Future<void>.delayed(delays[attempt]);
-            continue;
-          }
-          settings = settings.copyWith(problem: e.code);
-          break;
-        } catch (e) {
-          if (_passing(e) && attempt < delays.length) {
-            await Future<void>.delayed(delays[attempt]);
-            continue;
-          }
-          settings = settings.copyWith(problem: _codeOf(e));
-          break;
         }
+        if (_passing(failure) && attempt < delays.length) {
+          await Future<void>.delayed(delays[attempt]);
+          continue;
+        }
+        settings = settings.copyWith(problem: _codeOf(failure));
+        break;
       }
       await settings.write(_settings);
     } finally {
+      client.close();
       _syncing = false;
       await _refresh();
     }
