@@ -107,7 +107,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
       ),
       body: switch (settings) {
         AsyncValue(value: final settings?) => _body(context, settings),
-        AsyncError() => ErrorView(
+        // Failed, and perhaps trying again by itself meanwhile.
+        AsyncValue(hasError: true) => ErrorView(
           'Backup settings could not load.',
           onRetry: () => ref.invalidate(backupControllerProvider),
         ),

@@ -1,14 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pesaclarity/src/app.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/data/repositories/onboarding_repository.dart';
 import 'package:pesaclarity/src/features/activity/presentation/add_transaction_sheet.dart';
 import 'package:pesaclarity/src/features/backup/application/backup_providers.dart';
 import 'package:pesaclarity/src/features/backup/data/key_value_store.dart';
-import 'package:pesaclarity/src/features/backup/presentation/backup_screen.dart';
+import 'package:pesaclarity/src/routing/app_router.dart';
 import 'package:pesaclarity/src/routing/app_routes.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
@@ -190,34 +191,31 @@ void main() {
   testAppWidgets('backups say when their settings do not load, and try '
       'again', (tester) async {
     final store = _FailingStore(1000);
-    final router = GoRouter(
-      initialLocation: AppRoutes.backup,
-      routes: [
-        GoRoute(
-          path: AppRoutes.backup,
-          builder: (context, state) => const BackupScreen(),
-        ),
+    final db = openTestDatabase();
+    await tester.runAsync(() => DriftOnboardingRepository(db).markComplete());
+    await pumpApp(
+      tester,
+      db: db,
+      overrides: [
+        backupKeyValueStoreProvider.overrideWithValue(store),
+        documentStorageProvider.overrideWithValue(FakeDocumentStorage()),
+        fileSharerProvider.overrideWithValue(FakeFileSharer()),
+        documentPrinterProvider.overrideWithValue(FakeDocumentPrinter()),
       ],
     );
-    addTearDown(router.dispose);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          backupKeyValueStoreProvider.overrideWithValue(store),
-          documentStorageProvider.overrideWithValue(FakeDocumentStorage()),
-          fileSharerProvider.overrideWithValue(FakeFileSharer()),
-          documentPrinterProvider.overrideWithValue(FakeDocumentPrinter()),
-        ],
-        child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Backup settings could not load.'), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    ProviderScope.containerOf(tester.element(find.byType(PesaClarityApp)))
+        .read(appRouterProvider)
+        .go(AppRoutes.backup);
+    // Not a spinner for good: the error, also while it tries again by
+    // itself.
+    for (var i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Backup settings could not load.'), findsOneWidget);
+    }
 
     store.failures = 0;
     await tester.tap(find.text('Try again'));
-    await tester.pumpAndSettle();
+    await settleFrames(tester);
     expect(find.text('Backup settings could not load.'), findsNothing);
     expect(find.text('BACK UP TO'), findsOneWidget);
   });
