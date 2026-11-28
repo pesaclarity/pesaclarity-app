@@ -87,4 +87,17 @@ void main() {
       expect(find.byKey(const Key('ask-input')), findsNothing);
     });
   }
+
+  testAppWidgets('the biggest payment is named as one, and listed', (
+    tester,
+  ) async {
+    await _start(tester);
+    await _ask(tester, 'Show my biggest payments this month');
+
+    expect(find.text('Biggest payment · November 2026'), findsOneWidget);
+    expect(find.text('Spending · November 2026'), findsNothing);
+    expect(find.textContaining('The biggest was to Achieng Otieno'), findsOne);
+    // The biggest one is in the list under it.
+    expect(find.text('Achieng Otieno'), findsOneWidget);
+  });
 }
