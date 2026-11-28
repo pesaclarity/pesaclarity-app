@@ -6,6 +6,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/balances_repository.dart';
+import 'package:pesaclarity/src/data/repositories/correction_repair.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/message_reads_repository.dart';
 import 'package:pesaclarity/src/data/repositories/review_inbox_repository.dart';
@@ -162,5 +163,102 @@ void main() {
     final opening = (await DriftAccountsRepository(db).openings()).single;
     final journal = await JournalRepository(db, clock: () => end).read();
     expect(journal.walletAt(opening, at: end), kes(650));
+  });
+
+  test('a correction an earlier version recorded between two balances of '
+      'one minute closes its gap after the update', () async {
+    final mpesa = await db
+        .into(db.accounts)
+        .insert(
+          AccountsCompanion.insert(
+            name: 'M-Pesa',
+            type: AccountType.mpesa,
+            openingDate: eat(2026, 11, 1, 0),
+            institutionId: const Value('mpesa'),
+          ),
+        );
+    var n = 0;
+    TransactionsCompanion message(
+      DateTime at,
+      int amount,
+      int balance, {
+      bool inflow = false,
+    }) => TransactionsCompanion.insert(
+      accountId: mpesa,
+      occurredAt: at,
+      amountMinor: amount,
+      direction: inflow
+          ? TransactionDirection.inflow
+          : TransactionDirection.outflow,
+      kind: Value(inflow ? TransactionKind.received : TransactionKind.till),
+      source: TransactionSource.sms,
+      dedupeKey: Value('key-${n++}'),
+      messageHash: Value('message-$n'),
+      balanceAfterMinor: Value(balance),
+    );
+    final minute = eat(2026, 11, 10, 10, 5);
+    await transactions.addNew([
+      message(minute, kes(1000), kes(1000), inflow: true),
+      message(minute, kes(100), kes(700)),
+    ]);
+    // As the earlier version recorded "It's just a correction": at the time
+    // of both balances, stating none.
+    await DriftBalancesRepository(db).addGapCorrection(
+      mpesa,
+      differenceMinor: -kes(200),
+      at: minute,
+      currency: 'KES',
+    );
+    await transactions.addNew([
+      message(eat(2026, 11, 10, 11), kes(50), kes(650)),
+    ]);
+    Future<AccountCheck> check() async => checkAccount(
+      (await DriftAccountsRepository(db).openings()).single,
+      await transactions.ledgerEntries(
+        from: DateTime.utc(1970),
+        to: DateTime.utc(9999),
+      ),
+    );
+    expect((await check()).gaps, hasLength(2));
+
+    expect(await stateSameMinuteCorrectionsOnce(db), 1);
+    expect(await stateSameMinuteCorrectionsOnce(db), isNull);
+
+    expect((await check()).gaps, isEmpty);
+  });
+
+  test('a correction recorded a second before a later balance is left as '
+      'it is', () async {
+    final mpesa = await db
+        .into(db.accounts)
+        .insert(
+          AccountsCompanion.insert(
+            name: 'M-Pesa',
+            type: AccountType.mpesa,
+            openingDate: eat(2026, 11, 1, 0),
+            institutionId: const Value('mpesa'),
+          ),
+        );
+    await transactions.addNew([
+      TransactionsCompanion.insert(
+        accountId: mpesa,
+        occurredAt: eat(2026, 11, 10, 10, 5),
+        amountMinor: kes(1000),
+        direction: TransactionDirection.inflow,
+        kind: const Value(TransactionKind.received),
+        source: TransactionSource.sms,
+        dedupeKey: const Value('one'),
+        messageHash: const Value('one'),
+        balanceAfterMinor: Value(kes(1000)),
+      ),
+    ]);
+    await DriftBalancesRepository(db).addGapCorrection(
+      mpesa,
+      differenceMinor: -kes(200),
+      at: eat(2026, 11, 10, 10, 5),
+      currency: 'KES',
+    );
+
+    expect(await stateSameMinuteCorrections(db), 0);
   });
 }
