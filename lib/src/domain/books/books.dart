@@ -521,9 +521,16 @@ JournalEntry postEntry(
   final toSupplier = category?.key == supplierPaymentsKey;
   switch (roleOf(e)) {
     case LedgerRole.income when fromCustomer:
+      // Only what the customer owed comes off Owed to you: paid beyond it
+      // is income, so it never takes off another customer's debt.
+      final owed = switch (e.customerPaidMinor) {
+        final paid? when e.isInflow && paid < amount => paid,
+        _ => amount,
+      };
       e.isInflow
-          ? inFrom(BookAccount.owedToYou, amount)
+          ? inFrom(BookAccount.owedToYou, owed)
           : outTo(BookAccount.owedToYou, amount);
+      if (owed < amount) inFrom(incomeAccount(), amount - owed);
     case LedgerRole.income:
       e.isInflow
           ? inFrom(incomeAccount(), amount)

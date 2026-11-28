@@ -326,7 +326,8 @@ final pairHistoryOnceProvider = FutureProvider<void>((ref) async {
   final settings = ref.watch(appSettingsRepositoryProvider);
   // The journal is posted again once after an update that changed what a
   // transaction posts: version 1 cancels a payment and the reversal that
-  // names it.
+  // names it, and counts what a customer paid beyond what they owed as
+  // income.
   const postedKey = 'ledger.journalPosted';
   final posted = (await settings.readJson(postedKey))?['version'];
   if (posted is! int || posted < 1) {

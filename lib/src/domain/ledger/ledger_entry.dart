@@ -44,6 +44,7 @@ class LedgerEntry {
     this.lentLoanId,
     this.repaysFamilyLoan = false,
     this.reversedPair = false,
+    this.customerPaidMinor,
   }) : currency = currency ?? BaseCurrency.code,
        assert(amountMinor >= 0, 'amountMinor is always positive'),
        assert(feeMinor >= 0, 'feeMinor is always positive');
@@ -177,6 +178,11 @@ class LedgerEntry {
   /// named ([LedgerRole.correction]).
   final bool reversedPair;
 
+  /// For a customer's payment in a business's books, what of it took off
+  /// what that customer owed; anything beyond it is income, as People shows
+  /// it. Null when no customer is named on it.
+  final int? customerPaidMinor;
+
   /// Where this entry stands among entries at the same time.
   int get order => placeId ?? id;
 
@@ -242,6 +248,7 @@ class LedgerEntry {
     lentLoanId: lentLoanId,
     repaysFamilyLoan: repaysFamilyLoan,
     reversedPair: reversedPair,
+    customerPaidMinor: customerPaidMinor,
   );
 
   @override
