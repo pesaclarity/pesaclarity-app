@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
@@ -9,7 +10,9 @@ import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/message_reads_repository.dart';
 import 'package:pesaclarity/src/data/repositories/review_inbox_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
+import 'package:pesaclarity/src/domain/ledger/balance_check.dart';
 import 'package:pesaclarity/src/features/accounts/domain/institution.dart';
+import 'package:pesaclarity/src/features/balances/presentation/balance_check_screen.dart';
 import 'package:pesaclarity/src/features/sms/application/sms_ingestor.dart';
 import 'package:pesaclarity/src/features/spaces/application/business_setup_providers.dart';
 import 'package:ujumbe/ujumbe.dart';
@@ -17,7 +20,8 @@ import 'package:ujumbe/ujumbe.dart';
 import '../domain/fixtures.dart';
 import '../helpers/test_app.dart';
 
-// Cash the person typed in (synthetic messages).
+// Cash the person typed in, and corrections they record (synthetic
+// messages).
 void main() {
   late AppDatabase db;
   late DriftTransactionsRepository transactions;
@@ -100,5 +104,63 @@ void main() {
       db.accounts,
     )..where((a) => a.type.equalsValue(AccountType.cash))).getSingle();
     expect(await cashNow(cash.id), (kes(10000), DateTime.utc(2026, 11, 5, 7)));
+  });
+
+  test('"It\'s just a correction" closes a gap between two balances printed '
+      'in the same minute', () async {
+    final mpesa = await db
+        .into(db.accounts)
+        .insert(
+          AccountsCompanion.insert(
+            name: 'M-Pesa',
+            type: AccountType.mpesa,
+            openingDate: eat(2026, 11, 1, 0),
+            institutionId: const Value('mpesa'),
+          ),
+        );
+    var n = 0;
+    TransactionsCompanion message(
+      DateTime at,
+      int amount,
+      int balance, {
+      bool inflow = false,
+    }) => TransactionsCompanion.insert(
+      accountId: mpesa,
+      occurredAt: at,
+      amountMinor: amount,
+      direction: inflow
+          ? TransactionDirection.inflow
+          : TransactionDirection.outflow,
+      kind: Value(inflow ? TransactionKind.received : TransactionKind.till),
+      source: TransactionSource.sms,
+      dedupeKey: Value('key-${n++}'),
+      messageHash: Value('message-$n'),
+      balanceAfterMinor: Value(balance),
+    );
+    await transactions.addNew([
+      message(eat(2026, 11, 10, 10, 5), kes(1000), kes(1000), inflow: true),
+      // KES 100 paid, and the balance is 200 lower than it should be.
+      message(eat(2026, 11, 10, 10, 5), kes(100), kes(700)),
+    ]);
+    Future<AccountCheck> check() async => checkAccount(
+      (await DriftAccountsRepository(db).openings()).single,
+      await transactions.ledgerEntries(
+        from: DateTime.utc(1970),
+        to: DateTime.utc(9999),
+      ),
+    );
+    final gap = (await check()).gaps.single;
+
+    await recordGapCorrection(DriftBalancesRepository(db), gap, 'KES');
+    await transactions.addNew([
+      message(eat(2026, 11, 10, 11), kes(50), kes(650)),
+    ]);
+
+    final after = await check();
+    expect(after.gaps, isEmpty);
+    expect(after.status, BalanceStatus.matches);
+    final opening = (await DriftAccountsRepository(db).openings()).single;
+    final journal = await JournalRepository(db, clock: () => end).read();
+    expect(journal.walletAt(opening, at: end), kes(650));
   });
 }

@@ -194,7 +194,8 @@ AccountCheck checkAccount(
       // A gap of at most one unit is rounding in fees and charges.
       if (previous != null &&
           !e.isCorrection &&
-          (reported - running).abs() > tolerance) {
+          (reported - running).abs() > tolerance &&
+          !_confirmed(e, own, account)) {
         final between = since(previous, e);
         gaps.add(
           BalanceGap(
@@ -257,6 +258,20 @@ AccountCheck checkAccount(
     lastCounted: lastCounted,
   );
 }
+
+/// Whether the person confirmed [e]'s balance with a correction at the
+/// same instant, just after it: "It's just a correction" for a gap between
+/// two balances printed in the same minute, which leave no time between
+/// them for the correction. The gap is then their own figure.
+bool _confirmed(LedgerEntry e, List<LedgerEntry> own, AccountOpening account) =>
+    own.any(
+      (c) =>
+          c.isCorrection &&
+          c.balanceAfterMinor != null &&
+          c.occurredAt.isAtSameMomentAs(e.occurredAt) &&
+          _chronological(c, e) > 0 &&
+          checkpointWallet(account, c) == checkpointWallet(account, e),
+    );
 
 /// Likely reasons for a [gap] between [from] and [to], most likely first.
 List<GapHint> _hints(
