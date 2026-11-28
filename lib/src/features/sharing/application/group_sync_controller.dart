@@ -29,18 +29,42 @@ class PremiumLicence {
   final bool active;
 
   /// What the sync server checks when the owner makes the space, and when
-  /// the owner's phone renews it.
+  /// the space is renewed. It goes to the sync server and nowhere else:
+  /// the app never shows, logs or saves it.
   final String? token;
 }
 
 /// Licences are not issued yet, so nobody has Premium. A test build with
-/// sync on can pretend with `--dart-define=GROUP_SYNC_DEV_PREMIUM=true`.
+/// sync on carries one in `--dart-define=GROUP_SYNC_LICENCE=pclic.1.…`,
+/// minted with the server's `ngome-licence-key`.
+const _licence = String.fromEnvironment('GROUP_SYNC_LICENCE');
+
+/// Without a licence, a test build can still pretend to a test server that
+/// asks for none, with `--dart-define=GROUP_SYNC_DEV_PREMIUM=true`. The
+/// real server refuses it.
 const _devPremium = bool.fromEnvironment('GROUP_SYNC_DEV_PREMIUM');
 
-final premiumLicenceProvider = Provider<PremiumLicence>(
-  (ref) => groupSyncEnabled && _devPremium
+/// The licence a build holds: none unless sync is on in it, then
+/// [licence] when it carries one, else the pretend one with [devPremium].
+PremiumLicence premiumLicenceOf({
+  required bool syncEnabled,
+  required String licence,
+  required bool devPremium,
+}) {
+  if (!syncEnabled) return const PremiumLicence.none();
+  final token = licence.trim();
+  if (token.isNotEmpty) return PremiumLicence.active(token);
+  return devPremium
       ? const PremiumLicence.active('dev')
-      : const PremiumLicence.none(),
+      : const PremiumLicence.none();
+}
+
+final premiumLicenceProvider = Provider<PremiumLicence>(
+  (ref) => premiumLicenceOf(
+    syncEnabled: groupSyncEnabled,
+    licence: _licence,
+    devPremium: _devPremium,
+  ),
 );
 
 /// The sync server: `GROUP_SYNC_URL`, else the app's own server.

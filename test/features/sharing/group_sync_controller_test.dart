@@ -39,6 +39,9 @@ class ScriptedServer {
   /// Refusals to answer pushes with, in turn, before taking them.
   final pushErrors = <(int, String)>[];
 
+  /// The licences the space was made with.
+  final licences = <Object?>[];
+
   /// When set, every call fails with it.
   (int, String)? refuse;
 
@@ -48,6 +51,7 @@ class ScriptedServer {
     if (refuse case (final status, final code)) return _err(status, code);
     if (r.method == 'POST' && what == 'POST ') {
       if (spaceExists) return _err(409, 'exists');
+      licences.add((jsonDecode(r.body) as Map)['licence']);
       spaceExists = true;
       return _ok({});
     }
@@ -351,6 +355,101 @@ void main() {
     expect(view.phase, GroupSyncPhase.error);
     expect(view.problem, 'unauthorized');
     expect(server.calls, hasLength(1));
+  });
+
+  group('the licence a build holds', () {
+    test('is none while sync is off in the build, whatever else is set', () {
+      final l = premiumLicenceOf(
+        syncEnabled: false,
+        licence: _licence,
+        devPremium: true,
+      );
+      expect(l.active, isFalse);
+      expect(l.token, isNull);
+    });
+
+    test('is the one in GROUP_SYNC_LICENCE when set', () {
+      for (final devPremium in [false, true]) {
+        final l = premiumLicenceOf(
+          syncEnabled: true,
+          licence: ' $_licence\n',
+          devPremium: devPremium,
+        );
+        expect(l.active, isTrue);
+        expect(l.token, _licence);
+      }
+    });
+
+    test('is the pretend one with GROUP_SYNC_DEV_PREMIUM alone', () {
+      final l = premiumLicenceOf(
+        syncEnabled: true,
+        licence: '',
+        devPremium: true,
+      );
+      expect(l.active, isTrue);
+      expect(l.token, 'dev');
+    });
+
+    test('is none with neither, as in this build', () {
+      expect(
+        premiumLicenceOf(
+          syncEnabled: true,
+          licence: '',
+          devPremium: false,
+        ).active,
+        isFalse,
+      );
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      expect(c.read(premiumLicenceProvider).active, isFalse);
+    });
+
+    test('goes to the server when the owner turns sync on, and is neither '
+        'shown nor kept', () async {
+      final (me, _) = await _space();
+      final server = ScriptedServer();
+      final licence = premiumLicenceOf(
+        syncEnabled: true,
+        licence: _licence,
+        devPremium: false,
+      );
+      final c = _container(me, server.client, licence: licence);
+      await c.read(groupSyncProvider.future);
+      expect(
+        await c.read(groupSyncProvider.notifier).turnOn(),
+        TurnOnResult.on,
+      );
+      expect(server.licences, [_licence]);
+
+      expect('$licence', isNot(contains('pclic')));
+      final view = await c.read(groupSyncProvider.future);
+      expect('${view.problem}${view.ownerName}', isNot(contains('pclic')));
+      final rows = await me.db.select(me.db.appSettings).get();
+      expect(rows, isNotEmpty);
+      for (final row in rows) {
+        expect(row.value, isNot(contains('pclic')));
+      }
+    });
+
+    test('is refused by the server when it is only the pretend one: the '
+        'owner is told sync needs Premium', () async {
+      final (me, _) = await _space();
+      final server = ScriptedServer()..refuse = (402, 'licence_malformed');
+      final c = _container(
+        me,
+        server.client,
+        licence: premiumLicenceOf(
+          syncEnabled: true,
+          licence: '',
+          devPremium: true,
+        ),
+      );
+      await c.read(groupSyncProvider.future);
+      expect(
+        await c.read(groupSyncProvider.notifier).turnOn(),
+        TurnOnResult.needsPremium,
+      );
+    });
   });
 
   group("a space whose licence has run out, on the owner's phone", () {
