@@ -1,9 +1,23 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../domain/auth_models.dart';
+
+/// A new refresh token for the server to rotate to: 32 random bytes from
+/// the system's secure generator, as the server makes its own, in the 43
+/// URL-safe characters the server accepts.
+String newRefreshToken([Random? random]) {
+  final source = random ?? Random.secure();
+  final bytes = List<int>.generate(32, (_) => source.nextInt(256));
+  return base64Url.encode(bytes).replaceAll('=', '');
+}
+
+/// Whether [token] has the shape the server takes as a next refresh token.
+bool isNextRefreshToken(String? token) =>
+    token != null && RegExp(r'^[A-Za-z0-9_-]{43,128}$').hasMatch(token);
 
 /// What the phone keeps between launches for a signed-in account.
 ///
@@ -14,6 +28,7 @@ class StoredSession {
     required this.refreshToken,
     required this.accountId,
     required this.deviceId,
+    this.nextRefreshToken,
     this.method,
     this.contact,
     this.displayName,
@@ -24,6 +39,7 @@ class StoredSession {
     refreshToken: json['refreshToken']! as String,
     accountId: json['accountId']! as String,
     deviceId: json['deviceId']! as String,
+    nextRefreshToken: json['nextRefreshToken'] as String?,
     method: SignInMethod.fromName(json['method'] as String?),
     contact: json['contact'] as String?,
     displayName: json['displayName'] as String?,
@@ -31,6 +47,16 @@ class StoredSession {
   );
 
   final String refreshToken;
+
+  /// The refresh token the next renewal asks the server to rotate to, made
+  /// here and saved before the server hears of it. A renewal whose answer
+  /// never arrives (the app closed for an update, no signal, a slow
+  /// server) is then asked again with the same two tokens, and the server
+  /// gives the same answer instead of taking the second try for a stolen
+  /// token and signing the phone out. Null in a session saved by a version
+  /// before this.
+  final String? nextRefreshToken;
+
   final String accountId;
   final String deviceId;
   final SignInMethod? method;
@@ -45,10 +71,12 @@ class StoredSession {
 
   StoredSession copyWith({
     String? refreshToken,
+    String? nextRefreshToken,
     String? displayName,
     DateTime? refreshedAt,
   }) => StoredSession(
     refreshToken: refreshToken ?? this.refreshToken,
+    nextRefreshToken: nextRefreshToken ?? this.nextRefreshToken,
     accountId: accountId,
     deviceId: deviceId,
     method: method,
@@ -59,6 +87,7 @@ class StoredSession {
 
   Map<String, Object?> toJson() => {
     'refreshToken': refreshToken,
+    'nextRefreshToken': nextRefreshToken,
     'accountId': accountId,
     'deviceId': deviceId,
     'method': method?.name,

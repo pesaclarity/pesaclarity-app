@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:pesaclarity/src/features/auth/data/auth_api.dart';
 import 'package:pesaclarity/src/features/auth/data/device_name.dart';
 import 'package:pesaclarity/src/features/auth/data/google_id_token_source.dart';
@@ -47,17 +49,28 @@ class FakeGoogleIdTokenSource implements GoogleIdTokenSource {
 }
 
 /// An in-memory server that follows the real one's rules: six-digit codes,
-/// refresh token rotation with reuse detection, and device revocation.
+/// refresh token rotation with reuse detection, a refresh asked again
+/// after a lost answer, and device revocation.
 class FakeAuthApi implements AuthApi {
   FakeAuthApi({
     this.code = '123456',
     this.displayName,
     this.accessTtl = const Duration(minutes: 10),
+    this.takesNextToken = true,
+    this.repeatLimit = 5,
   });
 
   final String code;
   String? displayName;
   Duration accessTtl;
+
+  /// False for a server from before the app could name its next refresh
+  /// token: it makes every token itself and answers no refresh twice.
+  bool takesNextToken;
+
+  /// How many times a refresh is answered again (the server's
+  /// `NGOME_REFRESH_REPEAT_LIMIT`).
+  int repeatLimit;
 
   /// Set to make every call fail as if offline.
   bool offline = false;
@@ -69,8 +82,18 @@ class FakeAuthApi implements AuthApi {
 
   final _refreshTokens = <String, String>{}; // token -> device id
   final _usedRefreshTokens = <String>{};
+  final _successors = <String, String>{}; // used token -> the one after it
+  final _repeats = <String, int>{}; // used token -> times answered again
   final _accessTokens = <String, String>{}; // token -> device id
   var _serial = 0;
+
+  /// Refresh tokens that still work, one per signed-in device.
+  Set<String> get unusedRefreshTokens => {
+    for (final token in _refreshTokens.keys)
+      if (!_usedRefreshTokens.contains(token) &&
+          !revoked.contains(_refreshTokens[token]))
+        token,
+  };
 
   void _check(String name) {
     calls.add(name);
@@ -85,10 +108,10 @@ class FakeAuthApi implements AuthApi {
     return device;
   }
 
-  TokenPair _issue(String deviceId) {
+  TokenPair _issue(String deviceId, {String? refreshToken}) {
     _serial++;
     final access = 'access-$_serial';
-    final refresh = 'refresh-$_serial';
+    final refresh = refreshToken ?? 'refresh-$_serial';
     _accessTokens[access] = deviceId;
     _refreshTokens[refresh] = deviceId;
     return TokenPair(
@@ -164,17 +187,38 @@ class FakeAuthApi implements AuthApi {
   }
 
   @override
-  Future<TokenPair> refresh(String refreshToken) async {
+  Future<TokenPair> refresh(
+    String refreshToken, {
+    String? nextRefreshToken,
+  }) async {
     _check('refresh');
+    final next = takesNextToken ? nextRefreshToken : null;
     final device = _refreshTokens[refreshToken];
     if (device == null || revoked.contains(device) || accountDeleted) {
       throw const AuthFailure(AuthFailureKind.sessionEnded);
     }
-    if (!_usedRefreshTokens.add(refreshToken)) {
+    if (_usedRefreshTokens.contains(refreshToken)) {
+      // Asked again: the same answer, only for the token it was rotated
+      // to, while that one is unused, and only a few times.
+      final repeats = _repeats[refreshToken] ?? 0;
+      if (next != null &&
+          _successors[refreshToken] == next &&
+          !_usedRefreshTokens.contains(next) &&
+          repeats < repeatLimit) {
+        _repeats[refreshToken] = repeats + 1;
+        return _issue(device, refreshToken: next);
+      }
       revoked.add(device);
       throw const AuthFailure(AuthFailureKind.sessionEnded);
     }
-    return _issue(device);
+    _usedRefreshTokens.add(refreshToken);
+    // A next token that is already a token is not taken.
+    final tokens = _issue(
+      device,
+      refreshToken: _refreshTokens.containsKey(next) ? null : next,
+    );
+    _successors[refreshToken] = tokens.refreshToken;
+    return tokens;
   }
 
   @override
@@ -243,5 +287,59 @@ class FakeAuthApi implements AuthApi {
       throw const AuthFailure(AuthFailureKind.invalidEmail);
     }
     policyCopies.add((email, policy));
+  }
+}
+
+/// How the answer to a refresh is lost after the server has done the work.
+enum LostAnswer {
+  /// The app is gone first (closed for an update, swiped away): nothing
+  /// after the request runs.
+  appClosed,
+
+  /// The app stops waiting, or the connection drops on the way back.
+  timedOut,
+}
+
+/// A [FakeAuthApi] whose answers to refreshes are lost while [losing] is
+/// set: the server rotates the token, and the phone never hears of it.
+class LossyAuthApi extends FakeAuthApi {
+  LostAnswer? losing;
+
+  /// Completes each time the server has handled a refresh.
+  var handled = Completer<void>();
+
+  @override
+  Future<TokenPair> refresh(
+    String refreshToken, {
+    String? nextRefreshToken,
+  }) async {
+    final lost = losing;
+    final TokenPair tokens;
+    try {
+      tokens = await super.refresh(
+        refreshToken,
+        nextRefreshToken: nextRefreshToken,
+      );
+    } finally {
+      handled.complete();
+      handled = Completer<void>();
+    }
+    return switch (lost) {
+      null => tokens,
+      LostAnswer.appClosed => Completer<TokenPair>().future,
+      LostAnswer.timedOut => throw const AuthFailure(AuthFailureKind.network),
+    };
+  }
+}
+
+/// A [SessionStore] whose writes stop reaching the disk while
+/// [losingWrites] is set, as when the app is killed before the system has
+/// flushed them.
+class ForgetfulSessionStore extends InMemorySessionStore {
+  bool losingWrites = false;
+
+  @override
+  Future<void> write(StoredSession session) async {
+    if (!losingWrites) await super.write(session);
   }
 }

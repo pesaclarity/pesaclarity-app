@@ -130,15 +130,21 @@ class HttpAuthApi implements AuthApi {
   }
 
   @override
-  Future<TokenPair> refresh(String refreshToken) async {
+  Future<TokenPair> refresh(
+    String refreshToken, {
+    String? nextRefreshToken,
+  }) async {
     final response = await _send(
       'POST',
       '/v1/auth/refresh',
-      body: {'refresh_token': refreshToken},
+      body: {
+        'refresh_token': refreshToken,
+        'next_refresh_token': ?nextRefreshToken,
+      },
     );
-    if (response.statusCode != 200) {
-      _fail(response, {422: AuthFailureKind.sessionEnded});
-    }
+    // Only 401 says the session is over. Anything else, a request the
+    // server could not read (422) included, is a failure to try again.
+    if (response.statusCode != 200) _fail(response);
     return _tokens(response);
   }
 

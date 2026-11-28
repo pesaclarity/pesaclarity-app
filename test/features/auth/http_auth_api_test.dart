@@ -139,6 +139,29 @@ void main() {
   });
 
   test(
+    'a refresh names the token to rotate to, and reads the answer',
+    () async {
+      const next = 'next-made-up-token-0001-aaaaaaaaaaaaaaaaaaaaa';
+      transport.responses.addAll([
+        JsonResponse(200, {..._tokenJson(), 'refresh_token': next}),
+        // A server from before the field existed makes its own.
+        JsonResponse(200, _tokenJson()),
+      ]);
+
+      final taken = await api.refresh('refresh-old', nextRefreshToken: next);
+      final own = await api.refresh('refresh-old', nextRefreshToken: next);
+
+      expect(transport.requests.first.url.path, endsWith('/v1/auth/refresh'));
+      expect(transport.requests.first.body, {
+        'refresh_token': 'refresh-old',
+        'next_refresh_token': next,
+      });
+      expect(taken.refreshToken, next);
+      expect(own.refreshToken, 'refresh-a');
+    },
+  );
+
+  test(
     'a wrong code is invalidCode, a dead refresh token ends the session',
     () async {
       transport.responses.addAll([

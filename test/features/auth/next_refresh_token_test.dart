@@ -1,0 +1,206 @@
+// The refresh token a renewal rotates to is made on the phone and saved
+// before the server hears of it, so a renewal whose answer is lost can be
+// asked again with the same two tokens (session_survives_update_test.dart
+// has what that does for the person).
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pesaclarity/src/core/time/clock.dart';
+import 'package:pesaclarity/src/features/auth/application/auth_controller.dart';
+import 'package:pesaclarity/src/features/auth/data/session_store.dart';
+import 'package:pesaclarity/src/features/auth/domain/auth_models.dart';
+
+import '../../helpers/fake_auth.dart';
+
+/// A server that tells [onRefresh] the next token each refresh names.
+class _WatchedServer extends FakeAuthApi {
+  _WatchedServer(this.onRefresh);
+
+  final void Function(String? nextRefreshToken) onRefresh;
+
+  @override
+  Future<TokenPair> refresh(String refreshToken, {String? nextRefreshToken}) {
+    onRefresh(nextRefreshToken);
+    return super.refresh(refreshToken, nextRefreshToken: nextRefreshToken);
+  }
+}
+
+void main() {
+  late FakeAuthApi server;
+  late InMemorySessionStore store;
+  late DateTime now;
+
+  setUp(() {
+    server = FakeAuthApi();
+    store = InMemorySessionStore();
+    now = DateTime.utc(2026, 11, 28, 9);
+  });
+
+  ProviderContainer open() {
+    final container = ProviderContainer(
+      overrides: [
+        authApiProvider.overrideWithValue(server),
+        sessionStoreProvider.overrideWithValue(store),
+        deviceNameSourceProvider.overrideWithValue(
+          const FakeDeviceNameSource(),
+        ),
+        clockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+    return container;
+  }
+
+  Future<void> signIn() async {
+    final container = open();
+    await container.read(authControllerProvider.future);
+    final auth = container.read(authControllerProvider.notifier);
+    final challenge = await auth.startEmailSignIn('wanjiru@example.com');
+    await auth.verifyEmailCode(challenge, '123456');
+    await Future<void>.delayed(Duration.zero);
+    container.dispose();
+  }
+
+  test('is 32 random bytes in the form the server takes', () {
+    final tokens = {for (var i = 0; i < 50; i++) newRefreshToken()};
+
+    expect(tokens, hasLength(50));
+    for (final token in tokens) {
+      expect(token, matches(RegExp(r'^[A-Za-z0-9_-]{43}$')));
+      expect(base64Url.decode('$token='), hasLength(32));
+      expect(isNextRefreshToken(token), isTrue);
+    }
+    expect(isNextRefreshToken(null), isFalse);
+    expect(isNextRefreshToken('too-short'), isFalse);
+    expect(isNextRefreshToken('has spaces ${'x' * 43}'), isFalse);
+  });
+
+  test('is saved at sign-in, with the session', () async {
+    await signIn();
+
+    expect(isNextRefreshToken(store.session!.nextRefreshToken), isTrue);
+    expect(store.session!.nextRefreshToken, isNot(store.session!.refreshToken));
+  });
+
+  test('is on disk before the server hears of it', () async {
+    // A session from before this version has none yet.
+    store = InMemorySessionStore(
+      const StoredSession(
+        refreshToken: 'refresh-made-up-0001',
+        accountId: 'account-test-1',
+        deviceId: 'device-test-1',
+      ),
+    );
+    final asked = <(String?, String?)>[];
+    server = _WatchedServer((sent) {
+      asked.add((sent, store.session!.nextRefreshToken));
+    })..knowSession('refresh-made-up-0001', 'device-test-1');
+
+    final container = open();
+    await container.read(authControllerProvider.future);
+    final auth = container.read(authControllerProvider.notifier);
+    await auth.revalidate();
+    now = now.add(const Duration(days: 1));
+    await auth.revalidate();
+
+    expect(asked, hasLength(2));
+    for (final (sent, saved) in asked) {
+      expect(isNextRefreshToken(sent), isTrue);
+      expect(saved, sent, reason: 'sent a token that was not saved first');
+    }
+    expect(asked[0].$1, isNot(asked[1].$1), reason: 'one token per renewal');
+  });
+
+  test('asking again sends the same two tokens and makes no second token on '
+      'the server', () async {
+    final network = LossyAuthApi();
+    server = network;
+    await signIn();
+    now = now.add(const Duration(days: 1));
+    network.losing = LostAnswer.timedOut;
+    final container = open();
+    await container.read(authControllerProvider.future);
+    final auth = container.read(authControllerProvider.notifier);
+    await auth.revalidate();
+    final pending = store.session!;
+
+    network.losing = null;
+    await auth.revalidate();
+
+    // The token the server rotated to is the one this phone named.
+    expect(store.session!.refreshToken, pending.nextRefreshToken);
+    expect(server.unusedRefreshTokens, {pending.nextRefreshToken});
+    expect(store.session!.nextRefreshToken, isNot(pending.nextRefreshToken));
+  });
+
+  test('a server that makes its own tokens is followed', () async {
+    // The server as deployed before this change ignores the field.
+    server.takesNextToken = false;
+    await signIn();
+    now = now.add(const Duration(days: 1));
+
+    final container = open();
+    await container.read(authControllerProvider.future);
+    final auth = container.read(authControllerProvider.notifier);
+    await auth.revalidate();
+
+    expect(store.session!.refreshToken, startsWith('refresh-'));
+    expect(server.unusedRefreshTokens, {store.session!.refreshToken});
+    now = now.add(const Duration(days: 1));
+    await auth.revalidate();
+    expect(container.read(authControllerProvider).value, isNotNull);
+    expect(server.revoked, isEmpty);
+  });
+
+  test('is kept with the session, which a version without it still reads', () {
+    final session = StoredSession(
+      refreshToken: 'refresh-made-up-0001',
+      nextRefreshToken: newRefreshToken(),
+      accountId: 'account-test-1',
+      deviceId: 'device-test-1',
+      method: SignInMethod.email,
+      refreshedAt: now,
+    );
+
+    final json =
+        jsonDecode(jsonEncode(session.toJson())) as Map<String, Object?>;
+    final read = StoredSession.fromJson(json);
+
+    expect(read.nextRefreshToken, session.nextRefreshToken);
+    // The fields 0.5.13 reads are all still there, under the same names.
+    for (final field in [
+      'refreshToken',
+      'accountId',
+      'deviceId',
+      'method',
+      'contact',
+      'displayName',
+      'refreshedAt',
+    ]) {
+      expect(json.containsKey(field), isTrue, reason: field);
+    }
+  });
+
+  test(
+    'a session saved by an older version has none until it renews',
+    () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'pesaclarity.auth.session.v1': jsonEncode({
+          'refreshToken': 'refresh-made-up-0001',
+          'accountId': 'account-test-1',
+          'deviceId': 'device-test-1',
+          'method': 'email',
+          'contact': null,
+          'displayName': null,
+          'refreshedAt': '2026-11-27T06:00:00.000Z',
+        }),
+      });
+
+      final session = (await SecureSessionStore().read())!;
+
+      expect(session.nextRefreshToken, isNull);
+    },
+  );
+}

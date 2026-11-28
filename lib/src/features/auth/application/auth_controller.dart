@@ -184,6 +184,7 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   }) async {
     final stored = StoredSession(
       refreshToken: tokens.refreshToken,
+      nextRefreshToken: newRefreshToken(),
       accountId: tokens.accountId,
       deviceId: tokens.deviceId,
       method: method,
@@ -299,21 +300,42 @@ class AuthController extends AsyncNotifier<AccountSession?> {
     return _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
   }
 
+  /// Rotates the refresh token and returns a new access token.
+  ///
+  /// The token to rotate to is made here and is on disk before the server
+  /// hears of it ([StoredSession.nextRefreshToken]). So when the answer is
+  /// lost (the app is closed for an update, the phone loses signal, a
+  /// server just starting answers after the app stopped waiting), the next
+  /// try sends the same two tokens and the server answers it again. With
+  /// a token only the server knew, that next try would look like a stolen
+  /// token, and the server would sign this phone out.
   Future<String> _refresh() async {
-    final stored = await _store.read();
+    var stored = await _store.read();
     if (stored == null) {
       await _endLocally();
       throw const AuthFailure(AuthFailureKind.sessionEnded);
     }
+    if (!isNextRefreshToken(stored.nextRefreshToken)) {
+      // A session saved by an earlier version: name its next token first.
+      stored = stored.copyWith(nextRefreshToken: newRefreshToken());
+      await _store.write(stored);
+    }
     final TokenPair tokens;
     try {
-      tokens = await _api.refresh(stored.refreshToken);
+      tokens = await _api.refresh(
+        stored.refreshToken,
+        nextRefreshToken: stored.nextRefreshToken,
+      );
     } on AuthFailure catch (failure) {
       if (failure.kind == AuthFailureKind.sessionEnded) await _endLocally();
       rethrow;
     }
+    // The answer names the token now in force: the one sent, or the
+    // server's own from a server that does not take ours. The token after
+    // it is saved in the same write, ready before the next renewal starts.
     final updated = stored.copyWith(
       refreshToken: tokens.refreshToken,
+      nextRefreshToken: newRefreshToken(),
       displayName: tokens.displayName,
       refreshedAt: _now(),
     );
