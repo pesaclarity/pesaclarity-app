@@ -88,14 +88,32 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   SessionStore get _store => ref.read(sessionStoreProvider);
   DateTime _now() => ref.read(clockProvider)();
 
+  /// Whether the saved session could not be read when the app started, so
+  /// "signed out" is only a guess until a later read succeeds.
+  bool _unread = false;
+
   @override
   Future<AccountSession?> build() async {
     try {
       final stored = await _store.read();
+      _unread = false;
       return stored == null ? null : AccountSession.fromStored(stored);
     } on Object {
-      // Unreadable storage means signed out, never a broken app.
+      // Unreadable storage shows as signed out, never a broken app. The
+      // session is still saved: [revalidate] reads it again.
+      _unread = true;
       return null;
+    }
+  }
+
+  /// Reads the saved session again after a start that could not (the
+  /// keystore not ready, an iPhone still locked), so a passing failure
+  /// does not leave the person looking signed out until the app restarts.
+  Future<void> _readAgain() async {
+    final stored = await _store.read();
+    _unread = false;
+    if (stored != null && _session == null) {
+      state = AsyncData(AccountSession.fromStored(stored));
     }
   }
 
@@ -193,6 +211,7 @@ class AuthController extends AsyncNotifier<AccountSession?> {
       refreshedAt: _now(),
     );
     await _store.write(stored);
+    _unread = false;
     _keepAccessToken(tokens);
     state = AsyncData(AccountSession.fromStored(stored));
     if (tokens.displayName == null) unawaited(_loadDisplayName());
@@ -220,6 +239,7 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   Future<void> _endLocally() async {
     _accessToken = null;
     _accessExpiresAt = null;
+    _unread = false;
     try {
       await _store.clear();
     } on Object {
@@ -232,6 +252,13 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   /// vault, refreshed when due; null when nobody is signed in.
   Future<String?> accessToken() async {
     await future;
+    if (_session == null && _unread) {
+      try {
+        await _readAgain();
+      } on Object {
+        return null;
+      }
+    }
     if (_session == null) return null;
     return _validAccessToken();
   }
@@ -249,6 +276,7 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   Future<void> revalidate() async {
     try {
       await future;
+      if (_session == null && _unread) await _readAgain();
       if (_session == null) return;
       final last = (await _store.read())?.refreshedAt;
       final now = _now();

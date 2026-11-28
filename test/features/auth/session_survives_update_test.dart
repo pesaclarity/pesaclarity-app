@@ -47,6 +47,19 @@ final _savedBy053 = jsonEncode({
   'refreshedAt': '2026-11-27T06:00:00.000Z',
 });
 
+/// A store that cannot be read while [unreadable] is set.
+class _LockedStore extends InMemorySessionStore {
+  _LockedStore(super.session);
+
+  bool unreadable = true;
+
+  @override
+  Future<StoredSession?> read() async {
+    if (unreadable) throw StateError('keystore not ready');
+    return super.read();
+  }
+}
+
 /// Answers every request with [status].
 class _Status implements JsonTransport {
   const _Status(this.status);
@@ -353,6 +366,45 @@ void main() {
         await expectSignedIn();
       });
     }
+
+    test('saved session unreadable at the start: read again, not signed '
+        'out', () async {
+      await signIn();
+      final locked = _LockedStore(store.session);
+      now = now.add(const Duration(days: 1));
+
+      final container = open(sessions: locked);
+      expect(await container.read(authControllerProvider.future), isNull);
+      final auth = container.read(authControllerProvider.notifier);
+      await auth.revalidate();
+      expect(locked.session, isNotNull, reason: 'nothing was thrown away');
+      expect(server.calls.last, isNot('refresh'));
+
+      // Readable by the time the person comes back to the app.
+      locked.unreadable = false;
+      await auth.revalidate();
+
+      expect(container.read(authControllerProvider).value, isNotNull);
+      expect(await auth.accessToken(), isNotNull);
+      expect(server.revoked, isEmpty);
+    });
+
+    test('saved session unreadable at the start: a backup that needs a '
+        'token reads it again', () async {
+      await signIn();
+      final locked = _LockedStore(store.session);
+      now = now.add(const Duration(days: 1));
+
+      final container = open(sessions: locked);
+      expect(await container.read(authControllerProvider.future), isNull);
+      final auth = container.read(authControllerProvider.notifier);
+      expect(await auth.accessToken(), isNull);
+
+      locked.unreadable = false;
+
+      expect(await auth.accessToken(), isNotNull);
+      expect(container.read(authControllerProvider).value, isNotNull);
+    });
 
     test('signed out stays signed out', () async {
       await signIn();
