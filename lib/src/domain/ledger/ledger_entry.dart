@@ -43,6 +43,7 @@ class LedgerEntry {
     this.placeId,
     this.lentLoanId,
     this.repaysFamilyLoan = false,
+    this.reversedPair = false,
   }) : currency = currency ?? BaseCurrency.code,
        assert(amountMinor >= 0, 'amountMinor is always positive'),
        assert(feeMinor >= 0, 'feeMinor is always positive');
@@ -170,6 +171,12 @@ class LedgerEntry {
   /// loan, so Plan leaves it out of debt payments.
   final bool repaysFamilyLoan;
 
+  /// Whether this is a payment and the reversal that took it back, tied by
+  /// the code the reversal names, or that reversal: together they changed
+  /// nothing, so neither is income, spending, money in or waiting to be
+  /// named ([LedgerRole.correction]).
+  final bool reversedPair;
+
   /// Where this entry stands among entries at the same time.
   int get order => placeId ?? id;
 
@@ -234,6 +241,7 @@ class LedgerEntry {
     placeId: placeId,
     lentLoanId: lentLoanId,
     repaysFamilyLoan: repaysFamilyLoan,
+    reversedPair: reversedPair,
   );
 
   @override

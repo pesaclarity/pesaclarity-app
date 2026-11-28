@@ -459,6 +459,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
           },
         )
         .get();
+    final reversed = await _reversedPairs();
     final read = _RowReader(_db);
     final records = <int, TransactionRecord>{};
     final entries = [
@@ -472,9 +473,49 @@ class DriftTransactionsRepository implements TransactionsRepository {
           savings: savings,
           waiting: waiting,
           repaysFamilyLoan: row.data['repays_family_loan'] == 1,
+          reversedPair: reversed.contains(row.data['id']),
         ),
     ];
     return _withExchangeCosts(entries, records, categories);
+  }
+
+  /// The transactions that are a payment and the reversal naming its code,
+  /// on one account, of one amount, the other way: both sides' ids.
+  Future<Set<int>> _reversedPairs() async {
+    final t = _db.transactions;
+    final reversals =
+        await (_db.select(t)..where(
+              (t) =>
+                  t.kind.equalsValue(TransactionKind.reversal) &
+                  t.linkedReceiptNo.isNotNull(),
+            ))
+            .get();
+    if (reversals.isEmpty) return const {};
+    final codes = {for (final r in reversals) r.linkedReceiptNo!};
+    final paid = <TransactionRecord>[];
+    for (final chunk in [
+      for (var i = 0; i < codes.length; i += 500)
+        codes.skip(i).take(500).toList(),
+    ]) {
+      paid.addAll(
+        await (_db.select(t)..where((t) => t.receiptNo.isIn(chunk))).get(),
+      );
+    }
+    final out = <int>{};
+    for (final r in reversals) {
+      final original = paid
+          .where(
+            (p) =>
+                p.id != r.id &&
+                p.receiptNo == r.linkedReceiptNo &&
+                p.accountId == r.accountId &&
+                p.amountMinor == r.amountMinor &&
+                p.direction != r.direction,
+          )
+          .firstOrNull;
+      if (original != null) out.addAll([r.id, original.id]);
+    }
+    return out;
   }
 
   /// [entries] with what each own transfer across currencies cost to
@@ -1001,6 +1042,7 @@ LedgerEntry _toLedgerEntry(
   _IntoSavings? savings,
   _Waiting? waiting,
   bool repaysFamilyLoan = false,
+  bool reversedPair = false,
 }) {
   // Amounts in another currency are converted into the base one, at the
   // rate the person got or else the rates of their day; with no rate they
@@ -1091,6 +1133,7 @@ LedgerEntry _toLedgerEntry(
     lentLoanId: record.lentLoanId,
     repaysFamilyLoan:
         repaysFamilyLoan && record.direction == TransactionDirection.outflow,
+    reversedPair: reversedPair,
   );
 }
 
