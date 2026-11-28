@@ -51,8 +51,16 @@ DayCash dayCash(
     }
     outMinor += e.feeMinor;
   }
+  // A drawer whose records start this day holds its float from the start,
+  // though the journal counts it only from its opening.
+  final float = accounts
+      .where(
+        (a) => !a.openingDate.isBefore(start) && a.openingDate.isBefore(end),
+      )
+      .fold(0, (sum, a) => sum + a.openingBalanceMinor);
   return DayCash(
-    startMinor: balances.totalWalletAt(accounts, at: start, where: (_) => true),
+    startMinor:
+        balances.totalWalletAt(accounts, at: start, where: (_) => true) + float,
     inMinor: inMinor,
     outMinor: outMinor,
   );
