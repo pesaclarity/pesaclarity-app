@@ -224,9 +224,8 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
         from: opened.isBefore(windowStart) ? opened : windowStart,
         to: today.addDays(1).startInstant,
       );
-  final plan = await ref
-      .watch(planRepositoryProvider)
-      .monthPlan(today.yearMonth);
+  final plans = ref.watch(planRepositoryProvider);
+  final plan = await plans.monthPlan(today.yearMonth);
   final scheduledIds = scheduledCategoryIds(plan);
 
   // The main payday sets the next money, as Home's since payday block.
@@ -237,7 +236,17 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
       ? next
       : today.addDays(rollingPlanDays);
   final bills = [
-    for (final f in scheduledFlows(plan, entries, today: today))
+    for (final f in [
+      ...scheduledFlows(plan, entries, today: today),
+      // The days planned can run past month end: the months after have
+      // bills due in them too, as Coming up on Home shows.
+      for (
+        var month = today.yearMonth.next;
+        month.firstDay.isBefore(horizon);
+        month = month.next
+      )
+        ...scheduledFlows(await plans.monthPlan(month), entries, today: today),
+    ])
       if (!f.isIncome && f.date.isBefore(horizon))
         BillDue(name: f.name, due: f.date, amountMinor: f.amountMinor),
   ]..sort((a, b) => a.due.compareTo(b.due));
