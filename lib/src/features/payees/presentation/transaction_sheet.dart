@@ -1,10 +1,9 @@
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../data/repositories/categories_repository.dart';
+import '../../../data/repositories/category_suggestions_repository.dart';
 import '../../../data/repositories/documents_repository.dart';
-import '../../../data/repositories/payees_repository.dart';
 import '../../../data/repositories/purpose_repository.dart';
 import '../../../data/repositories/space_move_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
@@ -182,7 +181,8 @@ class _Body extends ConsumerWidget {
             id == payee.defaultCategoryId &&
             !detail.needsPurpose;
         final messenger = ScaffoldMessenger.maybeOf(context);
-        final payees = ref.read(payeesRepositoryProvider);
+        final route = ModalRoute.of(context);
+        final suggestions = ref.read(categorySuggestionsRepositoryProvider);
         final categories = ref.read(categoryListProvider).value ?? const [];
         await repo.setOverride(detail.record.id, followsPayee ? null : id);
         if (id != null) {
@@ -202,9 +202,17 @@ class _Body extends ConsumerWidget {
             messenger,
             category: name,
             payee: payee.displayName,
+            from: route,
             onUse: () async {
-              await payees.update(payee.id, defaultCategoryId: Value(id));
+              final done = await suggestions.setPayeeCategory(payee.id, id);
               await repo.setOverride(detail.record.id, null);
+              return UseForAll(
+                changed: done.changed,
+                undo: () async {
+                  await done.undo();
+                  await repo.setOverride(detail.record.id, id);
+                },
+              );
             },
           );
         }

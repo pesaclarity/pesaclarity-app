@@ -7,6 +7,7 @@ import '../../domain/categoriser/learning.dart';
 import '../../domain/categoriser/similar_payees.dart';
 import '../../domain/categoriser/suggester.dart';
 import '../../domain/ledger/ledger_entry.dart';
+import '../../domain/payees/payee_directory.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 
@@ -27,12 +28,18 @@ abstract interface class CategorySuggestionsRepository {
 
   /// "Use it for all": [categoryId] becomes [entry]'s payee's category, so
   /// their other transactions not set by hand take it, and it is
-  /// remembered for later ones from them.
-  Future<void> useForPayee(
+  /// remembered for later ones from them. Says how many changed, and puts
+  /// back what was there on undo.
+  Future<UseForAll> useForPayee(
     LedgerEntry entry, {
     required int categoryId,
     required DateTime at,
   });
+
+  /// [categoryId] becomes payee [payeeId]'s category, for their
+  /// transactions not set by hand and later ones. Says how many changed,
+  /// and puts back the payee's category on undo.
+  Future<UseForAll> setPayeeCategory(int payeeId, int categoryId);
 
   /// Confirmations whose category has a categoriser key, oldest first.
   Future<List<TrainingExample>> trainingExamples();
@@ -95,12 +102,20 @@ class DriftCategorySuggestionsRepository
   });
 
   @override
-  Future<void> useForPayee(
+  Future<UseForAll> useForPayee(
     LedgerEntry entry, {
     required int categoryId,
     required DateTime at,
   }) => _db.transaction(() async {
-    for (final key in payeeKeys(entry)) {
+    final keys = payeeKeys(entry);
+    final c = _db.categoryCorrections;
+    final corrections = {
+      for (final row in await (_db.select(
+        c,
+      )..where((r) => r.payeeKey.isIn(keys))).get())
+        row.payeeKey: row,
+    };
+    for (final key in keys) {
       await _db
           .into(_db.categoryCorrections)
           .insertOnConflictUpdate(
@@ -122,7 +137,14 @@ class DriftCategorySuggestionsRepository
               t.counterpartyKind.equalsValue(kind) &
               t.counterpartyValue.equals(value)
         : null;
+    final shownBefore = same == null
+        ? const <int, int?>{}
+        : await shownCategories(_db, same);
+    var followed = const <TransactionRecord>[];
     if (same != null) {
+      followed = await (_db.select(
+        t,
+      )..where((t) => same & t.categoryOverrideId.isNull())).get();
       await (_db.update(
         t,
       )..where((t) => same & t.categoryOverrideId.isNull())).write(
@@ -133,12 +155,75 @@ class DriftCategorySuggestionsRepository
         ),
       );
     }
+    final payee = payeeId == null
+        ? null
+        : await (_db.select(
+            _db.payees,
+          )..where((p) => p.id.equals(payeeId))).getSingleOrNull();
     if (payeeId != null) {
       await (_db.update(_db.payees)..where((p) => p.id.equals(payeeId))).write(
         PayeesCompanion(defaultCategoryId: Value(categoryId)),
       );
     }
+    final shownAfter = same == null
+        ? const <int, int?>{}
+        : await shownCategories(_db, same);
+    return UseForAll(
+      changed: _changed(shownBefore, shownAfter),
+      undo: () => _db.transaction(() async {
+        for (final key in keys) {
+          if (corrections[key] case final old?) {
+            await _db.into(c).insertOnConflictUpdate(old);
+          } else {
+            await (_db.delete(c)..where((r) => r.payeeKey.equals(key))).go();
+          }
+        }
+        // A category set by hand since then stays.
+        for (final row in followed) {
+          await (_db.update(t)..where(
+                (t) => t.id.equals(row.id) & t.categoryOverrideId.isNull(),
+              ))
+              .write(
+                TransactionsCompanion(
+                  autoCategoryId: Value(row.autoCategoryId),
+                  autoCategorySource: Value(row.autoCategorySource),
+                  autoCategoryConfidence: Value(row.autoCategoryConfidence),
+                ),
+              );
+        }
+        if (payee != null) {
+          await (_db.update(
+            _db.payees,
+          )..where((p) => p.id.equals(payee.id))).write(
+            PayeesCompanion(defaultCategoryId: Value(payee.defaultCategoryId)),
+          );
+        }
+      }),
+    );
   });
+
+  @override
+  Future<UseForAll> setPayeeCategory(int payeeId, int categoryId) =>
+      _db.transaction(() async {
+        final payees = _db.payees;
+        final payee = await (_db.select(
+          payees,
+        )..where((p) => p.id.equals(payeeId))).getSingle();
+        final theirs = _db.transactions.payeeId.equals(payeeId);
+        final before = await shownCategories(_db, theirs);
+        await (_db.update(payees)..where((p) => p.id.equals(payeeId))).write(
+          PayeesCompanion(defaultCategoryId: Value(categoryId)),
+        );
+        return UseForAll(
+          changed: _changed(before, await shownCategories(_db, theirs)),
+          undo: () =>
+              (_db.update(payees)..where((p) => p.id.equals(payeeId))).write(
+                PayeesCompanion(
+                  defaultCategoryId: Value(payee.defaultCategoryId),
+                ),
+              ),
+        );
+      });
 
   @override
   Future<List<TrainingExample>> trainingExamples() async {
@@ -318,6 +403,57 @@ class DriftCategorySuggestionsRepository
     ], allNames: names);
   }
 }
+
+/// What "Use for all" did: how many transactions show another category
+/// now, and how to put back exactly what was there.
+class UseForAll {
+  const UseForAll({required this.changed, required this.undo});
+
+  /// Transactions whose category changed; the one it was chosen on, and any
+  /// set by hand, are not among them.
+  final int changed;
+
+  /// Puts back what was there before, leaving alone any category set by
+  /// hand since.
+  final Future<void> Function() undo;
+}
+
+/// The category each transaction matching [where] shows, by id, as
+/// [applyPayee] decides it: null for Uncategorised.
+Future<Map<int, int?>> shownCategories(
+  AppDatabase db,
+  Expression<bool> where,
+) async {
+  final t = db.transactions;
+  final p = db.payees;
+  final rows = await (db.select(t).join([
+    leftOuterJoin(p, p.id.equalsExp(t.payeeId)),
+  ])..where(where)).get();
+  return {
+    for (final row in rows)
+      row.readTable(t).id: _shown(row.readTable(t), row.readTableOrNull(p)),
+  };
+}
+
+int? _shown(TransactionRecord t, Payee? payee) => applyPayee(
+  payee == null
+      ? null
+      : PayeeRule(
+          id: payee.id,
+          displayName: payee.displayName,
+          defaultCategoryId: payee.defaultCategoryId,
+          askPurpose: payee.askPurpose,
+        ),
+  categoryOverrideId: t.categoryOverrideId,
+  autoCategoryId: t.autoCategoryId,
+  isInflow: t.direction == TransactionDirection.inflow,
+).categoryId;
+
+/// How many of [before]'s transactions show another category in [after].
+int _changed(Map<int, int?> before, Map<int, int?> after) => [
+  for (final MapEntry(:key, :value) in before.entries)
+    if (after.containsKey(key) && after[key] != value) key,
+].length;
 
 const _namePrefix = 'name:';
 
