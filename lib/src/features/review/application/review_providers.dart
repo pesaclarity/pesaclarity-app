@@ -260,9 +260,11 @@ class ReviewController {
     return id;
   }
 
-  /// Clears [item]: it holds no transaction.
-  Future<void> dismiss(ReviewItem item) =>
-      _ref.read(reviewInboxRepositoryProvider).resolve(item.id);
+  /// Clears [item]: it holds no transaction. A notice takes the others
+  /// waiting in the same format with it, and later ones stay out; returns
+  /// how many others it cleared.
+  Future<int> dismiss(ReviewItem item) =>
+      _ref.read(reviewInboxRepositoryProvider).setAsideNotice(item);
 }
 
 /// A template from the fields of [reading] whose values the person kept in

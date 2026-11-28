@@ -71,6 +71,13 @@ String addedMessage(int more) => switch (more) {
   _ => 'Added to Activity. Also read $more more messages with this layout.',
 };
 
+/// What "It's not money" says, with how many more like it it cleared.
+String checkedMessage(int more) => switch (more) {
+  0 => 'Checked.',
+  1 => 'Checked. Also cleared 1 more message like it.',
+  _ => 'Checked. Also cleared $more more messages like it.',
+};
+
 /// One message: the text with its fields marked, the suggested values to
 /// confirm or change, and the choice to read the same layout without
 /// asking next time.
@@ -286,6 +293,7 @@ class _ReviewMessageScreenState extends ConsumerState<ReviewMessageScreen> {
                     : () => _finish(
                         () => ref.read(reviewControllerProvider).dismiss(item),
                         'Checked.',
+                        doneWith: (more) => checkedMessage(more as int? ?? 0),
                       ),
                 child: const Text("It's not money"),
               ),
