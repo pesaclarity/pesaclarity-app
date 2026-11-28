@@ -11,6 +11,10 @@ import '../../../data/database/app_database.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/statement_imports_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
+import '../../../domain/books/book_account.dart';
+import '../../../domain/books/journal.dart';
+import '../../../domain/ledger/balances.dart';
+import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/statements/reconciliation.dart';
 import '../../../domain/statements/statement_dedupe.dart';
 import '../../../domain/statements/statement_type.dart';
@@ -315,32 +319,64 @@ class StatementImporter {
       dayOffset: statement.utcOffset,
     );
     await _fillMissingFees(parsed, matches, nearby, dayOf);
+    await _keepBalances(parsed, matches, nearby);
+    final byId = {for (final t in nearby) t.id: t};
+    // A line with only a date goes after the lines its statement lists
+    // before it that day, as messages brought them, not at midnight ahead
+    // of them: the balance it prints is after theirs.
+    final at = <int, DateTime>{};
+    if (statement.datesOnly) {
+      DateTime? last;
+      CalendarDate? day;
+      for (var i = 0; i < parsed.length; i++) {
+        final today = dayOf(parsed[i].time);
+        if (today != day) (day, last) = (today, null);
+        final record = byId[matches[i]];
+        if (record != null) {
+          if (last == null || record.occurredAt.isAfter(last)) {
+            last = record.occurredAt;
+          }
+          continue;
+        }
+        final after = last?.add(const Duration(seconds: 1));
+        final end = startOf(today.addDays(1));
+        final time =
+            after != null &&
+                after.isBefore(end) &&
+                after.isAfter(parsed[i].time)
+            ? after
+            : parsed[i].time;
+        at[i] = last = time;
+      }
+    }
     final added = await _transactions.addNew([
       for (var i = 0; i < parsed.length; i++)
         if (matches[i] == null)
-          transactionFromParsed(
+          switch (transactionFromParsed(
             parsed[i],
             accountId: accountId,
-          ).copyWith(source: const Value(TransactionSource.statement)),
+          ).copyWith(source: const Value(TransactionSource.statement))) {
+            final row when at[i] != null => row.copyWith(
+              occurredAt: Value(at[i]!),
+            ),
+            final row => row,
+          },
     ]);
     await _imports.openEarlier(accountId, balanceMinor: opening, at: from);
 
-    final inPeriod = await _imports.transactionsBetween(
+    // "Matches" when what Balances will show at the statement's end is its
+    // closing balance, and the lines add up to it from its opening one: a
+    // line the text lost shows as a gap even when the balances around it
+    // came through.
+    final (:shown, :moved) = await _whatBalancesShow(
       accountId,
       from: from,
       to: to,
     );
-    final reconciliation = Reconciliation.of(
+    final reconciliation = Reconciliation(
       openingBalanceMinor: opening,
       closingBalanceMinor: closing,
-      moves: [
-        for (final t in inPeriod)
-          BalanceMove(
-            amountMinor: t.amountMinor,
-            direction: t.direction,
-            feeMinor: t.feeMinor,
-          ),
-      ],
+      ledgerClosingMinor: shown != closing ? shown : opening + moved,
     );
 
     final unread = statement.unreadCount;
@@ -414,6 +450,67 @@ class StatementImporter {
     }
   }
 
+  /// Gives each transaction a statement line matched the balance the line
+  /// prints: a checkpoint, as the line would have been. The statement's
+  /// stands over the message's, which a bank prints before a charge it
+  /// takes later, and which some messages leave out.
+  Future<void> _keepBalances(
+    List<ParsedTransaction> parsed,
+    List<int?> matches,
+    List<TransactionRecord> nearby,
+  ) async {
+    final byId = {for (final t in nearby) t.id: t};
+    for (var i = 0; i < parsed.length; i++) {
+      final record = byId[matches[i]];
+      final balance = parsed[i].balanceMinor;
+      if (record == null || balance == null) continue;
+      if (record.currency != parsed[i].currency) continue;
+      final minor = inCurrencyMinor(balance, parsed[i].currency);
+      if (record.balanceAfterMinor == minor) continue;
+      await _imports.keepBalance(record.id, minor);
+    }
+  }
+
+  /// What Balances shows [accountId] holds just before [to], and what its
+  /// transactions from [from] moved it by: its own transactions walked from
+  /// its opening balance, with Fuliza and reported balances as the journal
+  /// counts them (a Fuliza access fee is owed, not taken from M-Pesa).
+  Future<({int shown, int moved})> _whatBalancesShow(
+    int accountId, {
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    final opening = (await _accounts.openings()).firstWhere(
+      (a) => a.id == accountId,
+    );
+    final records = await _imports.transactionsBetween(
+      accountId,
+      from: opening.openingDate,
+      to: to,
+    );
+    final entries = [for (final r in records) _walkEntryOf(r)];
+    final walk = WalletWalk.of(opening, entries);
+    var moved = 0;
+    for (final e in walk.entries) {
+      if (e.occurredAt.isBefore(from)) continue;
+      moved += walk.change(e) + walk.fundedBy(e);
+    }
+    final journal = postJournal(
+      accounts: [opening],
+      history: entries,
+      categories: const {},
+    );
+    return (
+      shown: journalBalance(
+        journal,
+        BookAccount.money(accountId),
+        currency: opening.currency,
+        at: to,
+      ),
+      moved: moved,
+    );
+  }
+
   StatementImportSummary _summaryOf(Import record) {
     final id = record.institutionId;
     return StatementImportSummary.fromRecord(
@@ -461,6 +558,25 @@ DedupeFields _fieldsOfParsed(ParsedTransaction p, {required bool dayOnly}) =>
       counterparty: p.counterparty,
       dedupeKey: p.dedupeKey,
     );
+
+/// [r] as the balance walk reads it, in its own currency.
+LedgerEntry _walkEntryOf(TransactionRecord r) => LedgerEntry(
+  id: r.id,
+  accountId: r.accountId,
+  occurredAt: r.occurredAt,
+  amountMinor: r.amountMinor,
+  direction: r.direction,
+  kind: r.kind ?? TransactionKind.bank,
+  currency: r.currency,
+  feeMinor: r.feeMinor,
+  transferPairId: r.transferPairId,
+  transferAccountId: r.transferAccountId,
+  source: r.source,
+  balanceAfterMinor: r.balanceAfterMinor,
+  claimedBalanceMinor: r.claimedBalanceMinor,
+  owedAfterMinor: r.owedAfterMinor,
+  owedDueAt: r.owedDueAt,
+);
 
 DedupeFields _fieldsOfRecord(TransactionRecord t) => DedupeFields(
   amountMinor: t.amountMinor,
