@@ -30,6 +30,10 @@ abstract interface class PlanRepository {
   /// [month]'s frozen results, or null while it is open.
   Future<MonthSnapshot?> snapshot(YearMonth month);
 
+  /// The months whose arrears are still in the next month's plan, oldest
+  /// first.
+  Future<List<YearMonth>> monthsWithCarriedArrears();
+
   /// The earliest month any bill, budget or one-off belongs to, where month
   /// closing starts. Null for an empty plan.
   Future<YearMonth?> firstPlanMonth();
@@ -170,11 +174,13 @@ class DriftPlanRepository implements PlanRepository {
     )..where((s) => s.month.equals(month.key))).get();
     if (rows.isEmpty) return null;
     final arrears =
-        await (_db.select(_db.budgetItems)..where(
-              (b) =>
-                  b.month.equals(month.next.key) &
-                  b.kind.equalsValue(BudgetItemKind.carriedArrears),
-            ))
+        await (_db.select(_db.budgetItems)
+              ..where(
+                (b) =>
+                    b.month.equals(month.next.key) &
+                    b.kind.equalsValue(BudgetItemKind.carriedArrears),
+              )
+              ..orderBy([(b) => OrderingTerm.asc(b.id)]))
             .get();
     return MonthSnapshot(
       month: month,
@@ -189,6 +195,22 @@ class DriftPlanRepository implements PlanRepository {
       ],
       carriedArrears: [for (final b in arrears) _budgetItem(b)],
     );
+  }
+
+  @override
+  Future<List<YearMonth>> monthsWithCarriedArrears() async {
+    final month = _db.budgetItems.month;
+    final rows =
+        await (_db.selectOnly(_db.budgetItems, distinct: true)
+              ..addColumns([month])
+              ..where(
+                _db.budgetItems.kind.equalsValue(BudgetItemKind.carriedArrears),
+              )
+              ..orderBy([OrderingTerm.asc(month)]))
+            .get();
+    return [
+      for (final row in rows) YearMonth.fromKey(row.read(month)!).previous,
+    ];
   }
 
   @override
