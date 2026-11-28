@@ -97,7 +97,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = ref.watch(backupControllerProvider).value;
+    final settings = ref.watch(backupControllerProvider);
     return Scaffold(
       appBar: AppBar(
         title: Semantics(
@@ -105,7 +105,14 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           child: const Text('Backup and restore'),
         ),
       ),
-      body: settings == null ? const LoadingView() : _body(context, settings),
+      body: switch (settings) {
+        AsyncValue(value: final settings?) => _body(context, settings),
+        AsyncError() => ErrorView(
+          'Backup settings could not load.',
+          onRetry: () => ref.invalidate(backupControllerProvider),
+        ),
+        _ => const LoadingView(),
+      },
     );
   }
 
