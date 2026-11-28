@@ -137,7 +137,7 @@ class FireflyService {
       current = current.copyWith(
         address: address.toString(),
         version: about.version,
-        plainConfirmed: address.isPlain ? true : current.plainConfirmed,
+        plainConfirmed: address.isPlain || current.plainConfirmed,
         clearProblem: true,
       );
       await saveSettings(current);
