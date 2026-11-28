@@ -182,10 +182,18 @@ final paydayProvider = FutureProvider<Payday?>((ref) async {
 });
 
 /// How the plan finds the next money for these [sources] and [pattern].
-NextMoneyBasis nextMoneyBasis(IncomeSources sources, IncomePattern pattern) {
+/// A main [payday] is a rhythm to plan until, whatever other money arrives
+/// between paydays.
+NextMoneyBasis nextMoneyBasis(
+  IncomeSources sources,
+  IncomePattern pattern, {
+  Payday? payday,
+}) {
   if (sources.irregular) return NextMoneyBasis.rolling;
   if (sources.noDate) return NextMoneyBasis.noDate;
-  return pattern.steady ? NextMoneyBasis.rhythm : NextMoneyBasis.rolling;
+  return payday != null || pattern.steady
+      ? NextMoneyBasis.rhythm
+      : NextMoneyBasis.rolling;
 }
 
 /// Whether Home shows the monthly safe to spend: a salary alone (or no
@@ -221,9 +229,9 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
       .monthPlan(today.yearMonth);
   final scheduledIds = scheduledCategoryIds(plan);
 
-  final basis = nextMoneyBasis(sources, pattern);
   // The main payday sets the next money, as Home's since payday block.
   final payday = await ref.watch(paydayProvider.future);
+  final basis = nextMoneyBasis(sources, pattern, payday: payday);
   final next = payday?.nextAfter(today) ?? pattern.nextExpected(today);
   final horizon = basis == NextMoneyBasis.rhythm && next != null
       ? next
