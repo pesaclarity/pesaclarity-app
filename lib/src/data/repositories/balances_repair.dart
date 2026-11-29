@@ -1,9 +1,10 @@
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../domain/ledger/balances.dart' show claimToleranceMinor;
 import '../../domain/ledger/message_twins.dart';
-import '../../domain/statements/statement_dedupe.dart';
-import '../../features/currency/application/currency_controller.dart';
+import '../../domain/ledger/own_transfers.dart' show statementDateOffset;
+import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import 'app_settings_repository.dart';
 import 'journal_repository.dart';
@@ -12,6 +13,7 @@ import 'message_twins_store.dart';
 import 'own_moves.dart';
 import 'savings_links.dart';
 import 'space_leak_repair.dart';
+import 'stored_currency.dart';
 import 'transactions_repository.dart';
 
 /// What one [repairBalances] run changed: notices merged into M-Pesa's
@@ -35,11 +37,11 @@ const balancesRepairKey = 'ledger.balancesRepaired';
 /// added it (decision 0026 item 5), is an own transfer. The accounts it
 /// made before that was asked stay, as added; version 4 gives agent
 /// withdrawals and deposits stored before they moved to and from a cash
-/// account their side there ([linkStoredAgentCash]); version 5 merges the
-/// statement lines stored beside a payment in another currency, such as a
-/// card payment abroad, into it ([mergeStatementCopiesAbroad]), and reposts
-/// the journal, where such a payment now moves its account by what it took.
-const balancesRepairVersion = 5;
+/// account their side there ([linkStoredAgentCash]); version 6 (5 is the
+/// repair of payments whose messages read the same) reposts the journal,
+/// where a payment in another currency than its account, such as a card
+/// payment abroad, now moves the account by what it took.
+const balancesRepairVersion = 6;
 
 /// The readers' versions as one text, such as `0.4.0 kcb@0.4.2,mpesa@0.5.0`:
 /// the engine's [engine] and each pack's in [packs], by pack id, in order.
@@ -57,8 +59,6 @@ String readersVersion(String engine, Map<String, String> packs) {
 ///   in ([TwinMatch.walletCredit]) kept as two transactions, which doubled
 ///   the wallet: merged as new messages now merge ([mergeStoredWalletCredits]);
 /// * rows made twice from one message ([removeMessageCopies]);
-/// * a statement's line for a payment its message gave in another
-///   currency, stored beside it ([mergeStatementCopiesAbroad]);
 /// * own transfers paired by amount and time that what the messages print
 ///   now rules out ([unpairRuledOutMoves]);
 /// * money sent to or received from M-Shwari, Ziidi or Etica, stored as
@@ -75,6 +75,12 @@ String readersVersion(String engine, Map<String, String> packs) {
 /// With [spaces], first, once per [spaceLeakRepairVersion], takes out of
 /// the space the copies of messages that the space reading their account
 /// holds too ([removeLeakedCopies]).
+///
+/// Before the check, once per space and never again, merges into a payment
+/// in another currency the statement line an earlier version stored beside
+/// it ([mergeStatementCopiesAbroad]): only an earlier version stored such
+/// lines, and run again later, after the person or an import added real
+/// lines, it could take one of those.
 Future<BalancesRepair?> repairBalancesOnce(
   AppDatabase db, {
   String? readers,
@@ -90,11 +96,20 @@ Future<BalancesRepair?> repairBalancesOnce(
       if (kDebugMode) debugPrint('Repairing copies across spaces: $error');
     }
   }
+  final copiesAbroad = await _onceOnly(
+    db,
+    statementCopiesAbroadKey,
+    mergeStatementCopiesAbroad,
+  );
   final done = await settings.readJson(balancesRepairKey);
   final version = done?['version'];
   if (version is int &&
       version >= balancesRepairVersion &&
       (readers == null || done?['readers'] == readers)) {
+    if (copiesAbroad > 0) {
+      await JournalRepository.markForRebuild(db);
+      await JournalRepository(db).sync();
+    }
     return null;
   }
   final repaired = await repairBalances(db);
@@ -102,7 +117,31 @@ Future<BalancesRepair?> repairBalancesOnce(
     'version': balancesRepairVersion,
     'readers': ?readers ?? done?['readers'],
   });
-  return repaired;
+  return (
+    copies: repaired.copies + copiesAbroad,
+    walletCredits: repaired.walletCredits,
+    unpaired: repaired.unpaired,
+    paired: repaired.paired,
+  );
+}
+
+/// Where a space's settings note that [mergeStatementCopiesAbroad] ran.
+const statementCopiesAbroadKey = 'ledger.statementCopiesAbroadMerged';
+
+/// Runs [step] in [db] unless its [key] says it ran: a step that puts right
+/// what only an earlier version left, run once per space. A step returns
+/// null when it could not finish, such as for want of a day's rates, and
+/// runs again next time. Returns what it changed.
+Future<int> _onceOnly(
+  AppDatabase db,
+  String key,
+  Future<int?> Function(AppDatabase db) step,
+) async {
+  final settings = DriftAppSettingsRepository(db);
+  if (await settings.readJson(key) != null) return 0;
+  final changed = await db.transaction(() => step(db));
+  if (changed != null) await settings.writeJson(key, {'done': true});
+  return changed ?? 0;
 }
 
 /// Where a space's settings keep the version of [removeLeakedCopies] it
@@ -132,8 +171,7 @@ Future<LeakRepair?> repairSpaceLeakOnce(
 Future<BalancesRepair> repairBalances(AppDatabase db) async {
   final fixed = await db.transaction(
     () async => (
-      copies:
-          await removeMessageCopies(db) + await mergeStatementCopiesAbroad(db),
+      copies: await removeMessageCopies(db),
       walletCredits: await mergeStoredWalletCredits(db),
       unpaired: await unpairRuledOutMoves(db),
     ),
@@ -268,15 +306,24 @@ Future<int> removeMessageCopies(AppDatabase db) async {
 /// another currency than its account, such as a card payment abroad in
 /// dollars on a shilling account: before statements matched them, the
 /// line for it was added too, so the money came off the account and
-/// counted as spending twice. A line is such a copy when it is the same way
-/// on the same account, in the account's currency, on the payment's day
-/// (or within [defaultDedupeWindow] of a time it prints), with no
-/// reference of the same kind that differs, and the two amounts agree as
-/// a card payment and its account's debit do ([cardAmountsAgree]), the
-/// closest first. The payment stays, taking what the person set on the
-/// line, and the line's amount as the rate they got ([rateGotFrom]) when
-/// it has none. Returns how many lines were merged.
-Future<int> mergeStatementCopiesAbroad(AppDatabase db) async {
+/// counted as spending twice.
+///
+/// Such a line is one with only a date (as a bank's statement prints it,
+/// midnight at [statementDateOffset]) on the payment's day there, the same
+/// way on the same account, in the account's currency, with no reference
+/// of the same kind that differs, whose amount is what the payment took:
+/// what the rate the person got gives, when the payment has one against
+/// the account's currency, else an amount that agrees with it as a card
+/// payment and its account's debit do ([cardAmountsAgree]). A payment with
+/// more than one such line, or a line such for more than one payment, is
+/// left as it is: either could be a real purchase. The payment stays,
+/// taking what the person set on the line, and the line's amount as the
+/// rate they got ([rateGotFrom]) when it has none.
+///
+/// Returns how many lines were merged, or null, merging nothing, when a
+/// payment with lines on its day could not be read in its account's
+/// currency for want of its day's rates.
+Future<int?> mergeStatementCopiesAbroad(AppDatabase db) async {
   final currencies = {
     for (final a in await db.select(db.accounts).get()) a.id: a.currency,
   };
@@ -295,57 +342,79 @@ Future<int> mergeStatementCopiesAbroad(AppDatabase db) async {
         r,
   ];
   if (payments.isEmpty) return 0;
-  final converter = await CurrencyController.storedConverter(db);
+  final converter = await storedCurrencyConverter(db);
+  CalendarDate dayOf(DateTime at) => CalendarDate.of(at, statementDateOffset);
+  bool dateOnly(TransactionRecord line) {
+    final t = line.occurredAt.toUtc().add(statementDateOffset);
+    return t.hour == 0 && t.minute == 0 && t.second == 0;
+  }
+
   final lines = [
     for (final r in rows)
       if (r.source == TransactionSource.statement &&
-          currencies[r.accountId] == r.currency)
+          currencies[r.accountId] == r.currency &&
+          dateOnly(r))
         r,
   ];
-  bool sameDay(TransactionRecord line, TransactionRecord payment) {
-    final apart = payment.occurredAt.difference(line.occurredAt);
-    // A line with only a date is at the start of its day.
-    return apart.abs() <= defaultDedupeWindow ||
-        (!apart.isNegative && apart < const Duration(days: 1));
-  }
-
   bool receiptsDiffer(TransactionRecord a, TransactionRecord b) {
     final ra = a.receiptNo?.trim().toUpperCase() ?? '';
     final rb = b.receiptNo?.trim().toUpperCase() ?? '';
     return ra.isNotEmpty && ra.length == rb.length && ra != rb;
   }
 
-  final used = <int>{};
-  var merged = 0;
+  // Each payment's lines that could be its copy, and the amount it took.
+  final fits = <TransactionRecord, (int, List<TransactionRecord>)>{};
   for (final payment in payments) {
     final currency = currencies[payment.accountId]!;
+    final day = dayOf(payment.occurredAt);
+    final sameDay = [
+      for (final line in lines)
+        if (line.accountId == payment.accountId &&
+            line.direction == payment.direction &&
+            dayOf(line.occurredAt) == day &&
+            !receiptsDiffer(line, payment))
+          line,
+    ];
+    if (sameDay.isEmpty) continue;
     final inAccount = recordIn(payment, currency, converter);
-    if (inAccount == null) continue;
-    TransactionRecord? best;
-    for (final line in lines) {
-      if (used.contains(line.id) ||
-          line.accountId != payment.accountId ||
-          line.direction != payment.direction ||
-          !sameDay(line, payment) ||
-          receiptsDiffer(line, payment) ||
-          !cardAmountsAgree(
-            foreignInBase: inAccount,
-            accountInBase: line.amountMinor,
-          )) {
-        continue;
-      }
-      if (best == null ||
-          (line.amountMinor - inAccount).abs() <
-              (best.amountMinor - inAccount).abs()) {
-        best = line;
-      }
+    if (inAccount == null) return null;
+    final rateGot =
+        payment.fxRateMicros != null && payment.fxRateCurrency == currency;
+    // A rate kept in millionths gives back what was taken only to within a
+    // little rounding.
+    final rounding = inAccount ~/ 1000 > claimToleranceMinor(currency)
+        ? inAccount ~/ 1000
+        : claimToleranceMinor(currency);
+    fits[payment] = (
+      inAccount,
+      [
+        for (final line in sameDay)
+          if (rateGot
+              ? (line.amountMinor - inAccount).abs() <= rounding
+              : cardAmountsAgree(
+                  foreignInBase: inAccount,
+                  accountInBase: line.amountMinor,
+                ))
+            line,
+      ],
+    );
+  }
+  final claims = <int, int>{};
+  for (final (_, candidates) in fits.values) {
+    for (final line in candidates) {
+      claims[line.id] = (claims[line.id] ?? 0) + 1;
     }
-    if (best == null) continue;
-    used.add(best.id);
+  }
+  var merged = 0;
+  for (final MapEntry(key: payment, value: (inAccount, candidates))
+      in fits.entries) {
+    if (candidates.length != 1 || claims[candidates.single.id] != 1) continue;
+    final line = candidates.single;
+    final currency = currencies[payment.accountId]!;
     if (payment.fxRateMicros == null) {
       final rate = rateGotFrom(
         payment,
-        best.amountMinor,
+        line.amountMinor,
         currency,
         atDayRates: inAccount,
       );
@@ -354,7 +423,7 @@ Future<int> mergeStatementCopiesAbroad(AppDatabase db) async {
             .setRateGot(payment.id, currency: currency, rate: rate);
       }
     }
-    await _removeInto(db, best, payment);
+    await _removeInto(db, line, payment);
     merged++;
   }
   return merged;

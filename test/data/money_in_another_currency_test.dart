@@ -389,6 +389,35 @@ void main() {
       expect(november.spendingMinor, kes(1250 + 200));
       await expectBooksBalance();
     });
+
+    test('with a purchase in shillings that day as close, the statement '
+        'matches neither and sets no rate', () async {
+      // The day's rate gives KES 1,300 for USD 10.00. The bank took 1,360
+      // for it; a purchase of 1,250 that day is closer to 1,300.
+      await keepRate(11, 10, 130);
+      final converter = await CurrencyController.storedConverter(db);
+      final kcb = await account('KCB', 'KES', kes(20000));
+      await DriftTransactionsRepository(
+        db,
+        converter: converter,
+      ).addNew([tx(kcb, eat(2026, 11, 10, 9), usd(10), currency: 'USD')]);
+
+      final outcome = await kcbStatement(
+        [
+          (10, kes(1250), kes(18750), 'FT26314AAAA1'),
+          (10, kes(1360), kes(17390), 'FT26314AAAA2'),
+        ],
+        opening: kes(20000),
+        closing: kes(17390),
+        converter: converter,
+      ).importPdf(fakePdf('kcb'));
+      final summary = (outcome as StatementImported).summary;
+      expect((summary.addedCount, summary.duplicateCount), (2, 0));
+      final card = await (db.select(
+        db.transactions,
+      )..where((t) => t.currency.equals('USD'))).getSingle();
+      expect(card.fxRateMicros, isNull);
+    });
   });
 
   group('an account in another currency than the one the person counts '
@@ -581,6 +610,84 @@ void main() {
       expect(shown.check.gaps, isEmpty);
       expect(await repairBalancesOnce(db), isNull);
       await expectBooksBalance();
+    });
+
+    test('the merge runs once: a later reader update leaves a purchase in '
+        'shillings beside the card payment', () async {
+      await keepRate(11, 10, 129);
+      final settings = DriftAppSettingsRepository(db);
+      await settings.writeJson(balancesRepairKey, {'version': 4});
+      // The first start after the update: nothing to merge yet.
+      await repairBalancesOnce(db, readers: '0.4.0 kcb@0.4.2');
+      final kcb = await account('KCB', 'KES', kes(20000));
+      // Then, as this version stores them: the card payment, whose own line
+      // a statement matched (the KES 1,290 it took is its rate), and a real
+      // purchase of KES 1,250 that day that only the statement lists.
+      await db
+          .into(db.transactions)
+          .insert(
+            tx(kcb, eat(2026, 11, 10, 9), usd(10), currency: 'USD').copyWith(
+              fxRateCurrency: const Value('KES'),
+              fxRateMicros: Value((10 / 1290 * 1e6).round()),
+            ),
+          );
+      await db
+          .into(db.transactions)
+          .insert(
+            tx(
+              kcb,
+              DateTime.utc(2026, 11, 9, 21),
+              kes(1250),
+              receipt: 'FT26314BBBB9',
+              source: TransactionSource.statement,
+            ),
+          );
+
+      // A reader update runs the repair again.
+      expect(
+        await repairBalancesOnce(db, readers: '0.4.0 kcb@0.4.3'),
+        isNotNull,
+      );
+      expect(await db.select(db.transactions).get(), hasLength(2));
+    });
+
+    test('a statement line with a time, or one of two that could be it, is '
+        'not merged into a card payment', () async {
+      await keepRate(11, 10, 129);
+      final kcb = await account('KCB', 'KES', kes(20000));
+      final other = await account('KCB 2', 'KES', kes(20000));
+      await DriftTransactionsRepository(db).addNew([
+        tx(kcb, eat(2026, 11, 10, 9), usd(10), currency: 'USD'),
+        // A purchase at 22:00 the evening before, printed with its time.
+        tx(
+          kcb,
+          eat(2026, 11, 9, 22),
+          kes(1300),
+          receipt: 'FT26313CCCC1',
+          source: TransactionSource.statement,
+        ),
+        tx(other, eat(2026, 11, 10, 9), usd(10), currency: 'USD'),
+        // Two lines on the day, either of which could be it.
+        tx(
+          other,
+          DateTime.utc(2026, 11, 9, 21),
+          kes(1250),
+          receipt: 'FT26314DDDD1',
+          source: TransactionSource.statement,
+        ),
+        tx(
+          other,
+          DateTime.utc(2026, 11, 9, 21),
+          kes(1320),
+          receipt: 'FT26314DDDD2',
+          source: TransactionSource.statement,
+        ),
+      ]);
+      await DriftAppSettingsRepository(db)
+          .writeJson(balancesRepairKey, {'version': 4});
+
+      expect((await repairBalancesOnce(db))!.copies, 0);
+      expect(await db.select(db.transactions).get(), hasLength(5));
     });
 
     test('a dollar account needs nothing stored put right', () async {

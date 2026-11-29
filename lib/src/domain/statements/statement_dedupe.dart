@@ -70,7 +70,10 @@ const defaultDedupeWindow = Duration(minutes: 10);
 /// within [window] (the same day for a line with only a date), with no
 /// receipt that rules it out as above, whose amount it agrees with as a
 /// card payment and its account's debit do ([cardAmountsAgree]), the
-/// closest first.
+/// closest first. A transaction two such lines of different amounts fit,
+/// or a line two such transactions of different amounts fit, matches
+/// none: it could be either, such as the bank's debit for a card payment
+/// and a purchase in the account's currency that day.
 List<int?> matchStatementLines(
   List<DedupeFields> lines,
   List<LedgerCandidate> existing, {
@@ -149,13 +152,23 @@ List<int?> matchStatementLines(
       abroad.add((i, candidate, (a.amountMinor - inLines).abs()));
     }
   }
-  abroad.sort(
-    (x, y) => x.$3 != y.$3
-        ? x.$3.compareTo(y.$3)
-        : x.$1 != y.$1
-        ? x.$1.compareTo(y.$1)
-        : x.$2.id.compareTo(y.$2.id),
-  );
+  final amountsFor = <int, Set<int>>{};
+  final amountsOn = <int, Set<int>>{};
+  for (final (i, candidate, _) in abroad) {
+    (amountsFor[candidate.id] ??= {}).add(lines[i].amountMinor);
+    (amountsOn[i] ??= {}).add(candidate.fields.inLineCurrencyMinor!);
+  }
+  abroad
+    ..removeWhere(
+      (x) => amountsFor[x.$2.id]!.length > 1 || amountsOn[x.$1]!.length > 1,
+    )
+    ..sort(
+      (x, y) => x.$3 != y.$3
+          ? x.$3.compareTo(y.$3)
+          : x.$1 != y.$1
+          ? x.$1.compareTo(y.$1)
+          : x.$2.id.compareTo(y.$2.id),
+    );
   for (final (i, candidate, _) in abroad) {
     if (result[i] != null || used.contains(candidate.id)) continue;
     used.add(candidate.id);

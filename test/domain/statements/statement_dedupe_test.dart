@@ -187,8 +187,27 @@ void main() {
         inLineCurrencyMinor: inShillings,
       );
 
-      test("matches the line for it in the account's currency, the closest "
-          'first', () {
+      test("matches the line for it in the account's currency", () {
+        expect(
+          matchStatementLines(
+            [
+              _fields(
+                at: day,
+                amount: 129000,
+                receipt: 'FT26245AAA02',
+                dayOnly: true,
+              ),
+            ],
+            [LedgerCandidate(3, card())],
+            dayOffset: eat,
+          ),
+          [3],
+        );
+      });
+
+      test('matches none when two lines could be it', () {
+        // The bank's debit for it and a purchase in shillings that day: the
+        // purchase is closer to the day's rate, and either could be it.
         expect(
           matchStatementLines(
             [
@@ -200,7 +219,7 @@ void main() {
               ),
               _fields(
                 at: day,
-                amount: 129000,
+                amount: 136000,
                 receipt: 'FT26245AAA02',
                 dayOnly: true,
               ),
@@ -208,7 +227,31 @@ void main() {
             [LedgerCandidate(3, card())],
             dayOffset: eat,
           ),
-          [null, 3],
+          [null, null],
+        );
+        // Two lines of one amount: either is the same money.
+        expect(
+          matchStatementLines(
+            [
+              _fields(at: day, amount: 129000, dayOnly: true),
+              _fields(at: day, amount: 129000, dayOnly: true),
+            ],
+            [LedgerCandidate(3, card())],
+            dayOffset: eat,
+          ),
+          [3, null],
+        );
+        // One line two payments of different amounts could be.
+        expect(
+          matchStatementLines(
+            [_fields(at: day, amount: 129000, dayOnly: true)],
+            [
+              LedgerCandidate(3, card()),
+              LedgerCandidate(4, card(inShillings: 124000)),
+            ],
+            dayOffset: eat,
+          ),
+          [null],
         );
       });
 
