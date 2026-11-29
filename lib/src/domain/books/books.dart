@@ -527,9 +527,11 @@ JournalEntry postEntry(
         final paid? when e.isInflow && paid < amount => paid,
         _ => amount,
       };
-      e.isInflow
-          ? inFrom(BookAccount.owedToYou, owed)
-          : outTo(BookAccount.owedToYou, amount);
+      if (!e.isInflow) {
+        outTo(BookAccount.owedToYou, amount);
+      } else if (owed > 0) {
+        inFrom(BookAccount.owedToYou, owed);
+      }
       if (owed < amount) inFrom(incomeAccount(), amount - owed);
     case LedgerRole.income:
       e.isInflow

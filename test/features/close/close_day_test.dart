@@ -158,6 +158,47 @@ void main() {
     expect(pnl.incomeMinor, 110000);
   });
 
+  test('a customer who owes nothing more leaves another customer\'s debt in '
+      'the books', () async {
+    final c = container();
+    final controller = c.read(salesControllerProvider);
+    await controller.sell([
+      const SalePart(SalePaymentMethod.credit, 50000),
+    ], credit: const CreditTerms(customer: 'Otieno'));
+    await controller.sell([
+      const SalePart(SalePaymentMethod.credit, 30000),
+    ], credit: const CreditTerms(customer: 'Wanjiru'));
+    // Otieno pays what he owes, then 300 more; both are filed as him
+    // paying what he owes.
+    for (final (amount, hour) in [(50000, 15), (30000, 16)]) {
+      final paid = await tx(mpesa, amount, hour);
+      final entry = (await controller.unmatchedOn(CalendarDate(2026, 11, 5)))
+          .singleWhere((e) => e.id == paid);
+      await controller.customerPaidBy(entry, 'Otieno');
+    }
+
+    final owed = {
+      for (final x in await c.read(customersProvider.future))
+        x.name: x.owedMinor,
+    };
+    expect(owed, {'Wanjiru': 30000, 'Otieno': 0});
+    final books = await c.read(booksProvider.future);
+    final period = ReportPeriod.thisMonth(CalendarDate(2026, 11, 5));
+    expect(
+      balanceSummary(books, period, currency: 'KES').owedToYouMinor,
+      30000,
+    );
+    // The second payment took nothing off what Otieno owed: it is income.
+    final pnl = profitAndLoss(
+      books,
+      period,
+      categoryNames: const {},
+      currency: 'KES',
+    );
+    expect(pnl.incomeMinor, 110000);
+    expect(books.unbalanced, isEmpty);
+  });
+
   testAppWidgets('closing books a difference only when asked', (tester) async {
     final c = ProviderContainer(overrides: overrides());
     addTearDown(c.dispose);

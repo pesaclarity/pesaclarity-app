@@ -445,13 +445,18 @@ class DriftTransactionsRepository implements TransactionsRepository {
           'p.leak_type AS payee_leak_type, p.ask_purpose AS payee_ask_purpose, '
           'EXISTS (SELECT 1 FROM debts d WHERE d.id = t.debt_id '
           'AND d.is_formal = 0) AS repays_family_loan, '
-          // What a customer's payment took off what they owed.
-          '(SELECT SUM(lp.amount_minor) FROM quick_records q '
+          // What a customer's payment took off what they owed: nothing
+          // when they owed nothing, so none of it comes off what other
+          // customers owe. Null only when it names no customer.
+          'CASE WHEN EXISTS (SELECT 1 FROM quick_records q '
+          "WHERE q.transaction_id = t.id AND q.kind = 'gotPaid' "
+          "AND trim(coalesce(q.party, '')) != '') "
+          'THEN COALESCE((SELECT SUM(lp.amount_minor) FROM quick_records q '
           'JOIN lent_loans l ON lower(trim(l.person)) = lower(trim(q.party)) '
           'JOIN loan_payments lp ON lp.lent_loan_id = l.id '
           'AND lp.paid_on = t.occurred_at '
-          "WHERE q.transaction_id = t.id AND q.kind = 'gotPaid') "
-          'AS customer_paid '
+          "WHERE q.transaction_id = t.id AND q.kind = 'gotPaid'), 0) "
+          'END AS customer_paid '
           'FROM transactions t LEFT OUTER JOIN payees p ON p.id = t.payee_id '
           'WHERE $inRange'
           '${tagId == null ? '' : ' AND EXISTS (SELECT 1 FROM transaction_tags l '
