@@ -6,7 +6,9 @@ import '../../domain/categoriser/features.dart';
 import '../../domain/categoriser/learning.dart';
 import '../../domain/categoriser/similar_payees.dart';
 import '../../domain/categoriser/suggester.dart';
+import '../../domain/categoriser/use_for_all.dart';
 import '../../domain/ledger/ledger_entry.dart';
+import '../../domain/payees/payee_identifier.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 
@@ -27,11 +29,23 @@ abstract interface class CategorySuggestionsRepository {
 
   /// "Use it for all": [categoryId] becomes [entry]'s payee's category, so
   /// their other transactions not set by hand take it, and it is
-  /// remembered for later ones from them.
-  Future<void> useForPayee(
+  /// remembered for later ones from them. Says how many changed, and puts
+  /// back what was there on undo.
+  Future<UseForAll> useForPayee(
     LedgerEntry entry, {
     required int categoryId,
     required DateTime at,
+  });
+
+  /// [categoryId] becomes payee [payeeId]'s category, for their
+  /// transactions not set by hand and later ones, and [chosenOn], the
+  /// transaction it was chosen on, follows the payee again. Says how many
+  /// changed, and on undo puts back the payee's category and [chosenOn]'s,
+  /// unless the person has set them since.
+  Future<UseForAll> setPayeeCategory(
+    int payeeId,
+    int categoryId, {
+    int? chosenOn,
   });
 
   /// Confirmations whose category has a categoriser key, oldest first.
@@ -95,12 +109,20 @@ class DriftCategorySuggestionsRepository
   });
 
   @override
-  Future<void> useForPayee(
+  Future<UseForAll> useForPayee(
     LedgerEntry entry, {
     required int categoryId,
     required DateTime at,
   }) => _db.transaction(() async {
-    for (final key in payeeKeys(entry)) {
+    final keys = payeeKeys(entry);
+    final c = _db.categoryCorrections;
+    final corrections = {
+      for (final row in await (_db.select(
+        c,
+      )..where((r) => r.payeeKey.isIn(keys))).get())
+        row.payeeKey: row,
+    };
+    for (final key in keys) {
       await _db
           .into(_db.categoryCorrections)
           .insertOnConflictUpdate(
@@ -122,7 +144,14 @@ class DriftCategorySuggestionsRepository
               t.counterpartyKind.equalsValue(kind) &
               t.counterpartyValue.equals(value)
         : null;
+    final shownBefore = same == null
+        ? const <int, int?>{}
+        : await shownCategories(_db, same);
+    var followed = const <TransactionRecord>[];
     if (same != null) {
+      followed = await (_db.select(
+        t,
+      )..where((t) => same & t.categoryOverrideId.isNull())).get();
       await (_db.update(
         t,
       )..where((t) => same & t.categoryOverrideId.isNull())).write(
@@ -133,11 +162,105 @@ class DriftCategorySuggestionsRepository
         ),
       );
     }
+    final payee = payeeId == null
+        ? null
+        : await (_db.select(
+            _db.payees,
+          )..where((p) => p.id.equals(payeeId))).getSingleOrNull();
     if (payeeId != null) {
       await (_db.update(_db.payees)..where((p) => p.id.equals(payeeId))).write(
         PayeesCompanion(defaultCategoryId: Value(categoryId)),
       );
     }
+    final shownAfter = same == null
+        ? const <int, int?>{}
+        : await shownCategories(_db, same);
+    return UseForAll(
+      changed: changedCategories(shownBefore, shownAfter),
+      undo: () => _db.transaction(() async {
+        // Only what is still as Use for all left it: a choice made since
+        // stays.
+        for (final key in keys) {
+          final left = c.payeeKey.equals(key) & c.categoryId.equals(categoryId);
+          if (corrections[key] case final old?) {
+            await (_db.update(c)..where((_) => left)).write(old);
+          } else {
+            await (_db.delete(c)..where((_) => left)).go();
+          }
+        }
+        // A category set by hand since then stays.
+        for (final row in followed) {
+          await (_db.update(t)..where(
+                (t) => t.id.equals(row.id) & t.categoryOverrideId.isNull(),
+              ))
+              .write(
+                TransactionsCompanion(
+                  autoCategoryId: Value(row.autoCategoryId),
+                  autoCategorySource: Value(row.autoCategorySource),
+                  autoCategoryConfidence: Value(row.autoCategoryConfidence),
+                ),
+              );
+        }
+        if (payee != null) {
+          await _putBack(payee, categoryId);
+        }
+      }),
+    );
+  });
+
+  /// Gives [payee] back its category, unless it is no longer [left], the
+  /// one Use for all gave it.
+  Future<void> _putBack(Payee payee, int left) =>
+      (_db.update(_db.payees)..where(
+            (p) => p.id.equals(payee.id) & p.defaultCategoryId.equals(left),
+          ))
+          .write(
+            PayeesCompanion(defaultCategoryId: Value(payee.defaultCategoryId)),
+          );
+
+  @override
+  Future<UseForAll> setPayeeCategory(
+    int payeeId,
+    int categoryId, {
+    int? chosenOn,
+  }) => _db.transaction(() async {
+    final payees = _db.payees;
+    final t = _db.transactions;
+    final payee = await (_db.select(
+      payees,
+    )..where((p) => p.id.equals(payeeId))).getSingle();
+    final theirs = t.payeeId.equals(payeeId);
+    final before = await shownCategories(_db, theirs);
+    await (_db.update(payees)..where((p) => p.id.equals(payeeId))).write(
+      PayeesCompanion(defaultCategoryId: Value(categoryId)),
+    );
+    final chosen = chosenOn == null
+        ? null
+        : await (_db.select(
+            t,
+          )..where((t) => t.id.equals(chosenOn))).getSingleOrNull();
+    if (chosen != null) {
+      await (_db.update(t)..where((t) => t.id.equals(chosen.id))).write(
+        const TransactionsCompanion(categoryOverrideId: Value(null)),
+      );
+    }
+    return UseForAll(
+      changed: changedCategories(before, await shownCategories(_db, theirs)),
+      undo: () => _db.transaction(() async {
+        await _putBack(payee, categoryId);
+        // Unless the person has set it by hand since.
+        if (chosen != null) {
+          await (_db.update(t)..where(
+                (t) => t.id.equals(chosen.id) & t.categoryOverrideId.isNull(),
+              ))
+              .write(
+                TransactionsCompanion(
+                  categoryOverrideId: Value(chosen.categoryOverrideId),
+                ),
+              );
+        }
+      }),
+    );
   });
 
   @override
@@ -181,6 +304,7 @@ class DriftCategorySuggestionsRepository
         readsFrom: {
           _db.transactions,
           _db.payees,
+          _db.payeeIdentifiers,
           _db.categoryCorrections,
           _db.categories,
         },
@@ -210,7 +334,17 @@ class DriftCategorySuggestionsRepository
       for (final c in await _db.select(_db.categoryCorrections).get())
         c.payeeKey: c.categoryId,
     };
+    final identifiers = <int, List<PayeeIdentifier>>{};
+    for (final row in await _db.select(_db.payeeIdentifiers).get()) {
+      (identifiers[row.payeeId] ??= []).add(
+        PayeeIdentifier.stored(row.kind, row.value),
+      );
+    }
     final found = <String, _Sorting>{};
+    // A named payee is known by every number it was given.
+    _Sorting sortingOf(String key, Payee? payee) =>
+        found[key] ??= _Sorting(payee)
+          ..numbers.addAll(identifiers[payee?.id] ?? const []);
     for (final row in rows) {
       final payee = payees[row.read<int?>('payee_id')];
       final kind = row.read<String?>('party_kind');
@@ -226,7 +360,11 @@ class DriftCategorySuggestionsRepository
           : null;
       if (key == null) continue;
       final uses = row.read<int>('uses');
-      final sorting = found[key] ??= _Sorting(payee);
+      final sorting = sortingOf(key, payee);
+      final number = PayeeIdentifierKind.values.asNameMap()[kind];
+      if (number != null && value != null) {
+        sorting.numbers.add(PayeeIdentifier.stored(number, value));
+      }
       if (name != null) {
         sorting.names[name] = (sorting.names[name] ?? 0) + uses;
       }
@@ -237,7 +375,7 @@ class DriftCategorySuggestionsRepository
     }
     for (final payee in payees.values) {
       if (payee.defaultCategoryId != null) {
-        found['payee:${payee.id}'] ??= _Sorting(payee);
+        sortingOf('payee:${payee.id}', payee);
       }
     }
     // "Use for all" for a name no transaction above carries any more.
@@ -277,6 +415,8 @@ class DriftCategorySuggestionsRepository
           name: name,
           otherNames: names,
           categoryId: category,
+          numbers: sorting.numbers.toList()
+            ..sort((a, b) => a.toString().compareTo(b.toString())),
         ),
       );
     }
@@ -313,11 +453,37 @@ class DriftCategorySuggestionsRepository
             name: payee.name,
             categoryId: payee.categoryId,
             otherNames: {...payee.otherNames, ...others}.toList(),
+            numbers: payee.numbers,
           ),
         },
     ], allNames: names);
   }
 }
+
+/// The category each transaction matching [where] shows, by id
+/// ([shownCategory]): null for Uncategorised.
+Future<Map<int, int?>> shownCategories(
+  AppDatabase db,
+  Expression<bool> where,
+) async {
+  final t = db.transactions;
+  final p = db.payees;
+  final rows = await (db.select(t).join([
+    leftOuterJoin(p, p.id.equalsExp(t.payeeId)),
+  ])..where(where)).get();
+  return {
+    for (final row in rows)
+      row.readTable(t).id: _shown(row.readTable(t), row.readTableOrNull(p)),
+  };
+}
+
+int? _shown(TransactionRecord t, Payee? payee) => shownCategory(
+  categoryOverrideId: t.categoryOverrideId,
+  autoCategoryId: t.autoCategoryId,
+  isInflow: t.direction == TransactionDirection.inflow,
+  payeeCategoryId: payee?.defaultCategoryId,
+  payeeAsksPurpose: payee?.askPurpose ?? false,
+);
 
 const _namePrefix = 'name:';
 
@@ -337,6 +503,9 @@ class _Sorting {
 
   /// How many of its transactions the person set to each category.
   final votes = <int, int>{};
+
+  /// The numbers it is known by: its transactions' and a named payee's.
+  final numbers = <PayeeIdentifier>{};
 
   /// The category most of them were set to; null when none was, or when
   /// two tie.
