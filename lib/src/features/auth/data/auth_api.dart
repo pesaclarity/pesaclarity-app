@@ -25,8 +25,8 @@ abstract interface class AuthApi {
   /// makes when it is null or the server does not take it; the answer says
   /// which. The old one stops working, and using it again signs the device
   /// out, except that the same two tokens sent again get the same answer
-  /// while the next one is unused: that is how a renewal whose answer was
-  /// lost is asked again.
+  /// while the next one is unused, a few times within a week: that is how a
+  /// renewal whose answer was lost is asked again.
   Future<TokenPair> refresh(String refreshToken, {String? nextRefreshToken});
 
   /// `POST /v1/auth/sign-out`: signs this device out.
