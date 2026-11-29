@@ -1,8 +1,12 @@
-// A signed-in session through what an app update does to it: the saved
-// session read by a newer version, the app stopped in the middle of a
-// renewal, a cold start where everything asks for a token at once, and a
-// first renewal that fails. Only the server saying the session is over, or
-// the person signing out, may sign the phone out.
+// A signed-in session through what an app update does to it: the session
+// JSON an older version wrote, read by a newer one, the app stopped in the
+// middle of a renewal, a cold start where everything asks for a token at
+// once, and a first renewal that fails. Only the server saying the session
+// is over, or the person signing out, may sign the phone out.
+//
+// The server here is the fake in fake_auth.dart, which follows the rules of
+// the real one, and the storage is in memory or the plugin's test mock (a
+// Dart map): these test the app's side, not Keystore or the server.
 //
 // These use only what the app had before renewals could be asked again, so
 // they also run against an older version of it.
@@ -140,13 +144,16 @@ void main() {
     container.dispose();
   }
 
-  group('the session an older version saved', () {
+  // The JSON format only: the plugin's test mock is a Dart map, so whether
+  // Keystore or the Keychain keep the entry across an update is not tested
+  // here (see the pull request for how that was ruled out).
+  group('the session JSON an older version wrote', () {
     Future<StoredSession?> readWithThisVersion(String saved) {
       FlutterSecureStorage.setMockInitialValues({_sessionKey: saved});
       return SecureSessionStore().read();
     }
 
-    test('0.2.0 to 0.5.2 (no renewal time) is read as it was', () async {
+    test('0.2.0 to 0.5.2 JSON (no renewal time) is read as it was', () async {
       final session = (await readWithThisVersion(_savedBy050))!;
 
       expect(session.refreshToken, 'refresh-made-up-0001');
@@ -157,7 +164,8 @@ void main() {
       expect(session.refreshedAt, isNull);
     });
 
-    test('0.5.3 to 0.5.13 (with the renewal time) is read as it was', () async {
+    test('0.5.3 to 0.5.13 JSON (with the renewal time) is read as it '
+        'was', () async {
       final session = (await readWithThisVersion(_savedBy053))!;
 
       expect(session.refreshToken, 'refresh-made-up-0001');
@@ -170,7 +178,8 @@ void main() {
       '0.5.0': _savedBy050,
       '0.5.13': _savedBy053,
     }.entries) {
-      test('from $version: the update starts signed in and stays so', () async {
+      test('from $version JSON: the update starts signed in and stays '
+          'so', () async {
         FlutterSecureStorage.setMockInitialValues({_sessionKey: saved});
         final secure = SecureSessionStore();
         server.knowSession('refresh-made-up-0001', 'device-test-1');
@@ -306,6 +315,30 @@ void main() {
       expect(server.revoked, isEmpty, reason: 'taken for a stolen token');
     });
 
+    // What the update to this version cannot change: the version updated
+    // from named no next token, so a renewal it lost cannot be asked again.
+    test('from 0.5.13, a renewal lost by the version updated from still '
+        'signs out', () async {
+      store = InMemorySessionStore(
+        StoredSession(
+          refreshToken: 'refresh-made-up-0001',
+          accountId: 'account-test-1',
+          deviceId: 'device-test-1',
+          refreshedAt: now.subtract(const Duration(days: 1)),
+        ),
+      );
+      server.knowSession('refresh-made-up-0001', 'device-test-1');
+      // 0.5.13's last renewal: the server rotated, the answer was lost.
+      await server.refresh('refresh-made-up-0001');
+
+      final container = open();
+      await container.read(authControllerProvider.future);
+      await container.read(authControllerProvider.notifier).revalidate();
+
+      expect(container.read(authControllerProvider).value, isNull);
+      expect(server.events, ['refresh_reuse']);
+    });
+
     test('several answers in a row are lost', () async {
       await signIn();
       network.losing = LostAnswer.timedOut;
@@ -423,7 +456,11 @@ void main() {
       });
     }
 
-    test('saved session unreadable at the start: read again, not signed '
+    // A store that throws, as the iOS Keychain does while the phone is
+    // locked. Not Android: there the plugin, with its default
+    // resetOnError: true, deletes the entry it cannot decrypt and returns
+    // null, which reads as signed out and is not read again.
+    test('a store that throws at the start: read again, not signed '
         'out', () async {
       await signIn();
       final locked = _LockedStore(store.session);
@@ -445,8 +482,8 @@ void main() {
       expect(server.revoked, isEmpty);
     });
 
-    test('saved session unreadable at the start: a backup that needs a '
-        'token reads it again', () async {
+    test('a store that throws at the start: a backup that needs a token '
+        'reads it again', () async {
       await signIn();
       final locked = _LockedStore(store.session);
       now = now.add(const Duration(days: 1));
@@ -492,8 +529,10 @@ void main() {
       expect(store.session, isNull);
     });
 
-    test('a copy of an older token is still refused, and ends the '
-        'session', () async {
+    // The refusal is the fake's rule, the server's own is tested in the
+    // backend (tests/test_auth.py): this is what the app does after it.
+    test('once the server has refused a copy of an older token, this phone '
+        'signs out at its next renewal', () async {
       await signIn();
       final stolen = store.session!.refreshToken;
       now = now.add(const Duration(days: 1));

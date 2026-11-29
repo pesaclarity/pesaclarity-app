@@ -1,7 +1,8 @@
 // The refresh token a renewal rotates to is made on the phone and saved
 // before the server hears of it, so a renewal whose answer is lost can be
 // asked again with the same two tokens (session_survives_update_test.dart
-// has what that does for the person).
+// has what that does for the person). The server is the fake in
+// fake_auth.dart, which follows the real one's rules.
 import 'dart:async';
 import 'dart:convert';
 
@@ -93,7 +94,11 @@ void main() {
     expect(store.session!.nextRefreshToken, isNot(store.session!.refreshToken));
   });
 
-  test('is on disk before the server hears of it', () async {
+  // The store is in memory: this is the order of the write and the
+  // request. Whether the write has reached the disk by then is the next
+  // test's.
+  test('is written to the session store before the server hears of '
+      'it', () async {
     // A session from before this version has none yet.
     store = InMemorySessionStore(
       const StoredSession(
