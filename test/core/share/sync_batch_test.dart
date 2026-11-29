@@ -2,9 +2,12 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/share/share_codec.dart';
 import 'package:pesaclarity/src/core/share/sync_batch.dart';
+
+import '../../helpers/sync_batch_spec.dart';
 
 const _space = 'made-up-space-0001-kilimani';
 
@@ -147,20 +150,103 @@ void main() {
     expect(await open(big), hasLength(300 * 1024));
   });
 
-  test('a key of small order is not sealed to, nor opened from', () async {
-    // The X25519 point of order 1: every secret with it is zeros.
-    final weak = [1, ...List.filled(31, 0)];
-    expect(
-      () => sealSyncBatch(
-        [1, 2, 3],
-        space: _space,
-        me: achieng,
-        theirPublic: weak,
-      ),
-      throwsA(isA<ArgumentError>()),
+  test('follows decision 0037 to the byte, and its prefix is the associated '
+      'data', () async {
+    final file = utf8.encode('PCSHARE an update, as the record has it');
+    final batch = await seal(file);
+    final (key, nonce) = await specKeyAndNonce(
+      secret: await rawX25519(jane.seed, achieng.publicKey),
+      salt: batch.sublist(1, 17),
+      space: _space,
+      sender: achieng.publicKey,
+      recipient: jane.publicKey,
     );
-    expect(await open(await seal([1, 2, 3]), from: weak), isNull);
+    Future<List<int>> decrypt(List<int> aad) => AesGcm.with256bits().decrypt(
+      SecretBox(
+        batch.sublist(17, batch.length - 16),
+        nonce: nonce,
+        mac: Mac(batch.sublist(batch.length - 16)),
+      ),
+      secretKey: SecretKeyData(key),
+      aad: aad,
+    );
+    expect(await decrypt(batch.sublist(0, 17)), specPlain(file, 1024));
+    // The right key and nonce, other associated data: it does not open.
+    for (final aad in [
+      <int>[],
+      [3, ...batch.sublist(1, 17)],
+      [2, ...batch.sublist(1, 16), batch[16] ^ 1],
+    ]) {
+      await expectLater(
+        decrypt(aad),
+        throwsA(isA<SecretBoxAuthenticationError>()),
+      );
+    }
+  });
+
+  test('opens nothing sealed with the right key under other associated '
+      'data', () async {
+    final secret = await rawX25519(achieng.seed, jane.publicKey);
+    Future<Uint8List> forged({List<int>? aad}) => forgeSyncBatch(
+      specPlain([7, 7, 7], 1024),
+      secret: secret,
+      space: _space,
+      sender: achieng.publicKey,
+      recipient: jane.publicKey,
+      aad: aad,
+    );
+    // Made the record's way, it opens: the forging is right.
+    expect(await open(await forged()), [7, 7, 7]);
+    expect(await open(await forged(aad: const [])), isNull);
+    expect(await open(await forged(aad: List.filled(17, 2))), isNull);
+  });
+
+  test(
+    'passes over a length that runs past its end, with the right key',
+    () async {
+      final secret = await rawX25519(achieng.seed, jane.publicKey);
+      Future<Uint8List?> withLength(int length) async => open(
+        await forgeSyncBatch(
+          specPlain([7, 7, 7], 1024, length: length),
+          secret: secret,
+          space: _space,
+          sender: achieng.publicKey,
+          recipient: jane.publicKey,
+        ),
+      );
+      const room = 1024 - syncBatchOverhead;
+      expect(await withLength(room), hasLength(room));
+      expect(await withLength(room + 1), isNull);
+      expect(await withLength(0xffffffff), isNull);
+    },
+  );
+
+  test('every key of small order, and every encoding of one, is neither '
+      'sealed to nor opened from', () async {
+    final weak = smallOrderKeys();
+    expect(weak, hasLength(14));
+    for (final key in weak) {
+      expect(await rawX25519(jane.seed, key), List.filled(32, 0));
+      expect(await memberSecret(jane.seed, key), isNull, reason: '$key');
+      await expectLater(
+        sealSyncBatch([1, 2, 3], space: _space, me: achieng, theirPublic: key),
+        throwsA(isA<ArgumentError>()),
+        reason: '$key',
+      );
+      // What anyone could make for such a key: sealed with the all-zero
+      // secret, the record's way.
+      final forged = await forgeSyncBatch(
+        specPlain([9, 9, 9], 1024),
+        secret: List.filled(32, 0),
+        space: _space,
+        sender: key,
+        recipient: jane.publicKey,
+      );
+      expect(await open(forged, from: key), isNull, reason: '$key');
+    }
+    expect(await memberSecret(jane.seed, [1, 2, 3]), isNull);
     expect(await open(await seal([1, 2, 3]), from: [1, 2, 3]), isNull);
+    expect(await memberSecret(jane.seed, achieng.publicKey), hasLength(32));
   });
 
   test('says nothing of its file: no length, no header, no repeat of the '

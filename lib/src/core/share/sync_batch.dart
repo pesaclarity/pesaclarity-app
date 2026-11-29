@@ -24,9 +24,16 @@ const int syncBatchOverhead = _prefixLength + _tagLength + 4;
 /// The largest `.pcshare` file one batch holds.
 final int largestSyncFile = syncSizeSteps.last - syncBatchOverhead;
 
-final _x25519 = X25519();
 final _aes = AesGcm.with256bits();
 final _hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 44);
+
+/// Opens a batch as [openSyncBatch] does.
+typedef SyncBatchOpener = Future<Uint8List?> Function(
+  List<int> body, {
+  required String space,
+  required ShareKeyPair me,
+  required List<int> theirPublic,
+});
 
 /// Whether [body] has the shape of a sealed batch: exactly a size step, in
 /// this format. Says nothing of whether it opens.
@@ -138,25 +145,15 @@ List<int> _info(
 ];
 
 /// The batch's key and nonce, or null for a key that is not a member's
-/// (not 32 bytes, or of small order, which makes the secret all zeros).
+/// ([memberSecret]).
 Future<(SecretKey, List<int>)?> _keyAndNonce(
   List<int> mySeed,
   List<int> theirPublic, {
   required List<int> salt,
   required List<int> info,
 }) async {
-  if (theirPublic.length != 32) return null;
-  final List<int> secret;
-  try {
-    final shared = await _x25519.sharedSecretKey(
-      keyPair: await _x25519.newKeyPairFromSeed(mySeed),
-      remotePublicKey: SimplePublicKey(theirPublic, type: KeyPairType.x25519),
-    );
-    secret = await shared.extractBytes();
-  } on Object {
-    return null;
-  }
-  if (secret.every((b) => b == 0)) return null;
+  final secret = await memberSecret(mySeed, theirPublic);
+  if (secret == null) return null;
   final out = await (await _hkdf.deriveKey(
     secretKey: SecretKeyData(secret),
     nonce: salt,

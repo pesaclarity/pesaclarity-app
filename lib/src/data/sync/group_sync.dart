@@ -135,21 +135,34 @@ class _Run {
 /// in a batch (decision 0037), so the server sees neither its length nor
 /// its header.
 class GroupSync {
-  GroupSync(this._repo, this._client, this._store, {int Function()? nowMillis})
-    : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch);
+  /// [openBatch] opens each batch with one member's key; a test passes one
+  /// that counts the keys tried.
+  GroupSync(
+    this._repo,
+    this._client,
+    this._store, {
+    int Function()? nowMillis,
+    this._openBatch = openSyncBatch,
+  }) : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch);
 
   /// How long a file that cannot be opened yet is kept to try again.
   static const waitFor = Duration(days: 30);
 
   /// The most kept waiting from one sender, so that nobody can fill the
-  /// phone. Past it, their files that cannot be opened are passed over.
+  /// phone, and from all of them together, since the sender is whoever
+  /// the server names and a server can name any number. Past either,
+  /// files that cannot be opened are passed over. Sizes are the batches'
+  /// as they came, a size step each.
   static const waitingFilesPerSender = 16;
-  static const waitingBytesPerSender = 256 * 1024;
+  static const waitingBytesPerSender = 512 * 1024;
+  static const waitingFilesPerSpace = 64;
+  static const waitingBytesPerSpace = 2 * 1024 * 1024;
 
   final ShareRepository _repo;
   final GroupSyncClient _client;
   final SyncCursorStore _store;
   final int Function() _now;
+  final SyncBatchOpener _openBatch;
   final _codec = ShareCodec();
 
   /// Owner: lets every current member sync, and stops removed ones.
@@ -353,7 +366,7 @@ class GroupSync {
     for (final m in tried) {
       final key = m.publicKey;
       if (m.id == s.myMemberId || key == null) continue;
-      final file = await openSyncBatch(
+      final file = await _openBatch(
         batch,
         space: s.spaceShareId,
         me: mine,
@@ -392,12 +405,17 @@ class GroupSync {
   bool _room(List<WaitingFile> kept, String from, List<int> file) {
     var files = 0;
     var bytes = file.length;
+    var allBytes = file.length;
     for (final w in kept) {
+      allBytes += w.file.length;
       if (w.from != from) continue;
       files++;
       bytes += w.file.length;
     }
-    return files < waitingFilesPerSender && bytes <= waitingBytesPerSender;
+    return files < waitingFilesPerSender &&
+        bytes <= waitingBytesPerSender &&
+        kept.length < waitingFilesPerSpace &&
+        allBytes <= waitingBytesPerSpace;
   }
 
   /// Tries the kept files again, for as long as one more opens: what came
