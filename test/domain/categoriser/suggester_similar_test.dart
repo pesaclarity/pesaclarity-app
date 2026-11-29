@@ -511,5 +511,49 @@ void main() {
       expect(weaker.percent, 67);
       expect(autoApplies(weaker), isFalse);
     });
+
+    test('another branch of a shop, alike but not the same name, is applied '
+        'as before', () {
+      // A shop paid by bank account, with no business word in its name.
+      final byAccount =
+          _suggester([
+            const SortedPayee(
+              key: 'id:account:0100****1111',
+              name: 'MFANO DUKA KILIMANI',
+              categoryId: _groceries,
+              numbers: [
+                PayeeIdentifier.stored(
+                  PayeeIdentifierKind.account,
+                  '0100****1111',
+                ),
+              ],
+            ),
+          ]).suggest(
+            _entry(
+              'MFANO DUKA WESTLANDS',
+              kind: TransactionKind.sent,
+              account: '0100****2222',
+            ),
+          )!;
+      expect(byAccount.otherNumber, isFalse);
+      expect(byAccount.like, 'MFANO DUKA KILIMANI');
+      expect(byAccount.percent, 90);
+      expect(autoApplies(byAccount), isTrue);
+
+      // And one paid by phone.
+      final byPhone = _suggester([
+        const SortedPayee(
+          key: 'id:phone:0711***111',
+          name: 'ZAWADI GREENS KILIMANI',
+          categoryId: _groceries,
+          numbers: [
+            PayeeIdentifier.stored(PayeeIdentifierKind.phone, '0711***111'),
+          ],
+        ),
+      ]).suggest(_sent('ZAWADI GREENS WESTLANDS', phone: '0722***222'))!;
+      expect(byPhone.otherNumber, isFalse);
+      expect(byPhone.like, 'ZAWADI GREENS KILIMANI');
+      expect(autoApplies(byPhone), isTrue);
+    });
   });
 }

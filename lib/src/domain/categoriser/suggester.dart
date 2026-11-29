@@ -344,11 +344,13 @@ class CategorySuggester {
   }
 
   /// Whether [match] has the same name as a payee known by [numbers] but
-  /// is on other numbers only: alike enough to apply, were it not that two
-  /// people can share a name. A sorted payee known by its name alone may be
-  /// on one of [numbers], and goes as before.
+  /// is on other numbers only: the very same name once tidied (similarity
+  /// 1.0), since two people can share a name. A name that is only alike,
+  /// such as another branch of a shop, goes by how alike it is, as any
+  /// similar payee does; so does a sorted payee known by its name alone,
+  /// which may be on one of [numbers].
   bool _onAnotherNumber(SimilarPayee match, List<PayeeIdentifier> numbers) =>
-      match.similarity >= similarAutoApplyConfidence &&
+      match.similarity >= 1.0 &&
       match.numbers.isNotEmpty &&
       !match.numbers.any((n) => numbers.any(n.matches));
 
