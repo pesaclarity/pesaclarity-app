@@ -67,7 +67,7 @@ class _Vault {
     ),
     vaultTokenSourceProvider.overrideWithValue(
       SessionVaultTokenSource(
-        () async =>
+        ({required asked}) async =>
             online ? 'token' : throw const AuthFailure(AuthFailureKind.network),
       ),
     ),

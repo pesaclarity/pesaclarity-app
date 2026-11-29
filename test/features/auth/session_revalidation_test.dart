@@ -10,6 +10,7 @@ import 'package:pesaclarity/src/features/auth/data/auth_api.dart';
 import 'package:pesaclarity/src/features/auth/data/http_auth_api.dart';
 import 'package:pesaclarity/src/features/auth/data/json_transport.dart';
 import 'package:pesaclarity/src/features/auth/data/session_store.dart';
+import 'package:pesaclarity/src/features/auth/domain/auth_models.dart';
 import 'package:pesaclarity/src/features/auth/presentation/keep_session_fresh.dart';
 
 import '../../helpers/fake_auth.dart';
@@ -82,6 +83,24 @@ void main() {
     api = FakeAuthApi();
     store = InMemorySessionStore();
     now = DateTime.utc(2026, 11, 20, 9);
+  });
+
+  test('within the wait after a failed renewal, what the person asks for '
+      'tries at once, and what the app does by itself waits', () async {
+    final container = await signedInYesterday();
+    final auth = container.read(authControllerProvider.notifier);
+    api.offline = true;
+    await auth.revalidate();
+    api.offline = false;
+    api.calls.clear();
+    now = now.add(const Duration(minutes: 2));
+
+    await auth.revalidate();
+    await expectLater(auth.accessToken(), throwsA(isA<AuthFailure>()));
+    expect(api.calls, isEmpty, reason: 'the app by itself waits');
+
+    expect(await auth.accessToken(asked: true), startsWith('access-'));
+    expect(api.calls, ['refresh']);
   });
 
   test('offline, start and resume change nothing', () async {

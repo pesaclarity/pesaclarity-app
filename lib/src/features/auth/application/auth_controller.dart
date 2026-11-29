@@ -300,10 +300,14 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   }
 
   /// A valid access token for the other services on our server, such as the
-  /// vault, refreshed when due; null when nobody is signed in. Fails as
-  /// offline, without asking, for [retryAfterFailure] after a renewal that
-  /// got no answer.
-  Future<String?> accessToken() async {
+  /// vault, refreshed when due; null when nobody is signed in.
+  ///
+  /// [asked] says the person started what needs it (Back up now, a
+  /// restore, deleting online copies): a renewal it needs is tried at
+  /// once, as for everything else the person does. Without it, for what
+  /// the app does by itself, it fails as offline without asking for
+  /// [retryAfterFailure] after a renewal that got no answer.
+  Future<String?> accessToken({bool asked = false}) async {
     await future;
     if (_session == null && _unread) {
       try {
@@ -313,7 +317,7 @@ class AuthController extends AsyncNotifier<AccountSession?> {
       }
     }
     if (_session == null) return null;
-    return _validAccessToken(holdingBack: true);
+    return _validAccessToken(holdingBack: !asked);
   }
 
   /// How often [revalidate] asks the server at most.
@@ -387,8 +391,8 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   }
 
   /// The access token in memory while it lasts, else a renewal's. With
-  /// [holdingBack], a renewal is not started on its own for
-  /// [retryAfterFailure] after one that failed.
+  /// [holdingBack], for what the app does by itself, a renewal is not
+  /// started for [retryAfterFailure] after one that failed.
   Future<String> _validAccessToken({bool holdingBack = false}) {
     final token = _accessToken;
     final expiresAt = _accessExpiresAt;
