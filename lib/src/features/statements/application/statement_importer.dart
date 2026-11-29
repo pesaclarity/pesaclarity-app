@@ -520,15 +520,25 @@ class StatementImporter {
       ];
       if (numbered.length == 1) return numbered.single.id;
     }
+    // A line holds a payment the statement lists when its code, way and
+    // amount are a line's: the other side of money sent between the two
+    // lines prints the same code.
     String code(String receipt) => receipt.trim().toUpperCase();
-    final codes = {
+    final listed = {
       for (final p in statement.transactions)
-        if (p.receipt case final r? when r.trim().isNotEmpty) code(r),
+        if (p.receipt case final r? when r.trim().isNotEmpty)
+          (
+            code(r),
+            transactionDirectionFor(p.direction),
+            inCurrencyMinor(p.amountMinor, p.currency),
+          ),
     };
     final holding = [
       for (final a in accounts)
         if ((await _imports.transactionsBetween(a.id, from: from, to: to)).any(
-          (t) => t.receiptNo != null && codes.contains(code(t.receiptNo!)),
+          (t) =>
+              t.receiptNo != null &&
+              listed.contains((code(t.receiptNo!), t.direction, t.amountMinor)),
         ))
           a,
     ];
@@ -549,7 +559,15 @@ class StatementImporter {
       final record = byId[matches[i]];
       final balance = parsed[i].balanceMinor;
       if (record == null || balance == null) continue;
-      if (record.currency != parsed[i].currency) continue;
+      // Another transaction's balance, such as the Fuliza line's that
+      // prints the payment's code. A Fuliza draw's line prints the balance
+      // between it and the payment it paid for, which the messages can
+      // place the other way round: that payment's line says where they end.
+      if (record.currency != parsed[i].currency ||
+          record.direction != transactionDirectionFor(parsed[i].direction) ||
+          record.kind == TransactionKind.fulizaDraw) {
+        continue;
+      }
       final minor = inCurrencyMinor(balance, parsed[i].currency);
       if (record.balanceAfterMinor == minor) continue;
       await _imports.keepBalance(record.id, minor);
@@ -642,6 +660,7 @@ DedupeFields _fieldsOfParsed(ParsedTransaction p, {required bool dayOnly}) =>
       receipt: p.receipt,
       counterparty: p.counterparty,
       dedupeKey: p.dedupeKey,
+      kind: transactionKindOf(p),
     );
 
 /// [number] as digits, with a Kenyan phone number's country code as a
@@ -680,6 +699,7 @@ DedupeFields _fieldsOfRecord(TransactionRecord t) => DedupeFields(
   receipt: t.receiptNo,
   counterparty: t.counterpartyName,
   dedupeKey: t.dedupeKey,
+  kind: t.kind,
 );
 
 final statementImporterProvider = Provider<StatementImporter>(

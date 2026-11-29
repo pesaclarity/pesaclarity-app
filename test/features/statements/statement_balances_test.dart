@@ -305,4 +305,99 @@ void main() {
     expect(summary.gapMinor, 0);
     expect(summary.reconciles, isTrue);
   });
+
+  test('a payment Fuliza paid in full and its Fuliza line, one code: each '
+      'line takes its own', () async {
+    final mpesa = await db
+        .into(db.accounts)
+        .insert(
+          AccountsCompanion.insert(
+            name: 'M-Pesa',
+            type: AccountType.mpesa,
+            openingDate: eat(2026, 10, 1, 0),
+            institutionId: const Value('mpesa'),
+          ),
+        );
+    // As the messages leave them: the payment, and Fuliza's notice that
+    // carries its code, kept apart under a key of its own.
+    final key = dedupeKeyFor(
+      receipt: 'TJC0000003',
+      amountMinor: kes(1000),
+      time: DateTime.utc(2026, 10, 26, 10, 45),
+    );
+    final payment = await db
+        .into(db.transactions)
+        .insert(
+          TransactionsCompanion.insert(
+            accountId: mpesa,
+            occurredAt: DateTime.utc(2026, 10, 26, 10, 45),
+            amountMinor: kes(1000),
+            direction: TransactionDirection.outflow,
+            kind: const Value(TransactionKind.till),
+            receiptNo: const Value('TJC0000003'),
+            balanceAfterMinor: const Value(0),
+            counterpartyName: const Value('EXAMPLE GROCERS'),
+            source: TransactionSource.sms,
+            messageHash: const Value('payment'),
+            dedupeKey: Value(key),
+          ),
+        );
+    final draw = await db
+        .into(db.transactions)
+        .insert(
+          TransactionsCompanion.insert(
+            accountId: mpesa,
+            occurredAt: DateTime.utc(2026, 10, 26, 10, 45, 8),
+            amountMinor: kes(1000),
+            direction: TransactionDirection.inflow,
+            kind: const Value(TransactionKind.fulizaDraw),
+            feeMinor: Value(kes(10)),
+            owedAfterMinor: Value(kes(1010)),
+            receiptNo: const Value('TJC0000003'),
+            source: TransactionSource.sms,
+            messageHash: const Value('notice'),
+            dedupeKey: Value('$key|inflow|fulizaDraw'),
+          ),
+        );
+    final outcome = await StatementImporter(
+      extractor: FakePdfTextExtractor({
+        'fuliza': mpesaStatementPages(
+          rows: [
+            (
+              receipt: 'TJC0000003',
+              time: '2026-10-26 13:45:00',
+              details: 'OverDraft of Credit Party',
+              amount: kes(1000),
+            ),
+            (
+              receipt: 'TJC0000003',
+              time: '2026-10-26 13:45:00',
+              details:
+                  'Merchant Payment Fuliza M-Pesa to 5000001 - EXAMPLE GROCERS',
+              amount: -kes(1000),
+            ),
+          ],
+          opening: 0,
+        ),
+      }),
+      read: (pages) async => readStatement(pages),
+      accounts: DriftAccountsRepository(db),
+      transactions: transactions,
+      imports: DriftStatementImportsRepository(db),
+      institutions: institutionCatalogue,
+      now: () => DateTime.utc(2026, 11, 2, 9),
+    ).importPdf(fakePdf('fuliza'));
+
+    final summary = (outcome as StatementImported).summary;
+    expect((summary.addedCount, summary.duplicateCount), (0, 2));
+    final rows = {
+      for (final r in await db.select(db.transactions).get()) r.id: r,
+    };
+    expect(rows.keys, {payment, draw});
+    // The payment keeps the balance its own line prints, not the Fuliza
+    // line's.
+    expect(rows[payment]!.balanceAfterMinor, 0);
+    expect(rows[draw]!.balanceAfterMinor, isNull);
+    expect((await balances()).gaps, isEmpty);
+  });
 }

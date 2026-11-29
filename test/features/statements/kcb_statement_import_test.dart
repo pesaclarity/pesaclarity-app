@@ -6,6 +6,7 @@ import 'package:pdfrx_engine/pdfrx_engine.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
+import 'package:pesaclarity/src/data/repositories/message_reads_repository.dart';
 import 'package:pesaclarity/src/data/repositories/review_inbox_repository.dart';
 import 'package:pesaclarity/src/data/repositories/statement_imports_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
@@ -126,7 +127,7 @@ void main() {
   });
 
   test('after the KCB SMS, adds only what they missed', () async {
-    await ingest([
+    final messages = [
       // Carries the statement's FT reference.
       SmsMessage(
         sender: 'KCB',
@@ -145,7 +146,8 @@ void main() {
             '02 SEP 2026. For any queries call KCB on  +254700000000',
         receivedAt: DateTime.utc(2026, 9, 2, 7, 12, 40),
       ),
-    ]);
+    ];
+    await ingest(messages);
     expect(await transactions(), hasLength(2));
 
     final outcome = await importer.importPdf(plain);
@@ -167,12 +169,32 @@ void main() {
     final end = DateTime.utc(2026, 10, 8, 9);
     final journal = await JournalRepository(db, clock: () => end).read();
     expect(journal.heldAt(opening, at: end), summary.closingBalanceMinor);
-    final check = checkAccount(
-      opening,
-      await DriftTransactionsRepository(db)
-          .ledgerEntries(from: DateTime.utc(1970), to: DateTime.utc(9999)),
-    );
-    expect(check.gaps, isEmpty);
+    Future<List<int>> gaps() async => [
+      for (final g in checkAccount(
+        opening,
+        await DriftTransactionsRepository(db)
+            .ledgerEntries(from: DateTime.utc(1970), to: DateTime.utc(9999)),
+      ).gaps)
+        g.gapMinor,
+    ];
+    expect(await gaps(), isEmpty);
+
+    // Reading the messages again, as the app does after a reader update,
+    // keeps the statement's charges and balances.
+    final again = await SmsIngestor(
+      accounts: DriftAccountsRepository(db),
+      transactions: DriftTransactionsRepository(db),
+      reviewInbox: DriftReviewInboxRepository(db),
+      reads: MessageReadsRepository(db),
+      parse: (packs, messages) async => parseAll(packs, messages),
+    ).ingest(messages, institutionCatalogue, again: true);
+    expect(again.added, 0);
+    final reread = (await transactions())
+        .where((r) => r.source == TransactionSource.sms)
+        .toList();
+    expect(reread.map((r) => r.feeMinor), [3000, 4500]);
+    expect(reread.map((r) => r.balanceAfterMinor), [6842000, 6337500]);
+    expect(await gaps(), isEmpty);
   });
 
   test(

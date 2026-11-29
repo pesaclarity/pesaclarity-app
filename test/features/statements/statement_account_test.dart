@@ -109,6 +109,34 @@ void main() {
     },
   );
 
+  test('money one line sent the other, by its code, does not take the '
+      'sender\'s statement to the line it went to', () async {
+    // Line 2 got the 1,500 line 1 sent it, under the send's code; line 1's
+    // own messages for the month are not here.
+    await transactions.addNew([
+      TransactionsCompanion.insert(
+        accountId: lineB,
+        occurredAt: DateTime.utc(2026, 10, 26, 6, 15),
+        amountMinor: 150000,
+        direction: TransactionDirection.inflow,
+        kind: const Value(TransactionKind.received),
+        source: TransactionSource.sms,
+        receiptNo: const Value('TJA0000001'),
+        messageHash: const Value('message-received'),
+        balanceAfterMinor: const Value(150000),
+      ),
+    ]);
+
+    await importer().importPdf(fakePdf('october'));
+
+    expect((await db.select(db.imports).getSingle()).accountId, lineA);
+    final b = await accountOf(lineB);
+    expect(b.openingBalanceMinor, 0, reason: 'line 2 is untouched');
+    expect(b.openingDate.toUtc(), eat(2026, 10, 26, 9));
+    final rows = await db.select(db.transactions).get();
+    expect(rows.where((r) => r.accountId == lineB), hasLength(1));
+  });
+
   test('a statement goes on the line whose number it prints', () async {
     await importer(
       phones: {'sim-a': '0711 111 111', 'sim-b': '+254 700 000 000'},
