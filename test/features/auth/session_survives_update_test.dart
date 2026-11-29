@@ -456,10 +456,11 @@ void main() {
       });
     }
 
-    // A store that throws, as the iOS Keychain does while the phone is
-    // locked. Not Android: there the plugin, with its default
-    // resetOnError: true, deletes the entry it cannot decrypt and returns
-    // null, which reads as signed out and is not read again.
+    // A store that throws, standing in for the platform's: the iOS
+    // Keychain while the phone is locked, and Android's plugin with
+    // resetOnError: false. With that option's default, true, the plugin
+    // deletes what it cannot decrypt and returns null instead, which reads
+    // as signed out and is not read again.
     test('a store that throws at the start: read again, not signed '
         'out', () async {
       await signIn();

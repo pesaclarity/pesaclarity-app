@@ -141,9 +141,9 @@ class AuthController extends AsyncNotifier<AccountSession?> {
       _unread = false;
     } on Object {
       // Storage that throws shows as signed out, never a broken app. The
-      // session is still saved: [revalidate] reads it again. (Android's
-      // plugin, by default, does not throw: an entry it cannot decrypt is
-      // deleted and read as none.)
+      // session is still saved: [revalidate] reads it again. This needs a
+      // storage that throws rather than deletes what it cannot read: on
+      // Android, `resetOnError: false`.
       _unread = true;
       return null;
     }
@@ -152,9 +152,9 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   }
 
   /// Reads the saved session again after a start where reading it threw
-  /// (as the iOS Keychain does while the phone is locked), so a passing
-  /// failure does not leave the person looking signed out until the app
-  /// restarts.
+  /// (the iOS Keychain while the phone is locked; Android's Keystore, now
+  /// and then, with `resetOnError: false`), so a passing failure does not
+  /// leave the person looking signed out until the app restarts.
   Future<void> _readAgain() async {
     final stored = await _store.read();
     _unread = false;
