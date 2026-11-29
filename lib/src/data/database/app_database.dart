@@ -94,7 +94,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 50;
+  int get schemaVersion => 51;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -443,6 +443,14 @@ class AppDatabase extends _$AppDatabase {
       // under Transport. Every existing category stays top-level.
       if (from < 49) {
         await _addColumnIfMissing(m, categories, categories.parentId);
+      }
+      // Rows hidden from totals (decision 0036).
+      if (from < 51) {
+        await _addColumnIfMissing(
+          m,
+          transactions,
+          transactions.hiddenFromTotals,
+        );
       }
       // Version 50 changes no table. An automatic category can now come
       // from a similar payee the person sorted

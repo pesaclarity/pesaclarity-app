@@ -934,6 +934,10 @@ class _RowReader {
       linkId: d['link_id'] as String?,
       linkedSpaceId: d['linked_space_id'] as String?,
       lentLoanId: d['lent_loan_id'] as int?,
+      hiddenFromTotals: _types.read(
+        DriftSqlType.bool,
+        d['hidden_from_totals'],
+      )!,
     );
   }
 
@@ -1091,6 +1095,7 @@ LedgerEntry _toLedgerEntry(
     lentLoanId: record.lentLoanId,
     repaysFamilyLoan:
         repaysFamilyLoan && record.direction == TransactionDirection.outflow,
+    hiddenFromTotals: record.hiddenFromTotals,
   );
 }
 

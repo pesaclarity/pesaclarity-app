@@ -43,6 +43,7 @@ class LedgerEntry {
     this.placeId,
     this.lentLoanId,
     this.repaysFamilyLoan = false,
+    this.hiddenFromTotals = false,
   }) : currency = currency ?? BaseCurrency.code,
        assert(amountMinor >= 0, 'amountMinor is always positive'),
        assert(feeMinor >= 0, 'feeMinor is always positive');
@@ -170,6 +171,11 @@ class LedgerEntry {
   /// loan, so Plan leaves it out of debt payments.
   final bool repaysFamilyLoan;
 
+  /// Whether the person hid it from totals (decision 0036): it moves its
+  /// account as its message says, and counts in no total
+  /// ([LedgerRole.leftOut]).
+  final bool hiddenFromTotals;
+
   /// Where this entry stands among entries at the same time.
   int get order => placeId ?? id;
 
@@ -196,6 +202,7 @@ class LedgerEntry {
     int? transferPairId,
     int? accountId,
     int? exchangeCostMinor,
+    bool? hiddenFromTotals,
   }) => LedgerEntry(
     id: id,
     accountId: accountId ?? this.accountId,
@@ -234,6 +241,7 @@ class LedgerEntry {
     placeId: placeId,
     lentLoanId: lentLoanId,
     repaysFamilyLoan: repaysFamilyLoan,
+    hiddenFromTotals: hiddenFromTotals ?? this.hiddenFromTotals,
   );
 
   @override
