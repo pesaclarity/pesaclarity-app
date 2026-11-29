@@ -6,11 +6,15 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/onboarding_repository.dart';
+import 'package:pesaclarity/src/domain/people/people.dart';
 import 'package:pesaclarity/src/features/activity/presentation/add_transaction_sheet.dart';
 import 'package:pesaclarity/src/features/backup/application/backup_providers.dart';
 import 'package:pesaclarity/src/features/backup/data/key_value_store.dart';
+import 'package:pesaclarity/src/features/people/application/people_providers.dart';
+import 'package:pesaclarity/src/features/sales/presentation/records_sheets.dart';
 import 'package:pesaclarity/src/routing/app_router.dart';
 import 'package:pesaclarity/src/routing/app_routes.dart';
+import 'package:pesaclarity/src/shared/widgets/app_sheet.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../features/backup/backup_fakes.dart';
@@ -34,6 +38,53 @@ class _FailingStore extends MemoryKeyValueStore {
       throw Exception('The key store is locked.');
     }
     return super.read(key);
+  }
+}
+
+/// A sheet that fills its own fields: one as it is built, one once the
+/// first frame is up, as an amount owed is once it loads, and one when a
+/// choice is made, as a name follows an account type.
+class _FillingSheet extends StatefulWidget {
+  const _FillingSheet();
+
+  @override
+  State<_FillingSheet> createState() => _FillingSheetState();
+}
+
+class _FillingSheetState extends State<_FillingSheet> {
+  final _note = TextEditingController(text: 'Rent for November');
+  final _amount = TextEditingController();
+  final _name = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    _amount.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_amount.text.isEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _amount.text = '1,500');
+      });
+    }
+    return Form(
+      child: SheetBody(
+        title: 'Filled in',
+        children: [
+          TextFormField(key: const Key('filled-note'), controller: _note),
+          TextFormField(key: const Key('filled-amount'), controller: _amount),
+          TextFormField(key: const Key('filled-name'), controller: _name),
+          TextButton(
+            onPressed: () => setState(() => _name.text = 'Cash'),
+            child: const Text('Cash'),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -185,6 +236,130 @@ void main() {
       await tester.tap(find.byTooltip('Close'));
       await tester.pumpAndSettle();
       expect(ask, findsOneWidget);
+    });
+  });
+
+  group('a form sheet that fills its own fields', () {
+    final ask = find.text('Discard what you typed?');
+
+    Future<void> tapAbove(WidgetTester tester) async {
+      await tester.tapAt(const Offset(200, 20));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openFilling(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: TextButton(
+                  onPressed: () => showAppSheet<void>(
+                    context: context,
+                    builder: (_) => const _FillingSheet(),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Filled in'), findsOneWidget);
+      expect(find.text('1,500'), findsOneWidget);
+    }
+
+    testAppWidgets('with only what it filled in, closes without asking', (
+      tester,
+    ) async {
+      await openFilling(tester);
+      await tester.tap(find.text('Cash').last);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextFormField, 'Cash'), findsOneWidget);
+
+      await tapAbove(tester);
+      expect(ask, findsNothing);
+      expect(find.text('Filled in'), findsNothing);
+    });
+
+    testAppWidgets('asks once the person types over what it filled in', (
+      tester,
+    ) async {
+      await openFilling(tester);
+      await tester.enterText(find.byKey(const Key('filled-amount')), '1,200');
+      await tester.pump();
+
+      await tapAbove(tester);
+      expect(ask, findsOneWidget);
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Filled in'), findsNothing);
+    });
+
+    testAppWidgets('Got paid with the amount owed filled in, nothing typed, '
+        'closes without asking', (tester) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      final db = openTestDatabase();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            clockProvider.overrideWithValue(() => DateTime.utc(2026, 11, 19)),
+            customersProvider.overrideWith(
+              (ref) async => const [
+                CustomerAccount(
+                  name: 'AMANI WANJIRU',
+                  owedMinor: 150000,
+                  overTwoWeeksMinor: 0,
+                  history: [],
+                ),
+              ],
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: Consumer(
+              // A customer's page has their account loaded already.
+              builder: (context, ref, _) => Scaffold(
+                body: Center(
+                  child: ref.watch(customersProvider).hasValue
+                      ? TextButton(
+                          onPressed: () => showGotPaidSheet(
+                            context,
+                            customer: 'AMANI WANJIRU',
+                          ),
+                          child: const Text('Open'),
+                        )
+                      : const Text('loading'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Got paid'), findsOneWidget);
+      final field = tester.widget<EditableText>(
+        find.descendant(
+          of: find.byKey(const Key('got-paid-amount')),
+          matching: find.byType(EditableText),
+        ),
+      );
+      expect(field.controller.text, '1,500');
+
+      await tapAbove(tester);
+      expect(ask, findsNothing);
+      expect(find.text('Got paid'), findsNothing);
     });
   });
 

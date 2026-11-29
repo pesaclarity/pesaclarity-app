@@ -40,11 +40,16 @@ class SheetFrame extends StatefulWidget {
 }
 
 /// A sheet with a form asks before a tap above it, a swipe down, the back
-/// button or the close button throws away what was typed in it. Saving
-/// closes it without asking, and with nothing typed it closes as any sheet.
+/// button or the close button throws away what the person typed in it.
+/// Saving closes it without asking, and with nothing typed it closes as any
+/// sheet. Text the sheet puts in a field itself, such as an amount owed
+/// filled in once it loads or a name that follows a choice, is not typed,
+/// whether it is set before the first frame or after.
 class _SheetFrameState extends State<SheetFrame> {
-  /// The form's text fields, with what each held when the sheet opened.
-  final _start = <TextEditingController, String>{};
+  /// The form's text fields, each with the text the person did not type:
+  /// what it held when first seen, or what the sheet last set it to.
+  final _given = <TextEditingController, String>{};
+  final _listeners = <TextEditingController, VoidCallback>{};
   var _hasForm = false;
 
   @override
@@ -53,15 +58,39 @@ class _SheetFrameState extends State<SheetFrame> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _noteFields());
   }
 
-  /// Notes what each field not seen before holds: as the sheet opens, and
-  /// before each touch, so a form that shows later counts too.
+  @override
+  void dispose() {
+    for (final MapEntry(key: field, value: listener) in _listeners.entries) {
+      field.removeListener(listener);
+    }
+    super.dispose();
+  }
+
+  /// Follows each field not seen before: as the sheet opens, and before
+  /// each touch, so a form that shows later counts too.
   void _noteFields() {
     if (!mounted) return;
+    final fields = _follow();
+    if (fields.isNotEmpty && !_hasForm) setState(() => _hasForm = true);
+  }
+
+  /// Starts following each field not seen before, from what it holds now,
+  /// and returns them all.
+  List<TextEditingController> _follow() {
     final fields = _fields();
     for (final field in fields) {
-      _start.putIfAbsent(field, () => field.text);
+      if (_given.containsKey(field)) continue;
+      _given[field] = field.text;
+      void changed() {
+        // Set by the sheet: `text =` leaves no cursor, while typing,
+        // pasting or deleting always leaves one where the person is.
+        if (!field.selection.isValid) _given[field] = field.text;
+      }
+
+      field.addListener(changed);
+      _listeners[field] = changed;
     }
-    if (fields.isNotEmpty && !_hasForm) setState(() => _hasForm = true);
+    return fields;
   }
 
   /// The text fields in a form on this sheet.
@@ -77,9 +106,9 @@ class _SheetFrameState extends State<SheetFrame> {
     return found;
   }
 
-  /// Whether anything in the form differs from when the sheet opened.
+  /// Whether the person typed anything in the form that is still there.
   bool get _typed =>
-      _hasForm && _fields().any((f) => f.text != (_start[f] ?? ''));
+      _hasForm && _follow().any((field) => field.text != _given[field]);
 
   Future<void> _closing(bool didPop, Object? result) async {
     if (didPop) return;
