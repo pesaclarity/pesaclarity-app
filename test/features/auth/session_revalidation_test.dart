@@ -31,6 +31,7 @@ class _FlakyTransport implements JsonTransport {
     Object? body,
     String? bearer,
     Map<String, String> headers = const {},
+    Duration? timeout,
   }) async {
     calls.add('$method ${url.path}');
     if (offline) throw error;
@@ -311,5 +312,6 @@ class _Answering implements JsonTransport {
     Object? body,
     String? bearer,
     Map<String, String> headers = const {},
+    Duration? timeout,
   }) async => response;
 }

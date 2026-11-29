@@ -7,12 +7,13 @@ import 'package:pesaclarity/src/features/auth/data/json_transport.dart';
 import 'package:pesaclarity/src/features/auth/domain/auth_models.dart';
 
 class _Request {
-  _Request(this.method, this.url, this.body, this.bearer);
+  _Request(this.method, this.url, this.body, this.bearer, this.timeout);
 
   final String method;
   final Uri url;
   final Object? body;
   final String? bearer;
+  final Duration? timeout;
 }
 
 /// Replies with a queued response and records what was sent.
@@ -28,8 +29,9 @@ class _RecordingTransport implements JsonTransport {
     Object? body,
     String? bearer,
     Map<String, String> headers = const {},
+    Duration? timeout,
   }) async {
-    requests.add(_Request(method, url, body, bearer));
+    requests.add(_Request(method, url, body, bearer, timeout));
     if (error != null) throw error!;
     return responses.removeAt(0);
   }
@@ -160,6 +162,51 @@ void main() {
       expect(own.refreshToken, 'refresh-a');
     },
   );
+
+  test('a refresh waits longer than the other calls, for a server that is '
+      'starting', () async {
+    transport.responses.addAll([
+      JsonResponse(200, _tokenJson()),
+      const JsonResponse(200, []),
+    ]);
+
+    await api.refresh('refresh-old');
+    await api.listDevices('access-a');
+
+    expect(transport.requests.first.timeout, const Duration(seconds: 60));
+    expect(transport.requests.last.timeout, isNull, reason: 'the default');
+  });
+
+  test('a timeout given for one request replaces the default', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      request.response
+        ..headers.contentType = ContentType.json
+        ..write('{}');
+      await request.response.close();
+    });
+    final client = HttpClient();
+    addTearDown(client.close);
+    final slow = IoJsonTransport(
+      client: client,
+      timeout: const Duration(milliseconds: 100),
+    );
+    final url = Uri.parse('http://127.0.0.1:${server.port}/v1/auth/refresh');
+
+    await expectLater(
+      slow.send('POST', url, body: const {}),
+      throwsA(isA<TimeoutException>()),
+    );
+    final answer = await slow.send(
+      'POST',
+      url,
+      body: const {},
+      timeout: const Duration(seconds: 5),
+    );
+    expect(answer.statusCode, 200);
+  });
 
   test(
     'a wrong code is invalidCode, a dead refresh token ends the session',

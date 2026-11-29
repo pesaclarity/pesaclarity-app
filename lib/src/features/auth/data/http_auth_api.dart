@@ -17,6 +17,7 @@ class HttpAuthApi implements AuthApi {
     String path, {
     Object? body,
     String? bearer,
+    Duration? timeout,
   }) async {
     try {
       return await _transport.send(
@@ -24,6 +25,7 @@ class HttpAuthApi implements AuthApi {
         _url(path),
         body: body,
         bearer: bearer,
+        timeout: timeout,
       );
     } on Object catch (error) {
       if (isConnectionError(error)) {
@@ -129,6 +131,17 @@ class HttpAuthApi implements AuthApi {
     return _tokens(response);
   }
 
+  /// How long a refresh waits for the server at each step, longer than
+  /// the other calls' 20 seconds. When no server instance is running, a
+  /// request waits for one to start, which can take longer than that, and
+  /// a renewal is often the first request in a while. A refresh that stops
+  /// waiting before the server answers leaves the phone without the
+  /// answer, and the server answers the same refresh again only a few
+  /// times. Most renewals run in the background, where waiting longer
+  /// costs the person nothing. Connecting still gives up after the
+  /// client's 20 seconds.
+  static const refreshTimeout = Duration(seconds: 60);
+
   @override
   Future<TokenPair> refresh(
     String refreshToken, {
@@ -141,6 +154,7 @@ class HttpAuthApi implements AuthApi {
         'refresh_token': refreshToken,
         'next_refresh_token': ?nextRefreshToken,
       },
+      timeout: refreshTimeout,
     );
     // Only 401 says the session is over. Anything else, a request the
     // server could not read (422) included, is a failure to try again.

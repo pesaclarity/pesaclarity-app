@@ -77,6 +77,7 @@ class _Status implements JsonTransport {
     Object? body,
     String? bearer,
     Map<String, String> headers = const {},
+    Duration? timeout,
   }) async => JsonResponse(status, const {'detail': 'made up'});
 }
 
