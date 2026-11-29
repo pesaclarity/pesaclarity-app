@@ -48,6 +48,7 @@ abstract final class TransactionEditText {
       };
 
   static String deleted(String name) => 'Deleted $name.';
+  static const undo = 'Undo';
   static const notBack = 'It could not come back: its account is gone.';
 
   /// Under the amount of one a message or a statement says.
@@ -61,6 +62,9 @@ abstract final class TransactionEditText {
   static const throughItsRecord =
       'It changes through its sale or record, not here.';
 }
+
+/// How long the note after Delete offers Undo (decision 0036).
+const undoNoteDuration = Duration(seconds: 10);
 
 /// Under a transaction's amount on its sheet: what can be done to the
 /// transaction itself (decision 0036). One typed in by hand has Edit and
@@ -112,14 +116,17 @@ class TransactionActions extends ConsumerWidget {
     );
     if (!yes || !context.mounted) return;
     final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     final undo = await ref.read(transactionEditorProvider).delete(id);
     // The sheet closes with it, so the note goes to the screen below.
     navigator.pop();
-    if (undo == null || !navigator.mounted) return;
-    showNote(
-      navigator.context,
+    if (undo == null) return;
+    showNoteOn(
+      messenger,
       TransactionEditText.deleted(name),
-      undo: () => unawaited(
+      action: TransactionEditText.undo,
+      actionFor: undoNoteDuration,
+      onAction: () => unawaited(
         undo().then((back) {
           if (back || !navigator.mounted) return;
           showNote(
