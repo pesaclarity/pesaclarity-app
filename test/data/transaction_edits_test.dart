@@ -733,7 +733,7 @@ void main() {
       final hash = cafe.messageHash!;
       expect((await row(cafe.id))!.messageHash, hash);
       final stored = await MessageReadsRepository(db).stored({hash});
-      expect(stored[hash]!.touched, isTrue);
+      expect(stored[hash]!.single.touched, isTrue);
       expect(await transactions.addNew([read]), 0);
       expect(await rowsOn(mpesa), hasLength(1));
 
