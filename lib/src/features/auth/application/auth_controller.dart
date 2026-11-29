@@ -98,8 +98,9 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   DateTime? _accessExpiresAt;
   Future<String>? _refreshing;
 
-  /// When a renewal last failed to get an answer, in memory only: a cold
-  /// start may try once more ([retryAfterFailure]).
+  /// When a renewal last failed to get an answer, as kept with the session
+  /// ([StoredSession.renewalFailedAt]), so the wait after it
+  /// ([retryAfterFailure]) holds across starts too.
   DateTime? _failedAt;
 
   /// When a next refresh token was last named and written in this run;
@@ -133,6 +134,7 @@ class AuthController extends AsyncNotifier<AccountSession?> {
       return null;
     }
     if (stored == null) return null;
+    _failedAt = stored.renewalFailedAt;
     return AccountSession.fromStored(await _withNextToken(stored));
   }
 
@@ -144,6 +146,7 @@ class AuthController extends AsyncNotifier<AccountSession?> {
     final stored = await _store.read();
     _unread = false;
     if (stored != null && _session == null) {
+      _failedAt = stored.renewalFailedAt;
       state = AsyncData(
         AccountSession.fromStored(await _withNextToken(stored)),
       );
@@ -291,6 +294,7 @@ class AuthController extends AsyncNotifier<AccountSession?> {
     _accessToken = null;
     _accessExpiresAt = null;
     _unread = false;
+    _failedAt = null;
     try {
       await _store.clear();
     } on Object {
@@ -327,7 +331,9 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   /// before it tries again ([revalidate], [accessToken]). An answer lost
   /// after the server rotated the token makes the next try a repeat, which
   /// the server gives only a few times, so tries must not follow every
-  /// return to the app. Kept in memory, so a cold start tries once.
+  /// return to the app, nor every start: the time of the failure is kept
+  /// with the session. A run killed in the middle of a renewal (for an
+  /// update) records nothing, so the next start tries at once.
   static const retryAfterFailure = Duration(minutes: 15);
 
   bool get _holdingBack {
@@ -341,8 +347,8 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   /// [revalidateEvery], so that a phone back online stays signed in.
   ///
   /// Never throws and never waits on anything the app needs. Offline, or
-  /// any other failure to get an answer, changes nothing: the next start,
-  /// or a return to the front once [retryAfterFailure] has passed, tries
+  /// any other failure to get an answer, changes nothing: the next start
+  /// or return to the front once [retryAfterFailure] has passed tries
   /// again. Only the server saying the session has ended (revoked, or
   /// signed out elsewhere) signs this phone out.
   Future<void> revalidate() async {
@@ -406,6 +412,21 @@ class AuthController extends AsyncNotifier<AccountSession?> {
     return _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
   }
 
+  /// Notes that the renewal of [sent] got no answer, here and with the
+  /// session, so the wait after it holds at the next start too.
+  Future<void> _recordFailure(StoredSession sent) async {
+    final at = _now();
+    _failedAt = at;
+    try {
+      final current = await _store.read();
+      // Not on a session signed out of, or signed in to, since.
+      if (current == null || current.refreshToken != sent.refreshToken) return;
+      await _store.write(current.copyWith(renewalFailedAt: at));
+    } on Object {
+      // This run still waits; only a start within the wait tries sooner.
+    }
+  }
+
   /// Rotates the refresh token and returns a new access token.
   ///
   /// The token to rotate to is made here and saved before the server hears
@@ -457,22 +478,22 @@ class AuthController extends AsyncNotifier<AccountSession?> {
       if (failure.kind == AuthFailureKind.sessionEnded) {
         await _endLocally();
       } else {
-        _failedAt = _now();
+        await _recordFailure(stored);
       }
       rethrow;
     } on Object {
-      _failedAt = _now();
+      await _recordFailure(stored);
       rethrow;
     }
     _failedAt = null;
     // The answer names the token now in force: the one sent, or the
     // server's own from a server that does not take ours. The token after
     // it is saved in the same write, ready before the next renewal starts.
-    final updated = stored.copyWith(
+    final updated = stored.renewed(
       refreshToken: tokens.refreshToken,
       nextRefreshToken: newRefreshToken(),
       displayName: tokens.displayName,
-      refreshedAt: _now(),
+      at: _now(),
     );
     await _store.write(updated);
     _namedAt = _now();

@@ -123,6 +123,13 @@ void main() {
     container.dispose();
   }
 
+  /// What is saved after a renewal that got no answer: the same tokens (and
+  /// the time of the failure, which an older version does not keep).
+  void expectTokensKept(StoredSession? saved) {
+    expect(store.session?.refreshToken, saved!.refreshToken);
+    expect(store.session?.accountId, saved.accountId);
+  }
+
   /// Opens the app again and lets it renew: signed in, and still working?
   Future<void> expectSignedIn() async {
     final container = open();
@@ -315,6 +322,33 @@ void main() {
       expect(server.revoked, isEmpty, reason: 'taken for a stolen token');
     });
 
+    // The wait after a failed renewal is kept with the session, so an app
+    // started again and again within it (closed and opened, killed by the
+    // system) does not ask at every start. Lost answers further apart each
+    // get a try, and more of those in a row than the server repeats still
+    // sign out (below).
+    test('lost answers at starts in a row do not use up the repeats', () async {
+      await signIn();
+      now = now.add(const Duration(hours: 5)); // a renewal is due
+      network.losing = LostAnswer.timedOut;
+      for (var start = 0; start < 4; start++) {
+        final container = open();
+        await container.read(authControllerProvider.future);
+        await container.read(authControllerProvider.notifier).revalidate();
+        expect(container.read(authControllerProvider).value, isNotNull);
+        container.dispose();
+        now = now.add(const Duration(minutes: 5)); // opened again
+      }
+
+      network.losing = null;
+      now = now.add(const Duration(minutes: 15));
+      await expectSignedIn();
+      // The first start asked, and the one once the wait was over; then
+      // the start online asked again.
+      expect(network.calls.where((call) => call == 'refresh'), hasLength(3));
+      expect(network.events, List.filled(2, 'refresh_repeated'));
+    });
+
     // What the update to this version cannot change: the version updated
     // from named no next token, so a renewal it lost cannot be asked again.
     test('from 0.5.13, a renewal lost by the version updated from still '
@@ -394,10 +428,12 @@ void main() {
       await auth.revalidate();
       await expectLater(auth.accessToken(), throwsA(isA<AuthFailure>()));
       expect(container.read(authControllerProvider).value, isNotNull);
-      expect(store.session, same(saved));
+      expectTokensKept(saved);
       container.dispose();
 
+      // The next start once the wait after a failed renewal is over.
       server.offline = false;
+      now = now.add(const Duration(minutes: 15));
       await expectSignedIn();
     });
 
@@ -421,9 +457,10 @@ void main() {
         await expectLater(auth.accessToken(), throwsA(isA<AuthFailure>()));
 
         expect(failing.read(authControllerProvider).value, isNotNull);
-        expect(store.session, same(saved));
+        expectTokensKept(saved);
         failing.dispose();
 
+        now = now.add(const Duration(minutes: 15));
         await expectSignedIn();
       });
     }
@@ -451,6 +488,7 @@ void main() {
         expect(network.calls.last, 'refresh');
 
         network.losing = null;
+        now = now.add(const Duration(minutes: 15));
         await expectSignedIn();
         expect(network.events, ['refresh_repeated']);
       });

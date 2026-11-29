@@ -38,6 +38,7 @@ class StoredSession {
     this.contact,
     this.displayName,
     this.refreshedAt,
+    this.renewalFailedAt,
   });
 
   factory StoredSession.fromJson(Map<String, Object?> json) => StoredSession(
@@ -49,6 +50,9 @@ class StoredSession {
     contact: json['contact'] as String?,
     displayName: json['displayName'] as String?,
     refreshedAt: DateTime.tryParse(json['refreshedAt'] as String? ?? ''),
+    renewalFailedAt: DateTime.tryParse(
+      json['renewalFailedAt'] as String? ?? '',
+    ),
   );
 
   final String refreshToken;
@@ -74,20 +78,44 @@ class StoredSession {
   /// When the server last renewed the session.
   final DateTime? refreshedAt;
 
+  /// When a renewal since the last one that worked got no answer, by this
+  /// phone's clock; null once one works. Not secret: it is kept so that
+  /// the app's wait after a failed renewal holds across starts too.
+  final DateTime? renewalFailedAt;
+
   StoredSession copyWith({
-    String? refreshToken,
     String? nextRefreshToken,
     String? displayName,
-    DateTime? refreshedAt,
+    DateTime? renewalFailedAt,
   }) => StoredSession(
-    refreshToken: refreshToken ?? this.refreshToken,
+    refreshToken: refreshToken,
     nextRefreshToken: nextRefreshToken ?? this.nextRefreshToken,
     accountId: accountId,
     deviceId: deviceId,
     method: method,
     contact: contact,
     displayName: displayName ?? this.displayName,
-    refreshedAt: refreshedAt ?? this.refreshedAt,
+    refreshedAt: refreshedAt,
+    renewalFailedAt: renewalFailedAt ?? this.renewalFailedAt,
+  );
+
+  /// This session once a renewal at [at] has worked: [refreshToken] is the
+  /// token in force, [nextRefreshToken] the one to rotate to next, and no
+  /// failed renewal is left to wait after.
+  StoredSession renewed({
+    required String refreshToken,
+    required String nextRefreshToken,
+    required DateTime at,
+    String? displayName,
+  }) => StoredSession(
+    refreshToken: refreshToken,
+    nextRefreshToken: nextRefreshToken,
+    accountId: accountId,
+    deviceId: deviceId,
+    method: method,
+    contact: contact,
+    displayName: displayName ?? this.displayName,
+    refreshedAt: at,
   );
 
   Map<String, Object?> toJson() => {
@@ -99,6 +127,7 @@ class StoredSession {
     'contact': contact,
     'displayName': displayName,
     'refreshedAt': refreshedAt?.toUtc().toIso8601String(),
+    'renewalFailedAt': renewalFailedAt?.toUtc().toIso8601String(),
   };
 }
 
