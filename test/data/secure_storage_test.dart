@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:pesaclarity/src/data/secure_storage.dart';
 import 'package:pesaclarity/src/features/security/application/app_lock_controller.dart';
 import 'package:pesaclarity/src/features/security/data/key_vault.dart';
@@ -37,6 +39,46 @@ void main() {
 
   test('on Android, a value that cannot be read is an error, not deleted', () {
     expect(appSecureStorage.aOptions.toMap()['resetOnError'], 'false');
+  });
+
+  test('erasing everything lets the phone reset that storage', () async {
+    const channel = MethodChannel(
+      'plugins.it_nomads.com/flutter_secure_storage',
+    );
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await eraseAppSecureStorage();
+
+    // The same storage, with only resetOnError turned on, so a lost
+    // Keystore key is replaced instead of failing the delete too.
+    expect(calls.single.method, 'deleteAll');
+    expect((calls.single.arguments as Map)['options'], {
+      ...appSecureStorage.aOptions.toMap(),
+      'resetOnError': 'true',
+    });
+  });
+
+  test('only erasing everything resets it', () {
+    final users = [
+      for (final f in Directory('lib').listSync(recursive: true))
+        if (f is File &&
+            f.path.endsWith('.dart') &&
+            !f.path.endsWith('secure_storage.dart') &&
+            f.readAsStringSync().contains(
+              RegExp(r'eraseAppSecureStorage\(|resetOnError: true'),
+            ))
+          f.path,
+    ];
+    expect(users, [
+      p.join('lib', 'src', 'features', 'spaces', 'data', 'space_files.dart'),
+    ]);
   });
 
   test('the app keeps its secrets in that one storage only', () {
