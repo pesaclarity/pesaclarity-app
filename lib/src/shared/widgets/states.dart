@@ -75,11 +75,34 @@ class EmptyNote extends StatelessWidget {
 /// A short message at the bottom of the screen, such as "Sale saved." It
 /// replaces one already showing. A [problem], such as "The export was not
 /// made. Try again.", is said in red, as a [ProblemNote].
-void showNote(BuildContext context, String text, {bool problem = false}) {
+///
+/// With [undo], such as after "Deleted Mama Mboga.", it offers Undo for
+/// [undoNoteDuration] and then goes on its own: with a button it would
+/// otherwise stay until tapped.
+void showNote(
+  BuildContext context,
+  String text, {
+  bool problem = false,
+  VoidCallback? undo,
+}) {
+  final words = problem ? ProblemNote(text) : Text(text);
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: problem ? ProblemNote(text) : Text(text)));
+    ..showSnackBar(
+      undo == null
+          ? SnackBar(content: words)
+          : SnackBar(
+              content: words,
+              action: SnackBarAction(label: 'Undo', onPressed: undo),
+              duration: undoNoteDuration,
+              persist: false,
+            ),
+    );
 }
+
+/// How long a note offers Undo, set here rather than left to the note's
+/// own default.
+const undoNoteDuration = Duration(seconds: 10);
 
 /// The words of a note about something that went wrong, such as "The goal
 /// could not be added.": in the red a screen uses for the same words
