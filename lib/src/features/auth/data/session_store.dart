@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../../../data/secure_storage.dart';
 import '../domain/auth_models.dart';
 
 /// A new refresh token for the server to rotate to: 32 random bytes from
@@ -142,7 +143,7 @@ abstract interface class SessionStore {
 /// (AES-GCM data key wrapped by a Keystore key).
 class SecureSessionStore implements SessionStore {
   SecureSessionStore([FlutterSecureStorage? storage])
-    : _storage = storage ?? const FlutterSecureStorage();
+    : _storage = storage ?? appSecureStorage;
 
   static const _keyName = 'pesaclarity.auth.session.v1';
 
