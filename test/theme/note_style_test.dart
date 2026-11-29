@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/data/repositories/onboarding_repository.dart';
 import 'package:pesaclarity/src/routing/app_shell.dart';
+import 'package:pesaclarity/src/shared/widgets/states.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 import 'package:pesaclarity/src/theme/brand_tokens.dart';
 import 'package:pesaclarity/src/theme/layout.dart';
@@ -75,6 +76,7 @@ void main() {
         for (final (what, ink) in [
           ('words', scheme.onSurface),
           ('button', note.actionTextColor!),
+          ('a problem', scheme.error),
         ]) {
           expect(
             contrast(ink, scheme.surface),
@@ -142,6 +144,18 @@ void main() {
           expect(note.overlaps(bar), isFalse);
           expect(note.overlaps(add), isFalse);
           expect(tester.takeException(), isNull);
+
+          // A note about a problem says it in the red the screens use.
+          await _show(
+            tester,
+            const SnackBar(
+              content: ProblemNote('The export was not made. Try again.'),
+            ),
+          );
+          final problem = _style(tester, 'The export was not made. Try again.');
+          expect(problem.color, scheme.error);
+          expect(problem.fontSize, theme.textTheme.bodyMedium!.fontSize);
+          expect(tester.widget<Material>(_noteMaterial).color, scheme.surface);
 
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(Duration.zero);

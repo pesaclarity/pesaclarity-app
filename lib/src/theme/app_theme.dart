@@ -206,7 +206,8 @@ abstract final class AppTheme {
       // A note at the foot of the screen ("Balance set.") is a card: the
       // card's surface, edge and corners, body text, at the screen's side
       // margins, floating clear of the tab bar and the round button. Its
-      // button is a text button in the text colour, not red.
+      // button is a text button in the text colour, not red. A note about a
+      // problem says it in red words (`ProblemNote`), as the screens do.
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: scheme.surface,
