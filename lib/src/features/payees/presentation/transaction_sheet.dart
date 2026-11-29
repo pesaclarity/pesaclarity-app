@@ -363,9 +363,10 @@ class _Body extends ConsumerWidget {
 }
 
 /// When [at] was, as the app says it elsewhere: `Today 09:30`, `Sat 14 Nov
-/// 17:00`.
+/// 17:00`, or `Sat 14 Nov 2025 17:00` in another year.
 String _when(DateTime at, CalendarDate today) =>
-    '${dayHeading(CalendarDate.local(at), today: today)} ${formatTime(at)}';
+    '${dayHeadingWithYear(CalendarDate.local(at), today: today)} '
+    '${formatTime(at)}';
 
 /// Switches the transaction to another space, when there is one (decision
 /// 0027, section 2): from then on it shows only in the space chosen. On a

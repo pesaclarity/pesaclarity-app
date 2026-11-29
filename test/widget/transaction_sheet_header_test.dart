@@ -88,6 +88,25 @@ void main() {
     expect(find.textContaining('· Bank'), findsNothing);
   });
 
+  testAppWidgets('one from another year says its year', (tester) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(
+      // Friday 14 November 2025, 17:00 in Nairobi.
+      () => add(
+        db,
+        account: 'Cash in hand',
+        type: AccountType.cash,
+        at: DateTime.utc(2025, 11, 14, 14),
+      ),
+    ))!;
+    await pumpSheet(tester, db, id);
+
+    expect(
+      find.text('Fri 14 Nov 2025 17:00 · Cash in hand · Cash'),
+      findsOneWidget,
+    );
+  });
+
   testAppWidgets('a message from yesterday keeps its own kind', (tester) async {
     final db = openTestDatabase();
     final id = (await tester.runAsync(
