@@ -183,92 +183,86 @@ void main() {
     expect(network.events, ['refresh_repeated']);
   });
 
-  group('a second rotation after each renewal', () {
-    const soon = RenewalTiming(
-      nextTokenSettles: Duration.zero,
-      followUpAfter: Duration(milliseconds: 1),
-    );
-    late LossyAuthApi network;
+  // A server instance starting cold can hold a renewal for longer than the
+  // app waits, and act on it after the phone has asked again and saved the
+  // answer. That late copy must be answered again, not taken for a stolen
+  // token, so nothing may use the token it rotates to before the phone's
+  // next ordinary renewal. These run on the test binding's fake clock, so a
+  // minute of the app's own timers passes without the test waiting for it.
+  group('a renewal the server acts on late', () {
+    late HeldAuthApi held;
 
-    setUp(() => server = network = LossyAuthApi(clock: () => now));
+    setUp(() => server = held = HeldAuthApi(clock: () => now));
 
-    /// Signed in yesterday; this run renews, and [followUp] is the next
-    /// refresh the server handles.
-    Future<(ProviderContainer, StoredSession, Future<void>)> renew() async {
-      await signIn();
-      now = now.add(const Duration(days: 1));
-      final copied = store.session!;
-      final container = open(timing: soon);
-      await container.read(authControllerProvider.future);
-      await container.read(authControllerProvider.notifier).revalidate();
-      network.calls.clear();
-      return (container, copied, network.handled.future);
+    void expectStillSignedIn(ProviderContainer container) {
+      expect(container.read(authControllerProvider).value, isNotNull);
+      expect(held.revoked, isEmpty, reason: 'taken for a stolen token');
+      expect(held.events, ['refresh_repeated']);
+      expect(held.unusedRefreshTokens, {store.session!.refreshToken});
     }
 
-    test('uses the token the renewal gave, so a copy of the storage made '
-        'before the renewal is taken for a stolen token', () async {
-      final (_, copied, followUp) = await renew();
-      final renewed = store.session!;
-      await followUp.timeout(const Duration(seconds: 5));
-
-      expect(network.calls, ['refresh']);
-      expect(store.session!.refreshToken, renewed.nextRefreshToken);
-      expect(network.events, isEmpty);
-
-      // Someone presents the two tokens copied from the phone.
-      await expectLater(
-        network.refresh(
-          copied.refreshToken,
-          nextRefreshToken: copied.nextRefreshToken,
-        ),
-        throwsA(isA<AuthFailure>()),
-      );
-      expect(network.events, ['refresh_reuse']);
-      expect(network.revoked, {copied.deviceId});
-    });
-
-    test('is one rotation, not a chain of them', () async {
-      final (container, _, followUp) = await renew();
-      await followUp.timeout(const Duration(seconds: 5));
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-
-      expect(network.calls, ['refresh']);
-      expect(container.read(authControllerProvider).value, isNotNull);
-    });
-
-    test('is not made with a server that makes its own tokens, nor after '
-        'signing out', () async {
-      network.takesNextToken = false;
-      final (container, _, _) = await renew();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(network.calls, isEmpty);
-
-      network.takesNextToken = true;
+    testWidgets('after the person asked again, within the wait after it: '
+        'still signed in', (tester) async {
+      await tester.runAsync(signIn);
       now = now.add(const Duration(days: 1));
+      final container = open();
+      await container.read(authControllerProvider.future);
       final auth = container.read(authControllerProvider.notifier);
+
+      held.holding = LostAnswer.timedOut;
+      await auth.revalidate(); // the app stops waiting; the server has not
+      await auth.devices(); // the person opens Devices, which asks at once
+      await tester.pump(const Duration(minutes: 1));
+      await held.deliver(); // the held renewal reaches the server at last
+      now = now.add(const Duration(hours: 5));
       await auth.revalidate();
-      await auth.signOut();
-      network.calls.clear();
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(network.calls, isEmpty);
+
+      expectStillSignedIn(container);
     });
 
-    test('whose answer is lost is asked again like any renewal', () async {
-      final (_, _, followUp) = await renew();
-      network.losing = LostAnswer.timedOut;
-      await followUp.timeout(const Duration(seconds: 5));
-      final pending = store.session!;
-      network.losing = null;
+    testWidgets('after the app was killed in the middle of it and started '
+        'again: still signed in', (tester) async {
+      await tester.runAsync(signIn);
+      now = now.add(const Duration(days: 1));
+      final before = open();
+      await before.read(authControllerProvider.future);
+      held.holding = LostAnswer.appClosed;
+      unawaited(before.read(authControllerProvider.notifier).revalidate());
+      await tester.pump();
+      expect(held.calls.last, 'refresh (held)');
+      before.dispose(); // killed for the update
 
-      // The next start.
-      final next = open(timing: soon);
-      await next.read(authControllerProvider.future);
-      now = now.add(AuthController.revalidateEvery);
-      await next.read(authControllerProvider.notifier).revalidate();
+      final after = open();
+      await after.read(authControllerProvider.future);
+      final auth = after.read(authControllerProvider.notifier);
+      await auth.revalidate(); // nothing was recorded: it tries at once
+      await tester.pump(const Duration(minutes: 1));
+      await held.deliver();
+      now = now.add(const Duration(hours: 5));
+      await auth.revalidate();
 
-      expect(store.session!.refreshToken, pending.nextRefreshToken);
-      expect(network.events, ['refresh_repeated']);
-      expect(network.revoked, isEmpty);
+      expectStillSignedIn(after);
+    });
+
+    testWidgets('after the answer to the app\'s own retry: still signed '
+        'in', (tester) async {
+      await tester.runAsync(signIn);
+      now = now.add(const Duration(days: 1));
+      final container = open();
+      await container.read(authControllerProvider.future);
+      final auth = container.read(authControllerProvider.notifier);
+
+      held.holding = LostAnswer.timedOut;
+      await auth.revalidate();
+      now = now.add(AuthController.retryAfterFailure);
+      await auth.revalidate(); // the retry is the rotation, and is answered
+      expect(held.events, isEmpty);
+      await tester.pump(const Duration(minutes: 1));
+      await held.deliver(); // the first try lands: answered again
+      now = now.add(const Duration(hours: 5));
+      await auth.revalidate();
+
+      expectStillSignedIn(container);
     });
   });
 

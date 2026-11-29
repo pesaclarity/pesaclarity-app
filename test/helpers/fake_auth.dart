@@ -374,6 +374,50 @@ class LossyAuthApi extends FakeAuthApi {
   }
 }
 
+/// A [FakeAuthApi] where the next refresh is held up on its way while
+/// [holding] is set, as by a server instance starting cold: the phone hears
+/// nothing back, as [holding] says, and the server acts on the refresh
+/// only when [deliver] runs.
+class HeldAuthApi extends FakeAuthApi {
+  HeldAuthApi({super.clock});
+
+  /// How the phone loses the answer to the next refresh, which is held.
+  LostAnswer? holding;
+
+  final _held = <(String, String?)>[];
+
+  /// The held refreshes reach the server now. Nobody waits for the answers.
+  Future<void> deliver() async {
+    final held = List.of(_held);
+    _held.clear();
+    for (final (refreshToken, nextRefreshToken) in held) {
+      try {
+        await super.refresh(refreshToken, nextRefreshToken: nextRefreshToken);
+      } on AuthFailure {
+        // The server's verdict is in [events] and [revoked].
+      }
+    }
+  }
+
+  @override
+  Future<TokenPair> refresh(
+    String refreshToken, {
+    String? nextRefreshToken,
+  }) async {
+    final lost = holding;
+    if (lost == null) {
+      return super.refresh(refreshToken, nextRefreshToken: nextRefreshToken);
+    }
+    holding = null;
+    calls.add('refresh (held)');
+    _held.add((refreshToken, nextRefreshToken));
+    return switch (lost) {
+      LostAnswer.appClosed => Completer<TokenPair>().future,
+      LostAnswer.timedOut => throw const AuthFailure(AuthFailureKind.network),
+    };
+  }
+}
+
 /// A [SessionStore] whose writes stop reaching the disk while
 /// [losingWrites] is set, as when the app is killed before the system has
 /// flushed them.
