@@ -189,4 +189,32 @@ void main() {
     await me.sendTo(jane);
     expect(await _origin(jane, 'KAHAWA CORNER CAFE'), RowOrigin.message);
   });
+
+  test('a row typed in, deleted and put back from Recently deleted goes '
+      'and comes back on the other phones, as typed in', () async {
+    final me = Phone('Achieng');
+    final jane = Phone('Jane Wairimu');
+    final cash = await me.account('Cash box');
+    final id = await me.spend(cash, 'Mama Mboga', 500);
+    await share(me, {jane: ShareRole.member});
+    expect(await jane.payees(), contains('Mama Mboga'));
+
+    final edits = TransactionEdits(me.db, DriftTransactionsRepository(me.db));
+    await edits.delete(id);
+    await me.repo.recordLocalChanges();
+    me.now += const Duration(minutes: 5).inMilliseconds;
+    await me.sendTo(jane);
+    expect(await jane.payees(), isNot(contains('Mama Mboga')));
+
+    expect(await edits.restoreDeleted(id), isTrue);
+    await me.repo.recordLocalChanges();
+    me.now += const Duration(minutes: 5).inMilliseconds;
+    await me.sendTo(jane);
+    expect(await jane.payees(), contains('Mama Mboga'));
+    expect(await _origin(jane, 'Mama Mboga'), RowOrigin.byHand);
+    for (final p in [me, jane]) {
+      await JournalRepository(p.db).sync();
+      expect(await JournalRepository(p.db).unbalanced(), isEmpty);
+    }
+  });
 }
