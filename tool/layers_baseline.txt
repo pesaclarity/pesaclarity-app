@@ -223,7 +223,6 @@ lib/src/features/payees/presentation/payee_sheet.dart -> lib/src/data/repositori
 lib/src/features/payees/presentation/tag_editor.dart -> lib/src/data/repositories/tags_repository.dart
 lib/src/features/payees/presentation/transaction_sheet.dart -> lib/src/data/repositories/categories_repository.dart
 lib/src/features/payees/presentation/transaction_sheet.dart -> lib/src/data/repositories/documents_repository.dart
-lib/src/features/payees/presentation/transaction_sheet.dart -> lib/src/data/repositories/payees_repository.dart
 lib/src/features/payees/presentation/transaction_sheet.dart -> lib/src/data/repositories/purpose_repository.dart
 lib/src/features/payees/presentation/transaction_sheet.dart -> lib/src/data/repositories/space_move_repository.dart
 lib/src/features/payees/presentation/transaction_sheet.dart -> lib/src/data/repositories/tax_repository.dart
@@ -305,4 +304,3 @@ lib/src/features/balances/presentation/add_missing_sheet.dart -> package:drift/d
 lib/src/features/debts/presentation/debt_sheet.dart -> package:drift/drift.dart
 lib/src/features/lending/presentation/loan_sheet.dart -> package:drift/drift.dart
 lib/src/features/payees/presentation/payee_sheet.dart -> package:drift/drift.dart
-lib/src/features/payees/presentation/transaction_sheet.dart -> package:drift/drift.dart
