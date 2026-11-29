@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -33,6 +35,12 @@ abstract interface class PlanRepository {
   /// The months whose arrears are still in the next month's plan, oldest
   /// first.
   Future<List<YearMonth>> monthsWithCarriedArrears();
+
+  /// The arrears closed months handed on, each with what it was when
+  /// frozen and what Plan last left it at (see `settleCarriedArrears`).
+  Future<List<CarriedArrear>> carriedArrears();
+
+  Future<void> saveCarriedArrears(List<CarriedArrear> arrears);
 
   /// The earliest month any bill, budget or one-off belongs to, where month
   /// closing starts. Null for an empty plan.
@@ -311,6 +319,35 @@ class DriftPlanRepository implements PlanRepository {
   @override
   Future<void> deleteBudgetItem(int id) =>
       (_db.delete(_db.budgetItems)..where((b) => b.id.equals(id))).go();
+
+  /// Where [carriedArrears] are kept, with the app's other settings.
+  static const carriedArrearsKey = 'plan.carried_arrears';
+
+  @override
+  Future<List<CarriedArrear>> carriedArrears() async {
+    final row = await (_db.select(
+      _db.appSettings,
+    )..where((t) => t.key.equals(carriedArrearsKey))).getSingleOrNull();
+    if (row == null) return const [];
+    try {
+      return [
+        for (final json in jsonDecode(row.value) as List<Object?>)
+          ?CarriedArrear.fromJson(json),
+      ];
+    } on Object {
+      return const [];
+    }
+  }
+
+  @override
+  Future<void> saveCarriedArrears(List<CarriedArrear> arrears) => _db
+      .into(_db.appSettings)
+      .insertOnConflictUpdate(
+        AppSettingsCompanion.insert(
+          key: carriedArrearsKey,
+          value: jsonEncode([for (final a in arrears) a.toJson()]),
+        ),
+      );
 
   static const surplusShareKey = 'plan.surplus_debt_share_bp';
 

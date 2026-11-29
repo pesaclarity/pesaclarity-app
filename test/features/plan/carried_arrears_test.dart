@@ -249,19 +249,87 @@ void main() {
       expect(await lines(_december), [decemberRent, arrear]);
     });
 
-    test('an arrear never comes back or goes up', () async {
+    test('an arrear comes back up to what was frozen, never above', () async {
       final payment = await pay(
         DateTime.utc(2026, 11, 29, 9),
         1200000,
         category: rent,
       );
       await settle();
-      // The payment turns out not to be rent after all.
-      await DriftCategoriesRepository(db).setOverride(payment, null);
-      expect(await settle(), isFalse);
       expect(await lines(_december), [
         decemberRent,
         ('Rent', 800000, PlanLineSource.arrears),
+      ]);
+      // The payment turns out not to be rent after all.
+      await DriftCategoriesRepository(db).setOverride(payment, null);
+      expect(await settle(), isTrue);
+      expect(await lines(_december), [decemberRent, arrear]);
+      // Money leaving November that the freeze counted adds nothing above.
+      expect(await settle(), isFalse);
+      expect(await lines(_december), [decemberRent, arrear]);
+    });
+
+    test('an arrear taken out comes back when its payment was for something '
+        'else', () async {
+      final payment = await pay(
+        DateTime.utc(2026, 11, 29, 9),
+        2000000,
+        category: rent,
+      );
+      expect(await settle(), isTrue);
+      expect(await lines(_december), [decemberRent]);
+      expect(await plan.monthsWithCarriedArrears(), isEmpty);
+
+      await DriftCategoriesRepository(db).setOverride(payment, null);
+      expect(await settle(), isTrue);
+      expect(await lines(_december), [decemberRent, arrear]);
+      expect(await settle(), isFalse);
+    });
+
+    test('an arrear the person deleted stays deleted', () async {
+      final carried = (await plan.snapshot(_november))!.carriedArrears.single;
+      // Seen once, as frozen.
+      expect(await settle(), isFalse);
+      await plan.deleteBudgetItem(carried.id!);
+      final payment = await pay(
+        DateTime.utc(2026, 11, 29, 9),
+        2000000,
+        category: rent,
+      );
+      await settle();
+      await DriftCategoriesRepository(db).setOverride(payment, null);
+      await settle();
+      expect(await lines(_december), [decemberRent]);
+    });
+
+    test('an amount the person gave an arrear is its new cap', () async {
+      final carried = (await plan.snapshot(_november))!.carriedArrears.single;
+      expect(await settle(), isFalse);
+      await plan.saveBudgetItem(
+        inputs.BudgetItem(
+          id: carried.id,
+          month: carried.month,
+          name: carried.name,
+          categoryId: carried.categoryId,
+          amountMinor: 500000,
+          kind: carried.kind,
+        ),
+      );
+      final payment = await pay(
+        DateTime.utc(2026, 11, 29, 9),
+        1800000,
+        category: rent,
+      );
+      expect(await settle(), isTrue);
+      expect(await lines(_december), [
+        decemberRent,
+        ('Rent', 200000, PlanLineSource.arrears),
+      ]);
+      await DriftCategoriesRepository(db).setOverride(payment, null);
+      expect(await settle(), isTrue);
+      expect(await lines(_december), [
+        decemberRent,
+        ('Rent', 500000, PlanLineSource.arrears),
       ]);
     });
 
@@ -338,6 +406,101 @@ void main() {
       (await plan.snapshot(_november))!.categories.single.plannedMinor,
       4000000,
     );
+  });
+
+  group('a payment that moves between bills', () {
+    late int water;
+
+    /// The arrears in December's plan, by name.
+    Future<List<(String, int)>> arrears() async => [
+      for (final l in await lines(_december))
+        if (l.$3 == PlanLineSource.arrears) (l.$1, l.$2),
+    ];
+
+    setUp(() async {
+      await rentFrom(CalendarDate(2026, 11, 30));
+      water = await db
+          .into(db.categories)
+          .insert(
+            CategoriesCompanion.insert(
+              name: 'Example water',
+              type: CategoryType.expense,
+            ),
+          );
+    });
+
+    Future<void> bill(String name, int? category, int minor) =>
+        plan.saveRecurring(
+          name: name,
+          categoryId: category,
+          amountMinor: minor,
+          frequency: RecurrenceFrequency.monthly,
+          startDate: CalendarDate(2026, 11, 30),
+        );
+
+    test('read uncategorised, then sorted as rent: water keeps its '
+        'arrear', () async {
+      // A bill with no category, never paid.
+      await bill('Water', null, 200000);
+      await freeze(_opened);
+      expect(
+        await arrears(),
+        unorderedEquals([('Rent', 2000000), ('Water', 200000)]),
+      );
+
+      // The scan stores the rent paid on 29 November, not sorted yet.
+      final payment = await pay(DateTime.utc(2026, 11, 29, 9), 2000000);
+      await settle();
+      expect(await arrears(), [('Rent', 2000000)]);
+
+      // Then it is sorted as rent.
+      await DriftCategoriesRepository(db).setOverride(payment, rent);
+      expect(await settle(), isTrue);
+      expect(await arrears(), [('Water', 200000)]);
+      expect(await settle(), isFalse);
+    });
+
+    test('moved from one bill to another, the arrears follow it', () async {
+      await bill('Water', water, 2000000);
+      await freeze(_opened);
+      expect(
+        await arrears(),
+        unorderedEquals([('Rent', 2000000), ('Water', 2000000)]),
+      );
+
+      final payment = await pay(
+        DateTime.utc(2026, 11, 29, 9),
+        2000000,
+        category: water,
+      );
+      await settle();
+      expect(await arrears(), [('Rent', 2000000)]);
+
+      // It was the rent.
+      await DriftCategoriesRepository(db).setOverride(payment, rent);
+      await settle();
+      expect(await arrears(), [('Water', 2000000)]);
+    });
+
+    test('sorted wrongly, then put right', () async {
+      await bill('Water', water, 200000);
+      await freeze(_opened);
+
+      final payment = await pay(
+        DateTime.utc(2026, 11, 29, 9),
+        200000,
+        category: rent,
+      );
+      await settle();
+      expect(
+        await arrears(),
+        unorderedEquals([('Rent', 1800000), ('Water', 200000)]),
+      );
+
+      await DriftCategoriesRepository(db).setOverride(payment, water);
+      await settle();
+      expect(await arrears(), [('Rent', 2000000)]);
+    });
   });
 
   test('a month that carried nothing on ends the look back', () async {
