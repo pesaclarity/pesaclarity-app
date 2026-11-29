@@ -184,14 +184,6 @@ void main() {
         [for (final r in before) (r.id, r.accountId, r.occurredAt)],
       );
     });
-
-    test('on iPhone, the queue gives one time, live and in the scan', () async {
-      // The queue sends when the automation handed the message over; a
-      // second run for it soon after keeps that first hand-over
-      // (MessageQueue.swift).
-      expect(await ingest([fromPhone(got)]), 1);
-      expect(await ingest([fromPhone(got)]), 0);
-    });
   });
 
   test('the repair on update keeps payments whose messages read the same, '

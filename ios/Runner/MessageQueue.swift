@@ -14,18 +14,7 @@ final class MessageQueue {
   /// Messages left unread this long are dropped.
   static let retention: TimeInterval = 35 * 24 * 60 * 60
 
-  /// The same message from the same sender handed over again within this
-  /// long of the first time is the automation running again for it, not a
-  /// second message: it keeps the first hand-over, the one the app knows
-  /// it by. Shortcuts passes only the text and the sender, and a message
-  /// that prints no time or code reads the same for every payment like it,
-  /// so the app tells two apart by when each was handed over.
-  static let handedOverAgainWithin: TimeInterval = 30 * 60
-
   private static let lastArrivalKey = "lastShortcutMessageMillis"
-
-  /// Recent hand-overs, by [handoverKey], with when each first came.
-  private static let handoversKey = "shortcutHandovers"
 
   struct Message: Codable {
     let sender: String
@@ -50,19 +39,12 @@ final class MessageQueue {
       body: body,
       receivedAtMillis: Int64(receivedAt.timeIntervalSince1970 * 1000)
     )
-    let key = Self.handoverKey(sender: message.sender, body: body)
-    let added = try locked { () throws -> Bool in
-      // Handed over again: the first hand-over, queued or already read,
-      // stands for it.
-      if handedOverRecently(key, at: message.receivedAtMillis) { return false }
+    try locked {
       let oldest = Int64((receivedAt.timeIntervalSince1970 - Self.retention) * 1000)
       var all = load().filter { $0.receivedAtMillis >= oldest }
       all.append(message)
       try save(all)
-      noteHandover(key, at: message.receivedAtMillis)
-      return true
     }
-    guard added else { return }
     UserDefaults.standard.set(message.receivedAtMillis, forKey: Self.lastArrivalKey)
     DispatchQueue.main.async {
       NotificationCenter.default.post(
@@ -103,44 +85,6 @@ final class MessageQueue {
 
   static func normalise(_ sender: String) -> String {
     sender.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-  }
-
-  /// A key for [sender]'s message [body] that keeps none of its text: a
-  /// 64-bit FNV-1a hash of both.
-  static func handoverKey(sender: String, body: String) -> String {
-    var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-    for byte in (normalise(sender) + "\n" + body).utf8 {
-      hash ^= UInt64(byte)
-      hash = hash &* 0x0000_0100_0000_01b3
-    }
-    return String(hash, radix: 16)
-  }
-
-  /// Whether a message with [key] was first handed over within
-  /// [handedOverAgainWithin] before [millis].
-  private func handedOverRecently(_ key: String, at millis: Int64) -> Bool {
-    guard let first = recentHandovers()[key] else { return false }
-    let apart = millis - first
-    return apart >= 0 && apart <= Int64(Self.handedOverAgainWithin * 1000)
-  }
-
-  /// Notes that a message with [key] was first handed over at [millis],
-  /// forgetting hand-overs older than [handedOverAgainWithin].
-  private func noteHandover(_ key: String, at millis: Int64) {
-    let window = Int64(Self.handedOverAgainWithin * 1000)
-    var recent = recentHandovers().filter { millis - $0.value <= window }
-    recent[key] = millis
-    UserDefaults.standard.set(
-      recent.mapValues { NSNumber(value: $0) }, forKey: Self.handoversKey)
-  }
-
-  private func recentHandovers() -> [String: Int64] {
-    let saved = UserDefaults.standard.dictionary(forKey: Self.handoversKey) ?? [:]
-    var recent: [String: Int64] = [:]
-    for (key, value) in saved {
-      if let number = value as? NSNumber { recent[key] = number.int64Value }
-    }
-    return recent
   }
 
   private func locked<T>(_ body: () throws -> T) rethrows -> T {
