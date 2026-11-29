@@ -43,6 +43,8 @@ class LedgerEntry {
     this.placeId,
     this.lentLoanId,
     this.repaysFamilyLoan = false,
+    this.reversedPair = false,
+    this.customerPaidMinor,
     this.hiddenFromTotals = false,
   }) : currency = currency ?? BaseCurrency.code,
        assert(amountMinor >= 0, 'amountMinor is always positive'),
@@ -171,6 +173,17 @@ class LedgerEntry {
   /// loan, so Plan leaves it out of debt payments.
   final bool repaysFamilyLoan;
 
+  /// Whether this is a payment and the reversal that took it back, tied by
+  /// the code the reversal names, or that reversal: together they changed
+  /// nothing, so neither is income, spending, money in or waiting to be
+  /// named ([LedgerRole.correction]).
+  final bool reversedPair;
+
+  /// For a customer's payment in a business's books, what of it took off
+  /// what that customer owed; anything beyond it is income, as People shows
+  /// it. Null when no customer is named on it.
+  final int? customerPaidMinor;
+
   /// Whether the person hid it from totals (decision 0036): it moves its
   /// account as its message says, and counts in no total
   /// ([LedgerRole.leftOut]).
@@ -241,6 +254,8 @@ class LedgerEntry {
     placeId: placeId,
     lentLoanId: lentLoanId,
     repaysFamilyLoan: repaysFamilyLoan,
+    reversedPair: reversedPair,
+    customerPaidMinor: customerPaidMinor,
     hiddenFromTotals: hiddenFromTotals ?? this.hiddenFromTotals,
   );
 
