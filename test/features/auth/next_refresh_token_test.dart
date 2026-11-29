@@ -33,9 +33,9 @@ void main() {
   late DateTime now;
 
   setUp(() {
-    server = FakeAuthApi();
-    store = InMemorySessionStore();
     now = DateTime.utc(2026, 11, 28, 9);
+    server = FakeAuthApi(clock: () => now);
+    store = InMemorySessionStore();
   });
 
   ProviderContainer open() {
@@ -115,7 +115,7 @@ void main() {
 
   test('asking again sends the same two tokens and makes no second token on '
       'the server', () async {
-    final network = LossyAuthApi();
+    final network = LossyAuthApi(clock: () => now);
     server = network;
     await signIn();
     now = now.add(const Duration(days: 1));

@@ -79,12 +79,18 @@ class _Status implements JsonTransport {
 void main() {
   late FakeAuthApi server;
   late InMemorySessionStore store;
+
+  /// The time, as the server keeps it.
   late DateTime now;
 
+  /// How far the phone's clock is off.
+  late Duration phoneClockOff;
+
   setUp(() {
-    server = FakeAuthApi();
-    store = InMemorySessionStore();
     now = DateTime.utc(2026, 11, 28, 9);
+    phoneClockOff = Duration.zero;
+    server = FakeAuthApi(clock: () => now);
+    store = InMemorySessionStore();
   });
 
   /// One run of the app: what is in memory is new, what is saved stays.
@@ -96,7 +102,7 @@ void main() {
         deviceNameSourceProvider.overrideWithValue(
           const FakeDeviceNameSource(),
         ),
-        clockProvider.overrideWithValue(() => now),
+        clockProvider.overrideWithValue(() => now.add(phoneClockOff)),
       ],
     );
     addTearDown(container.dispose);
@@ -200,7 +206,7 @@ void main() {
   group('a renewal whose answer is lost', () {
     late LossyAuthApi network;
 
-    setUp(() => server = network = LossyAuthApi());
+    setUp(() => server = network = LossyAuthApi(clock: () => now));
 
     test(
       'the app is closed for the update before the answer is saved',
@@ -354,16 +360,30 @@ void main() {
     }
 
     // The phone's clock only decides when to renew, never whether the
-    // session is good: the server alone says that.
+    // session is good, or whether a lost answer is answered again: the
+    // server's own clock says that.
     for (final MapEntry(key: name, value: jump) in {
       'set back a year': const Duration(days: -365),
       'set a year ahead': const Duration(days: 365),
     }.entries) {
-      test('a phone clock $name keeps the session', () async {
+      test('a phone clock $name keeps the session, a lost answer '
+          'included', () async {
+        final network = LossyAuthApi(clock: () => now);
+        server = network;
         await signIn();
-        now = now.add(jump);
+        now = now.add(const Duration(days: 1));
+        phoneClockOff = jump;
 
+        network.losing = LostAnswer.timedOut;
+        final lost = open();
+        await lost.read(authControllerProvider.future);
+        await lost.read(authControllerProvider.notifier).revalidate();
+        lost.dispose();
+        expect(network.calls.last, 'refresh');
+
+        network.losing = null;
         await expectSignedIn();
+        expect(network.events, ['refresh_repeated']);
       });
     }
 
@@ -464,7 +484,7 @@ void main() {
     });
 
     test('more answers lost than the server repeats: signed out', () async {
-      final network = LossyAuthApi()..repeatLimit = 1;
+      final network = LossyAuthApi(repeatLimit: 1, clock: () => now);
       server = network;
       await signIn();
       network.losing = LostAnswer.timedOut;
