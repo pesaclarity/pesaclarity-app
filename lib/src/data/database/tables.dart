@@ -565,6 +565,13 @@ class Transactions extends Table {
 
   /// The space on the other side of [linkId].
   TextColumn get linkedSpaceId => text().nullable()();
+
+  /// The person said this money is not theirs to count (decision 0036),
+  /// such as a dinner the office paid back: it stays in its account's
+  /// balance and the balance check, as its message says, and leaves every
+  /// total. Only a row read from a message or a statement is hidden.
+  BoolColumn get hiddenFromTotals =>
+      boolean().withDefault(const Constant(false))();
 }
 
 /// What a payment switched to another space leaves on its account where
@@ -611,6 +618,25 @@ class BalanceRecords extends Table {
 
   /// The space the payment went to.
   TextColumn get spaceId => text()();
+}
+
+/// Transactions typed in by hand that the person deleted (decision 0036),
+/// kept for 30 days so Recently deleted can put each back as it was: the
+/// row with its id, its tags and its links, as [snapshot] holds them.
+@DataClassName('DeletedTransactionRow')
+class DeletedTransactions extends Table {
+  /// The id it had, and gets back.
+  IntColumn get transactionId => integer()();
+
+  /// When the money moved, so clearing a range of records takes these too.
+  DateTimeColumn get occurredAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime()();
+
+  /// What it was and what pointed at it, as JSON.
+  TextColumn get snapshot => text()();
+
+  @override
+  Set<Column> get primaryKey => {transactionId};
 }
 
 /// Own-transfer pairs the person unmatched, so pairing never makes them

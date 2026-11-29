@@ -37,19 +37,31 @@ bool keptFromMe(
 }
 
 /// What transaction [id] is for editing, deleting and hiding (see
-/// [rowOrigin]); null once it is gone. Follows every change to the ledger
-/// and to the space's members and rule.
-final rowOriginProvider = FutureProvider.autoDispose.family<RowOrigin?, int>((
+/// [rowOrigin] and [canHideFromTotals]); null once it is gone. Follows
+/// every change to the ledger and to the space's members and rule.
+final rowOriginProvider = FutureProvider.autoDispose.family<RowChanges?, int>((
   ref,
   id,
 ) async {
   ref.watch(ledgerChangesProvider);
   final found = await ref.watch(transactionEditsProvider).factsOf(id);
   if (found == null) return null;
-  final (row, facts) = found;
+  final (row, facts, role) = found;
   final share = await ref.watch(shareOverviewProvider.future);
   final policy = await ref.watch(sharePolicyProvider.future);
-  return rowOrigin(facts.withKeptToOthers(keptFromMe(row, share, policy)));
+  final origin = rowOrigin(
+    facts.withKeptToOthers(keptFromMe(row, share, policy)),
+  );
+  return RowChanges(
+    origin,
+    hidden: row.hiddenFromTotals,
+    canHide: canHideFromTotals(
+      origin,
+      role,
+      linked:
+          row.lentLoanId != null || row.debtId != null || row.goalId != null,
+    ),
+  );
 });
 
 /// Edit, Delete and bringing a deleted transaction back, for the
@@ -75,6 +87,17 @@ class TransactionEditor {
     );
   }
 
+  /// Hides [id] from totals, or counts it again.
+  Future<void> setHidden(int id, {required bool hidden}) =>
+      _edits.setHidden(id, hidden: hidden);
+
+  /// Puts back [id] from Recently deleted, with the same id, tags and
+  /// links. Returns false when it cannot: its account is gone.
+  Future<bool> restoreDeleted(int id) => _edits.restoreDeleted(id);
+
+  /// Lets go of [ids] in Recently deleted, for good.
+  Future<void> forget(Iterable<int> ids) => _edits.forget(ids);
+
   /// Deletes [id]. Returns what brings it back as it was (true when it
   /// did), or null when it was gone already.
   Future<Future<bool> Function()?> delete(int id) async {
@@ -84,6 +107,58 @@ class TransactionEditor {
     return () => edits.restore(deleted);
   }
 }
+
+/// A transaction Recently deleted keeps (decision 0036), as its list
+/// shows it.
+class DeletedRow {
+  const DeletedRow({
+    required this.id,
+    required this.accountId,
+    required this.occurredAt,
+    required this.amountMinor,
+    required this.currency,
+    required this.outflow,
+    required this.goesAt,
+    this.name,
+  });
+
+  final int id;
+  final int accountId;
+  final DateTime occurredAt;
+  final int amountMinor;
+  final String currency;
+  final bool outflow;
+
+  /// When it goes for good.
+  final DateTime goesAt;
+
+  /// Who it was paid to or received from, as typed.
+  final String? name;
+}
+
+/// What Recently deleted keeps in the open space, newest deletion first.
+/// What is older than 30 days goes when it is first read.
+final recentlyDeletedProvider = StreamProvider.autoDispose<List<DeletedRow>>((
+  ref,
+) async* {
+  final edits = ref.watch(transactionEditsProvider);
+  await edits.forgetOld();
+  yield* edits.watchDeleted().map(
+    (kept) => [
+      for (final k in kept)
+        DeletedRow(
+          id: k.deleted.row.id,
+          accountId: k.deleted.row.accountId,
+          occurredAt: k.deleted.row.occurredAt,
+          amountMinor: k.deleted.row.amountMinor,
+          currency: k.deleted.row.currency,
+          outflow: k.deleted.row.direction == TransactionDirection.outflow,
+          goesAt: k.goesAt,
+          name: k.deleted.row.counterpartyName,
+        ),
+    ],
+  );
+});
 
 final transactionEditorProvider = Provider<TransactionEditor>(
   TransactionEditor.new,

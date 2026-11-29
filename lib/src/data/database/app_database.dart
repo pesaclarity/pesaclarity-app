@@ -91,13 +91,14 @@ part 'app_database.g.dart';
     ShareDirty,
     ShareSeen,
     ShareFiles,
+    DeletedTransactions,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 51;
+  int get schemaVersion => 53;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -463,6 +464,19 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(table);
           }
         }
+      }
+      // Rows hidden from totals (decision 0036).
+      if (from < 52) {
+        await _addColumnIfMissing(
+          m,
+          transactions,
+          transactions.hiddenFromTotals,
+        );
+      }
+      // Recently deleted transactions (decision 0036).
+      if (from < 53 &&
+          !await _exists('table', deletedTransactions.actualTableName)) {
+        await m.createTable(deletedTransactions);
       }
       // Plain English names: the seeded giving category, unless renamed.
       if (from < 17) {
