@@ -266,7 +266,8 @@ void main() {
         amountMinor: 20000,
         direction: TransactionDirection.outflow,
         kind: const Value(TransactionKind.till),
-        receiptNo: const Value('TJB0000002'),
+        // Fuliza's notice carries the code of the payment it paid for.
+        receiptNo: const Value('TJB0000001'),
         balanceAfterMinor: const Value(0),
         source: TransactionSource.sms,
         messageHash: const Value('payment'),
@@ -283,7 +284,7 @@ void main() {
               amount: 15000,
             ),
             (
-              receipt: 'TJB0000002',
+              receipt: 'TJB0000001',
               time: '2026-10-26 09:00:05',
               details:
                   'Merchant Payment Fuliza M-Pesa to 5000001 - EXAMPLE GROCERS',
