@@ -84,6 +84,11 @@ void main() {
     await tester.tap(find.byKey(Key('deleted-restore-$id')));
     await _settle(tester);
     expect(find.text('Put back Mama Mboga.'), findsOneWidget);
+    // A note from the theme, as every note is.
+    expect(
+      tester.widget<SnackBar>(find.byType(SnackBar)).backgroundColor,
+      isNull,
+    );
     expect(find.byKey(Key('deleted-$id')), findsNothing);
     final back = await tester.runAsync(
       () => (db.select(

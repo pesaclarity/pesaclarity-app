@@ -46,21 +46,17 @@ class RecentlyDeletedTransactionsScreen extends ConsumerWidget {
     WidgetRef ref,
     DeletedRow row,
   ) async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final back = await ref
         .read(transactionEditorProvider)
         .restoreDeleted(row.id);
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(
-            back
-                ? DeletedText.back(row.name ?? DeletedText.addedByHand)
-                : DeletedText.notBack,
-          ),
-        ),
-      );
+    if (!context.mounted) return;
+    showNote(
+      context,
+      back
+          ? DeletedText.back(row.name ?? DeletedText.addedByHand)
+          : DeletedText.notBack,
+      problem: !back,
+    );
   }
 
   Future<void> _deleteNow(
