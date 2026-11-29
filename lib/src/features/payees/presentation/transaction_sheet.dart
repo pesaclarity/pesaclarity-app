@@ -1,10 +1,9 @@
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/time/clock.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/documents_repository.dart';
-import '../../../data/repositories/payees_repository.dart';
 import '../../../data/repositories/purpose_repository.dart';
 import '../../../data/repositories/space_move_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
@@ -16,6 +15,7 @@ import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/lending/loan_link.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../domain/time/calendar.dart';
+import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/marks.dart';
@@ -24,6 +24,7 @@ import '../../../theme/app_typography.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../balances/presentation/own_transfer_sheets.dart';
 import '../../categoriser/application/categoriser_providers.dart';
+import '../../categoriser/application/use_for_all.dart';
 import '../../categoriser/presentation/category_suggestion_sheet.dart';
 import '../../currency/presentation/payment_rate_card.dart';
 import '../../documents/presentation/receipt_sheet.dart';
@@ -113,7 +114,9 @@ class _Body extends ConsumerWidget {
   }
 
   /// Where an automatic category came from: "Like NAIVAS KILIMANI" when a
-  /// similar payee the person sorted gave it and still would.
+  /// similar payee the person sorted gave it and still would, and that it
+  /// may be someone else when that payee has the same name on another
+  /// number (given before such a payee was asked about instead).
   String _autoNote(WidgetRef ref) {
     const predicted = 'Predicted automatically';
     final r = detail.record;
@@ -182,7 +185,8 @@ class _Body extends ConsumerWidget {
             id == payee.defaultCategoryId &&
             !detail.needsPurpose;
         final messenger = ScaffoldMessenger.maybeOf(context);
-        final payees = ref.read(payeesRepositoryProvider);
+        final route = ModalRoute.of(context);
+        final useForAll = ref.read(useForAllProvider);
         final categories = ref.read(categoryListProvider).value ?? const [];
         await repo.setOverride(detail.record.id, followsPayee ? null : id);
         if (id != null) {
@@ -202,10 +206,12 @@ class _Body extends ConsumerWidget {
             messenger,
             category: name,
             payee: payee.displayName,
-            onUse: () async {
-              await payees.update(payee.id, defaultCategoryId: Value(id));
-              await repo.setOverride(detail.record.id, null);
-            },
+            from: route,
+            onUse: () => useForAll.asPayeeCategory(
+              payee.id,
+              id,
+              chosenOn: detail.record.id,
+            ),
           );
         }
     }
@@ -248,9 +254,13 @@ class _Body extends ConsumerWidget {
         const SizedBox(height: 4),
         Text(
           [
-            formatTimestamp(r.occurredAt),
+            _when(r.occurredAt, CalendarDate.local(ref.watch(clockProvider)())),
             detail.account.name,
-            kindLabel(r.kind ?? TransactionKind.bank),
+            // One typed in has no kind of its own: its account's.
+            if (r.kind case final kind?)
+              kindLabel(kind)
+            else
+              accountTypeLabel(detail.account.type),
           ].join(' · '),
           style: theme.textTheme.bodyMedium!.copyWith(color: colors.textMuted),
         ),
@@ -355,6 +365,12 @@ class _Body extends ConsumerWidget {
     );
   }
 }
+
+/// When [at] was, as the app says it elsewhere: `Today 09:30`, `Sat 14 Nov
+/// 17:00`, or `Sat 14 Nov 2025 17:00` in another year.
+String _when(DateTime at, CalendarDate today) =>
+    '${dayHeadingWithYear(CalendarDate.local(at), today: today)} '
+    '${formatTime(at)}';
 
 /// Switches the transaction to another space, when there is one (decision
 /// 0027, section 2): from then on it shows only in the space chosen. On a
