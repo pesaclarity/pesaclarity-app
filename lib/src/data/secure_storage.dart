@@ -19,8 +19,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// phone was still starting; signing in keeps the session it could not read
 /// (see `AuthController`). When the Keystore key is really gone, the values
 /// were lost with it either way; the difference is that the app says so
-/// instead of starting again on top of them. Erasing everything still
-/// clears it ([eraseAppSecureStorage]).
+/// instead of starting again on top of them, and once Try again has failed
+/// it offers to restore from a backup or start again, both of which erase
+/// everything first ([eraseAppSecureStorage]).
 const appSecureStorage = FlutterSecureStorage(
   aOptions: AndroidOptions(resetOnError: false),
 );
