@@ -112,12 +112,14 @@ void offerUseForPayee(
 
 /// Opens the sheet to accept [suggestion] for [entry], or the category
 /// picker to choose one, the same picker as everywhere else. With no
-/// suggestion, the picker opens straight away.
+/// suggestion, the picker opens straight away. [onDetails], when given,
+/// opens the transaction's full sheet from a Details link on this one.
 Future<void> showCategorySuggestionSheet(
   BuildContext context, {
   required LedgerEntry entry,
   required String title,
   CategorySuggestion? suggestion,
+  VoidCallback? onDetails,
 }) async {
   if (suggestion == null) {
     final choice = await _pickFor(context, entry);
@@ -139,6 +141,7 @@ Future<void> showCategorySuggestionSheet(
       entry: entry,
       title: title,
       suggestion: suggestion,
+      onDetails: onDetails,
     ),
   );
 }
@@ -195,12 +198,18 @@ class CategorySuggestionSheet extends ConsumerStatefulWidget {
     required this.entry,
     required this.title,
     this.suggestion,
+    this.onDetails,
     super.key,
   });
 
   final LedgerEntry entry;
   final String title;
   final CategorySuggestion? suggestion;
+
+  /// Opens the transaction's full sheet, with its date, account, receipt
+  /// and every way to sort it, once this one has closed. Shown as a Details
+  /// link under the buttons when given.
+  final VoidCallback? onDetails;
 
   @override
   ConsumerState<CategorySuggestionSheet> createState() =>
@@ -289,6 +298,12 @@ class _CategorySuggestionSheetState
             ),
           ),
         ],
+        if (widget.onDetails case final details?)
+          DetailsLink(
+            key: const Key('category-details'),
+            open: details,
+            enabled: !_saving,
+          ),
       ],
     );
   }
