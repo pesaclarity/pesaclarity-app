@@ -1,6 +1,8 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/balances_repair.dart';
 import 'package:pesaclarity/src/data/repositories/balances_repository.dart';
@@ -8,6 +10,7 @@ import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
+import 'package:pesaclarity/src/features/review/application/review_providers.dart';
 
 import '../domain/fixtures.dart';
 import '../helpers/test_app.dart';
@@ -176,4 +179,79 @@ void main() {
     await repairBalances(db);
     expect(await onCash(), hasLength(1));
   });
+
+  test('the repair pairs a waiting send with the cash the person typed for '
+      'it, rather than adding it again', () async {
+    final id = await sent(kes(3000));
+    // As the earlier version stored it: named, with nothing on cash, and
+    // the person typed the 3,000 on cash themselves that evening.
+    await (db.update(db.transactions)..where((t) => t.id.equals(id))).write(
+      TransactionsCompanion(transferAccountId: Value(cash)),
+    );
+    final typed = await db
+        .into(db.transactions)
+        .insert(
+          TransactionsCompanion.insert(
+            accountId: cash,
+            occurredAt: eat(2026, 11, 10, 19),
+            amountMinor: kes(3000),
+            direction: TransactionDirection.inflow,
+            source: TransactionSource.manual,
+          ),
+        );
+
+    final repaired = await repairBalances(db);
+
+    expect(repaired.quietSides, 0);
+    expect([for (final r in await onCash()) r.id], [typed]);
+    expect(await figures(), (
+      mpesa: kes(7000),
+      cash: kes(3000),
+      inTransit: 0,
+      spending: 0,
+    ));
+  });
+
+  test(
+    'a message checked in review as money moved to cash arrives in cash',
+    () async {
+      final c = ProviderContainer(
+        overrides: [appDatabaseProvider.overrideWithValue(db)],
+      );
+      addTearDown(c.dispose);
+      await db
+          .into(db.reviewItems)
+          .insert(
+            ReviewItemsCompanion.insert(
+              institutionId: 'mpesa',
+              sender: 'MPESA',
+              receivedAt: eat(2026, 11, 10),
+              messageHash: 'checked',
+              body: const Value('A message the reader could not read'),
+              reason: 'no rule matched',
+            ),
+          );
+      final item = await db.select(db.reviewItems).getSingle();
+
+      await c
+          .read(reviewControllerProvider)
+          .confirmOwnTransfer(
+            item,
+            messageIsFrom: true,
+            otherAccountId: cash,
+            amountMinor: kes(3000),
+            feeMinor: 0,
+            at: eat(2026, 11, 10),
+            currency: 'KES',
+          );
+
+      expect(await onCash(), hasLength(1));
+      expect(await figures(), (
+        mpesa: kes(7000),
+        cash: kes(3000),
+        inTransit: 0,
+        spending: 0,
+      ));
+    },
+  );
 }
