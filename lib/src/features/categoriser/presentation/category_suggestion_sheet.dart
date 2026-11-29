@@ -8,6 +8,7 @@ import '../../../data/database/app_database.dart' hide Tag;
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/category_suggestions_repository.dart';
 import '../../../domain/categoriser/suggester.dart';
+import '../../../domain/categoriser/use_for_all.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/lending/loan_link.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
@@ -21,6 +22,7 @@ import '../../lending/presentation/loan_from_transaction.dart';
 import '../../payees/presentation/category_picker.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../application/categoriser_providers.dart';
+import '../application/use_for_all.dart';
 
 /// Short line on where a suggestion came from.
 String suggestionSourceLabel(SuggestionSource source) => switch (source) {
@@ -71,13 +73,8 @@ Future<void> confirmCategory(
     category: category.name,
     payee: payee,
     from: route,
-    onUse: () => container
-        .read(categorySuggestionsRepositoryProvider)
-        .useForPayee(
-          entry,
-          categoryId: categoryId,
-          at: container.read(clockProvider)(),
-        ),
+    onUse: () =>
+        container.read(useForAllProvider).forPayeeOf(entry, categoryId),
   );
 }
 
@@ -104,7 +101,8 @@ void offerUseForPayee(
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(text),
+          // Never over a sheet's buttons: it goes when one opens.
+          content: ClearOfSheets(child: Text(text)),
           duration: _noteDuration,
           persist: false,
           action: action == null || onPressed == null

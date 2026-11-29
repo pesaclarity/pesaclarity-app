@@ -1,16 +1,18 @@
-import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/drift.dart' hide Column, isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/data/repositories/categories_repository.dart';
 import 'package:pesaclarity/src/data/repositories/onboarding_repository.dart';
 import 'package:pesaclarity/src/domain/categoriser/rule_categoriser.dart';
 import 'package:pesaclarity/src/features/activity/presentation/activity_screen.dart';
 import 'package:pesaclarity/src/features/categoriser/application/categoriser_providers.dart';
 import 'package:pesaclarity/src/features/categoriser/data/model_store.dart';
 import 'package:pesaclarity/src/routing/app_shell.dart';
+import 'package:pesaclarity/src/shared/widgets/app_sheet.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../helpers/test_app.dart';
@@ -244,6 +246,155 @@ void main() {
     await tester.tap(find.text('Undo'));
     await _settle(tester);
     expect(await _state(tester, db), before);
+  });
+
+  testAppWidgets('a category set by hand between Use for all and Undo is '
+      'kept by Undo', (tester) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() => _seed(db));
+    await _pump(tester, db);
+
+    await _choose(tester, 'Eating out');
+    await tester.tap(find.text('Use for all'));
+    await _settle(tester);
+    expect(
+      find.text('Changed 2 other John Duka transactions to Eating out.'),
+      findsOneWidget,
+    );
+
+    // The one sorted automatically is set by hand before Undo.
+    final shopping = (await tester.runAsync(() => _category(db, 'shopping')))!;
+    final auto = (await tester.runAsync(
+      () =>
+          (db.select(db.transactions)..where(
+                (t) => t.autoCategorySource.equalsValue(
+                  SuggestionSource.correction,
+                ),
+              ))
+              .get(),
+    ))!;
+    final byHand = auto.first.id;
+    await tester.runAsync(
+      () => DriftCategoriesRepository(db).setOverride(byHand, shopping),
+    );
+    await _settle(tester);
+
+    await tester.tap(find.text('Undo'));
+    await _settle(tester);
+    final rows = (await tester.runAsync(
+      () => db.select(db.transactions).get(),
+    ))!;
+    expect(
+      rows.singleWhere((t) => t.id == byHand).categoryOverrideId,
+      shopping,
+    );
+    // The other one Use for all changed is put back.
+    expect(
+      rows.singleWhere((t) => t.id == auto.last.id).autoCategorySource,
+      isNot(SuggestionSource.correction),
+    );
+  });
+
+  testAppWidgets('from a transaction, a category set by hand on it before '
+      'Undo is kept', (tester) async {
+    final db = openTestDatabase();
+    late int payee;
+    await tester.runAsync(() async {
+      await _seed(db);
+      payee = await db
+          .into(db.payees)
+          .insert(
+            PayeesCompanion.insert(
+              displayName: 'John Duka',
+              defaultCategoryId: Value(await _category(db, 'shopping')),
+            ),
+          );
+      await (db.update(db.transactions)
+            ..where((t) => t.counterpartyValue.equals('000456')))
+          .write(TransactionsCompanion(payeeId: Value(payee)));
+    });
+    await _pump(tester, db);
+
+    await tester.tap(find.text('John Duka').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Category').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eating out'));
+    await _settle(tester);
+    final eatingOut = (await tester.runAsync(
+      () => _category(db, 'eating_out'),
+    ))!;
+    final chosen = (await tester.runAsync(
+      () => (db.select(
+        db.transactions,
+      )..where((t) => t.categoryOverrideId.equals(eatingOut))).getSingle(),
+    ))!.id;
+    await tester.tap(find.byTooltip('Close'));
+    await _settle(tester);
+    await tester.tap(find.text('Use for all'));
+    await _settle(tester);
+
+    final transport = (await tester.runAsync(
+      () => _category(db, 'transport'),
+    ))!;
+    await tester.runAsync(
+      () => DriftCategoriesRepository(db).setOverride(chosen, transport),
+    );
+    await _settle(tester);
+    await tester.tap(find.text('Undo'));
+    await _settle(tester);
+
+    final (override, payeeCategory) = (await tester.runAsync(() async {
+      final t = await (db.select(
+        db.transactions,
+      )..where((t) => t.id.equals(chosen))).getSingle();
+      final p = await (db.select(
+        db.payees,
+      )..where((p) => p.id.equals(payee))).getSingle();
+      return (t.categoryOverrideId, p.defaultCategoryId);
+    }))!;
+    expect(override, transport);
+    expect(
+      payeeCategory,
+      await tester.runAsync(() => _category(db, 'shopping')),
+    );
+  });
+
+  testAppWidgets('opening a sheet leaves other notes where they are', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Column(
+              children: [
+                TextButton(
+                  onPressed: () => ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('Saved.'))),
+                  child: const Text('Save'),
+                ),
+                TextButton(
+                  onPressed: () => showAppSheet<void>(
+                    context: context,
+                    builder: (_) =>
+                        const SheetBody(title: 'A sheet', children: []),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.text('A sheet'), findsOneWidget);
+    expect(find.text('Saved.'), findsOneWidget);
   });
 
   testAppWidgets('changing tab takes the note away', (tester) async {

@@ -2,7 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../data/repositories/categories_repository.dart';
-import '../../../data/repositories/category_suggestions_repository.dart';
 import '../../../data/repositories/documents_repository.dart';
 import '../../../data/repositories/purpose_repository.dart';
 import '../../../data/repositories/space_move_repository.dart';
@@ -23,6 +22,7 @@ import '../../../theme/app_typography.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../balances/presentation/own_transfer_sheets.dart';
 import '../../categoriser/application/categoriser_providers.dart';
+import '../../categoriser/application/use_for_all.dart';
 import '../../categoriser/presentation/category_suggestion_sheet.dart';
 import '../../currency/presentation/payment_rate_card.dart';
 import '../../documents/presentation/receipt_sheet.dart';
@@ -182,7 +182,7 @@ class _Body extends ConsumerWidget {
             !detail.needsPurpose;
         final messenger = ScaffoldMessenger.maybeOf(context);
         final route = ModalRoute.of(context);
-        final suggestions = ref.read(categorySuggestionsRepositoryProvider);
+        final useForAll = ref.read(useForAllProvider);
         final categories = ref.read(categoryListProvider).value ?? const [];
         await repo.setOverride(detail.record.id, followsPayee ? null : id);
         if (id != null) {
@@ -203,17 +203,11 @@ class _Body extends ConsumerWidget {
             category: name,
             payee: payee.displayName,
             from: route,
-            onUse: () async {
-              final done = await suggestions.setPayeeCategory(payee.id, id);
-              await repo.setOverride(detail.record.id, null);
-              return UseForAll(
-                changed: done.changed,
-                undo: () async {
-                  await done.undo();
-                  await repo.setOverride(detail.record.id, id);
-                },
-              );
-            },
+            onUse: () => useForAll.asPayeeCategory(
+              payee.id,
+              id,
+              chosenOn: detail.record.id,
+            ),
           );
         }
     }

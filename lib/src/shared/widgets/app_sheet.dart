@@ -11,8 +11,8 @@ Future<T?> showAppSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
 }) {
-  // A note left from the screen below would cover the sheet's buttons.
-  ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+  // A note that would cover the sheet's buttons goes ([ClearOfSheets]).
+  _sheetsOpened.value++;
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
@@ -132,4 +132,38 @@ class SheetBody extends StatelessWidget {
       ),
     );
   }
+}
+
+/// How many sheets [showAppSheet] has opened, for [ClearOfSheets].
+final _sheetsOpened = ValueNotifier<int>(0);
+
+/// The text of a note that goes when a sheet opens, so it never covers
+/// the sheet's buttons, as "Use for all" would. Other notes stay.
+class ClearOfSheets extends StatefulWidget {
+  const ClearOfSheets({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  State<ClearOfSheets> createState() => _ClearOfSheetsState();
+}
+
+class _ClearOfSheetsState extends State<ClearOfSheets> {
+  @override
+  void initState() {
+    super.initState();
+    _sheetsOpened.addListener(_hide);
+  }
+
+  @override
+  void dispose() {
+    _sheetsOpened.removeListener(_hide);
+    super.dispose();
+  }
+
+  /// Built only while its note shows, so the note showing is this one.
+  void _hide() => ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
