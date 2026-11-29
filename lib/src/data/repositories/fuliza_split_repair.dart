@@ -15,17 +15,31 @@ import '../database/app_database.dart';
 /// * a payment that took in the notice keeps what the notice brought (what
 ///   Fuliza is owed, its due date and, when the payment printed no cost of
 ///   its own, the access fee): the draw is written again from them, with
-///   Fuliza's access fee;
+///   Fuliza's access fee. The payment's balance tells whether the cost was
+///   its own: with Fuliza paying it all, only a cost of its own came out of
+///   the wallet. Without balances to tell, a payment to a till, which costs
+///   the payer nothing, gave its cost back;
 /// * a Fuliza draw that took in the payment keeps the payment's balance and
-///   name: the payment is written again with them, of no kind until its
-///   message is read again (the inbox still has it on Android), and with
-///   no cost, which its message alone knows;
+///   name: the payment is written again with them, of no kind and with no
+///   cost, which its message alone knows;
 /// * a Fuliza line from a statement with no payment of its code: the
 ///   payment is written again with its amount and time, of no kind, with no
-///   other party.
+///   other party, unless the journal shows the person removed a transaction
+///   on that account at that time.
 ///
-/// Returns how many sides it wrote again. Safe to run again: a side written
-/// again is found the next time, so nothing is written twice.
+/// A payment written back takes the message the draw kept, its own (a
+/// bank's confirmation of it comes after M-Pesa's; in the other order,
+/// reading again gives it the bank's reading of the same payment). A draw
+/// written back takes none: the message the payment kept may be the
+/// notice's or a bank's confirmation of the same payment (KCB's for its
+/// paybill prints the same code), and nothing stored tells which. The
+/// payment lets go of it, so reading the messages again, by their codes,
+/// takes a bank's confirmation back to the payment, and leaves the draw as
+/// it is written.
+///
+/// Returns how many sides it wrote again. Run once per space (see
+/// `repairBalancesOnce`): a payment the person removes afterwards stays
+/// removed.
 Future<int> splitFulizaNotices(AppDatabase db) async {
   final t = db.transactions;
   final wallets = {
@@ -69,6 +83,12 @@ Future<int> splitFulizaNotices(AppDatabase db) async {
         // Only Fuliza's notice prints what is owed on M-Pesa: the payment
         // took it in.
         final fee = fulizaTerms.accessFee(r.amountMinor);
+        // The payment's cost is the notice's access fee unless it was the
+        // payment's own.
+        final feeFromNotice =
+            r.feeMinor == fee &&
+            !(await _walletPaidOwnCost(db, r) ??
+                r.kind != TransactionKind.till);
         await db
             .into(t)
             .insert(
@@ -82,7 +102,6 @@ Future<int> splitFulizaNotices(AppDatabase db) async {
                 feeMinor: Value(fee),
                 receiptNo: Value(r.receiptNo),
                 source: TransactionSource.sms,
-                messageHash: Value(twin),
                 dedupeKey: Value(
                   key == null
                       ? null
@@ -100,7 +119,7 @@ Future<int> splitFulizaNotices(AppDatabase db) async {
         await (db.update(t)..where((t) => t.id.equals(r.id))).write(
           TransactionsCompanion(
             // Kept only when the payment printed no cost of its own.
-            feeMinor: r.feeMinor == fee ? const Value(0) : const Value.absent(),
+            feeMinor: feeFromNotice ? const Value(0) : const Value.absent(),
             owedAfterMinor: const Value(null),
             owedDueAt: const Value(null),
             twinMessageHash: const Value(null),
@@ -131,6 +150,8 @@ Future<int> splitFulizaNotices(AppDatabase db) async {
                 direction: TransactionDirection.outflow,
                 receiptNo: Value(r.receiptNo),
                 source: TransactionSource.sms,
+                // The payment's own message: a bank confirms a payment after
+                // M-Pesa's message for it, so the draw took M-Pesa's first.
                 messageHash: Value(twin),
                 dedupeKey: Value(
                   key == null
@@ -154,7 +175,8 @@ Future<int> splitFulizaNotices(AppDatabase db) async {
     }
     if (r.source == TransactionSource.statement &&
         r.kind == TransactionKind.fulizaDraw &&
-        !paymentCodes.contains((r.accountId, code(r.receiptNo!)))) {
+        !paymentCodes.contains((r.accountId, code(r.receiptNo!))) &&
+        !await _removedAt(db, r)) {
       await db
           .into(t)
           .insert(
@@ -178,4 +200,64 @@ Future<int> splitFulizaNotices(AppDatabase db) async {
     }
   }
   return written;
+}
+
+/// Whether [payment]'s balance says the wallet paid a cost of its own for
+/// it: Fuliza drew all of its amount, so the wallet went from the balance
+/// before it down by that cost alone, or stayed where it was. Null when
+/// the balances do not tell.
+Future<bool?> _walletPaidOwnCost(
+  AppDatabase db,
+  TransactionRecord payment,
+) async {
+  final after = payment.balanceAfterMinor;
+  if (after == null) return null;
+  final t = db.transactions;
+  final before =
+      await (db.select(t)
+            ..where(
+              (t) =>
+                  t.accountId.equals(payment.accountId) &
+                  t.id.equals(payment.id).not() &
+                  t.balanceAfterMinor.isNotNull() &
+                  (t.occurredAt.isSmallerThanValue(payment.occurredAt) |
+                      (t.occurredAt.equals(payment.occurredAt) &
+                          t.id.isSmallerThanValue(payment.id))),
+            )
+            ..orderBy([
+              (t) => OrderingTerm.desc(t.occurredAt),
+              (t) => OrderingTerm.desc(t.id),
+            ])
+            ..limit(1))
+          .getSingleOrNull();
+  final paid = before == null ? null : before.balanceAfterMinor! - after;
+  return switch (paid) {
+    0 => false,
+    final p? when p == payment.feeMinor => true,
+    _ => null,
+  };
+}
+
+/// Whether the journal shows a transaction on [line]'s account, in its
+/// minute, that is no longer stored: one the person removed, such as the
+/// payment a Fuliza line was for.
+Future<bool> _removedAt(AppDatabase db, TransactionRecord line) async {
+  final at = line.occurredAt.toUtc();
+  final minute = DateTime.utc(at.year, at.month, at.day, at.hour, at.minute);
+  final removed = await db
+      .customSelect(
+        'SELECT 1 FROM journal_entries j '
+        "WHERE j.source_kind = 'transaction' AND j.account_id = ? "
+        'AND j.occurred_at >= ? AND j.occurred_at < ? '
+        'AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id = j.source_id) '
+        'LIMIT 1',
+        variables: [
+          Variable.withInt(line.accountId),
+          Variable.withDateTime(minute),
+          Variable.withDateTime(minute.add(const Duration(minutes: 1))),
+        ],
+        readsFrom: {db.journalEntries, db.transactions},
+      )
+      .get();
+  return removed.isNotEmpty;
 }

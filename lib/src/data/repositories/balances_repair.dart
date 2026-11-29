@@ -17,8 +17,9 @@ import 'transactions_repository.dart';
 
 /// What one [repairBalances] run changed: notices merged into M-Pesa's
 /// own messages, copies removed, own transfers the rules now rule out
-/// unmatched, own transfers paired, payments and Fuliza draws put back
-/// apart, and sides written on accounts that get no messages.
+/// unmatched, own transfers paired, and sides written on accounts that get
+/// no messages; with [repairBalancesOnce], also payments and Fuliza draws
+/// put back apart.
 typedef BalancesRepair = ({
   int walletCredits,
   int copies,
@@ -39,11 +40,10 @@ const balancesRepairKey = 'ledger.balancesRepaired';
 /// added it (decision 0026 item 5), is an own transfer. The accounts it
 /// made before that was asked stay, as added; version 4 gives agent
 /// withdrawals and deposits stored before they moved to and from a cash
-/// account their side there ([linkStoredAgentCash]); version 5 puts back
-/// apart a payment Fuliza paid for in full and Fuliza's notice for it
-/// ([splitFulizaNotices]), and gives money the person said moved to or from
-/// an account that gets no messages its side there
-/// ([writeStoredQuietSides]).
+/// account their side there ([linkStoredAgentCash]); version 5 keeps
+/// payments whose messages read the same ([removeMessageCopies]), and gives
+/// money the person said moved to or from an account that gets no messages
+/// its side there ([writeStoredQuietSides]).
 const balancesRepairVersion = 5;
 
 /// The readers' versions as one text, such as `0.4.0 kcb@0.4.2,mpesa@0.5.0`:
@@ -69,8 +69,6 @@ String readersVersion(String engine, Map<String, String> packs) {
 ///   own transfer with its account ([syncSavingsAccounts]); until they
 ///   answer, each waits as one (see `FamilyHold`). Payments the person
 ///   matched by hand or said went elsewhere stay as they are;
-/// * a payment Fuliza paid for in full and Fuliza's notice for it, which
-///   print one code, kept as one ([splitFulizaNotices]);
 /// * money the person said moved to or from an account that gets no
 ///   messages, such as cash, still waiting for its other side
 ///   ([writeStoredQuietSides]).
@@ -83,6 +81,12 @@ String readersVersion(String engine, Map<String, String> packs) {
 /// With [spaces], first, once per [spaceLeakRepairVersion], takes out of
 /// the space the copies of messages that the space reading their account
 /// holds too ([removeLeakedCopies]).
+///
+/// Before the check, once per space and never again, puts back apart a
+/// payment Fuliza paid for in full and Fuliza's notice for it, which print
+/// one code, kept as one by an earlier version ([splitFulizaNotices]): only
+/// an earlier version kept them so, and run again later it would bring back
+/// a payment the person removed since.
 Future<BalancesRepair?> repairBalancesOnce(
   AppDatabase db, {
   String? readers,
@@ -98,11 +102,16 @@ Future<BalancesRepair?> repairBalancesOnce(
       if (kDebugMode) debugPrint('Repairing copies across spaces: $error');
     }
   }
+  final fulizaSplit = await _onceOnly(db, fulizaSplitKey, splitFulizaNotices);
   final done = await settings.readJson(balancesRepairKey);
   final version = done?['version'];
   if (version is int &&
       version >= balancesRepairVersion &&
       (readers == null || done?['readers'] == readers)) {
+    if (fulizaSplit > 0) {
+      await JournalRepository.markForRebuild(db);
+      await JournalRepository(db).sync();
+    }
     return null;
   }
   final repaired = await repairBalances(db);
@@ -110,7 +119,33 @@ Future<BalancesRepair?> repairBalancesOnce(
     'version': balancesRepairVersion,
     'readers': ?readers ?? done?['readers'],
   });
-  return repaired;
+  return (
+    copies: repaired.copies,
+    walletCredits: repaired.walletCredits,
+    unpaired: repaired.unpaired,
+    paired: repaired.paired,
+    fulizaSplit: fulizaSplit,
+    quietSides: repaired.quietSides,
+  );
+}
+
+/// Where a space's settings note that [splitFulizaNotices] ran.
+const fulizaSplitKey = 'ledger.fulizaNoticesSplit';
+
+/// Runs [step] in [db] unless its [key] says it ran: a step that puts right
+/// what only an earlier version left, run once per space. A step returns
+/// null when it could not finish, and runs again next time. Returns what it
+/// changed.
+Future<int> _onceOnly(
+  AppDatabase db,
+  String key,
+  Future<int?> Function(AppDatabase db) step,
+) async {
+  final settings = DriftAppSettingsRepository(db);
+  if (await settings.readJson(key) != null) return 0;
+  final changed = await db.transaction(() => step(db));
+  if (changed != null) await settings.writeJson(key, {'done': true});
+  return changed ?? 0;
 }
 
 /// Where a space's settings keep the version of [removeLeakedCopies] it
@@ -143,7 +178,6 @@ Future<BalancesRepair> repairBalances(AppDatabase db) async {
       copies: await removeMessageCopies(db),
       walletCredits: await mergeStoredWalletCredits(db),
       unpaired: await unpairRuledOutMoves(db),
-      fulizaSplit: await splitFulizaNotices(db),
       quietSides: await writeStoredQuietSides(db),
     ),
   );
@@ -159,7 +193,7 @@ Future<BalancesRepair> repairBalances(AppDatabase db) async {
     walletCredits: fixed.walletCredits,
     unpaired: fixed.unpaired,
     paired: paired,
-    fulizaSplit: fixed.fulizaSplit,
+    fulizaSplit: 0,
     quietSides: fixed.quietSides,
   );
 }
