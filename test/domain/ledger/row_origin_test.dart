@@ -12,6 +12,7 @@ void main() {
     String? linkId,
     String? linkedSpaceId,
     bool business = false,
+    bool quietSide = false,
     bool kept = false,
   }) => rowOrigin(
     RowFacts(
@@ -23,6 +24,7 @@ void main() {
       linkId: linkId,
       linkedSpaceId: linkedSpaceId,
       businessRecord: business,
+      quietSide: quietSide,
     ).withKeptToOthers(kept),
   );
 
@@ -56,6 +58,7 @@ void main() {
     expect(of(business: true), RowOrigin.business);
     expect(of(kind: TransactionKind.withdrawal), RowOrigin.agentCash);
     expect(of(kind: TransactionKind.deposit), RowOrigin.agentCash);
+    expect(of(quietSide: true), RowOrigin.quietSide);
   });
 
   test('a message keeps its own kind; only the cash side is the agent '
