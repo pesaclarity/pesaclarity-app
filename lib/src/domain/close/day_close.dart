@@ -32,14 +32,17 @@ DayCash dayCash(
   BusinessDay business = BusinessDay.midnight,
 }) {
   final accounts = cash.toList();
-  final ids = {for (final a in accounts) a.id};
+  final opened = {for (final a in accounts) a.id: a.openingDate};
   final list = entries.toList();
   final start = business.startOf(day);
   final end = business.endOf(day);
   var inMinor = 0;
   var outMinor = 0;
   for (final e in list) {
-    if (!ids.contains(e.accountId) ||
+    final openedAt = opened[e.accountId];
+    // Cash before an account's opening is held in its opening balance.
+    if (openedAt == null ||
+        e.occurredAt.isBefore(openedAt) ||
         e.occurredAt.isBefore(start) ||
         !e.occurredAt.isBefore(end)) {
       continue;

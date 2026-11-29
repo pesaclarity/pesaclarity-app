@@ -11,6 +11,8 @@ import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/message_reads_repository.dart';
 import 'package:pesaclarity/src/data/repositories/review_inbox_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
+import 'package:pesaclarity/src/domain/books/book_account.dart';
+import 'package:pesaclarity/src/domain/books/journal.dart';
 import 'package:pesaclarity/src/domain/ledger/balance_check.dart';
 import 'package:pesaclarity/src/features/accounts/domain/institution.dart';
 import 'package:pesaclarity/src/features/balances/presentation/balance_check_screen.dart';
@@ -51,6 +53,18 @@ void main() {
           receivedAt: DateTime.utc(2026, 11, 5, 7, 0, 4),
         ),
       ], institutionCatalogue);
+
+  // Where the books keep a gap: Not yet sorted until the person says what
+  // it was, Balance corrections once they say it was a correction.
+  Future<({int notYetSorted, int corrections})> books() async {
+    final entries = await JournalRepository(db, clock: () => end).entries();
+    int at(BookAccount a) =>
+        journalBalance(entries, a, currency: 'KES', at: end);
+    return (
+      notYetSorted: at(BookAccount.notYetSorted),
+      corrections: at(BookAccount.balanceCorrections),
+    );
+  }
 
   Future<(int, DateTime)> cashNow(int id) async {
     final opening = (await DriftAccountsRepository(
@@ -163,6 +177,9 @@ void main() {
     final opening = (await DriftAccountsRepository(db).openings()).single;
     final journal = await JournalRepository(db, clock: () => end).read();
     expect(journal.walletAt(opening, at: end), kes(650));
+    // The 200 is a correction in the books too, as it is for a gap with
+    // time between its balances: only the money in waits for a name.
+    expect(await books(), (notYetSorted: kes(1000), corrections: -kes(200)));
   });
 
   test('a correction an earlier version recorded between two balances of '
@@ -225,6 +242,69 @@ void main() {
     expect(await stateSameMinuteCorrectionsOnce(db), isNull);
 
     expect((await check()).gaps, isEmpty);
+    await JournalRepository.markForRebuild(db);
+    expect(await books(), (notYetSorted: kes(1000), corrections: -kes(200)));
+  });
+
+  test('of three balances printed in one minute, the repair takes the later '
+      'balance of the gap, or leaves the correction', () async {
+    Future<(int, int)> setUpMinute({required bool gapFirst}) async {
+      final account = await db
+          .into(db.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'M-Pesa ${gapFirst ? 1 : 2}',
+              type: AccountType.mpesa,
+              openingDate: eat(2026, 11, 1, 0),
+              institutionId: const Value('mpesa'),
+            ),
+          );
+      final minute = eat(2026, 11, 10, 10, 5);
+      var n = 0;
+      TransactionsCompanion message(int amount, int balance, {bool? inflow}) =>
+          TransactionsCompanion.insert(
+            accountId: account,
+            occurredAt: minute,
+            amountMinor: amount,
+            direction: inflow ?? false
+                ? TransactionDirection.inflow
+                : TransactionDirection.outflow,
+            kind: Value(
+              inflow ?? false ? TransactionKind.received : TransactionKind.till,
+            ),
+            source: TransactionSource.sms,
+            dedupeKey: Value('key-$account-${n++}'),
+            messageHash: Value('message-$account-$n'),
+            balanceAfterMinor: Value(balance),
+          );
+      // KES 1,000 in, then 100 and 50 paid: the 200 gap is after the
+      // second balance, or after the third.
+      await transactions.addNew([
+        message(kes(1000), kes(1000), inflow: true),
+        message(kes(100), gapFirst ? kes(700) : kes(900)),
+        message(kes(50), gapFirst ? kes(650) : kes(650)),
+      ]);
+      final correction = await DriftBalancesRepository(db).addGapCorrection(
+        account,
+        differenceMinor: -kes(200),
+        at: minute,
+        currency: 'KES',
+      );
+      return (account, correction);
+    }
+
+    final (_, last) = await setUpMinute(gapFirst: false);
+    final (_, middle) = await setUpMinute(gapFirst: true);
+
+    expect(await stateSameMinuteCorrections(db), 1);
+    Future<int?> stated(int id) async => (await (db.select(
+      db.transactions,
+    )..where((t) => t.id.equals(id))).getSingle()).balanceAfterMinor;
+    // The gap at the last balance of the minute: the correction states it.
+    expect(await stated(last), kes(650));
+    // The gap at the second: the correction sorts after the third, so it
+    // cannot state the second's balance, and stays as it was.
+    expect(await stated(middle), isNull);
   });
 
   test('a correction recorded a second before a later balance is left as '

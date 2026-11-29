@@ -127,6 +127,36 @@ void main() {
     },
   );
 
+  test(
+    'a drawer opened during the day counts its cash from its opening',
+    () async {
+      final c = container();
+      // A second drawer added at 13:00 holding KES 2,000, which already
+      // holds the KES 500 that came in on it at 10:00.
+      final drawer = await db
+          .into(db.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'Drawer',
+              type: AccountType.cash,
+              openingDate: eat(2026, 11, 5, 13),
+              openingBalanceMinor: const Value(200000),
+            ),
+          );
+      await tx(drawer, 50000, 10);
+      await tx(drawer, 30000, 15);
+
+      final day = await c.read(todayCashProvider.future);
+      expect((day.startMinor, day.inMinor), (300000, 30000));
+      final journal = await JournalRepository(db, clock: () => now).read();
+      final held = [
+        for (final o in await DriftAccountsRepository(db).openings())
+          if (o.id == cash || o.id == drawer) journal.heldAt(o, at: now),
+      ];
+      expect(day.expectedMinor, held.fold(0, (s, x) => s + x));
+    },
+  );
+
   test('payments with no record can become a sale, a customer paying, '
       'or other income', () async {
     final c = container();
