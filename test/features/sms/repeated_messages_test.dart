@@ -134,6 +134,66 @@ void main() {
     expect(await rows(), hasLength(3));
   });
 
+  group('a message the network stamped minutes before the phone got it', () {
+    // The network's stamp, and when the phone got the message: seven
+    // minutes later, as when it was delayed on its way.
+    final stamped = DateTime.utc(2026, 11, 27, 6);
+    final got = stamped.add(const Duration(minutes: 7));
+    SmsMessage fromPhone(DateTime receivedAt, {DateTime? arrivedAt}) =>
+        PlatformSmsSource.fromChannel({
+          'sender': 'StanChart',
+          'body': _salary,
+          'receivedAtMillis': receivedAt.millisecondsSinceEpoch,
+          'arrivedAtMillis': ?arrivedAt?.millisecondsSinceEpoch,
+        });
+
+    test('read live, then from an inbox that keeps no network time, is one '
+        'payment', () async {
+      // The live stream gives both; this phone's inbox keeps only when it
+      // got the message.
+      expect(await ingest([fromPhone(stamped, arrivedAt: got)]), 1);
+      expect(await ingest([fromPhone(got, arrivedAt: got)]), 0);
+      expect(await ingest([fromPhone(got, arrivedAt: got)], again: true), 0);
+      expect([for (final r in await rows()) r.occurredAt.toUtc()], [got]);
+    });
+
+    test('stored at the network time by an earlier version, it is the same '
+        'message read again, and keeps that time', () async {
+      // An earlier version stored the live stream's message at the
+      // network's stamp.
+      expect(await ingest([_sc(_salary, stamped)]), 1);
+
+      final again = await ingestor.ingest(
+        [fromPhone(stamped, arrivedAt: got)],
+        [bank],
+        again: true,
+      );
+      expect((again.added, again.updated), (0, 0));
+      expect([for (final r in await rows()) r.occurredAt.toUtc()], [stamped]);
+      // The recheck after a reader update finds it too.
+      final before = await rows();
+      await MessageRecheck(
+        db: db,
+        source: FakeSmsSource(inbox: [fromPhone(stamped, arrivedAt: got)]),
+        accounts: DriftAccountsRepository(db),
+        settings: DriftAppSettingsRepository(db),
+        parse: (packs, messages) async => parseAll(packs, messages),
+      ).recheck([bank]);
+      expect(
+        [for (final r in await rows()) (r.id, r.accountId, r.occurredAt)],
+        [for (final r in before) (r.id, r.accountId, r.occurredAt)],
+      );
+    });
+
+    test('on iPhone, the queue gives one time, live and in the scan', () async {
+      // The queue sends when the automation handed the message over; a
+      // second run for it soon after keeps that first hand-over
+      // (MessageQueue.swift).
+      expect(await ingest([fromPhone(got)]), 1);
+      expect(await ingest([fromPhone(got)]), 0);
+    });
+  });
+
   test('the repair on update keeps payments whose messages read the same, '
       'and still removes a message stored twice', () async {
     await ingest([_october, _november]);
@@ -222,9 +282,12 @@ void main() {
         'again for it', () async {
       final mpesa = institutionCatalogue.singleWhere((i) => i.id == 'mpesa');
       final c = container();
-      await c
-          .read(readAgainControllerProvider.notifier)
-          .noteFullRead([mpesa], at: now, messages: 0);
+      // Read in full by these readers, before this version: the repeats
+      // were not read again.
+      await DriftAppSettingsRepository(db).writeJson(
+        ReadAgainController.settingsKey,
+        LastRead(readers: ReaderVersions.of([mpesa]), at: now).toJson(),
+      );
       final reads = source.reads.length;
       await c.read(readAgainControllerProvider.notifier).readIfNewer([mpesa]);
       expect(source.reads, hasLength(reads));

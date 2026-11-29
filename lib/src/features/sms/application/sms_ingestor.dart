@@ -292,6 +292,14 @@ class SmsIngestor {
             for (final hash in hashes)
               if (!known.containsKey(hash) && !setAside.contains(hash)) hash,
           });
+    // When the network stamped each message, where the phone says and it
+    // is not when the phone got it.
+    final stamped = Map<ParsedTransaction, DateTime>.identity();
+    for (final (i, result) in results.indexed) {
+      if (result is ParsedTransaction) {
+        if (sentAtOf(messages[i]) case final at?) stamped[result] = at;
+      }
+    }
     // The transaction [p]'s message made, if it is stored: one from a
     // message with the same text that, unless the text prints its time or
     // code, arrived at the same time (see isSameMessage).
@@ -303,13 +311,14 @@ class SmsIngestor {
         if (!isSameMessage(
           storedAt: at,
           at: p.time,
+          alsoAt: stamped[p],
           namesItself: namesItself,
         )) {
           continue;
         }
         if (best == null ||
-            at.difference(p.time).abs() <
-                best.record.occurredAt.difference(p.time).abs()) {
+            arrivalGap(at, p.time, stamped[p]) <
+                arrivalGap(best.record.occurredAt, p.time, stamped[p])) {
           best = s;
         }
       }
@@ -408,6 +417,7 @@ class SmsIngestor {
                 row,
                 result,
                 otherBalance: otherBalances[rawHash],
+                sentAt: stamped[result],
               )) {
                 updated++;
                 changes.add(
@@ -641,6 +651,7 @@ class SmsIngestor {
     StoredReading stored,
     ParsedTransaction parsed, {
     int? otherBalance,
+    DateTime? sentAt,
   }) async {
     final row = stored.record;
     if (stored.touched || row.currency != parsed.currency) return false;
@@ -648,6 +659,27 @@ class SmsIngestor {
       parsed,
       accountId: row.accountId,
     ).copyWith(otherBalanceMinor: Value(otherBalance));
+    // A message that prints no time is placed when it arrived: the time
+    // stored for that arrival, by whichever stamp a read took, stays.
+    if (!parsed.timeFromMessage &&
+        !row.occurredAt.isAtSameMomentAs(parsed.time) &&
+        isSameMessage(
+          storedAt: row.occurredAt,
+          at: parsed.time,
+          alsoAt: sentAt,
+          namesItself: false,
+        )) {
+      fresh = fresh.copyWith(
+        occurredAt: Value(row.occurredAt),
+        dedupeKey: Value(
+          dedupeKeyFor(
+            receipt: parsed.receipt,
+            amountMinor: parsed.amountMinor,
+            time: row.occurredAt,
+          ),
+        ),
+      );
+    }
     // Kept under a key of its own beside other money with its code: it
     // keeps that key.
     if (isKeyOfItsOwn(row.dedupeKey, fresh.dedupeKey.value)) {

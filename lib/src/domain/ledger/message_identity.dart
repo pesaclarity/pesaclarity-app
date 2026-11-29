@@ -1,9 +1,9 @@
 import '../enums.dart';
 
-/// How far apart two reads of one message can say it arrived. The live
-/// stream gives the time the network stamped on it; the inbox gives the
-/// same, or, on phones that keep no such stamp, the time the phone got it,
-/// seconds or a few minutes later.
+/// How far apart two reads of one message can say it arrived. Every way of
+/// reading a message gives the time the phone got it: the live stream as it
+/// arrives, the inbox from its own record of that, seconds apart; the
+/// iPhone's queue, the time the automation handed it over.
 const sameArrivalWindow = Duration(minutes: 5);
 
 /// Whether a stored transaction, read from a message with the same text as
@@ -14,12 +14,28 @@ const sameArrivalWindow = Duration(minutes: 5);
 /// Standard Chartered's "KES 25000.00 has been deposited to Acc. ending
 /// with 0000", reads the same for every payment like it, so when it arrived
 /// tells two apart: the stored one at [storedAt] is the message arriving at
-/// [at] only within [sameArrivalWindow].
+/// [at] only within [sameArrivalWindow] of it, or of [alsoAt], when the
+/// network stamped it. Earlier versions placed a message read live at that
+/// stamp, which a message delayed on its way has minutes before the phone
+/// got it.
 bool isSameMessage({
   required DateTime storedAt,
   required DateTime at,
+  DateTime? alsoAt,
   required bool namesItself,
-}) => namesItself || storedAt.difference(at).abs() <= sameArrivalWindow;
+}) =>
+    namesItself ||
+    storedAt.difference(at).abs() <= sameArrivalWindow ||
+    (alsoAt != null && storedAt.difference(alsoAt).abs() <= sameArrivalWindow);
+
+/// How far [storedAt] is from the nearer of [at] and [alsoAt], the times a
+/// message read now says it arrived (see [isSameMessage]).
+Duration arrivalGap(DateTime storedAt, DateTime at, [DateTime? alsoAt]) {
+  final gap = storedAt.difference(at).abs();
+  if (alsoAt == null) return gap;
+  final other = storedAt.difference(alsoAt).abs();
+  return other < gap ? other : gap;
+}
 
 /// Whether [receipt] is a code a message printed.
 bool printsCode(String? receipt) => receipt?.trim().isNotEmpty ?? false;

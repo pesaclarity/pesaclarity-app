@@ -110,12 +110,16 @@ class MessageRecheck {
       );
       if (messages.isEmpty) continue;
       final parsed = [
-        for (final r in await _parse([institution.pack], messages))
-          if (r is ParsedTransaction) r,
-      ]..sort((a, b) => a.time.compareTo(b.time));
-      final stored = await _storedByHash({for (final p in parsed) p.rawHash});
-      for (final p in parsed) {
-        final row = _rowOf(stored[p.rawHash], p);
+        for (final (i, r) in (await _parse([
+          institution.pack,
+        ], messages)).indexed)
+          if (r is ParsedTransaction) (r, sentAtOf(messages[i])),
+      ]..sort((a, b) => a.$1.time.compareTo(b.$1.time));
+      final stored = await _storedByHash({
+        for (final (p, _) in parsed) p.rawHash,
+      });
+      for (final (p, sentAt) in parsed) {
+        final row = _rowOf(stored[p.rawHash], p, sentAt);
         if (row == null) continue;
         // A message about money on another institution's account, such as
         // KCB confirming an M-Pesa payment, belongs on that account.
@@ -176,18 +180,21 @@ class MessageRecheck {
   }
 
   /// Of [rows], stored from messages with [p]'s text, the one [p]'s message
-  /// made (see [isSameMessage]).
+  /// made, which the network stamped at [sentAt] (see [isSameMessage]).
   static TransactionRecord? _rowOf(
     List<TransactionRecord>? rows,
     ParsedTransaction p,
+    DateTime? sentAt,
   ) {
     final namesItself = p.timeFromMessage || printsCode(p.receipt);
     TransactionRecord? best;
-    Duration gap(TransactionRecord r) => r.occurredAt.difference(p.time).abs();
+    Duration gap(TransactionRecord r) =>
+        arrivalGap(r.occurredAt, p.time, sentAt);
     for (final r in rows ?? const <TransactionRecord>[]) {
       if (!isSameMessage(
         storedAt: r.occurredAt,
         at: p.time,
+        alsoAt: sentAt,
         namesItself: namesItself,
       )) {
         continue;
