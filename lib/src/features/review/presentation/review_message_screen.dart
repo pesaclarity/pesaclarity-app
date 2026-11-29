@@ -14,6 +14,7 @@ import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../shared/widgets/wrapping_title.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../accounts/domain/institution.dart';
@@ -48,6 +49,9 @@ Account likelyOtherAccount(List<Account> others, String body) {
 /// Below this, a suggested field is marked for checking.
 const _sureEnough = 0.7;
 
+/// The screen's title.
+const _title = 'Check this message';
+
 /// The colour that marks [field] in the message and in its row, from the
 /// app's palette.
 Color fieldColor(BuildContext context, ReaderField field) {
@@ -64,11 +68,23 @@ Color fieldColor(BuildContext context, ReaderField field) {
 }
 
 /// What the person is told once a message is added, with [more] other
-/// waiting messages read the same way.
-String addedMessage(int more) => switch (more) {
-  0 => 'Added to Activity.',
-  1 => 'Added to Activity. Also read 1 more message with this layout.',
-  _ => 'Added to Activity. Also read $more more messages with this layout.',
+/// waiting messages read the same way and [back] set aside like it that
+/// wait to be checked again.
+String addedMessage(int more, {int back = 0}) => [
+  switch (more) {
+    0 => 'Added to Activity.',
+    1 => 'Added to Activity. Also read 1 more message with this layout.',
+    _ => 'Added to Activity. Also read $more more messages with this layout.',
+  },
+  if (back == 1) '1 more like it is back to check.',
+  if (back > 1) '$back more like it are back to check.',
+].join(' ');
+
+/// What "It's not money" says, with how many more like it it set aside.
+String checkedMessage(int more) => switch (more) {
+  0 => 'Checked.',
+  1 => 'Checked. Also set aside 1 more message like it.',
+  _ => 'Checked. Also set aside $more more messages like it.',
 };
 
 /// One message: the text with its fields marked, the suggested values to
@@ -176,12 +192,14 @@ class _ReviewMessageScreenState extends ConsumerState<ReviewMessageScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final items = ref.watch(pendingReviewProvider).value;
-    final item = items?.where((i) => i.id == widget.itemId).firstOrNull;
+    final item = ref.watch(reviewItemProvider(widget.itemId));
     final reading = ref.watch(reviewReadingProvider(widget.itemId));
     if (item == null || reading == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Check this message')),
+        appBar: AppBar(
+          toolbarHeight: WrappingTitle.barHeight(context, _title),
+          title: const WrappingTitle(_title),
+        ),
         body: const LoadingView(),
       );
     }
@@ -191,7 +209,10 @@ class _ReviewMessageScreenState extends ConsumerState<ReviewMessageScreen> {
         .where((i) => i.id == item.institutionId)
         .firstOrNull;
     return Scaffold(
-      appBar: AppBar(title: const Text('Check this message')),
+      appBar: AppBar(
+        toolbarHeight: WrappingTitle.barHeight(context, _title),
+        title: const WrappingTitle(_title),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
@@ -274,7 +295,13 @@ class _ReviewMessageScreenState extends ConsumerState<ReviewMessageScreen> {
                               sameWay: _sameWay,
                             ),
                         'Added to Activity.',
-                        doneWith: (more) => addedMessage(more as int? ?? 0),
+                        doneWith: (result) => switch (result) {
+                          (:int read, :int back) => addedMessage(
+                            read,
+                            back: back,
+                          ),
+                          _ => 'Added to Activity.',
+                        },
                       ),
                 child: const Text('Add a transaction'),
               ),
@@ -286,6 +313,7 @@ class _ReviewMessageScreenState extends ConsumerState<ReviewMessageScreen> {
                     : () => _finish(
                         () => ref.read(reviewControllerProvider).dismiss(item),
                         'Checked.',
+                        doneWith: (more) => checkedMessage(more as int? ?? 0),
                       ),
                 child: const Text("It's not money"),
               ),
