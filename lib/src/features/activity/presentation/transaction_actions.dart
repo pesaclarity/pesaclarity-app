@@ -49,6 +49,7 @@ abstract final class TransactionEditText {
       };
 
   static String deleted(String name) => 'Deleted $name.';
+  static const undo = 'Undo';
   static const notBack = 'It could not come back: its account is gone.';
 
   /// Under the amount of one a message or a statement says.
@@ -73,6 +74,10 @@ abstract final class TransactionEditText {
   static const throughItsRecord =
       'It changes through its sale or record, not here.';
 }
+
+/// How long the notes after Delete, hiding and counting again offer Undo
+/// (decision 0036).
+const undoNoteDuration = Duration(seconds: 10);
 
 /// Under a transaction's amount on its sheet: what can be done to the
 /// transaction itself (decision 0036). One typed in by hand has Edit and
@@ -125,14 +130,17 @@ class TransactionActions extends ConsumerWidget {
     );
     if (!yes || !context.mounted) return;
     final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     final undo = await ref.read(transactionEditorProvider).delete(id);
     // The sheet closes with it, so the note goes to the screen below.
     navigator.pop();
-    if (undo == null || !navigator.mounted) return;
-    showNote(
-      navigator.context,
+    if (undo == null) return;
+    showNoteOn(
+      messenger,
       TransactionEditText.deleted(name),
-      undo: () => unawaited(
+      action: TransactionEditText.undo,
+      actionFor: undoNoteDuration,
+      onAction: () => unawaited(
         undo().then((back) {
           if (back || !navigator.mounted) return;
           showNote(
@@ -152,17 +160,19 @@ class TransactionActions extends ConsumerWidget {
     required bool hidden,
   }) async {
     final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
     final editor = ref.read(transactionEditorProvider);
     await editor.setHidden(id, hidden: hidden);
     // The sheet closes, so the note shows on the screen below with the row.
     navigator.pop();
-    if (!navigator.mounted) return;
-    showNote(
-      navigator.context,
+    showNoteOn(
+      messenger,
       hidden
           ? TransactionEditText.hidden(name)
           : TransactionEditText.countedAgain(name),
-      undo: () => unawaited(editor.setHidden(id, hidden: !hidden)),
+      action: TransactionEditText.undo,
+      actionFor: undoNoteDuration,
+      onAction: () => unawaited(editor.setHidden(id, hidden: !hidden)),
     );
   }
 
