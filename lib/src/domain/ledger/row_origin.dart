@@ -22,6 +22,11 @@ enum RowOrigin {
   /// message.
   agentCash,
 
+  /// The side the app writes on an account that gets no messages, such as
+  /// cash, for money the person said moved to or from it ("To another of
+  /// my accounts"). It follows that payment.
+  quietSide,
+
   /// An entry on a savings app the app keeps, such as Chumz, or on a
   /// SACCO: their interest, and the mirror of a payment into them. They
   /// follow the payments and the balances typed for them.
@@ -55,6 +60,7 @@ class RowFacts {
     this.linkId,
     this.linkedSpaceId,
     this.businessRecord = false,
+    this.quietSide = false,
     this.keptToOthers = false,
   });
 
@@ -79,6 +85,10 @@ class RowFacts {
   /// a quick record points at it, or it is Close the day's difference.
   final bool businessRecord;
 
+  /// Whether the app wrote it as the side of a payment on an account that
+  /// gets no messages.
+  final bool quietSide;
+
   /// Whether, in a shared space, it is another member's and the space's
   /// "Someone else's transactions" rule keeps it from this member.
   final bool keptToOthers;
@@ -93,6 +103,7 @@ class RowFacts {
     linkId: linkId,
     linkedSpaceId: linkedSpaceId,
     businessRecord: businessRecord,
+    quietSide: quietSide,
     keptToOthers: kept,
   );
 }
@@ -112,6 +123,7 @@ RowOrigin rowOrigin(RowFacts f) {
     return RowOrigin.savings;
   }
   if (f.businessRecord) return RowOrigin.business;
+  if (f.quietSide) return RowOrigin.quietSide;
   if (f.source == TransactionSource.manual &&
       (f.kind == TransactionKind.withdrawal ||
           f.kind == TransactionKind.deposit)) {
