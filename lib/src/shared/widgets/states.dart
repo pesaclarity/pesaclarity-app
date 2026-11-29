@@ -75,34 +75,38 @@ class EmptyNote extends StatelessWidget {
 /// A short message at the bottom of the screen, such as "Sale saved." It
 /// replaces one already showing. A [problem], such as "The export was not
 /// made. Try again.", is said in red, as a [ProblemNote].
-///
-/// With [undo], such as after "Deleted Mama Mboga.", it offers Undo for
-/// [undoNoteDuration] and then goes on its own: with a button it would
-/// otherwise stay until tapped.
-void showNote(
-  BuildContext context,
-  String text, {
-  bool problem = false,
-  VoidCallback? undo,
-}) {
-  final words = problem ? ProblemNote(text) : Text(text);
+void showNote(BuildContext context, String text, {bool problem = false}) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(
-      undo == null
-          ? SnackBar(content: words)
-          : SnackBar(
-              content: words,
-              action: SnackBarAction(label: 'Undo', onPressed: undo),
-              duration: undoNoteDuration,
-              persist: false,
-            ),
-    );
+    ..showSnackBar(SnackBar(content: problem ? ProblemNote(text) : Text(text)));
 }
 
-/// How long a note offers Undo, set here rather than left to the note's
-/// own default.
-const undoNoteDuration = Duration(seconds: 10);
+/// [showNote] on [messenger], for a note said once the screen or sheet
+/// that asked has closed. With [action], such as Undo, it offers it for
+/// [actionFor] (a few seconds unless a design says how long) and
+/// [onAction] runs when it is tapped.
+void showNoteOn(
+  ScaffoldMessengerState messenger,
+  String text, {
+  String? action,
+  VoidCallback? onAction,
+  Duration actionFor = const Duration(seconds: 6),
+}) {
+  if (!messenger.mounted) return;
+  final offers = action != null && onAction != null;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(text),
+        duration: offers ? actionFor : const Duration(seconds: 4),
+        persist: offers ? false : null,
+        action: offers
+            ? SnackBarAction(label: action, onPressed: onAction)
+            : null,
+      ),
+    );
+}
 
 /// The words of a note about something that went wrong, such as "The goal
 /// could not be added.": in the red a screen uses for the same words
