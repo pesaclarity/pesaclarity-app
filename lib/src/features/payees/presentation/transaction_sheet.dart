@@ -22,6 +22,9 @@ import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
 import '../../../theme/pesa_colors.dart';
+import '../../activity/application/transaction_edit.dart';
+import '../../activity/presentation/add_transaction_sheet.dart';
+import '../../activity/presentation/transaction_actions.dart';
 import '../../balances/presentation/own_transfer_sheets.dart';
 import '../../categoriser/application/categoriser_providers.dart';
 import '../../categoriser/presentation/category_suggestion_sheet.dart';
@@ -230,6 +233,7 @@ class _Body extends ConsumerWidget {
         counterparty?.label ??
         kindLabel(r.kind ?? TransactionKind.bank);
     final loan = ref.watch(loanLinksProvider).value?[r.id];
+    final byHand = ref.watch(rowOriginProvider(r.id)).value?.isByHand ?? false;
     final categoryNote = loan != null
         ? loanLinkLabel(loan.link, loan.person)
         : detail.isCategoryOverridden
@@ -250,7 +254,10 @@ class _Body extends ConsumerWidget {
           [
             formatTimestamp(r.occurredAt),
             detail.account.name,
-            kindLabel(r.kind ?? TransactionKind.bank),
+            if (byHand)
+              TransactionEditText.addedByHand
+            else
+              kindLabel(r.kind ?? TransactionKind.bank),
           ].join(' · '),
           style: theme.textTheme.bodyMedium!.copyWith(color: colors.textMuted),
         ),
@@ -269,6 +276,16 @@ class _Body extends ConsumerWidget {
           ),
         if (r.transferPairId != null)
           Text('Own transfer, not spending', style: theme.textTheme.bodySmall),
+        TransactionActions(
+          id: r.id,
+          name: title,
+          accountName: detail.account.name,
+          amountMinor: r.amountMinor,
+          currency: r.currency,
+          occurredAt: r.occurredAt,
+          outflow: !isIn,
+          onEdit: () => showEditTransactionSheet(context, r),
+        ),
         const SizedBox(height: 16),
         PaymentRateCard(r),
         Card(
