@@ -166,13 +166,12 @@ Future<void> _ask(WidgetTester tester, String question) async {
   expect(find.byKey(const Key('ask-see-all')), findsOneWidget);
 }
 
-/// The link under the answer, which opens its tab. Ask is not part of the
-/// tabs, so the link goes to the tab rather than opening another copy of
-/// it on top.
-Future<void> _followAnswer(WidgetTester tester, String tab) async {
-  _router(tester).go(tab);
-  await _settle(tester);
+/// Follows the link under the answer, which opens its tab, and says where
+/// it led.
+Future<String> _followAnswer(WidgetTester tester) async {
+  await _tap(tester, find.byKey(const Key('ask-see-all')));
   expect(find.byKey(const Key('ask-input')), findsNothing);
+  return _at(tester);
 }
 
 /// Ask shows the conversation as it was, at its answer.
@@ -243,7 +242,7 @@ void main() {
     final phone = await _start(tester);
     await _tap(tester, find.byKey(const Key('home-ask')));
     await _ask(tester, _question);
-    await _followAnswer(tester, AppRoutes.activity);
+    expect(await _followAnswer(tester), startsWith('${AppRoutes.activity}?'));
 
     await _backTo(tester, phone, AppRoutes.ask);
     _expectAnswerAsLeft(tester);
@@ -259,8 +258,8 @@ void main() {
     await _tap(tester, find.byKey(const Key('home-figure-spending')));
     await _tap(tester, find.byKey(const Key('ask-bar')));
     await _ask(tester, _question);
-    const answer = '${AppRoutes.activity}?type=spending';
-    await _followAnswer(tester, answer);
+    final answer = await _followAnswer(tester);
+    expect(answer, startsWith('${AppRoutes.activity}?'));
 
     await _backTo(tester, phone, startsWith(AppRoutes.ask));
     _expectAnswerAsLeft(tester);
