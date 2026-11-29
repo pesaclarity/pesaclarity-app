@@ -1,4 +1,5 @@
 import '../../core/share/share_codec.dart';
+import '../../core/share/sync_batch.dart';
 import '../../domain/sharing/share_merge.dart';
 import '../../domain/sharing/share_model.dart';
 import '../database/app_database.dart';
@@ -24,7 +25,8 @@ class WaitingFile {
   /// When this phone first kept it, in milliseconds.
   final int since;
 
-  /// The `.pcshare` file, sealed as it came.
+  /// The batch, sealed as it came. One kept by an older version is the
+  /// `.pcshare` file it took out of the batch (format 1, decision 0037).
   final List<int> file;
 }
 
@@ -129,7 +131,9 @@ class _Run {
 /// Moves a shared space's `.pcshare` updates through the sync server
 /// instead of by hand (decision 0033). It uses the same files, the same
 /// keys and the same merge as file sharing: each update is still sealed to
-/// one member, and the server only relays it.
+/// one member, and the server only relays it. Each file goes sealed whole
+/// in a batch (decision 0037), so the server sees neither its length nor
+/// its header.
 class GroupSync {
   GroupSync(this._repo, this._client, this._store, {int Function()? nowMillis})
     : _now = nowMillis ?? (() => DateTime.now().millisecondsSinceEpoch);
@@ -260,8 +264,9 @@ class GroupSync {
   /// Applies what is waiting on the server for this member.
   ///
   /// One file never holds up the rest. A file that will never open here
-  /// (not an update file, changed, for someone else, under an older key
-  /// this phone never had, or from someone since removed) is passed over.
+  /// (not a batch or an update file, changed, for someone else, under an
+  /// older key this phone never had, or from someone since removed) is
+  /// passed over.
   /// A file that may open later is kept, and tried again after everything
   /// else: what it waits for (the Owner's file with the new member, role
   /// or key) can only be further on, never before it. The cursor moves on
@@ -275,19 +280,19 @@ class GroupSync {
       run.readOnly = run.readOnly || pull.readOnly;
       var keptMore = false;
       for (final b in pull.batches) {
-        final List<int> file;
-        try {
-          file = unpadFromSync(b.data);
-        } on FormatException {
-          continue;
-        }
-        switch (await _take(file, run)) {
+        switch (await _takeBatch(b.data, b.from, run)) {
           case _Taken.applied:
             run.received++;
           case _Taken.waiting:
-            if (kept.every((w) => w.id != b.id) && _room(kept, b.from, file)) {
+            if (kept.every((w) => w.id != b.id) &&
+                _room(kept, b.from, b.data)) {
               kept.add(
-                WaitingFile(id: b.id, from: b.from, since: _now(), file: file),
+                WaitingFile(
+                  id: b.id,
+                  from: b.from,
+                  since: _now(),
+                  file: b.data,
+                ),
               );
               keptMore = true;
               run.waiting = kept.length;
@@ -303,6 +308,69 @@ class GroupSync {
       cursor = pull.next;
     }
     await _tryWaiting(space, kept, run);
+  }
+
+  /// Opens [batch], which the server says the member with signing key
+  /// [from] sent, and takes the file inside.
+  Future<_Taken> _takeBatch(List<int> batch, String from, _Run run) async {
+    final List<int> file;
+    try {
+      file = await _unseal(batch, from);
+    } on ShareRefused catch (e) {
+      return e.mayOpenLater ? _Taken.waiting : _Taken.passed;
+    } catch (e) {
+      run.failure ??= e;
+      return _Taken.waiting;
+    }
+    return _take(file, run);
+  }
+
+  /// The `.pcshare` file in [batch], from the member with signing key
+  /// [from] (decision 0037).
+  ///
+  /// Only that member's key is tried: each member's record holds their
+  /// signing key beside their X25519 key, removed members' too. With no
+  /// member of that signing key here, the Owner's key is tried while this
+  /// phone does not have the Owner's signing key (an invite brings only
+  /// their X25519 key, and their first file the rest). If that does not
+  /// open either, the sender may be new here: the batch may open later.
+  /// The server could name someone else; then the batch does not open, as
+  /// if the server had dropped it, and it cannot open as another's.
+  Future<List<int>> _unseal(List<int> batch, String from) async {
+    if (!isSyncBatch(batch)) throw const ShareRefused.unreadable();
+    final s = await _repo.state();
+    if (s == null) throw StateError('This space is not shared');
+    final members = (await _repo.members()).values;
+    final named = [
+      for (final m in members)
+        if (m.signKey case final key? when GroupSyncClient.keyOf(key) == from)
+          m,
+    ];
+    final tried = named.isNotEmpty
+        ? named
+        : members.where((m) => m.id == s.ownerId && m.signKey == null);
+    final mine = await ShareKeyPair.fromSeed(s.seed);
+    for (final m in tried) {
+      final key = m.publicKey;
+      if (m.id == s.myMemberId || key == null) continue;
+      final file = await openSyncBatch(
+        batch,
+        space: s.spaceShareId,
+        me: mine,
+        theirPublic: key,
+      );
+      if (file == null) continue;
+      // The file inside has to be from the member whose key opened it.
+      try {
+        if (_codec.readHeader(file).from == m.id) return file;
+      } on ShareFileException {
+        // Not an update file: refused below.
+      }
+      throw const ShareRefused.unreadable();
+    }
+    throw named.isEmpty
+        ? const ShareRefused.notMember(mayOpenLater: true)
+        : const ShareRefused.unreadable();
   }
 
   /// Opens and applies [file], unless it was applied before.
@@ -345,7 +413,10 @@ class GroupSync {
     for (var opened = true; opened && kept.isNotEmpty;) {
       opened = false;
       for (final w in [...kept]) {
-        final taken = await _take(w.file, run);
+        // One kept by an older version is the file out of its batch.
+        final taken = isSyncBatch(w.file)
+            ? await _takeBatch(w.file, w.from, run)
+            : await _take(w.file, run);
         if (taken == _Taken.waiting) continue;
         kept.remove(w);
         if (taken == _Taken.applied) {
@@ -365,6 +436,7 @@ class GroupSync {
     final members = await _repo.members();
     final me = members[s.myMemberId];
     if (me == null || me.removed || !me.role.canSend) return;
+    final mine = await ShareKeyPair.fromSeed(s.seed);
     for (final m in members.values) {
       if (m.id == s.myMemberId ||
           m.removed ||
@@ -381,10 +453,15 @@ class GroupSync {
       if (sentUpTo != null && out.upTo == sentUpTo) continue;
       try {
         await _client.push(
-          _codec.readHeader(out.bytes).file,
-          out.bytes,
-          toSignKey: m.signKey,
+          _client.newBatchId(),
+          await _seal(s.spaceShareId, mine, m, out.bytes),
+          toSignKey: m.signKey!,
         );
+      } on ArgumentError catch (e) {
+        // Their key is not one a batch can be sealed to: the others still
+        // get theirs.
+        run.failure ??= e;
+        continue;
       } on GroupSyncException catch (e) {
         if (e.readOnly) {
           run.readOnly = true;
@@ -401,5 +478,24 @@ class GroupSync {
       await _repo.markSent(out);
       run.sent++;
     }
+  }
+
+  /// [file] sealed whole for [to] (decision 0037).
+  Future<List<int>> _seal(
+    String space,
+    ShareKeyPair mine,
+    ShareMember to,
+    List<int> file,
+  ) {
+    // What the server would say of anything past the largest size step.
+    if (file.length > largestSyncFile) {
+      throw const GroupSyncException(413, 'too_large');
+    }
+    return sealSyncBatch(
+      file,
+      space: space,
+      me: mine,
+      theirPublic: to.publicKey!,
+    );
   }
 }
