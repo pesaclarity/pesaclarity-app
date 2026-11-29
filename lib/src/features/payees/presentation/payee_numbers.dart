@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../application/payee_merge.dart';
@@ -32,10 +33,10 @@ class PayeeNumbersSection extends ConsumerWidget {
     }
     final rows = [
       for (final n in numbers.numbers)
-        ListTile(
-          title: Text(numberLabel(n.number)),
-          subtitle: Text(transactionCount(n.transactionCount)),
-          trailing: n.mergeId == null ? null : const TrailingLink('Split off'),
+        _Row(
+          title: numberLabel(n.number),
+          subtitle: transactionCount(n.transactionCount),
+          link: n.mergeId == null ? null : 'Split off',
           onTap: switch (n.mergeId) {
             final mergeId? => () async {
               final split = await askSplitOff(
@@ -50,10 +51,10 @@ class PayeeNumbersSection extends ConsumerWidget {
           },
         ),
       for (final other in numbers.namesakes)
-        ListTile(
-          title: Text('Also called ${other.name}'),
-          subtitle: Text(partyLine(other)),
-          trailing: const TrailingLink('Same person?'),
+        _Row(
+          title: 'Also called ${other.name}',
+          subtitle: partyLine(other),
+          link: 'Same person?',
           onTap: () async {
             final offer = ref
                 .read(payeeMergeActionsProvider)
@@ -80,6 +81,47 @@ class PayeeNumbersSection extends ConsumerWidget {
         ),
         const SizedBox(height: 16),
       ],
+    );
+  }
+}
+
+/// One row of the section: [link] beside its two lines, or under them at
+/// larger text, so no word of either is broken over two lines.
+class _Row extends StatelessWidget {
+  const _Row({
+    required this.title,
+    required this.subtitle,
+    this.link,
+    this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final String? link;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final link = this.link;
+    if (link == null) {
+      return ListTile(title: Text(title), subtitle: Text(subtitle));
+    }
+    return ListTile(
+      onTap: onTap,
+      title: BesideOrUnder(
+        gap: 16,
+        lead: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title),
+            Text(
+              subtitle,
+              style: Theme.of(context).listTileTheme.subtitleTextStyle,
+            ),
+          ],
+        ),
+        end: TrailingLink(link),
+      ),
     );
   }
 }
