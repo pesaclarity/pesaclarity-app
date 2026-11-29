@@ -385,3 +385,27 @@ class ForgetfulSessionStore extends InMemorySessionStore {
     if (!losingWrites) await super.write(session);
   }
 }
+
+/// A [SessionStore] whose writes reach the disk [flushAfter] after they
+/// return, as with Android's `SharedPreferences.apply()`: this run reads
+/// them at once, a run after the app is killed reads only [disk].
+class SlowDiskSessionStore extends InMemorySessionStore {
+  SlowDiskSessionStore(this.flushAfter, [super.session]) : disk = session;
+
+  final Duration flushAfter;
+
+  /// What is on disk: what the next run reads if the app is killed now.
+  StoredSession? disk;
+
+  @override
+  Future<void> write(StoredSession session) async {
+    await super.write(session);
+    Timer(flushAfter, () => disk = session);
+  }
+
+  @override
+  Future<void> clear() async {
+    await super.clear();
+    Timer(flushAfter, () => disk = null);
+  }
+}

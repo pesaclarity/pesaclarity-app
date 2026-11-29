@@ -8,16 +8,21 @@ import '../domain/auth_models.dart';
 
 /// A new refresh token for the server to rotate to: 32 random bytes from
 /// the system's secure generator, as the server makes its own, in the 43
-/// URL-safe characters the server accepts.
+/// URL-safe characters the server accepts. The server can check only the
+/// shape and keeps a plain digest of it, so that the bytes are random is up
+/// to this function.
 String newRefreshToken([Random? random]) {
   final source = random ?? Random.secure();
   final bytes = List<int>.generate(32, (_) => source.nextInt(256));
   return base64Url.encode(bytes).replaceAll('=', '');
 }
 
-/// Whether [token] has the shape the server takes as a next refresh token.
+/// Whether [token] has the shape the server takes as a next refresh token,
+/// exactly what [newRefreshToken] makes: 32 bytes as unpadded URL-safe
+/// base64, whose 43rd character carries only 4 bits.
 bool isNextRefreshToken(String? token) =>
-    token != null && RegExp(r'^[A-Za-z0-9_-]{43,128}$').hasMatch(token);
+    token != null &&
+    RegExp(r'^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$').hasMatch(token);
 
 /// What the phone keeps between launches for a signed-in account.
 ///
@@ -54,7 +59,7 @@ class StoredSession {
   /// server) is then asked again with the same two tokens, and the server
   /// gives the same answer instead of taking the second try for a stolen
   /// token and signing the phone out. Null in a session saved by a version
-  /// before this.
+  /// before this, until this version first reads it.
   final String? nextRefreshToken;
 
   final String accountId;

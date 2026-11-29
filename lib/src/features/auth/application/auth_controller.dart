@@ -37,6 +37,23 @@ final deviceNameSourceProvider = Provider<DeviceNameSource>(
   (ref) => const PlatformDeviceNameSource(),
 );
 
+/// How long [AuthController] waits before a renewal.
+@immutable
+class RenewalTiming {
+  const RenewalTiming({this.nextTokenSettles = const Duration(seconds: 2)});
+
+  /// How long a next refresh token named in this run is kept before a
+  /// renewal sends it. A write to secure storage returns before Android has
+  /// put it on disk (`SharedPreferences.apply()`), and a renewal killed
+  /// in that moment, with the server done and the answer lost, would leave
+  /// the phone with no record of the token the server now expects.
+  final Duration nextTokenSettles;
+}
+
+final renewalTimingProvider = Provider<RenewalTiming>(
+  (ref) => const RenewalTiming(),
+);
+
 /// Google sign-in: play builds with a server client id only. Foss builds
 /// sign in by email.
 final googleIdTokenSourceProvider = Provider<GoogleIdTokenSource>(
@@ -85,11 +102,16 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   /// start may try once more ([retryAfterFailure]).
   DateTime? _failedAt;
 
+  /// When a next refresh token was last named and written in this run;
+  /// null when the saved one was read from an earlier run.
+  DateTime? _namedAt;
+
   /// Refresh this long before the server's expiry, to allow for clock skew.
   static const _expiryMargin = Duration(seconds: 30);
 
   AuthApi get _api => ref.read(authApiProvider);
   SessionStore get _store => ref.read(sessionStoreProvider);
+  RenewalTiming get _timing => ref.read(renewalTimingProvider);
   DateTime _now() => ref.read(clockProvider)();
 
   /// Whether the saved session could not be read when the app started, so
@@ -98,27 +120,50 @@ class AuthController extends AsyncNotifier<AccountSession?> {
 
   @override
   Future<AccountSession?> build() async {
+    final StoredSession? stored;
     try {
-      final stored = await _store.read();
+      stored = await _store.read();
       _unread = false;
-      return stored == null ? null : AccountSession.fromStored(stored);
     } on Object {
-      // Unreadable storage shows as signed out, never a broken app. The
-      // session is still saved: [revalidate] reads it again.
+      // Storage that throws shows as signed out, never a broken app. The
+      // session is still saved: [revalidate] reads it again. (Android's
+      // plugin, by default, does not throw: an entry it cannot decrypt is
+      // deleted and read as none.)
       _unread = true;
       return null;
     }
+    if (stored == null) return null;
+    return AccountSession.fromStored(await _withNextToken(stored));
   }
 
-  /// Reads the saved session again after a start that could not (the
-  /// keystore not ready, an iPhone still locked), so a passing failure
-  /// does not leave the person looking signed out until the app restarts.
+  /// Reads the saved session again after a start where reading it threw
+  /// (as the iOS Keychain does while the phone is locked), so a passing
+  /// failure does not leave the person looking signed out until the app
+  /// restarts.
   Future<void> _readAgain() async {
     final stored = await _store.read();
     _unread = false;
     if (stored != null && _session == null) {
-      state = AsyncData(AccountSession.fromStored(stored));
+      state = AsyncData(
+        AccountSession.fromStored(await _withNextToken(stored)),
+      );
     }
+  }
+
+  /// Names the next refresh token of a session saved by a version before
+  /// there was one, as soon as the session is read, so that it is saved
+  /// well before a renewal sends it ([RenewalTiming.nextTokenSettles]).
+  Future<StoredSession> _withNextToken(StoredSession stored) async {
+    if (isNextRefreshToken(stored.nextRefreshToken)) return stored;
+    final named = stored.copyWith(nextRefreshToken: newRefreshToken());
+    try {
+      await _store.write(named);
+    } on Object {
+      // The renewal names one instead.
+      return stored;
+    }
+    _namedAt = _now();
+    return named;
   }
 
   AccountSession? get _session => state.value;
@@ -215,6 +260,7 @@ class AuthController extends AsyncNotifier<AccountSession?> {
       refreshedAt: _now(),
     );
     await _store.write(stored);
+    _namedAt = _now();
     _unread = false;
     _failedAt = null;
     _keepAccessToken(tokens);
@@ -358,13 +404,16 @@ class AuthController extends AsyncNotifier<AccountSession?> {
 
   /// Rotates the refresh token and returns a new access token.
   ///
-  /// The token to rotate to is made here and is on disk before the server
-  /// hears of it ([StoredSession.nextRefreshToken]). So when the answer is
-  /// lost (the app is closed for an update, the phone loses signal, a
-  /// server just starting answers after the app stopped waiting), the next
-  /// try sends the same two tokens and the server answers it again. With
-  /// a token only the server knew, that next try would look like a stolen
-  /// token, and the server would sign this phone out.
+  /// The token to rotate to is made here and saved before the server hears
+  /// of it ([StoredSession.nextRefreshToken]): at the previous renewal, at
+  /// sign-in, or when a session from an earlier version is first read, and
+  /// in this run at least [RenewalTiming.nextTokenSettles] before it is
+  /// sent. So when the answer is lost (the app is closed for an update,
+  /// the phone loses signal, a server just starting answers after the app
+  /// stopped waiting), the next try sends the same two tokens and the
+  /// server answers it again. With a token only the server knew, that next
+  /// try would look like a stolen token, and the server would sign this
+  /// phone out.
   Future<String> _refresh() async {
     var stored = await _store.read();
     if (stored == null) {
@@ -372,9 +421,19 @@ class AuthController extends AsyncNotifier<AccountSession?> {
       throw const AuthFailure(AuthFailureKind.sessionEnded);
     }
     if (!isNextRefreshToken(stored.nextRefreshToken)) {
-      // A session saved by an earlier version: name its next token first.
+      // Naming it when the session was read failed: name it now.
       stored = stored.copyWith(nextRefreshToken: newRefreshToken());
       await _store.write(stored);
+      _namedAt = _now();
+    }
+    final named = _namedAt;
+    if (named != null) {
+      // A clock set back since then waits the whole time, never longer.
+      final kept = _now().difference(named);
+      final settles = _timing.nextTokenSettles;
+      if (kept < settles) {
+        await Future<void>.delayed(kept.isNegative ? settles : settles - kept);
+      }
     }
     final TokenPair tokens;
     try {
@@ -404,6 +463,7 @@ class AuthController extends AsyncNotifier<AccountSession?> {
       refreshedAt: _now(),
     );
     await _store.write(updated);
+    _namedAt = _now();
     _keepAccessToken(tokens);
     if (tokens.displayName != null &&
         tokens.displayName != _session?.displayName) {

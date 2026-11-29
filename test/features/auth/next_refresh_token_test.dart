@@ -2,6 +2,7 @@
 // before the server hears of it, so a renewal whose answer is lost can be
 // asked again with the same two tokens (session_survives_update_test.dart
 // has what that does for the person).
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -74,7 +75,14 @@ void main() {
     }
     expect(isNextRefreshToken(null), isFalse);
     expect(isNextRefreshToken('too-short'), isFalse);
-    expect(isNextRefreshToken('has spaces ${'x' * 43}'), isFalse);
+    expect(isNextRefreshToken('has spaces ${'x' * 32}'), isFalse);
+    // Exactly the server's shape: not longer, padded, or a last character
+    // that 32 bytes cannot end in.
+    final token = newRefreshToken();
+    expect(isNextRefreshToken('${token}A'), isFalse);
+    expect(isNextRefreshToken('$token='), isFalse);
+    expect(isNextRefreshToken('x' * 43), isFalse);
+    expect(isNextRefreshToken('${'x' * 42}A'), isTrue);
   });
 
   test('is saved at sign-in, with the session', () async {
@@ -111,6 +119,62 @@ void main() {
       expect(saved, sent, reason: 'sent a token that was not saved first');
     }
     expect(asked[0].$1, isNot(asked[1].$1), reason: 'one token per renewal');
+  });
+
+  test('of a session an older version saved is named and saved when the '
+      'session is read, before any renewal', () async {
+    store = InMemorySessionStore(
+      const StoredSession(
+        refreshToken: 'refresh-made-up-0001',
+        accountId: 'account-test-1',
+        deviceId: 'device-test-1',
+      ),
+    );
+
+    final container = open();
+    expect(await container.read(authControllerProvider.future), isNotNull);
+
+    expect(isNextRefreshToken(store.session!.nextRefreshToken), isTrue);
+    expect(store.session!.refreshToken, 'refresh-made-up-0001');
+    expect(server.calls, isEmpty);
+  });
+
+  test('named in this run has reached the disk before a renewal sends it, '
+      'so a renewal killed with its answer lost is asked again', () async {
+    // Android's write returns before the disk has it.
+    final slow = SlowDiskSessionStore(
+      const Duration(milliseconds: 50),
+      const StoredSession(
+        refreshToken: 'refresh-made-up-0001',
+        accountId: 'account-test-1',
+        deviceId: 'device-test-1',
+      ),
+    );
+    store = slow;
+    final network = LossyAuthApi(clock: () => now)
+      ..knowSession('refresh-made-up-0001', 'device-test-1')
+      ..losing = LostAnswer.appClosed;
+    server = network;
+
+    // The first start of this version renews at once, and is killed for
+    // something as soon as the server has rotated the token.
+    final first = open();
+    await first.read(authControllerProvider.future);
+    final handled = network.handled.future;
+    unawaited(first.read(authControllerProvider.notifier).revalidate());
+    await handled;
+    first.dispose();
+
+    // The next start reads what was on disk.
+    store = InMemorySessionStore(slow.disk);
+    network.losing = null;
+    final next = open();
+    expect(await next.read(authControllerProvider.future), isNotNull);
+    await next.read(authControllerProvider.notifier).revalidate();
+
+    expect(next.read(authControllerProvider).value, isNotNull);
+    expect(network.revoked, isEmpty, reason: 'taken for a stolen token');
+    expect(network.events, ['refresh_repeated']);
   });
 
   test('asking again sends the same two tokens and makes no second token on '
@@ -184,24 +248,21 @@ void main() {
     }
   });
 
-  test(
-    'a session saved by an older version has none until it renews',
-    () async {
-      FlutterSecureStorage.setMockInitialValues({
-        'pesaclarity.auth.session.v1': jsonEncode({
-          'refreshToken': 'refresh-made-up-0001',
-          'accountId': 'account-test-1',
-          'deviceId': 'device-test-1',
-          'method': 'email',
-          'contact': null,
-          'displayName': null,
-          'refreshedAt': '2026-11-27T06:00:00.000Z',
-        }),
-      });
+  test('a session saved by an older version is read with none', () async {
+    FlutterSecureStorage.setMockInitialValues({
+      'pesaclarity.auth.session.v1': jsonEncode({
+        'refreshToken': 'refresh-made-up-0001',
+        'accountId': 'account-test-1',
+        'deviceId': 'device-test-1',
+        'method': 'email',
+        'contact': null,
+        'displayName': null,
+        'refreshedAt': '2026-11-27T06:00:00.000Z',
+      }),
+    });
 
-      final session = (await SecureSessionStore().read())!;
+    final session = (await SecureSessionStore().read())!;
 
-      expect(session.nextRefreshToken, isNull);
-    },
-  );
+    expect(session.nextRefreshToken, isNull);
+  });
 }
