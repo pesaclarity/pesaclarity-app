@@ -159,11 +159,12 @@ void main() {
     await _settle(tester);
     expect(await _row(tester, db, id), isNull);
     expect(find.text('Deleted Mama Mboga.'), findsOneWidget);
-    final note = tester.widget<SnackBar>(
-      find.byKey(const Key('transaction-deleted-note')),
-    );
+    final note = tester.widget<SnackBar>(find.byType(SnackBar));
     expect(note.duration, const Duration(seconds: 10));
     expect(note.persist, isFalse);
+    // A note from the theme, as every note is: no colours of its own.
+    expect(note.backgroundColor, isNull);
+    expect(note.action!.textColor, isNull);
 
     await tester.tap(find.text('Undo'));
     await _settle(tester);

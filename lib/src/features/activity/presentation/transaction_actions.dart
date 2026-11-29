@@ -8,6 +8,7 @@ import '../../../domain/time/calendar.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
+import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../lending/application/lending_providers.dart';
 import '../application/transaction_edit.dart';
@@ -48,7 +49,6 @@ abstract final class TransactionEditText {
       };
 
   static String deleted(String name) => 'Deleted $name.';
-  static const undo = 'Undo';
   static const notBack = 'It could not come back: its account is gone.';
 
   /// Under the amount of one a message or a statement says.
@@ -73,9 +73,6 @@ abstract final class TransactionEditText {
   static const throughItsRecord =
       'It changes through its sale or record, not here.';
 }
-
-/// How long the notes after Delete, hiding and counting again offer Undo.
-const undoNoteDuration = Duration(seconds: 10);
 
 /// Under a transaction's amount on its sheet: what can be done to the
 /// transaction itself (decision 0036). One typed in by hand has Edit and
@@ -128,32 +125,24 @@ class TransactionActions extends ConsumerWidget {
     );
     if (!yes || !context.mounted) return;
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final undo = await ref.read(transactionEditorProvider).delete(id);
     // The sheet closes with it, so the note goes to the screen below.
     navigator.pop();
-    if (undo == null || messenger == null) return;
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          key: const Key('transaction-deleted-note'),
-          content: Text(TransactionEditText.deleted(name)),
-          duration: undoNoteDuration,
-          persist: false,
-          action: SnackBarAction(
-            label: TransactionEditText.undo,
-            onPressed: () => unawaited(
-              undo().then((back) {
-                if (back || !messenger.mounted) return;
-                messenger.showSnackBar(
-                  const SnackBar(content: Text(TransactionEditText.notBack)),
-                );
-              }),
-            ),
-          ),
-        ),
-      );
+    if (undo == null || !navigator.mounted) return;
+    showNote(
+      navigator.context,
+      TransactionEditText.deleted(name),
+      undo: () => unawaited(
+        undo().then((back) {
+          if (back || !navigator.mounted) return;
+          showNote(
+            navigator.context,
+            TransactionEditText.notBack,
+            problem: true,
+          );
+        }),
+      ),
+    );
   }
 
   /// Hides it from totals, or counts it again, with a note to undo it.
@@ -163,29 +152,18 @@ class TransactionActions extends ConsumerWidget {
     required bool hidden,
   }) async {
     final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final editor = ref.read(transactionEditorProvider);
     await editor.setHidden(id, hidden: hidden);
     // The sheet closes, so the note shows on the screen below with the row.
     navigator.pop();
-    messenger
-      ?..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          key: const Key('transaction-hidden-note'),
-          content: Text(
-            hidden
-                ? TransactionEditText.hidden(name)
-                : TransactionEditText.countedAgain(name),
-          ),
-          duration: undoNoteDuration,
-          persist: false,
-          action: SnackBarAction(
-            label: TransactionEditText.undo,
-            onPressed: () => unawaited(editor.setHidden(id, hidden: !hidden)),
-          ),
-        ),
-      );
+    if (!navigator.mounted) return;
+    showNote(
+      navigator.context,
+      hidden
+          ? TransactionEditText.hidden(name)
+          : TransactionEditText.countedAgain(name),
+      undo: () => unawaited(editor.setHidden(id, hidden: !hidden)),
+    );
   }
 
   @override
