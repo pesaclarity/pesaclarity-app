@@ -241,8 +241,17 @@ void main() {
       await auth.revalidate();
       expect(container.read(authControllerProvider).value, isNotNull);
 
-      // The same run tries again as soon as something needs a token.
+      // Nothing in the same run asks again at once, so lost answers in a
+      // row cannot use up the server's repeats.
       network.losing = null;
+      network.calls.clear();
+      now = now.add(const Duration(minutes: 10));
+      await auth.revalidate();
+      await expectLater(auth.accessToken(), throwsA(isA<AuthFailure>()));
+      expect(network.calls, isEmpty);
+
+      // It tries again once the wait after a failed renewal is over.
+      now = now.add(const Duration(minutes: 15));
       expect(await auth.accessToken(), isNotNull);
       expect(container.read(authControllerProvider).value, isNotNull);
       expect(server.revoked, isEmpty, reason: 'taken for a stolen token');
@@ -269,6 +278,33 @@ void main() {
         await expectSignedIn();
       },
     );
+
+    test('lost answers at every return to the app within an hour do not use '
+        'up the repeats', () async {
+      await signIn();
+      now = now.add(const Duration(hours: 5));
+      network.losing = LostAnswer.timedOut;
+      final container = open();
+      await container.read(authControllerProvider.future);
+      final auth = container.read(authControllerProvider.notifier);
+      network.calls.clear();
+      for (var i = 0; i < 6; i++) {
+        now = now.add(const Duration(minutes: 10)); // the person comes back
+        await auth.revalidate();
+        expect(container.read(authControllerProvider).value, isNotNull);
+      }
+
+      network.losing = null;
+      now = now.add(const Duration(minutes: 10));
+      await auth.revalidate();
+
+      // At most one try every 15 minutes: the server answered three times
+      // again, which its limit allows.
+      expect(network.calls.where((call) => call == 'refresh'), hasLength(4));
+      expect(network.events, List.filled(3, 'refresh_repeated'));
+      expect(container.read(authControllerProvider).value, isNotNull);
+      expect(server.revoked, isEmpty, reason: 'taken for a stolen token');
+    });
 
     test('several answers in a row are lost', () async {
       await signIn();

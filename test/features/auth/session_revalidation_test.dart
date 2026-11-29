@@ -229,7 +229,10 @@ void main() {
       expect(store.session, isNotNull);
       expect(container.read(authControllerProvider).value, isNotNull);
 
+      // Back online: the next return to the app once the wait after a
+      // failed renewal is over renews.
       transport.offline = false;
+      now = now.add(AuthController.retryAfterFailure);
       await auth.revalidate();
       expect(store.session!.refreshToken, 'refresh-new');
       expect(await auth.accessToken(), 'access-new');

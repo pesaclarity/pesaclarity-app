@@ -127,6 +127,7 @@ void main() {
     final pending = store.session!;
 
     network.losing = null;
+    now = now.add(AuthController.retryAfterFailure);
     await auth.revalidate();
 
     // The token the server rotated to is the one this phone named.
