@@ -37,10 +37,13 @@ final deviceNameSourceProvider = Provider<DeviceNameSource>(
   (ref) => const PlatformDeviceNameSource(),
 );
 
-/// How long [AuthController] waits before a renewal.
+/// How long [AuthController] waits on two steps of a renewal.
 @immutable
 class RenewalTiming {
-  const RenewalTiming({this.nextTokenSettles = const Duration(seconds: 2)});
+  const RenewalTiming({
+    this.nextTokenSettles = const Duration(seconds: 2),
+    this.followUpAfter = const Duration(seconds: 30),
+  });
 
   /// How long a next refresh token named in this run is kept before a
   /// renewal sends it. A write to secure storage returns before Android has
@@ -48,6 +51,14 @@ class RenewalTiming {
   /// in that moment, with the server done and the answer lost, would leave
   /// the phone with no record of the token the server now expects.
   final Duration nextTokenSettles;
+
+  /// How long after a renewal the app rotates once more, which uses the
+  /// token that renewal gave it. Until something uses that token, the
+  /// server answers the renewal again to whoever holds the two tokens, a
+  /// copy of this phone's storage included; afterwards a copy is taken for
+  /// a stolen token. Long enough for the answer to be on disk, and for a
+  /// slow duplicate of the renewal to have reached the server.
+  final Duration followUpAfter;
 }
 
 final renewalTimingProvider = Provider<RenewalTiming>(
@@ -106,6 +117,9 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   /// null when the saved one was read from an earlier run.
   DateTime? _namedAt;
 
+  /// The second rotation after a renewal ([RenewalTiming.followUpAfter]).
+  Timer? _followUp;
+
   /// Refresh this long before the server's expiry, to allow for clock skew.
   static const _expiryMargin = Duration(seconds: 30);
 
@@ -120,6 +134,7 @@ class AuthController extends AsyncNotifier<AccountSession?> {
 
   @override
   Future<AccountSession?> build() async {
+    ref.onDispose(() => _followUp?.cancel());
     final StoredSession? stored;
     try {
       stored = await _store.read();
@@ -291,6 +306,8 @@ class AuthController extends AsyncNotifier<AccountSession?> {
     _accessToken = null;
     _accessExpiresAt = null;
     _unread = false;
+    _followUp?.cancel();
+    _followUp = null;
     try {
       await _store.clear();
     } on Object {
@@ -402,6 +419,20 @@ class AuthController extends AsyncNotifier<AccountSession?> {
     return _refreshing ??= _refresh().whenComplete(() => _refreshing = null);
   }
 
+  /// The second rotation after a renewal ([RenewalTiming.followUpAfter]).
+  void _followUpNow() {
+    _followUp = null;
+    if (_session == null) return;
+    unawaited(() async {
+      try {
+        await (_refreshing ??= _refresh(followUp: true)
+            .whenComplete(() => _refreshing = null));
+      } on Object {
+        // As for any renewal: a later one uses the token instead.
+      }
+    }());
+  }
+
   /// Rotates the refresh token and returns a new access token.
   ///
   /// The token to rotate to is made here and saved before the server hears
@@ -414,7 +445,14 @@ class AuthController extends AsyncNotifier<AccountSession?> {
   /// server answers it again. With a token only the server knew, that next
   /// try would look like a stolen token, and the server would sign this
   /// phone out.
-  Future<String> _refresh() async {
+  ///
+  /// The server answers the same two tokens to anyone, a copy of this
+  /// phone's storage too, until this phone uses the token it rotated to.
+  /// So [RenewalTiming.followUpAfter] after a renewal that took our token,
+  /// a second one ([followUp]) uses it.
+  Future<String> _refresh({bool followUp = false}) async {
+    _followUp?.cancel();
+    _followUp = null;
     var stored = await _store.read();
     if (stored == null) {
       await _endLocally();
@@ -465,6 +503,9 @@ class AuthController extends AsyncNotifier<AccountSession?> {
     await _store.write(updated);
     _namedAt = _now();
     _keepAccessToken(tokens);
+    if (!followUp && tokens.refreshToken == stored.nextRefreshToken) {
+      _followUp = Timer(_timing.followUpAfter, _followUpNow);
+    }
     if (tokens.displayName != null &&
         tokens.displayName != _session?.displayName) {
       state = AsyncData(AccountSession.fromStored(updated));

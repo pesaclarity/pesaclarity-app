@@ -39,7 +39,7 @@ void main() {
     store = InMemorySessionStore();
   });
 
-  ProviderContainer open() {
+  ProviderContainer open({RenewalTiming? timing}) {
     final container = ProviderContainer(
       overrides: [
         authApiProvider.overrideWithValue(server),
@@ -48,6 +48,7 @@ void main() {
           const FakeDeviceNameSource(),
         ),
         clockProvider.overrideWithValue(() => now),
+        if (timing != null) renewalTimingProvider.overrideWithValue(timing),
       ],
     );
     addTearDown(container.dispose);
@@ -175,6 +176,95 @@ void main() {
     expect(next.read(authControllerProvider).value, isNotNull);
     expect(network.revoked, isEmpty, reason: 'taken for a stolen token');
     expect(network.events, ['refresh_repeated']);
+  });
+
+  group('a second rotation after each renewal', () {
+    const soon = RenewalTiming(
+      nextTokenSettles: Duration.zero,
+      followUpAfter: Duration(milliseconds: 1),
+    );
+    late LossyAuthApi network;
+
+    setUp(() => server = network = LossyAuthApi(clock: () => now));
+
+    /// Signed in yesterday; this run renews, and [followUp] is the next
+    /// refresh the server handles.
+    Future<(ProviderContainer, StoredSession, Future<void>)> renew() async {
+      await signIn();
+      now = now.add(const Duration(days: 1));
+      final copied = store.session!;
+      final container = open(timing: soon);
+      await container.read(authControllerProvider.future);
+      await container.read(authControllerProvider.notifier).revalidate();
+      network.calls.clear();
+      return (container, copied, network.handled.future);
+    }
+
+    test('uses the token the renewal gave, so a copy of the storage made '
+        'before the renewal is taken for a stolen token', () async {
+      final (_, copied, followUp) = await renew();
+      final renewed = store.session!;
+      await followUp.timeout(const Duration(seconds: 5));
+
+      expect(network.calls, ['refresh']);
+      expect(store.session!.refreshToken, renewed.nextRefreshToken);
+      expect(network.events, isEmpty);
+
+      // Someone presents the two tokens copied from the phone.
+      await expectLater(
+        network.refresh(
+          copied.refreshToken,
+          nextRefreshToken: copied.nextRefreshToken,
+        ),
+        throwsA(isA<AuthFailure>()),
+      );
+      expect(network.events, ['refresh_reuse']);
+      expect(network.revoked, {copied.deviceId});
+    });
+
+    test('is one rotation, not a chain of them', () async {
+      final (container, _, followUp) = await renew();
+      await followUp.timeout(const Duration(seconds: 5));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(network.calls, ['refresh']);
+      expect(container.read(authControllerProvider).value, isNotNull);
+    });
+
+    test('is not made with a server that makes its own tokens, nor after '
+        'signing out', () async {
+      network.takesNextToken = false;
+      final (container, _, _) = await renew();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(network.calls, isEmpty);
+
+      network.takesNextToken = true;
+      now = now.add(const Duration(days: 1));
+      final auth = container.read(authControllerProvider.notifier);
+      await auth.revalidate();
+      await auth.signOut();
+      network.calls.clear();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(network.calls, isEmpty);
+    });
+
+    test('whose answer is lost is asked again like any renewal', () async {
+      final (_, _, followUp) = await renew();
+      network.losing = LostAnswer.timedOut;
+      await followUp.timeout(const Duration(seconds: 5));
+      final pending = store.session!;
+      network.losing = null;
+
+      // The next start.
+      final next = open(timing: soon);
+      await next.read(authControllerProvider.future);
+      now = now.add(AuthController.revalidateEvery);
+      await next.read(authControllerProvider.notifier).revalidate();
+
+      expect(store.session!.refreshToken, pending.nextRefreshToken);
+      expect(network.events, ['refresh_repeated']);
+      expect(network.revoked, isEmpty);
+    });
   });
 
   test('asking again sends the same two tokens and makes no second token on '
