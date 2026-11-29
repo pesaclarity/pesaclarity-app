@@ -9,6 +9,7 @@ import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import 'loan_links_repository.dart';
+import 'quiet_account_sides.dart';
 import 'sacco_links.dart';
 import 'savings_links.dart';
 import 'transactions_repository.dart';
@@ -112,6 +113,7 @@ class TransactionEdits {
         linkId: row.linkId,
         linkedSpaceId: row.linkedSpaceId,
         businessRecord: business,
+        quietSide: isQuietSide(row.dedupeKey),
       ),
       roleOf(entry.copyWith(hiddenFromTotals: false)),
     );
@@ -130,13 +132,13 @@ class TransactionEdits {
       );
 
   /// Whether [id] is a mirror the app keeps for a payment: an entry on a
-  /// savings app or a SACCO's deposit. Those follow their payment.
-  Future<bool> _isMirror(int id) async =>
-      await isSavingsEntry(_db, id) ||
-      await _any(
-        "SELECT 1 FROM transactions WHERE id = ?1 AND dedupe_key LIKE 'sacco-%'",
-        id,
-      );
+  /// savings app, a SACCO's deposit, or the side written on an account that
+  /// gets no messages. Those follow their payment.
+  Future<bool> _isMirror(int id) async {
+    if (await isSavingsEntry(_db, id)) return true;
+    final key = (await _row(id))?.dedupeKey;
+    return (key?.startsWith('sacco-') ?? false) || isQuietSide(key);
+  }
 
   /// Saves [changes] over hand-added transaction [id]. Its tags stay. A
   /// new name lets its category be predicted again, unless the person
@@ -174,6 +176,12 @@ class TransactionEdits {
             ..where((t) => t.transferPairId.equals(id)))
           .write(const TransactionsCompanion(transferPairId: Value(null)));
     }
+    // Turned round, the side written for it on an account that gets no
+    // messages is written again, the other way.
+    final rewrite =
+        turned &&
+        partner != null &&
+        isQuietSide((await _row(partner))?.dedupeKey);
     await (_db.update(_db.transactions)..where((t) => t.id.equals(id))).write(
       TransactionsCompanion(
         accountId: Value(changes.accountId),
@@ -193,7 +201,9 @@ class TransactionEdits {
         fxRateCurrency: old.currency != changes.currency
             ? const Value(null)
             : const Value.absent(),
-        transferPairId: unmatch ? const Value(null) : const Value.absent(),
+        transferPairId: unmatch || rewrite
+            ? const Value(null)
+            : const Value.absent(),
         autoCategoryId: renamed ? const Value(null) : const Value.absent(),
         autoCategorySource: renamed ? const Value(null) : const Value.absent(),
         autoCategoryConfidence: renamed
@@ -201,8 +211,10 @@ class TransactionEdits {
             : const Value.absent(),
       ),
     );
+    if (rewrite) await removeQuietSides(_db, [id]);
     await linkSavingsPayments(_db, [id]);
     await syncSaccos(_db, transactionIds: [id]);
+    await writeQuietSide(_db, id);
     if (unmatch || (moved && old.transferAccountId != null)) {
       final (from, to) = old.occurredAt.isBefore(changes.occurredAt)
           ? (old.occurredAt, changes.occurredAt)
@@ -336,7 +348,9 @@ class TransactionEdits {
           ..where((t) => t.transferPairId.equals(id)))
         .write(const TransactionsCompanion(transferPairId: Value(null)));
     await (_db.delete(_db.transactions)..where((t) => t.id.equals(id))).go();
-    // A mirror on a savings app or a SACCO goes with its payment.
+    // A mirror on a savings app or a SACCO goes with its payment, and so
+    // does the side written for it on an account that gets no messages.
+    await removeQuietSides(_db, [id]);
     await syncSavingsAccounts(_db);
     await syncSaccos(_db, transactionIds: [id]);
     return DeletedTransaction(
@@ -454,6 +468,7 @@ class TransactionEdits {
     }
     await linkSavingsPayments(_db, [was.id]);
     await syncSaccos(_db, transactionIds: [was.id]);
+    await writeQuietSide(_db, was.id);
     return true;
   });
 }

@@ -227,6 +227,24 @@ void main() {
       expect(await originOf(withdrawal.id), RowOrigin.message);
     });
 
+    test('the side written on cash for money sent there follows its '
+        'payment; the payment typed in is still by hand', () async {
+      final out = await transactions.add(
+        message(mpesa, eat(2026, 11, 10), 1500, TransactionDirection.outflow),
+      );
+      await transactions.setTransferAccount(out, cash);
+      final side = (await rowsOn(cash)).single;
+      expect(side.source, TransactionSource.manual);
+      expect(side.transferPairId, out);
+      expect(await originOf(side.id), RowOrigin.quietSide);
+      expect(await originOf(out), RowOrigin.message);
+
+      final typed = await byHand(800, accountId: bank);
+      await transactions.setTransferAccount(typed, cash);
+      expect(await rowsOn(cash), hasLength(2));
+      expect(await originOf(typed), RowOrigin.byHand);
+    });
+
     test("a SACCO's deposit and loan part, and a savings app's entries, "
         'follow their payments', () async {
       final sacco = await SaccoRepository(db).add(
@@ -629,6 +647,59 @@ void main() {
       expect((await db.select(db.fireflyOutbox).get()).single.action, 'send');
       await edits.delete(id);
       expect((await db.select(db.fireflyOutbox).get()).single.action, 'delete');
+    });
+  });
+
+  group('the side written on cash', () {
+    Future<int> sentToCash() async {
+      final typed = await byHand(800, accountId: bank, name: 'To cash');
+      await transactions.setTransferAccount(typed, cash);
+      return typed;
+    }
+
+    test('follows a new amount and time, and is written again the other '
+        'way when it turns round', () async {
+      final typed = await sentToCash();
+      final side = (await rowsOn(cash)).single;
+      expect((await row(typed))!.transferPairId, side.id);
+
+      await edits.edit(
+        typed,
+        changesOf((await row(typed))!, amount: 900, at: eat(2026, 11, 19, 9)),
+      );
+      final followed = (await rowsOn(cash)).single;
+      expect(followed.id, side.id);
+      expect(followed.amountMinor, kes(900));
+      expect(
+        followed.occurredAt.isAtSameMomentAs(eat(2026, 11, 19, 9)),
+        isTrue,
+      );
+      expect((await row(typed))!.transferPairId, side.id);
+
+      await edits.edit(
+        typed,
+        changesOf((await row(typed))!, direction: TransactionDirection.inflow),
+      );
+      final turned = (await rowsOn(cash)).single;
+      expect(turned.direction, TransactionDirection.outflow);
+      expect(turned.amountMinor, kes(900));
+      expect(turned.transferPairId, typed);
+      expect((await row(typed))!.transferPairId, turned.id);
+
+      await journal.sync();
+      expect(await journal.unbalanced(), isEmpty);
+    });
+
+    test('goes with it on delete, and comes back with Undo', () async {
+      final typed = await sentToCash();
+      final deleted = (await edits.delete(typed))!;
+      expect(await rowsOn(cash), isEmpty);
+
+      expect(await edits.restore(deleted), isTrue);
+      final side = (await rowsOn(cash)).single;
+      expect(side.amountMinor, kes(800));
+      expect(side.transferPairId, typed);
+      expect((await row(typed))!.transferPairId, side.id);
     });
   });
 
