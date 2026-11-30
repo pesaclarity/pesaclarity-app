@@ -22,16 +22,18 @@ abstract final class AppTheme {
   /// The four themes with [accent] (0xRRGGBB) in place of brand red: the
   /// colour scheme's primary and [PesaColors.link]. Problems keep their red.
   static AppThemes forAccent(int accent) {
+    // The platform is read when a theme is built, so it is part of the key.
+    final key = (accent, defaultTargetPlatform);
     final cached = _cached;
-    if (cached != null && cached.$1 == accent) return cached.$2;
+    if (cached != null && cached.$1 == key) return cached.$2;
     final themes = _forAccent(accent);
-    _cached = (accent, themes);
+    _cached = (key, themes);
     return themes;
   }
 
   /// The last themes built, kept so a rebuild of the app does not build
   /// four themes again.
-  static (int, AppThemes)? _cached;
+  static ((int, TargetPlatform), AppThemes)? _cached;
 
   static AppThemes _forAccent(int accent) {
     final shades = AccentShades.of(accent);
