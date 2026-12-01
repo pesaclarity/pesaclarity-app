@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../data/database/database_providers.dart';
 import '../../../domain/accounts/own_and_owe.dart';
 import '../../../domain/savings/savings_account.dart';
 import '../../../domain/spaces/space.dart';
@@ -18,6 +17,7 @@ import '../../balances/presentation/balances_screen.dart';
 import '../../debts/presentation/due_line.dart' show IconLine;
 import '../../savings/presentation/savings_account_screen.dart';
 import '../../spaces/application/spaces_providers.dart';
+import '../application/account_actions.dart';
 import '../application/mpesa_family_providers.dart';
 
 /// The words of the M-Pesa family on My accounts (decision 0026).
@@ -63,7 +63,7 @@ abstract final class FamilyText {
 /// Whether the open space hands Pochi's money to a business: Personal,
 /// with a business space beside it.
 bool _pochiCountsElsewhere(WidgetRef ref) {
-  if (ref.watch(activeSpaceIdProvider) != personalSpaceId) return false;
+  if (ref.watch(openSpaceIdProvider) != personalSpaceId) return false;
   final spaces = ref.watch(spacesProvider).value ?? const <Space>[];
   return spaces.any((s) => s.kind == SpaceKind.business);
 }
