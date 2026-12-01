@@ -168,7 +168,7 @@ jobs:
             { sudo apt-get update -q && sudo apt-get install -y -q imagemagick; }
           tool/fastlane_screenshots.sh "$RUNNER_TEMP/screenshots"
 
-      - uses: peter-evans/create-pull-request@v7
+      - uses: peter-evans/create-pull-request@v8
         with:
           branch: chore/fastlane-screenshots
           base: dev
