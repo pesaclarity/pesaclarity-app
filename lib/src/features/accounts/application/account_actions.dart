@@ -1,15 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../data/database/database_providers.dart';
 import '../../../data/database/space_databases.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/institutions_repository.dart';
 import '../../../domain/spaces/space.dart';
-
-/// The id of the space open now.
-final openSpaceIdProvider = Provider<String>(
-  (ref) => ref.watch(activeSpaceIdProvider),
-);
 
 /// Switches [institutionId] on or off in the open space.
 Future<void> setInstitutionSelected(

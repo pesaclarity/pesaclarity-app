@@ -13,11 +13,12 @@ import '../../../shared/widgets/sections.dart';
 import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
+import '../../activity/application/activity_providers.dart'
+    show openSpaceIdProvider;
 import '../../balances/presentation/balances_screen.dart';
 import '../../debts/presentation/due_line.dart' show IconLine;
 import '../../savings/presentation/savings_account_screen.dart';
 import '../../spaces/application/spaces_providers.dart';
-import '../application/account_actions.dart';
 import '../application/mpesa_family_providers.dart';
 
 /// The words of the M-Pesa family on My accounts (decision 0026).

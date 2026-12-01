@@ -10,9 +10,10 @@ import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../theme/brand_tokens.dart';
 import '../../../theme/pesa_colors.dart';
+import '../../activity/application/activity_providers.dart'
+    show openSpaceIdProvider;
 import '../../sms/presentation/read_again_card.dart' show countLabel;
 import '../../spaces/application/spaces_providers.dart';
-import '../application/account_actions.dart';
 import '../application/mpesa_lines_providers.dart';
 
 /// Opens "Two M-Pesa lines" to split the lines read as one, or, once they
