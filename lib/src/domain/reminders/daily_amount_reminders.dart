@@ -163,7 +163,7 @@ List<Reminder> dailyAmountReminders({
   final today = CalendarDate.local(now);
   final out = <Reminder>[];
   var id = dailyAmountReminderId;
-  String money(int minor) => formatMoney(Money(minor), withCurrency: true);
+  String money(int minor) => formatMoney(Money(minor));
   DateTime at(CalendarDate day, int minute) =>
       day.startInstant.add(Duration(minutes: minute));
   void add(ReminderKind kind, DateTime when, String title, String body) {

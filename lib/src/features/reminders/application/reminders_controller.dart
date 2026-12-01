@@ -18,6 +18,7 @@ import '../../../domain/budget/budget_alerts.dart';
 import '../../../domain/habits/check_in_reminder.dart';
 import '../../../domain/people/people.dart';
 import '../../../domain/plan/month_plan.dart';
+import '../../../domain/reminders/daily_amount_reminders.dart';
 import '../../../domain/reminders/recurring_charges.dart';
 import '../../../domain/reminders/reminder_schedule.dart';
 import '../../../domain/reminders/reminder_settings.dart';
@@ -28,16 +29,13 @@ import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../habits/application/habits_providers.dart';
 import '../../home/application/safe_to_spend_provider.dart';
+import '../../income/application/income_providers.dart';
 import '../../settings/application/week_start_provider.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../../tax/application/tax_providers.dart';
 import '../data/reminder_notifications.dart';
 import '../data/reminder_sources.dart';
 import 'business_reminders.dart';
-import '../../../domain/reminders/daily_amount_reminders.dart';
-import '../../habits/application/habits_providers.dart'
-    show withinDailyAmountProvider;
-import '../../income/application/income_providers.dart';
 
 /// Whether reminder notifications may show amounts. False keeps amounts off
 /// the lock screen.
