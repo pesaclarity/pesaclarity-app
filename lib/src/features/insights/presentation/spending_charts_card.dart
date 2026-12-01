@@ -200,7 +200,7 @@ class _BreakdownCard extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Spent',
+                          moneyIn ? 'Money in' : 'Spent',
                           style: theme.textTheme.labelSmall!.copyWith(
                             color: colors.textMuted,
                           ),

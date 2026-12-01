@@ -35,7 +35,7 @@ class InsightsFilterBar extends ConsumerWidget {
         _FilterChip(
           key: const Key('insights-filter-time'),
           label: timeChipLabel(filter.time, today),
-          on: true,
+          on: filter.time != const InsightsFilter().time,
           onTap: () => showAppSheet<void>(
             context: context,
             builder: (_) => const InsightsTimeSheet(),
@@ -53,7 +53,7 @@ class InsightsFilterBar extends ConsumerWidget {
         _FilterChip(
           key: const Key('insights-filter-flow'),
           label: filter.moneyIn ? 'Money in' : 'Money out',
-          on: true,
+          on: filter.moneyIn,
           onTap: () => showAppSheet<void>(
             context: context,
             builder: (_) => const InsightsFlowSheet(),
@@ -77,20 +77,33 @@ class _FilterChip extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => FilterChip(
-    label: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label),
-        const SizedBox(width: 2),
-        const Icon(Icons.expand_more, size: 18),
-      ],
-    ),
-    tooltip: label,
-    selected: on,
-    showCheckmark: false,
-    onSelected: (_) => onTap(),
-  );
+  Widget build(BuildContext context) {
+    // A chip changed from its default is drawn in the accent as links
+    // read it, which keeps its contrast on dark as well as light.
+    final accent = PesaColors.of(context).link;
+    final color = on ? accent : null;
+    return FilterChip(
+      label: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              color: color,
+              fontWeight: on ? FontWeight.w600 : null,
+            ),
+          ),
+          const SizedBox(width: 2),
+          Icon(Icons.expand_more, size: 18, color: color),
+        ],
+      ),
+      tooltip: label,
+      selected: on,
+      showCheckmark: false,
+      side: on ? BorderSide(color: accent, width: 1.5) : null,
+      onSelected: (_) => onTap(),
+    );
+  }
 }
 
 /// A list of choices in a card: a check on the chosen ones.
