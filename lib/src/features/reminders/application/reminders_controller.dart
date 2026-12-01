@@ -34,6 +34,10 @@ import '../../tax/application/tax_providers.dart';
 import '../data/reminder_notifications.dart';
 import '../data/reminder_sources.dart';
 import 'business_reminders.dart';
+import '../../../domain/reminders/daily_amount_reminders.dart';
+import '../../habits/application/habits_providers.dart'
+    show withinDailyAmountProvider;
+import '../../income/application/income_providers.dart';
 
 /// Whether reminder notifications may show amounts. False keeps amounts off
 /// the lock screen.
@@ -277,7 +281,50 @@ class ReminderSync {
     final collect = await _collect(now);
     final tax = await _tax(now);
     final checkIn = await _checkIn(now);
-    return [...planned, ?collect, ?tax, ?checkIn];
+    final daily = await _dailyAmount(settings, now);
+    return [...planned, ?collect, ?tax, ?checkIn, ...daily];
+  }
+
+  /// When today's milestone notification was placed.
+  static const milestoneAtKey = 'reminders.dailyMilestoneAt';
+
+  /// The daily amount's morning, evening and milestone reminders, in a
+  /// personal space, when turned on. See [dailyAmountReminders].
+  Future<List<Reminder>> _dailyAmount(
+    ReminderSettings settings,
+    DateTime now,
+  ) async {
+    final daily = settings.dailyAmount;
+    if (!settings.enabled || !daily.anyOn) return const [];
+    if (_ref.read(activeSpaceProvider).kind != SpaceKind.personal) {
+      return const [];
+    }
+    _ref
+      ..invalidate(untilNextMoneyProvider)
+      ..invalidate(withinDailyAmountProvider);
+    final untilNext = await _ref.read(untilNextMoneyProvider.future);
+    final within = await _ref.read(withinDailyAmountProvider.future);
+    final store = _ref.read(appSettingsRepositoryProvider);
+    final placed = (await store.readJson(milestoneAtKey))?['at'];
+    final reminders = dailyAmountReminders(
+      settings: daily,
+      now: now,
+      dailyMinor: untilNext?.dailyMinor,
+      spentTodayMinor: untilNext?.spentTodayMinor ?? 0,
+      runNow: within?.runNow ?? 0,
+      freezesHeld: within?.freezesHeld ?? 0,
+      milestoneAt: placed is int
+          ? DateTime.fromMillisecondsSinceEpoch(placed, isUtc: true)
+          : null,
+    );
+    for (final r in reminders) {
+      if (r.kind == ReminderKind.dailyAmountMilestone) {
+        await store.writeJson(milestoneAtKey, {
+          'at': r.at.millisecondsSinceEpoch,
+        });
+      }
+    }
+    return reminders;
   }
 
   /// The Sunday check-in, in a personal space, when it is on (Profile ›
