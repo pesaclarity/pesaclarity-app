@@ -28,6 +28,7 @@ import '../application/report_sharer.dart';
 import '../application/tag_totals_provider.dart';
 import 'health_pillar_sheet.dart';
 import 'insights_filters.dart';
+import 'month_look_back.dart';
 import 'spending_charts_card.dart';
 import 'tag_totals_card.dart';
 
@@ -143,7 +144,10 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
 
   List<Widget> _insights(InsightsSummary summary) => [
     const InsightsFilterBar(),
-    const SizedBox(height: Layout.cardGap),
+    const SizedBox(height: 4),
+    const MonthArrows(),
+    const SizedBox(height: 8),
+    const MonthLookBackSection(),
     // Until next money, runway, the month-end forecast and financial
     // health: Home's old cards, now here.
     Card(
@@ -169,6 +173,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
         ref.watch(insightsFilterProvider).moneyIn ? 'Money in' : 'Spending',
       ),
       SpendingChartsSection(trend: summary.trend),
+      const MonthLookBackLists(),
       const SizedBox(height: Layout.cardGap),
       _LeakageCard(summary),
       const SectionTitle('Financial Health Index'),
