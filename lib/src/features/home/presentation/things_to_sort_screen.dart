@@ -93,7 +93,6 @@ class ThingsToSortScreen extends ConsumerWidget {
                     isCheckInDay(week.end, ref.watch(weekStartsOnProvider)),
                 child: const SundayCheckInCard(),
               ),
-            const NoSpendCard(),
             SkipThing(
               name: readAgainThing,
               title: 'Read your messages again',
