@@ -15,18 +15,11 @@ abstract final class HabitsText {
       'Worked out on this phone from your Insights. Nothing is sent anywhere.';
   static const seeInsights = 'See Insights';
 
-  static const noSpendExplained =
-      'A day with no spending. Bills, moves between your own accounts and '
-      'savings do not count as spending.';
-  static const leftOutShort = 'bills, moves and savings do not count';
-  static const streakNow = 'Streak now';
-  static const longestThisMonth = 'Longest this month';
-  static const none = 'None';
   static const today = 'Today';
 
   static const habits = 'Habits';
-  static const noSpendSetting = 'No-spend days on Home';
-  static const noSpendSettingDetail = 'A count for the week and a plain streak';
+  static const noSpendSetting = 'Days within your daily amount on Home';
+  static const noSpendSettingDetail = 'A plain count under Safe to spend';
   static const checkInSetting = 'Weekly check-in';
   static const checkInSettingDetail = 'Three lines on your week, on Home';
   static const notifyMe = 'Notify me';
@@ -34,20 +27,104 @@ abstract final class HabitsText {
   static const settingsFooter =
       'Turning one off hides it from Home. Nothing else changes.';
 
-  /// `3 no-spend days this week`.
-  static String weekCount(int count) =>
-      '$count no-spend ${count == 1 ? 'day' : 'days'} this week';
-
   /// `2 days`.
   static String days(int count) => '$count ${count == 1 ? 'day' : 'days'}';
-
-  /// `Streak: 2 days · bills, moves and savings do not count`.
-  static String streakLine(int streak) =>
-      'Streak: ${days(streak)} · $leftOutShort';
 
   /// `No-spend days in Nov`.
   static String monthCount(YearMonth month) =>
       'No-spend days in ${monthName(month).substring(0, 3)}';
+
+  // Days within the daily amount.
+  static const withinTitle = 'Within your daily amount';
+  static const withinExplained =
+      "A day counts when spending stays at or under that day's daily amount.";
+  static const withinUnder = 'days in a row within your daily amount';
+  static const startRun = 'today can start a run';
+  static const runNow = 'Run now';
+  static const longestRun = 'Longest run';
+  static const thisWeek = 'This week';
+  static const lastWeek = 'Last week';
+  static const noSpendThisMonth = 'No-spend days this month';
+  static const noSpendDetail = 'Days with no spending at all';
+  static const withinFooter =
+      'Moves between your own accounts, Fuliza, lending and hidden rows do '
+      'not count as spending. Today counts once it ends.';
+  static const done = 'Done';
+
+  /// `4 days within your daily amount`, after the flame.
+  static String withinLine(int run) => '${days(run)} within your daily amount';
+
+  /// `18 of 30 this month`, or `18 of 30 days in November` for the month
+  /// before.
+  static String withinOf(
+    int within,
+    int judged,
+    YearMonth month, {
+    required bool thisMonth,
+  }) => thisMonth
+      ? '$within of $judged this month'
+      : '$within of $judged days in ${monthName(month)}';
+
+  /// What a screen reader says for the run, never the emoji's name.
+  static String withinSpoken(int run) => run == 0
+      ? 'No run within your daily amount yet'
+      : '$run-day streak within your daily amount';
+
+  /// `Days within in Nov`.
+  static String daysWithinIn(YearMonth month) =>
+      'Days within in ${monthName(month).substring(0, 3)}';
+
+  /// `18 of 30`.
+  static String ofJudged(int within, int judged) => '$within of $judged';
+
+  /// `Your 4-day run ended on Wednesday`.
+  static String runEnded(int length, CalendarDate on) =>
+      'Your $length-day run ended on ${weekdayName(on)}';
+
+  /// `Some days cost more. Longest this month: 6 days.`
+  static String runEndedDetail(int longest) =>
+      'Some days cost more. Longest this month: ${days(longest)}.';
+
+  // Freezes.
+  static const freezes = 'Freezes';
+  static const freezesDetail = 'One for every 7 days within · hold up to 2';
+
+  /// `❄️ 1 freeze`.
+  static String freezesShort(int count) =>
+      '❄️ $count ${count == 1 ? 'freeze' : 'freezes'}';
+
+  /// `❄️ 1 freeze · hold up to 2`.
+  static String freezesHeld(int count) =>
+      '${freezesShort(count)} · hold up to 2';
+
+  /// `1 freeze held. You can hold 2.`
+  static String freezesSpoken(int count) =>
+      '$count ${count == 1 ? 'freeze' : 'freezes'} held. You can hold 2.';
+
+  /// [text] with the snowflake read as words.
+  static String spokenFreezes(String text) =>
+      text.replaceAllMapped(RegExp(r'❄️ (\d+) (freezes?)'), (m) {
+        return '${m[1]} ${m[2]} held';
+      });
+
+  /// `❄️ A freeze kept your 9-day run going.`
+  static String freezeKept(int run) =>
+      '❄️ A freeze kept your $run-day run going.';
+
+  /// Under the run the morning after a freeze was used.
+  static String freezeUsedDetail(String day, String over) =>
+      '$day went over by $over. A freeze kept your run going; the day '
+      'still counts as over.';
+
+  /// `7 days within your daily amount`.
+  static String milestone(int run) => '$run days within your daily amount';
+
+  /// The line under a milestone.
+  static String milestoneDetail(int run) => switch (run) {
+    7 => 'A full week at or under your daily amount.',
+    30 => 'A month of days at or under your daily amount.',
+    _ => '$run days in a row. Your longest yet.',
+  };
 
   /// `Mon 16 to Sun 22 Nov`.
   static String weekRange(CalendarDate start, CalendarDate end) {
