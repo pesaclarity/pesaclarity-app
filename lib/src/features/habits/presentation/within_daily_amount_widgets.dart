@@ -300,6 +300,29 @@ class WeekStrip extends StatelessWidget {
       return ('–', 'not counted');
     }
 
+    // Larger text leaves too little room for seven columns: a row a day.
+    if (MediaQuery.textScalerOf(context).scale(1) > 1) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Column(
+            children: [
+              for (final (i, d) in days.indexed) ...[
+                if (i > 0) const Divider(height: 1),
+                Semantics(
+                  label: '${_names[d.date.weekday - 1]}: ${cell(d).$2}',
+                  excludeSemantics: true,
+                  child: LabelValueRow(
+                    label: _names[d.date.weekday - 1],
+                    value: cell(d).$1,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
     return Card(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
@@ -386,7 +409,8 @@ class MonthTicks extends StatelessWidget {
         child: GridView.count(
           crossAxisCount: 7,
           shrinkWrap: true,
-          childAspectRatio: 1.1,
+          // Taller cells as the text grows, so the day and its mark fit.
+          childAspectRatio: 1.1 / MediaQuery.textScalerOf(context).scale(1),
           physics: const NeverScrollableScrollPhysics(),
           children: [
             for (final d in const ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
