@@ -8,8 +8,7 @@ import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/ledger/ledger_role.dart';
 
-export '../../../data/repositories/skipped_items_repository.dart'
-    show SkippedItem, skippedMessageKey, skippedThingKey, skippedTransactionKey;
+export '../../../domain/review/skipped_item.dart';
 
 /// Everything skipped, newest first.
 final skippedItemsProvider = StreamProvider<List<SkippedItem>>(

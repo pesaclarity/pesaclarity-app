@@ -1,25 +1,11 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/review/skipped_item.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 
-/// One item skipped: its key, when, and how the Skipped list names it.
-typedef SkippedItem = ({
-  String key,
-  DateTime skippedAt,
-  String title,
-  String detail,
-});
-
-/// The key of transaction [id] in the skipped list.
-String skippedTransactionKey(int id) => 'transaction:$id';
-
-/// The key of message to check [id] in the skipped list.
-String skippedMessageKey(int id) => 'message:$id';
-
-/// The key of a thing in Things to sort, such as `check-in:2026-11-29`.
-String skippedThingKey(String name) => 'thing:$name';
+export '../../domain/review/skipped_item.dart';
 
 /// What the person skipped. Skipping leaves an item in totals and
 /// Activity; it only leaves the lists that ask about it.

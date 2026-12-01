@@ -85,9 +85,7 @@ void main() {
     expect(tile.subtitle, isNull);
   });
 
-  testWidgets('people not named only opens Not yet sorted', (
-    tester,
-  ) async {
+  testWidgets('people not named only opens Not yet sorted', (tester) async {
     await _pump(
       tester,
       NotYetSorted(
