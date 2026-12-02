@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/money/money.dart';
 import '../../../domain/budget/budget_alerts.dart';
 import '../../../domain/categories/default_categories.dart';
 import '../../../domain/plan/month_plan.dart';
@@ -22,6 +23,8 @@ import '../../../theme/brand_tokens.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../debts/presentation/debts_screen.dart' show monthLabel;
+import '../../income/application/income_providers.dart'
+    show untilNextMoneyProvider;
 import '../../reminders/application/reminders_controller.dart';
 import '../application/budget_alert_providers.dart';
 import '../application/plan_providers.dart';
@@ -155,26 +158,64 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
   }
 }
 
-/// The way into My plan.
-class _MyPlanEntry extends StatelessWidget {
+/// The way into My plan: one line, with how long the money lasts and the
+/// daily amount once the plan is known.
+class _MyPlanEntry extends ConsumerWidget {
   const _MyPlanEntry();
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: Layout.cardGap),
-    child: Card(
-      child: ListTile(
-        key: const Key('plan-my-plan'),
-        leading: const IconBadge(Icons.tune),
-        title: const Text('My plan'),
-        subtitle: const Text(
-          'How long it lasts, your daily pace and what to protect',
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final plan = ref.watch(untilNextMoneyProvider).value;
+    final unit = Money.major(1).minorUnits;
+    final summary = plan == null
+        ? ''
+        : 'Lasts to ${dayLabel(plan.lastDay)} · '
+              '${shownMoney(context, (plan.dailyMinor + unit ~/ 2) ~/ unit * unit)}/day';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Layout.cardGap),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: const Key('plan-my-plan'),
+          onTap: () => context.go(AppRoutes.myPlan),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: Layout.minTouch),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(
+                start: Layout.cardPadding,
+                end: 8,
+                top: 12,
+                bottom: 12,
+              ),
+              child: Row(
+                children: [
+                  Text('My plan', style: theme.textTheme.bodyLarge),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      summary,
+                      key: const Key('plan-my-plan-summary'),
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium!.copyWith(
+                        color: PesaColors.of(context).textMuted,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right,
+                    color: PesaColors.of(context).textMuted,
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => context.go(AppRoutes.myPlan),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Header extends ConsumerWidget {
@@ -189,9 +230,9 @@ class _Header extends ConsumerWidget {
       'Plan',
       semanticsId: SemanticIds.titlePlan,
       actions: [
-        StepButton(
+        IconButton(
           tooltip: 'Previous month',
-          icon: Icons.chevron_left,
+          icon: const Icon(Icons.chevron_left),
           onPressed: () => notifier.show(month.previous),
         ),
         Padding(
@@ -201,9 +242,9 @@ class _Header extends ConsumerWidget {
             style: Theme.of(context).textTheme.titleMedium,
           ),
         ),
-        StepButton(
+        IconButton(
           tooltip: 'Next month',
-          icon: Icons.chevron_right,
+          icon: const Icon(Icons.chevron_right),
           onPressed: () => notifier.show(month.next),
         ),
         const AmountsEye(),
@@ -263,9 +304,6 @@ class _IncomeCard extends StatelessWidget {
     final String? note;
     if (expected == 0) {
       note = 'Add your salary or other income to compare.';
-    } else if (planned > expected) {
-      note =
-          '${_amount(context, planned - expected)} more than expected income.';
     } else {
       note = null;
     }
@@ -274,29 +312,32 @@ class _IncomeCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Planned of expected income',
-                  style: theme.textTheme.bodyMedium!.copyWith(
-                    color: colors.textMuted,
-                  ),
-                ),
-              ),
-              Text(
-                _amount(context, expected),
-                style: theme.textTheme.bodyMedium!.copyWith(
-                  color: colors.textMuted,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
           Text(
-            _amount(context, planned),
+            '${_amount(context, planned)} planned',
             style: AppTypography.headlineFigure(theme.colorScheme.onSurface),
           ),
+          if (expected > 0) ...[
+            const SizedBox(height: 4),
+            Text.rich(
+              TextSpan(
+                text: 'of ${_amount(context, expected)} income · ',
+                children: [
+                  TextSpan(
+                    text: planned > expected
+                        ? '${_amount(context, planned - expected)} over'
+                        : '${_amount(context, expected - planned)} free',
+                    style: planned > expected
+                        ? TextStyle(color: theme.colorScheme.error)
+                        : null,
+                  ),
+                ],
+              ),
+              key: const Key('plan-income-subline'),
+              style: theme.textTheme.bodyMedium!.copyWith(
+                color: colors.textMuted,
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           ExcludeSemantics(
             child: ClipRRect(
@@ -423,11 +464,9 @@ class _CategoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
-    final colour = switch (row.status) {
-      PlanStatus.done => colors.successText,
-      PlanStatus.over => colors.warning,
-      PlanStatus.inProgress => colors.link,
-    };
+    // Only going over needs saying: the bar shows the rest.
+    final over = row.status == PlanStatus.over;
+    final colour = over ? theme.colorScheme.error : theme.colorScheme.onSurface;
     final progress = row.plannedMinor <= 0
         ? 1.0
         : (row.actualMinor / row.plannedMinor).clamp(0.0, 1.0);
@@ -453,10 +492,13 @@ class _CategoryTile extends StatelessWidget {
         children: [
           BesideOrUnder(
             lead: Text(name, style: theme.textTheme.bodyLarge),
-            end: Text(
-              row.status.label,
-              style: theme.textTheme.labelLarge!.copyWith(color: colour),
-            ),
+            end: over
+                ? Text(
+                    'Over by '
+                    '${_amount(context, row.actualMinor - row.plannedMinor)}',
+                    style: theme.textTheme.labelLarge!.copyWith(color: colour),
+                  )
+                : const SizedBox.shrink(),
           ),
           const SizedBox(height: 10),
           ExcludeSemantics(

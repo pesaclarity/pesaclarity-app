@@ -12,6 +12,7 @@ import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
 import 'package:pesaclarity/src/features/plan/presentation/my_plan_screen.dart';
+import 'package:pesaclarity/src/features/plan/presentation/plan_screen.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
 
 import '../domain/fixtures.dart';
@@ -28,7 +29,7 @@ Future<int> _category(AppDatabase db, String key) async => (await (db.select(
 
 /// A salary on the 25th, rent and school fees in Plan, and eight weeks
 /// of food, transport and airtime.
-Future<void> _seed(AppDatabase db) async {
+Future<void> _seed(AppDatabase db, {bool budgets = false}) async {
   Future<void> line(String name, String key, int shillings, int day) async => db
       .into(db.recurring)
       .insert(
@@ -43,6 +44,11 @@ Future<void> _seed(AppDatabase db) async {
   await line('Salary', 'salary', 110000, 25);
   await line('Rent', 'rent', 25000, 5);
   await line('School fees', 'school_fees', 6500, 10);
+  if (budgets) {
+    // Food well under its plan; transport already over.
+    await line('Food', 'groceries', 40000, 1);
+    await line('Transport', 'transport', 500, 1);
+  }
 
   final account = await db
       .into(db.accounts)
@@ -157,5 +163,14 @@ void main() {
     }
     await _settle(tester);
     await snap(tester, variant: 'my-plan-protect');
+  });
+
+  screenshot('plan', (tester) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() => _seed(db, budgets: true));
+    await tester.pumpWidget(_app(db, const PlanScreen()));
+    await _settle(tester);
+    await snap(tester);
+    await snapFull(tester, variant: 'plan-full');
   });
 }
