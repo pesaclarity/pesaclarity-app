@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/budget/budget_alerts.dart';
@@ -7,6 +8,7 @@ import '../../../domain/plan/month_plan.dart';
 import '../../../domain/plan/plan_groups.dart';
 import '../../../domain/reminders/reminder_settings.dart';
 import '../../../domain/time/calendar.dart';
+import '../../../routing/app_routes.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
@@ -77,6 +79,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
           children: [
             _Header(month),
             if (month == current) ...[
+              const _MyPlanEntry(),
               const PaydayBanner(),
               const PlanBudgetAlerts(),
             ],
@@ -150,6 +153,28 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         _LinesSection(key: _billsKey, view: view, names: names),
     ];
   }
+}
+
+/// The way into My plan.
+class _MyPlanEntry extends StatelessWidget {
+  const _MyPlanEntry();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: Layout.cardGap),
+    child: Card(
+      child: ListTile(
+        key: const Key('plan-my-plan'),
+        leading: const IconBadge(Icons.tune),
+        title: const Text('My plan'),
+        subtitle: const Text(
+          'How long it lasts, your daily pace and what to protect',
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.go(AppRoutes.myPlan),
+      ),
+    ),
+  );
 }
 
 class _Header extends ConsumerWidget {

@@ -67,6 +67,8 @@ void main() {
 
     final calendar = find.byKey(const Key('plan-bills-calendar'));
     await tester.scrollUntilVisible(calendar, 300);
+    await tester.ensureVisible(calendar);
+    await tester.pumpAndSettle();
     await tester.tap(calendar);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('bills-calendar')), findsOneWidget);

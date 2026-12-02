@@ -286,6 +286,8 @@ void main() {
       -200,
       scrollable: find.byType(Scrollable).last,
     );
+    await tester.ensureVisible(find.byTooltip('Previous month'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Previous month'));
     await tester.pumpAndSettle();
     expect(find.text('Oct 2026'), findsOneWidget);
