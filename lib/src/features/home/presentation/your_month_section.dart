@@ -182,8 +182,7 @@ class _ForecastCard extends StatelessWidget {
     final zero = forecast.zeroDate;
     final title = zero != null
         ? 'At this pace you hit zero ${when(zero)}.'
-        : 'At this pace you end the month with '
-              '${money(forecast.monthEndBalanceMinor)}.';
+        : 'By month-end: ${money(forecast.monthEndBalanceMinor)}';
     // Every upcoming payment that may not go through, one line each.
     final warnings = [
       for (final c in forecast.failingCharges)

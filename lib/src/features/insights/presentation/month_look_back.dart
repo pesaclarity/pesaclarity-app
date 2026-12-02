@@ -93,9 +93,10 @@ class MonthLookBackSection extends ConsumerWidget {
     final month = back.month;
     final before = month.previous;
     final change = back.changeMinor;
+    final than = monthName(before);
     final signed = change == 0
-        ? 'Same'
-        : '${change > 0 ? '+' : '−'}${money(change.abs())}';
+        ? 'Same as $than'
+        : '${money(change.abs())} ${change > 0 ? 'more' : 'less'} than $than';
     final pickedNames = picked == null
         ? null
         : [

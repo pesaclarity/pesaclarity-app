@@ -576,6 +576,13 @@ void main() {
     );
     expect(find.byKey(const Key('look-back-spent')), findsOneWidget);
     expect(find.text('Spent against September'), findsOneWidget);
+    // The change against the month before, in words.
+    expect(
+      find.textContaining(
+        RegExp(r'^(KES [\d,]+ (more|less)|Same as) .*September'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Average a day'), findsOneWidget);
     expect(find.text('Biggest payments'), findsOneWidget);
     // No row of month pills: the arrows do it.
