@@ -19,7 +19,7 @@ import '../../balances/application/balances_providers.dart';
 import '../../statements/application/statement_import_available.dart';
 import '../application/paste_messages.dart';
 import '../application/sms_capture_providers.dart';
-import '../application/transaction_mapping.dart';
+import '../../../domain/reader/parsed_transactions.dart';
 import '../domain/pasted_messages.dart';
 
 /// Reads the clipboard's text. Tests swap in their own.
