@@ -196,8 +196,7 @@ class _MyPlanEntry extends ConsumerWidget {
                       summary,
                       key: const Key('plan-my-plan-summary'),
                       textAlign: TextAlign.end,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      // Wraps at large text rather than cut the amount.
                       style: theme.textTheme.bodyMedium!.copyWith(
                         color: PesaColors.of(context).textMuted,
                       ),
