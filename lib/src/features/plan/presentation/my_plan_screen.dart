@@ -56,6 +56,18 @@ class MyPlanScreen extends ConsumerWidget {
 
 String _day(BuildContext context, CalendarDate date) => dayLabel(date);
 
+/// [minor] in whole units, for a pace learnt as an average.
+String _whole(BuildContext context, int minor) {
+  final unit = Money.major(1).minorUnits;
+  return shownMoney(context, (minor + unit ~/ 2) ~/ unit * unit);
+}
+
+/// A row's value with a chevron, so the row reads as one to tap.
+Widget _value(String text) => Row(
+  mainAxisSize: MainAxisSize.min,
+  children: [Text(text), const Icon(Icons.chevron_right, size: 20)],
+);
+
 class _Body extends ConsumerWidget {
   const _Body(this.view, this.settings);
 
@@ -70,7 +82,6 @@ class _Body extends ConsumerWidget {
     final kinds =
         1 +
         settings.protectedCategoryIds.difference(view.billCategoryIds).length;
-    String amount(int minor) => shownMoney(context, minor);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -87,13 +98,13 @@ class _Body extends ConsumerWidget {
                 key: const Key('my-plan-money'),
                 title: const Text('Money comes in'),
                 subtitle: Text(switch (money.source) {
-                  MoneyComesInSource.planLine => '${money.name}, from Plan',
+                  MoneyComesInSource.planLine => '${money.name}',
                   MoneyComesInSource.rhythm => 'Learnt from messages',
                   MoneyComesInSource.rolling =>
                     'No fixed day: a week at a time',
                   MoneyComesInSource.none => 'Nothing expected soon',
                 }),
-                trailing: Text(
+                trailing: _value(
                   [
                     if (money.next case final next?) _day(context, next),
                     ?money.rhythm,
@@ -118,7 +129,9 @@ class _Body extends ConsumerWidget {
                       ? 'A date I pick'
                       : 'The day before money comes in',
                 ),
-                trailing: Text(plan == null ? '' : _day(context, plan.lastDay)),
+                trailing: _value(
+                  plan == null ? '' : _day(context, plan.lastDay),
+                ),
                 onTap: () => showAppSheet<void>(
                   context: context,
                   builder: (_) => const MyPlanUntilSheet(),
@@ -133,7 +146,7 @@ class _Body extends ConsumerWidget {
                       ? 'Learnt from my spending'
                       : 'Set by me',
                 ),
-                trailing: Text(amount(dailyPaceMinor(pace))),
+                trailing: _value(_whole(context, dailyPaceMinor(pace))),
                 onTap: () => showAppSheet<void>(
                   context: context,
                   builder: (_) => const MyPlanPaceSheet(),
@@ -144,7 +157,7 @@ class _Body extends ConsumerWidget {
                 key: const Key('my-plan-protect'),
                 title: const Text('Protect first'),
                 subtitle: const Text('Set aside before the daily amount'),
-                trailing: Text(kinds == 1 ? 'Bills' : '$kinds kinds'),
+                trailing: _value(kinds == 1 ? 'Bills' : '$kinds kinds'),
                 onTap: () => showAppSheet<void>(
                   context: context,
                   builder: (_) => const MyPlanProtectSheet(),
@@ -297,7 +310,6 @@ class _MyPlanPaceSheetState extends ConsumerState<MyPlanPaceSheet> {
     final learnt =
         ref.watch(myPlanViewProvider).value?.learntPace ??
         const SpendingPace(weekdayMinor: 0, weekendMinor: 0);
-    String amount(int minor) => shownMoney(context, minor);
     final unit = Money.major(1).minorUnits;
     return SheetBody(
       title: 'My daily pace',
@@ -316,10 +328,10 @@ class _MyPlanPaceSheetState extends ConsumerState<MyPlanPaceSheet> {
                   value: PaceSource.learnt,
                   title: const Text('Learnt from my spending'),
                   subtitle: Text(
-                    'Weekdays ${amount(learnt.weekdayMinor)} · weekends '
-                    '${amount(learnt.weekendMinor)}',
+                    'Weekdays ${_whole(context, learnt.weekdayMinor)} · '
+                    'weekends ${_whole(context, learnt.weekendMinor)}',
                   ),
-                  secondary: Text(amount(dailyPaceMinor(learnt))),
+                  secondary: Text(_whole(context, dailyPaceMinor(learnt))),
                 ),
                 const RadioListTile<PaceSource>(
                   key: Key('my-plan-pace-own'),

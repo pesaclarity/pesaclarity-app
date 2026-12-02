@@ -120,7 +120,26 @@ void main() {
   screenshot('my-plan', (tester) async {
     final db = openTestDatabase();
     await tester.runAsync(() => _seed(db));
-    await tester.pumpWidget(_app(db, const MyPlanScreen()));
+    // Pushed over Plan, as the app opens it, so the back arrow shows.
+    await tester.pumpWidget(
+      _app(
+        db,
+        Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const MyPlanScreen()),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _settle(tester);
+    await tester.tap(find.text('Open'));
     await _settle(tester);
     await snap(tester);
 

@@ -199,9 +199,13 @@ class MoneyComesIn {
       return MoneyComesIn(
         source: MoneyComesInSource.planLine,
         name: line.name,
-        next: due.isBefore(today)
+        // The date the plan runs to wins over the line's own.
+        next: basis == NextMoneyBasis.rhythm && next != null
+            ? next
+            : due.isBefore(today)
             ? CalendarDate(due.year, due.month + 1, due.day)
             : due,
+        gapDays: gapDays,
       );
     }
     return switch (basis) {
@@ -232,9 +236,10 @@ class MoneyComesIn {
 
   /// The rhythm in words: "Monthly", "Every 2 weeks", "Every 10 days".
   String? get rhythm {
-    if (source == MoneyComesInSource.planLine) return 'Monthly';
     final gap = gapDays;
-    if (gap == null) return null;
+    if (gap == null) {
+      return source == MoneyComesInSource.planLine ? 'Monthly' : null;
+    }
     if (gap >= 28 && gap <= 31) return 'Monthly';
     if (gap % 7 == 0) return gap == 7 ? 'Weekly' : 'Every ${gap ~/ 7} weeks';
     return 'Every $gap days';

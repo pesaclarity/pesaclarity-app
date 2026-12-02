@@ -102,6 +102,8 @@ void main() {
     expect(find.text('24 Dec'), findsOneWidget);
     expect(find.text('My daily pace'), findsOneWidget);
     expect(find.text('2,900'), findsOneWidget);
+    // An average shows in whole shillings.
+    expect(find.text('2,900.00'), findsNothing);
     expect(find.text('Protect first'), findsOneWidget);
     expect(find.text('You can spend a day'), findsOneWidget);
     expect(find.textContaining('23 days to 24 Dec'), findsOneWidget);
