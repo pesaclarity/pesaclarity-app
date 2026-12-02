@@ -84,7 +84,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             if (month == current) ...[
               const _MyPlanEntry(),
               const PaydayBanner(),
-              const PlanBudgetAlerts(),
             ],
             ...switch (view) {
               AsyncData(:final value) => _body(context, value, names),

@@ -104,7 +104,7 @@ void main() {
     await _settle(tester);
     await snap(tester);
 
-    await tester.tap(find.textContaining('Groceries and household:').first);
+    await tester.tap(find.text('Groceries and household').first);
     await _settle(tester);
     await snap(tester, variant: 'category-sheet');
   });
