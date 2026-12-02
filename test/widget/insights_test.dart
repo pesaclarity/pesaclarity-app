@@ -575,12 +575,10 @@ void main() {
       isNull,
     );
     expect(find.byKey(const Key('look-back-spent')), findsOneWidget);
-    expect(find.text('Spent against September'), findsOneWidget);
+    expect(find.text('Against September'), findsOneWidget);
     // The change against the month before, in words.
     expect(
-      find.textContaining(
-        RegExp(r'^(KES [\d,]+ (more|less)|Same as) .*September'),
-      ),
+      find.textContaining(RegExp(r'^([\d,]+ (more|less)|Same)$')),
       findsOneWidget,
     );
     expect(find.text('Average a day'), findsOneWidget);
@@ -593,7 +591,7 @@ void main() {
     await tester.tap(find.byKey(const Key('look-back-previous')));
     await settleFrames(tester);
     expect(shown(), 'September 2026');
-    expect(find.text('Spent against August'), findsOneWidget);
+    expect(find.text('Against August'), findsOneWidget);
     // Figures about now stay off a past month.
     expect(find.text('Runway at this pace'), findsNothing);
 

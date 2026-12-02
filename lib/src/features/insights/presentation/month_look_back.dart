@@ -93,10 +93,12 @@ class MonthLookBackSection extends ConsumerWidget {
     final month = back.month;
     final before = month.previous;
     final change = back.changeMinor;
-    final than = monthName(before);
     final signed = change == 0
-        ? 'Same as $than'
-        : '${money(change.abs())} ${change > 0 ? 'more' : 'less'} than $than';
+        ? 'Same'
+        // The plain amount: with the currency it would not fit beside its
+        // label on a small phone. The subline names the currency.
+        : '${shownMoney(context, change.abs())} '
+              '${change > 0 ? 'more' : 'less'}';
     final pickedNames = picked == null
         ? null
         : [
@@ -114,7 +116,7 @@ class MonthLookBackSection extends ConsumerWidget {
             LabelValueRow(label: 'Spent', value: money(back.spentMinor)),
             LabelValueRow(
               key: const Key('look-back-change'),
-              label: 'Money in against ${monthName(before)}',
+              label: 'Against ${monthName(before)}',
               detail: '${monthName(before)}: ${money(back.previousInMinor)}',
               value: signed,
             ),
@@ -129,7 +131,7 @@ class MonthLookBackSection extends ConsumerWidget {
             LabelValueRow(label: 'Money in', value: money(back.inMinor)),
             LabelValueRow(
               key: const Key('look-back-change'),
-              label: 'Spent against ${monthName(before)}',
+              label: 'Against ${monthName(before)}',
               detail: '${monthName(before)}: ${money(back.previousSpentMinor)}',
               value: signed,
             ),
