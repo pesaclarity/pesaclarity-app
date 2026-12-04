@@ -159,9 +159,8 @@ class _TimeScreenState extends ConsumerState<TimeScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              'Puts ${contract.hoursPerDay} h on empty working days'
-              '${contract.minDays == null ? '' : ', up to ${contract.minDays} days'}. '
-              'Tap a day to change it.',
+              'Puts ${contract.hoursPerDay} h on empty working days, up to '
+              'the days you choose. Tap a day to change it.',
               style: Theme.of(context).textTheme.bodySmall!
                   .copyWith(color: PesaColors.of(context).textMuted),
             ),
@@ -190,13 +189,25 @@ class _TimeScreenState extends ConsumerState<TimeScreen> {
   Future<void> _fill(ContractMonth month) async {
     final project = month.lastProject;
     if (project == null) return;
-    final days = await ref.read(contractActionsProvider).fill(month, project);
+    final actions = ref.read(contractActionsProvider);
+    final c = month.contract;
+    final last = await actions.lastTarget(c);
+    if (!mounted) return;
+    final target = await showAppSheet<int>(
+      context: context,
+      builder: (_) => _FillSheet(
+        month: month,
+        startMinutes:
+            last ?? (c.minDays ?? weekdaysIn(month.month)) * c.dayMinutes,
+      ),
+    );
+    if (target == null) return;
+    final days = await actions.fill(month, project, targetMinutes: target);
     if (mounted) {
       showNote(
         context,
         days == 0
-            ? 'Nothing to fill: the minimum is reached or every working day '
-                  'has hours.'
+            ? 'Nothing filled: the month already has those days.'
             : '${days == 1 ? '1 day' : '$days days'} filled on ${project.name}.',
       );
     }
@@ -531,6 +542,78 @@ class _HoursSheetState extends ConsumerState<_HoursSheet> {
               child: const Text('Clear these hours'),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// How many days "Fill the month" fills up to: the last target or the
+/// contract's minimum to start, part days allowed, up to the month's
+/// weekdays; 0 fills nothing.
+class _FillSheet extends StatefulWidget {
+  const _FillSheet({required this.month, required this.startMinutes});
+
+  final ContractMonth month;
+  final int startMinutes;
+
+  @override
+  State<_FillSheet> createState() => _FillSheetState();
+}
+
+class _FillSheetState extends State<_FillSheet> {
+  late final _days = TextEditingController(
+    text: daysText(widget.startMinutes, widget.month.contract.dayMinutes),
+  );
+  final _form = GlobalKey<FormState>();
+
+  int get _most => weekdaysIn(widget.month.month);
+
+  int? _minutes(String text) {
+    final v = double.tryParse(text.trim().replaceAll(',', '.'));
+    if (v == null || v < 0 || v > _most) return null;
+    return (v * widget.month.contract.dayMinutes).round();
+  }
+
+  @override
+  void dispose() {
+    _days.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.month.contract;
+    return Form(
+      key: _form,
+      child: SheetBody(
+        title: 'Fill the month',
+        subtitle:
+            'Puts ${c.hoursPerDay} h on empty working days until the month '
+            'has this many days. Days you logged stay as they are.',
+        children: [
+          LabeledField(
+            label: 'Days to fill up to',
+            child: TextFormField(
+              key: const Key('time-fill-days'),
+              controller: _days,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              validator: (t) => _minutes(t ?? '') == null
+                  ? 'Enter days from 0 to $_most, such as 20 or 18.5.'
+                  : null,
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            key: const Key('time-fill-go'),
+            onPressed: () {
+              if (!_form.currentState!.validate()) return;
+              Navigator.of(context).pop(_minutes(_days.text));
+            },
+            child: const Text('Fill'),
+          ),
         ],
       ),
     );

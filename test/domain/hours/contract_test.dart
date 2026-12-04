@@ -158,11 +158,23 @@ void main() {
       CalendarDate(2026, 11, 7): 120, // a Saturday
     };
     final days = daysToFill(_contract, month, logged);
-    expect(days.first, CalendarDate(2026, 11, 3));
-    expect(days.every((d) => d.weekday <= DateTime.friday), isTrue);
-    expect(days, isNot(contains(CalendarDate(2026, 11, 2))));
-    // 7 h logged: 19 full days leave it an hour short, so 20.
+    expect(days.first.$1, CalendarDate(2026, 11, 3));
+    expect(days.every((d) => d.$1.weekday <= DateTime.friday), isTrue);
+    expect(days.map((d) => d.$1), isNot(contains(CalendarDate(2026, 11, 2))));
+    // 7 h logged: 19 full days and an hour make 20 days exactly.
     expect(days.length, 20);
+    expect(days.last.$2, 60);
+    expect(days.fold(420, (sum, d) => sum + d.$2), 20 * 480);
+    // A custom target of 18.5 days, and one of nothing.
+    final custom = daysToFill(
+      _contract,
+      month,
+      logged,
+      targetMinutes: 18 * 480 + 240,
+    );
+    expect(custom.fold(420, (sum, d) => sum + d.$2), 18 * 480 + 240);
+    expect(daysToFill(_contract, month, logged, targetMinutes: 0), isEmpty);
+    expect(weekdaysIn(month), 21);
     const open = Contract(id: 2, client: 'A', currency: 'KES', rateMinor: 1);
     expect(daysToFill(open, month, const {}).length, 21);
   });

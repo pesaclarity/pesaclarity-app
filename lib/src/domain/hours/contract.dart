@@ -268,31 +268,47 @@ ContractBill billContract(Contract contract, Iterable<HourEntry> entries) {
   );
 }
 
-/// The days of [month] that "Fill the month" fills, with [contract]'s
-/// hours a day: empty weekdays, in order, until the month reaches the
-/// contract's minimum days. [logged] is each day's minutes already on the
-/// contract; days with any are never touched. No minimum fills every empty
-/// weekday.
-List<CalendarDate> daysToFill(
+/// The days of [month] that "Fill the month" fills, and the minutes each
+/// gets: [contract]'s hours a day on empty weekdays, in order, until the
+/// month holds [targetMinutes] (the contract's minimum days by default; a
+/// last part day makes up an odd target). [logged] is each day's minutes
+/// already on the contract; days with any are never touched. With no
+/// target and no minimum, every empty weekday fills.
+List<(CalendarDate, int)> daysToFill(
   Contract contract,
   YearMonth month,
-  Map<CalendarDate, int> logged,
-) {
-  final target = contract.minDays == null
-      ? null
-      : contract.minDays! * contract.dayMinutes;
+  Map<CalendarDate, int> logged, {
+  int? targetMinutes,
+}) {
+  final target =
+      targetMinutes ??
+      (contract.minDays == null
+          ? null
+          : contract.minDays! * contract.dayMinutes);
   var have = 0;
   for (final m in logged.values) {
     have += m;
   }
-  final out = <CalendarDate>[];
+  final out = <(CalendarDate, int)>[];
   for (var d = month.firstDay; month.contains(d); d = d.addDays(1)) {
     if (target != null && have >= target) break;
     if (d.weekday > DateTime.friday || (logged[d] ?? 0) > 0) continue;
-    out.add(d);
-    have += contract.dayMinutes;
+    final put = target == null
+        ? contract.dayMinutes
+        : (target - have).clamp(0, contract.dayMinutes).toInt();
+    out.add((d, put));
+    have += put;
   }
   return out;
+}
+
+/// The weekdays in [month]: the most days a fill can target.
+int weekdaysIn(YearMonth month) {
+  var n = 0;
+  for (var d = month.firstDay; month.contains(d); d = d.addDays(1)) {
+    if (d.weekday <= DateTime.friday) n++;
+  }
+  return n;
 }
 
 /// [number] with all but its first five and last four digits hidden:

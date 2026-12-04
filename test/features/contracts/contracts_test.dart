@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -102,7 +104,7 @@ void main() {
         child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
       ),
     );
-    if (under != null) router.push('/next');
+    if (under != null) unawaited(router.push('/next'));
     await settleFrames(tester);
     return c;
   }
@@ -207,6 +209,16 @@ void main() {
     // Backend was logged last, so the fill goes on it.
     await tester.tap(find.byKey(const Key('time-fill')));
     await settleFrames(tester);
+    // The sheet starts on the minimum.
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('time-fill-days')))
+          .controller!
+          .text,
+      '20',
+    );
+    await tester.tap(find.byKey(const Key('time-fill-go')));
+    await settleFrames(tester);
 
     final entries = await app
         .read(hoursRepositoryProvider)
@@ -216,12 +228,15 @@ void main() {
     expect(entries.every((e) => e.day.weekday <= DateTime.friday), isTrue);
     expect(entries.every((e) => e.projectId == backend.id), isTrue);
     expect(entries.where((e) => e.projectId == etl.id), isEmpty);
-    // 5 h and 20 days of 8 h reach 20 days.
+    // 5 h, 19 days of 8 h and a last 3 h make 20 days exactly.
     expect(entries.length, 21);
-    expect(find.text('20.6 of 20–22'), findsOneWidget);
+    expect(entries.fold(0, (sum, e) => sum + e.minutes), 20 * 480);
+    expect(find.text('20 of 20–22'), findsOneWidget);
 
     // A second fill adds nothing: the minimum is reached.
     await tester.tap(find.byKey(const Key('time-fill')));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('time-fill-go')));
     await settleFrames(tester);
     expect(
       (await app
@@ -328,6 +343,54 @@ void main() {
           .widget<OutlinedButton>(find.byKey(const Key('time-invoice')))
           .onPressed,
       isNull,
+    );
+  });
+
+  testAppWidgets('fill the month to a target of your own, remembered', (
+    tester,
+  ) async {
+    final c = ProviderContainer(
+      overrides: [appDatabaseProvider.overrideWithValue(db)],
+    );
+    await contract(c);
+    c.dispose();
+
+    final app = await pump(tester, const TimeScreen());
+    await tester.tap(find.byKey(const Key('time-fill')));
+    await settleFrames(tester);
+    await tester.enterText(find.byKey(const Key('time-fill-days')), '30');
+    await tester.tap(find.byKey(const Key('time-fill-go')));
+    await settleFrames(tester);
+    expect(find.textContaining('from 0 to 21'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('time-fill-days')), '18.5');
+    await tester.tap(find.byKey(const Key('time-fill-go')));
+    await settleFrames(tester);
+    final entries = await app
+        .read(hoursRepositoryProvider)
+        .between(CalendarDate(2026, 11, 1), CalendarDate(2026, 12, 1));
+    expect(entries.length, 19);
+    expect(entries.fold(0, (sum, e) => sum + e.minutes), 18 * 480 + 240);
+    expect(find.text('18.5 of 20–22'), findsOneWidget);
+
+    // The sheet starts on the last target next time; 0 fills nothing.
+    await tester.tap(find.byKey(const Key('time-fill')));
+    await settleFrames(tester);
+    expect(
+      tester
+          .widget<TextFormField>(find.byKey(const Key('time-fill-days')))
+          .controller!
+          .text,
+      '18.5',
+    );
+    await tester.enterText(find.byKey(const Key('time-fill-days')), '0');
+    await tester.tap(find.byKey(const Key('time-fill-go')));
+    await settleFrames(tester);
+    expect(
+      (await app
+              .read(hoursRepositoryProvider)
+              .between(CalendarDate(2026, 11, 1), CalendarDate(2026, 12, 1)))
+          .length,
+      19,
     );
   });
 }

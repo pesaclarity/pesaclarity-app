@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../core/time/clock.dart';
+import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/contracts_repository.dart';
 import '../../../data/repositories/hours_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
@@ -183,12 +184,40 @@ class ContractActions {
     }
   }
 
-  /// Puts a day's hours on [project] on the days [daysToFill] picks;
-  /// returns how many days.
-  Future<int> fill(ContractMonth month, ContractProject project) async {
-    final days = daysToFill(month.contract, month.month, month.byDay);
-    for (final d in days) {
-      await _log(month.contract, project, d, month.contract.dayMinutes);
+  static const _targetsKey = 'contracts.fillTargets';
+
+  /// The days the last fill of [contract] aimed for, as minutes; null
+  /// for its minimum.
+  Future<int?> lastTarget(Contract contract) async {
+    final json = await _ref
+        .read(appSettingsRepositoryProvider)
+        .readJson(_targetsKey);
+    return switch (json?['${contract.id}']) {
+      final int m => m,
+      _ => null,
+    };
+  }
+
+  /// Fills [month] on [project] up to [targetMinutes] (see [daysToFill])
+  /// and remembers the target for the contract; returns how many days.
+  Future<int> fill(
+    ContractMonth month,
+    ContractProject project, {
+    required int targetMinutes,
+  }) async {
+    final settings = _ref.read(appSettingsRepositoryProvider);
+    await settings.writeJson(_targetsKey, {
+      ...?await settings.readJson(_targetsKey),
+      '${month.contract.id}': targetMinutes,
+    });
+    final days = daysToFill(
+      month.contract,
+      month.month,
+      month.byDay,
+      targetMinutes: targetMinutes,
+    );
+    for (final (d, minutes) in days) {
+      await _log(month.contract, project, d, minutes);
     }
     return days.length;
   }
