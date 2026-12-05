@@ -74,6 +74,7 @@ part 'app_database.g.dart';
     JobChanges,
     Invoices,
     InvoiceLines,
+    InvoicePayments,
     EtimsCosts,
     RateSnapshots,
     JournalEntries,
@@ -108,7 +109,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 59;
+  int get schemaVersion => 60;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -533,8 +534,17 @@ class AppDatabase extends _$AppDatabase {
           }
         }
       }
-      // Split payments, remembered splits and bills with parts.
+      // Invoice payments with what a foreign one cost, the account an
+      // invoice is paid into, and withholding certificates.
       if (from < 59) {
+        await _addColumnIfMissing(m, invoices, invoices.payToAccountId);
+        await _addColumnIfMissing(m, invoices, invoices.certificateOn);
+        if (!await _exists('table', invoicePayments.actualTableName)) {
+          await m.createTable(invoicePayments);
+        }
+      }
+      // Split payments, remembered splits and bills with parts.
+      if (from < 60) {
         for (final TableInfo<Table, Object?> table in [
           transactionParts,
           splitRules,
