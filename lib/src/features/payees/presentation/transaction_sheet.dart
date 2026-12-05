@@ -293,22 +293,6 @@ class _Body extends ConsumerWidget {
           outflow: !isIn,
           onEdit: () => showEditTransactionSheet(context, detail.manualEntry),
         ),
-        // Money out can be split into parts, each in its own category.
-        if (!isIn && r.transferPairId == null)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: OutlinedButton.icon(
-              key: const Key('transaction-split'),
-              icon: const Icon(Icons.call_split),
-              label: Text(
-                (ref.watch(transactionPartsProvider(r.id)).value ?? const [])
-                        .isEmpty
-                    ? SplitText.action
-                    : SplitText.editSplit,
-              ),
-              onPressed: () => openSplit(context, r.id),
-            ),
-          ),
         const SizedBox(height: 16),
         PaymentRateCard(r),
         Card(
@@ -391,6 +375,22 @@ class _Body extends ConsumerWidget {
           const SizedBox(height: 20),
           Text('Receipt ${r.receiptNo}', style: theme.textTheme.bodySmall),
         ],
+        // Money out can be split into parts, each in its own category.
+        if (!isIn && r.transferPairId == null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: OutlinedButton.icon(
+              key: const Key('transaction-split'),
+              icon: const Icon(Icons.call_split),
+              label: Text(
+                (ref.watch(transactionPartsProvider(r.id)).value ?? const [])
+                        .isEmpty
+                    ? SplitText.action
+                    : SplitText.editSplit,
+              ),
+              onPressed: () => openSplit(context, r.id),
+            ),
+          ),
       ],
     );
   }
