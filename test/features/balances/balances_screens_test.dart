@@ -1,9 +1,9 @@
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart' hide Tag;
 import 'package:pesaclarity/src/features/ask/presentation/ask_entry.dart';
+import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
 import 'package:pesaclarity/src/routing/app_routes.dart';
 import 'package:pesaclarity/src/shared/widgets/marks.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
