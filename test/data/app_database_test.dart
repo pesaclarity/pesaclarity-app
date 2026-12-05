@@ -932,13 +932,34 @@ void main() {
       await old.close();
       final db = AppDatabase(NativeDatabase(file));
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect((await columns(db, 'transactions'))['lent_loan_id'], isFalse);
       await db.customStatement('PRAGMA user_version = 45');
       await db.close();
       final again = AppDatabase(NativeDatabase(file));
       addTearDown(again.close);
       expect(await userVersion(again), again.schemaVersion);
+    });
+
+    test('migrates a version 58 database: split payments, remembered '
+        'splits and bill parts, and is safe to run twice', () async {
+      final old = AppDatabase(NativeDatabase(file));
+      for (final table in ['transaction_parts', 'split_rules', 'bill_parts']) {
+        await old.customStatement('DROP TABLE $table');
+      }
+      await old.customStatement('PRAGMA user_version = 58');
+      await old.close();
+      final db = AppDatabase(NativeDatabase(file));
+      expect(await userVersion(db), db.schemaVersion);
+      expect(await db.select(db.transactionParts).get(), isEmpty);
+      expect(await db.select(db.splitRules).get(), isEmpty);
+      expect(await db.select(db.billParts).get(), isEmpty);
+      await db.customStatement('PRAGMA user_version = 58');
+      await db.close();
+      final again = AppDatabase(NativeDatabase(file));
+      addTearDown(again.close);
+      expect(await userVersion(again), again.schemaVersion);
+      expect(await again.select(again.transactionParts).get(), isEmpty);
     });
 
     test('migrates a version 48 database: subcategories, every category '
@@ -962,7 +983,7 @@ void main() {
 
       final db = AppDatabase(NativeDatabase(file));
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect((await columns(db, 'categories'))['parent_id'], isFalse);
       final after = await db.select(db.categories).get();
       expect(after.map((c) => (c.id, c.name)), [
@@ -1002,7 +1023,7 @@ void main() {
 
       final db = AppDatabase(NativeDatabase(file));
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect(
         await tableNames(db),
         containsAll(['engagements', 'milestones', 'job_changes']),
@@ -1032,7 +1053,7 @@ void main() {
 
       final db = AppDatabase(NativeDatabase(file));
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect(
         (await columns(db, 'invoices')).keys,
         contains('withholding_rate'),
@@ -1062,7 +1083,7 @@ void main() {
 
       final db = AppDatabase(NativeDatabase(file));
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect(
         await tableNames(db),
         containsAll(['contracts', 'contract_projects']),
@@ -1088,7 +1109,7 @@ void main() {
 
       final db = AppDatabase(NativeDatabase(file));
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect(await tableNames(db), contains('skipped_items'));
       expect(await db.select(db.skippedItems).get(), isEmpty);
       await db.customStatement('PRAGMA user_version = 54');
@@ -1107,7 +1128,7 @@ void main() {
 
       final db = AppDatabase(NativeDatabase(file));
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect(await tableNames(db), contains('daily_amounts'));
       expect(await db.select(db.dailyAmounts).get(), isEmpty);
       await db.customStatement('PRAGMA user_version = 53');
@@ -1126,7 +1147,7 @@ void main() {
 
       final db = AppDatabase(NativeDatabase(file));
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect(await tableNames(db), contains('deleted_transactions'));
       expect(await db.select(db.deletedTransactions).get(), isEmpty);
       await db.customStatement('PRAGMA user_version = 52');
@@ -1167,7 +1188,7 @@ void main() {
 
       final db = AppDatabase(NativeDatabase(file));
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect((await columns(db, 'transactions'))['hidden_from_totals'], isTrue);
       expect(
         (await db.select(db.transactions).getSingle()).hiddenFromTotals,
@@ -1190,7 +1211,7 @@ void main() {
       final db = AppDatabase(NativeDatabase(file));
       addTearDown(db.close);
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect(await db.select(db.categories).get(), before);
       // The word version 50 is for, which version 49 could not read.
       final account = await db
@@ -1247,7 +1268,7 @@ void main() {
 
       final db = AppDatabase(NativeDatabase(file));
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect(
         await tableNames(db),
         containsAll(['payee_merges', 'payee_merge_moves', 'payees_apart']),
@@ -1312,7 +1333,7 @@ void main() {
       await old.close();
       final db = AppDatabase(NativeDatabase(file));
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect((await columns(db, 'accounts'))['family_of'], isFalse);
       expect(
         (await columns(db, 'transactions'))['other_balance_minor'],
@@ -1340,7 +1361,7 @@ void main() {
       await old.close();
       final db = AppDatabase(NativeDatabase(file));
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect(await columns(db, 'transactions'), contains('linked_receipt_no'));
       await db.customStatement('PRAGMA user_version = 43');
       await db.close();
@@ -1393,7 +1414,7 @@ void main() {
       final db = AppDatabase(NativeDatabase(file));
       addTearDown(db.close);
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect(
         (await columns(db, 'accounts')).keys,
         containsAll(['linked_space_id', 'linked_account_id']),
@@ -1573,7 +1594,7 @@ void main() {
       final db = AppDatabase(NativeDatabase(file));
       addTearDown(db.close);
       expect(await userVersion(db), db.schemaVersion);
-      expect(db.schemaVersion, 58);
+      expect(db.schemaVersion, 59);
       expect((await columns(db, 'accounts'))['product'], isFalse);
       expect((await columns(db, 'goals'))['saved_in_pocket_id'], isFalse);
       expect(

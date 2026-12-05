@@ -99,13 +99,16 @@ part 'app_database.g.dart';
     DeletedTransactions,
     DailyAmounts,
     SkippedItems,
+    TransactionParts,
+    SplitRules,
+    BillParts,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 58;
+  int get schemaVersion => 59;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -524,6 +527,18 @@ class AppDatabase extends _$AppDatabase {
           engagements,
           milestones,
           jobChanges,
+        ]) {
+          if (!await _exists('table', table.actualTableName)) {
+            await m.createTable(table);
+          }
+        }
+      }
+      // Split payments, remembered splits and bills with parts.
+      if (from < 59) {
+        for (final TableInfo<Table, Object?> table in [
+          transactionParts,
+          splitRules,
+          billParts,
         ]) {
           if (!await _exists('table', table.actualTableName)) {
             await m.createTable(table);
