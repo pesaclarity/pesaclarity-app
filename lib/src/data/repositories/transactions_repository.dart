@@ -553,6 +553,8 @@ class DriftTransactionsRepository implements TransactionsRepository {
     Set<int>? accountIds,
     bool dayToDayOnly = false,
   }) async {
+    // The parts are read beside the entries, not after them.
+    final parts = SplitRepository(_db).partsOf();
     final entries = await ledgerEntries(
       from: from,
       to: to,
@@ -560,7 +562,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
       accountIds: accountIds,
       dayToDayOnly: dayToDayOnly,
     );
-    return withSplitParts(_db, entries);
+    return withSplitParts(_db, entries, parts: await parts);
   }
 
   /// The transactions that are a payment and the reversal naming its code,
@@ -993,10 +995,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
 /// are: a subcategory adds up into its parent.
 Future<List<LedgerEntry>> withSplitParts(
   AppDatabase db,
-  List<LedgerEntry> entries,
-) async {
+  List<LedgerEntry> entries, {
+  Map<int, List<TransactionPart>>? parts,
+}) async {
   if (entries.isEmpty) return entries;
-  final parts = await SplitRepository(db).partsOf();
+  parts ??= await SplitRepository(db).partsOf();
   if (parts.isEmpty) return entries;
   final categories = {
     for (final c in await db.select(db.categories).get()) c.id: c,
