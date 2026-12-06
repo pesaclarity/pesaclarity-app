@@ -317,16 +317,23 @@ List<Widget> _exchangeRows(
     inIn,
     into.occurredAt,
   );
-  // Read as an invoice paid in [out]'s currency is (see
-  // [conversionBreakdown]): the reference value, the rate gap, the fees.
-  final b = conversionBreakdown(
-    out,
-    into,
-    dayRatesOf(ref.watch(currencyConverterProvider)),
-  );
-  final cost = into.exchangeCostMinor ?? b?.lostToRateMinor;
+  // Changed into the base: read as an invoice paid in [out]'s currency
+  // is (see [conversionBreakdown]): the reference value, the rate gap, the
+  // fees.
+  final b = into.originalCurrency != null
+      ? null
+      : conversionBreakdown(
+          out,
+          into,
+          dayRatesOf(ref.watch(currencyConverterProvider)),
+        );
+  final cost = into.exchangeCostMinor;
   final worth = b == null ? null : b.receivedMinor + b.lostToRateMinor;
-  final share = cost == null || worth == null || worth <= 0
+  final share = cost == null
+      ? null
+      : worth == null
+      ? exchangeCostBasisPoints(out, into)
+      : worth <= 0
       ? null
       : (cost * 10000 / worth).round();
   String percent(int basisPoints) =>
