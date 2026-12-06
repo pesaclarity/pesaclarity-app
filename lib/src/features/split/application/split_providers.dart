@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/database/database_providers.dart';
+import '../../../data/repositories/space_move_repository.dart';
 import '../../../data/repositories/split_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/ledger/ledger_entry.dart';
@@ -50,14 +51,29 @@ final activitySplitsProvider =
 
 /// Saves, undoes and remembers splits.
 class SplitActions {
-  SplitActions(this._repository);
+  SplitActions(this._repository, [this._spaces]);
 
   final SplitRepository _repository;
 
-  Future<void> save(int id, List<TransactionPart> parts) =>
-      _repository.saveSplit(id, parts);
+  /// Places parts in other spaces there; none leaves every part here.
+  final SpaceMoveRepository? _spaces;
 
-  Future<void> undo(int id) => _repository.undoSplit(id);
+  Future<void> save(int id, List<TransactionPart> parts) async {
+    final was = await _spacesOf(id);
+    await _repository.saveSplit(id, parts);
+    await _spaces?.placeParts(id, parts, was: was);
+  }
+
+  Future<void> undo(int id) async {
+    final was = await _spacesOf(id);
+    await _repository.undoSplit(id);
+    await _spaces?.placeParts(id, const [], was: was);
+  }
+
+  Future<Set<String>> _spacesOf(int id) async {
+    final parts = (await _repository.partsOf({id}))[id];
+    return {...?parts?.map((p) => p.spaceId).nonNulls};
+  }
 
   Future<void> remember(int payeeId, SplitRule rule) =>
       _repository.remember(payeeId, rule);
@@ -74,5 +90,8 @@ class SplitActions {
 }
 
 final splitActionsProvider = Provider<SplitActions>(
-  (ref) => SplitActions(ref.watch(splitRepositoryProvider)),
+  (ref) => SplitActions(
+    ref.watch(splitRepositoryProvider),
+    ref.watch(spaceMoveRepositoryProvider),
+  ),
 );

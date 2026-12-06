@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/accounts/mpesa_lines.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
+import '../../domain/split/split_payment.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import '../database/space_databases.dart';
@@ -59,6 +60,18 @@ abstract interface class SpaceMoveRepository {
 
   /// The categories in [spaceId], to choose one for what moves there.
   Future<List<({int id, String name})>> categoriesIn(String spaceId);
+
+  /// Places the parts of split payment [transactionId] that belong to
+  /// another space there, as payments of their own on the owner's account
+  /// (as [move] does with a whole payment), each in the category with its
+  /// part's key there; here they post against Held for that space. What
+  /// it placed before in [was], the spaces of its earlier parts, is taken
+  /// away first, so an undone or changed split leaves nothing behind.
+  Future<void> placeParts(
+    int transactionId,
+    List<TransactionPart> parts, {
+    Iterable<String> was = const [],
+  });
 }
 
 class DriftSpaceMoveRepository implements SpaceMoveRepository {
@@ -124,6 +137,77 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
       return await work(db);
     } finally {
       if (close) await db.close();
+    }
+  }
+
+  @override
+  Future<void> placeParts(
+    int transactionId,
+    List<TransactionPart> parts, {
+    Iterable<String> was = const [],
+  }) async {
+    final tx = await (_source.select(
+      _source.transactions,
+    )..where((t) => t.id.equals(transactionId))).getSingleOrNull();
+    if (tx == null) return;
+    final account = await _accountOf(_source, tx.accountId);
+    // Only a payment on an account of this space's own moves part away.
+    if (account.linkedSpaceId != null) return;
+    final link = 'part:${_linkOf(tx)}:';
+    final spaces = {...was, ...parts.map((p) => p.spaceId).nonNulls}
+      ..remove(sourceSpaceId);
+    for (final spaceId in spaces) {
+      final away = [
+        for (var i = 0; i < parts.length; i++)
+          if (parts[i].spaceId == spaceId) i,
+      ];
+      if (away.isNotEmpty) {
+        await ensureHeldForAccount(
+          _source,
+          spaceId: spaceId,
+          account: account,
+          spaceName: await _nameOf(spaceId),
+        );
+      }
+      await _with(spaceId, (target) async {
+        await target.transaction(() async {
+          await (target.delete(
+            target.transactions,
+          )..where((t) => t.linkId.like('$link%'))).go();
+          if (away.isEmpty) return;
+          final owners = await ensureOwnersAccount(
+            target,
+            spaceId: sourceSpaceId,
+            account: account,
+            spaceName: await _nameOf(sourceSpaceId),
+          );
+          for (final i in away) {
+            await target
+                .into(target.transactions)
+                .insert(
+                  TransactionsCompanion.insert(
+                    accountId: owners,
+                    occurredAt: tx.occurredAt,
+                    amountMinor: parts[i].amountMinor,
+                    direction: tx.direction,
+                    kind: Value(tx.kind),
+                    currency: Value(tx.currency),
+                    counterpartyKind: Value(tx.counterpartyKind),
+                    counterpartyValue: Value(tx.counterpartyValue),
+                    counterpartyName: Value(tx.counterpartyName),
+                    item: Value(parts[i].note ?? tx.item),
+                    categoryOverrideId: Value(
+                      await _sameCategoryOf(target, parts[i].categoryId),
+                    ),
+                    receiptNo: Value(tx.receiptNo),
+                    source: tx.source,
+                    linkId: Value('$link$i'),
+                    linkedSpaceId: Value(sourceSpaceId),
+                  ),
+                );
+          }
+        });
+      });
     }
   }
 
@@ -214,8 +298,11 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
       '${tx.dedupeKey ?? tx.messageHash ?? tx.id}';
 
   /// The category in [target] for what [tx] was filed under here, by key.
-  Future<int?> _sameCategory(AppDatabase target, TransactionRecord tx) async {
-    final id = tx.categoryOverrideId ?? tx.autoCategoryId;
+  Future<int?> _sameCategory(AppDatabase target, TransactionRecord tx) =>
+      _sameCategoryOf(target, tx.categoryOverrideId ?? tx.autoCategoryId);
+
+  /// The category in [target] with the key of category [id] here.
+  Future<int?> _sameCategoryOf(AppDatabase target, int? id) async {
     if (id == null) return null;
     final category = await (_source.select(
       _source.categories,

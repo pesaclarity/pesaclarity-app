@@ -264,11 +264,16 @@ typedef PartCategory = ({
 /// currency are shared out in proportion, the last part taking what
 /// rounding leaves. [partsById] are the parts by transaction id;
 /// [categoryOf] resolves a part's category, null when it is gone.
+///
+/// A part in another space counts there, as a payment of its own: here it
+/// is money between spaces, against the Held for account [heldForOf] gives
+/// for its space and the payment's account. Without one it counts here.
 List<LedgerEntry> splitIntoParts(
   Iterable<LedgerEntry> entries,
   Map<int, List<TransactionPart>> partsById,
-  PartCategory? Function(int categoryId) categoryOf,
-) {
+  PartCategory? Function(int categoryId) categoryOf, {
+  int? Function(String spaceId, int accountId)? heldForOf,
+}) {
   if (partsById.isEmpty) return [...entries];
   final out = <LedgerEntry>[];
   for (final e in entries) {
@@ -303,6 +308,9 @@ List<LedgerEntry> splitIntoParts(
           isDailySpending: category?.isDailySpending ?? false,
           note: part.note ?? e.note,
           last: last,
+          awayHeldForAccountId: part.spaceId == null
+              ? null
+              : heldForOf?.call(part.spaceId!, e.accountId),
         ),
       );
     }

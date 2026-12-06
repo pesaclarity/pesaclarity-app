@@ -17,6 +17,7 @@ import 'package:pesaclarity/src/domain/categoriser/rule_categoriser.dart';
 import 'package:pesaclarity/src/domain/savings/savings_product.dart';
 import 'package:pesaclarity/src/domain/savings/savings_prompt.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
+import 'package:pesaclarity/src/domain/split/split_payment.dart';
 import 'package:pesaclarity/src/features/activity/presentation/activity_screen.dart';
 import 'package:pesaclarity/src/features/categoriser/application/categoriser_providers.dart';
 import 'package:pesaclarity/src/features/categoriser/data/model_store.dart';
@@ -524,4 +525,11 @@ class _Moves implements SpaceMoveRepository {
   @override
   Future<List<({int id, String name})>> categoriesIn(String spaceId) async =>
       const [(id: 7, name: 'Stock bought')];
+
+  @override
+  Future<void> placeParts(
+    int transactionId,
+    List<TransactionPart> parts, {
+    Iterable<String> was = const [],
+  }) async {}
 }
