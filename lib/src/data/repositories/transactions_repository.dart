@@ -604,10 +604,10 @@ class DriftTransactionsRepository implements TransactionsRepository {
     return out;
   }
 
-  /// [entries] with what each own transfer across currencies cost to
-  /// exchange on its money in (see [exchangeCostOf]), when both sides are
-  /// read in the base currency at real rates of their days. [records] are
-  /// the entries' rows, by id.
+  /// [entries] with what each own transfer across currencies into the
+  /// base lost to the bank's rate ([conversionBreakdown]): the gap between
+  /// the reference rate the day it landed and the rate the bank gave.
+  /// [records] are the entries' rows, by id.
   Future<List<LedgerEntry>> _withExchangeCosts(
     List<LedgerEntry> entries,
     Map<int, TransactionRecord> records,
@@ -641,27 +641,18 @@ class DriftTransactionsRepository implements TransactionsRepository {
         );
       }
     }
-    bool real(TransactionRecord record) {
-      if (record.currency == converter.base) return true;
-      final kind = convertRecord(record, converter)?.kind;
-      return kind != null &&
-          kind != RateKind.approximate &&
-          kind != RateKind.latest;
-    }
-
+    final rateOn = dayRatesOf(converter);
     final costs = <int, int>{};
     for (final into in ins) {
+      // Only money that landed in the base: the rate gap is then in it.
+      if ((into.originalCurrency ?? into.currency) != converter.base) continue;
       final id = into.transferPairId!;
-      final (out, outRecord) = switch (byId[id]) {
-        final e? => (e, records[id]!),
-        null => partners[id] ?? (null, null),
-      };
-      if (out == null || outRecord == null) continue;
-      final cost = exchangeCostOf(out, into);
-      if (cost == null || !real(outRecord) || !real(records[into.id]!)) {
-        continue;
-      }
-      costs[into.id] = cost;
+      final out = byId[id] ?? partners[id]?.$1;
+      if (out == null) continue;
+      // Read as an invoice paid in [out]'s currency is: the rate gap
+      // against the reference rate the day it landed. Fees stay fees.
+      final b = conversionBreakdown(out, into, rateOn);
+      if (b != null) costs[into.id] = b.lostToRateMinor;
     }
     if (costs.isEmpty) return entries;
     return [
