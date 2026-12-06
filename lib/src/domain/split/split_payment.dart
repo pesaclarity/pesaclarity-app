@@ -121,6 +121,7 @@ class SplitRulePart {
     required this.categoryId,
     this.value = 0,
     this.note,
+    this.spaceId,
   });
 
   final SplitRuleMode mode;
@@ -131,11 +132,16 @@ class SplitRulePart {
   final int value;
   final String? note;
 
+  /// The space the part goes to; null for the payment's own space, as
+  /// every rule remembered before parts kept a space.
+  final String? spaceId;
+
   Map<String, Object?> toJson() => {
     'mode': mode.name,
     'category': categoryId,
     'value': value,
     if (note != null) 'note': note,
+    if (spaceId != null) 'space': spaceId,
   };
 
   static SplitRulePart fromJson(Map<String, Object?> json) => SplitRulePart(
@@ -143,6 +149,7 @@ class SplitRulePart {
     categoryId: json['category'] as int?,
     value: (json['value'] as int?) ?? 0,
     note: json['note'] as String?,
+    spaceId: json['space'] as String?,
   );
 }
 
@@ -163,6 +170,7 @@ class SplitRule {
           categoryId: parts[i].categoryId,
           value: i == parts.length - 1 ? 0 : parts[i].amountMinor,
           note: parts[i].note,
+          spaceId: parts[i].spaceId,
         ),
     ],
   );
@@ -206,6 +214,7 @@ class SplitRule {
           amountMinor: amounts[i],
           categoryId: parts[i].categoryId,
           note: parts[i].note,
+          spaceId: parts[i].spaceId,
         ),
     ];
   }

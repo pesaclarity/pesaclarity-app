@@ -1,10 +1,10 @@
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/accounts/mpesa_lines.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
-import '../../domain/split/split_payment.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import '../database/space_databases.dart';
@@ -61,17 +61,14 @@ abstract interface class SpaceMoveRepository {
   /// The categories in [spaceId], to choose one for what moves there.
   Future<List<({int id, String name})>> categoriesIn(String spaceId);
 
-  /// Places the parts of split payment [transactionId] that belong to
-  /// another space there, as payments of their own on the owner's account
-  /// (as [move] does with a whole payment), each in the category with its
-  /// part's key there; here they post against Held for that space. What
-  /// it placed before in [was], the spaces of its earlier parts, is taken
-  /// away first, so an undone or changed split leaves nothing behind.
-  Future<void> placeParts(
-    int transactionId,
-    List<TransactionPart> parts, {
-    Iterable<String> was = const [],
-  });
+  /// Keeps the parts of this space's split payments that belong to
+  /// another space placed there, as payments of their own on the owner's
+  /// account (as [move] does with a whole payment); here they post against
+  /// Held for that space. Each part is placed once, follows its split as
+  /// it changes, and goes when its split is undone or its payment is
+  /// deleted or switched away, so no money is left behind. Safe to run
+  /// again: it changes nothing once every part is in place.
+  Future<void> placeSplitParts();
 }
 
 class DriftSpaceMoveRepository implements SpaceMoveRepository {
@@ -141,74 +138,143 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
   }
 
   @override
-  Future<void> placeParts(
-    int transactionId,
-    List<TransactionPart> parts, {
-    Iterable<String> was = const [],
-  }) async {
-    final tx = await (_source.select(
-      _source.transactions,
-    )..where((t) => t.id.equals(transactionId))).getSingleOrNull();
-    if (tx == null) return;
-    final account = await _accountOf(_source, tx.accountId);
-    // Only a payment on an account of this space's own moves part away.
-    if (account.linkedSpaceId != null) return;
-    final link = 'part:${_linkOf(tx)}:';
-    final spaces = {...was, ...parts.map((p) => p.spaceId).nonNulls}
-      ..remove(sourceSpaceId);
+  Future<void> placeSplitParts() async {
+    final rows = await _source
+        .customSelect(
+          'SELECT p.transaction_id, p.position, p.amount_minor, '
+          'p.category_id, p.note, p.space_id FROM transaction_parts p '
+          'JOIN transactions t ON t.id = p.transaction_id '
+          'JOIN accounts a ON a.id = t.account_id '
+          'WHERE p.space_id IS NOT NULL AND p.space_id <> ? '
+          'AND a.linked_space_id IS NULL',
+          variables: [Variable(sourceSpaceId)],
+          readsFrom: {
+            _source.transactionParts,
+            _source.transactions,
+            _source.accounts,
+          },
+        )
+        .get();
+    final wanted = <String, List<QueryRow>>{};
+    for (final r in rows) {
+      (wanted[r.read<String>('space_id')] ??= []).add(r);
+    }
+    // Spaces parts were placed in before: each has Held for here.
+    final held = await (_source.select(
+      _source.accounts,
+    )..where((a) => a.type.equalsValue(AccountType.heldForSpace))).get();
+    final spaces = {
+      ...wanted.keys,
+      ...held.map((a) => a.linkedSpaceId).nonNulls,
+    }..remove(sourceSpaceId);
     for (final spaceId in spaces) {
-      final away = [
-        for (var i = 0; i < parts.length; i++)
-          if (parts[i].spaceId == spaceId) i,
-      ];
-      if (away.isNotEmpty) {
-        await ensureHeldForAccount(
-          _source,
-          spaceId: spaceId,
-          account: account,
-          spaceName: await _nameOf(spaceId),
-        );
+      try {
+        await _placeIn(spaceId, wanted[spaceId] ?? const []);
+      } on Object catch (error) {
+        // A space that is gone or cannot open: the rest still go.
+        if (kDebugMode) debugPrint('Placing parts in $spaceId failed: $error');
       }
-      await _with(spaceId, (target) async {
-        await target.transaction(() async {
-          await (target.delete(
-            target.transactions,
-          )..where((t) => t.linkId.like('$link%'))).go();
-          if (away.isEmpty) return;
+    }
+  }
+
+  /// Makes [spaceId]'s placed parts from here exactly [parts].
+  Future<void> _placeIn(String spaceId, List<QueryRow> parts) async {
+    final prefix = 'part:$sourceSpaceId:';
+    final want = <String, (TransactionRecord, Account, QueryRow)>{};
+    for (final p in parts) {
+      final tx = await (_source.select(
+        _source.transactions,
+      )..where((t) => t.id.equals(p.read<int>('transaction_id')))).getSingle();
+      final account = await _accountOf(_source, tx.accountId);
+      await ensureHeldForAccount(
+        _source,
+        spaceId: spaceId,
+        account: account,
+        spaceName: await _nameOf(spaceId),
+      );
+      want['$prefix${tx.id}:${p.read<int>('position')}'] = (tx, account, p);
+    }
+    await _with(spaceId, (target) async {
+      await target.transaction(() async {
+        final placed = await (target.select(
+          target.transactions,
+        )..where((t) => t.linkId.like('$prefix%'))).get();
+        final kept = <String>{};
+        for (final row in placed) {
+          final w = want[row.linkId];
+          final same =
+              w != null &&
+              !kept.contains(row.linkId) &&
+              row.amountMinor == w.$3.read<int>('amount_minor') &&
+              row.occurredAt == w.$1.occurredAt &&
+              row.direction == w.$1.direction &&
+              row.categoryOverrideId ==
+                  await _partCategory(
+                    target,
+                    w.$3.readNullable<int>('category_id'),
+                  );
+          if (same) {
+            kept.add(row.linkId!);
+          } else {
+            await (target.delete(
+              target.transactions,
+            )..where((t) => t.id.equals(row.id))).go();
+          }
+        }
+        for (final MapEntry(key: link, value: (tx, account, p))
+            in want.entries) {
+          if (kept.contains(link)) continue;
           final owners = await ensureOwnersAccount(
             target,
             spaceId: sourceSpaceId,
             account: account,
             spaceName: await _nameOf(sourceSpaceId),
           );
-          for (final i in away) {
-            await target
-                .into(target.transactions)
-                .insert(
-                  TransactionsCompanion.insert(
-                    accountId: owners,
-                    occurredAt: tx.occurredAt,
-                    amountMinor: parts[i].amountMinor,
-                    direction: tx.direction,
-                    kind: Value(tx.kind),
-                    currency: Value(tx.currency),
-                    counterpartyKind: Value(tx.counterpartyKind),
-                    counterpartyValue: Value(tx.counterpartyValue),
-                    counterpartyName: Value(tx.counterpartyName),
-                    item: Value(parts[i].note ?? tx.item),
-                    categoryOverrideId: Value(
-                      await _sameCategoryOf(target, parts[i].categoryId),
+          await target
+              .into(target.transactions)
+              .insert(
+                TransactionsCompanion.insert(
+                  accountId: owners,
+                  occurredAt: tx.occurredAt,
+                  amountMinor: p.read<int>('amount_minor'),
+                  direction: tx.direction,
+                  kind: Value(tx.kind),
+                  currency: Value(tx.currency),
+                  counterpartyKind: Value(tx.counterpartyKind),
+                  counterpartyValue: Value(tx.counterpartyValue),
+                  counterpartyName: Value(tx.counterpartyName),
+                  item: Value(p.readNullable<String>('note') ?? tx.item),
+                  categoryOverrideId: Value(
+                    await _partCategory(
+                      target,
+                      p.readNullable<int>('category_id'),
                     ),
-                    receiptNo: Value(tx.receiptNo),
-                    source: tx.source,
-                    linkId: Value('$link$i'),
-                    linkedSpaceId: Value(sourceSpaceId),
                   ),
-                );
-          }
-        });
+                  receiptNo: Value(tx.receiptNo),
+                  source: tx.source,
+                  linkId: Value(link),
+                  linkedSpaceId: Value(sourceSpaceId),
+                ),
+              );
+        }
       });
-    }
+    });
+  }
+
+  /// The category in [target] for a part filed under [id] here: the one
+  /// with its key, else the one with its name, else none.
+  Future<int?> _partCategory(AppDatabase target, int? id) async {
+    final byKey = await _sameCategoryOf(target, id);
+    if (byKey != null || id == null) return byKey;
+    final own = await (_source.select(
+      _source.categories,
+    )..where((c) => c.id.equals(id))).getSingleOrNull();
+    if (own == null) return null;
+    return (await (target.select(target.categories)
+              ..where((c) => c.name.lower().equals(own.name.toLowerCase()))
+              ..limit(1))
+            .getSingleOrNull())
+        ?.id;
   }
 
   @override

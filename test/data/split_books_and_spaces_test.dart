@@ -68,14 +68,26 @@ void main() {
         ),
       );
 
-  SplitActions actions() => SplitActions(
-    SplitRepository(personal),
-    DriftSpaceMoveRepository(
-      personal,
-      (_) async => (shop, false),
-      nameOf: (id) async => id == personalSpaceId ? 'Personal' : 'Stall',
-    ),
+  DriftSpaceMoveRepository mover() => DriftSpaceMoveRepository(
+    personal,
+    (_) async => (shop, false),
+    nameOf: (id) async => id == personalSpaceId ? 'Personal' : 'Stall',
   );
+
+  SplitActions actions() => SplitActions(SplitRepository(personal), mover());
+
+  List<TransactionPart> rentAndStallWater() => [
+    TransactionPart(amountMinor: 2500000, categoryId: housing),
+    TransactionPart(
+      amountMinor: 500000,
+      categoryId: utilities,
+      spaceId: 'stall',
+    ),
+  ];
+
+  Future<List<int>> inStall() async => [
+    for (final t in await shop.select(shop.transactions).get()) t.amountMinor,
+  ];
 
   JournalEntry entryOf(List<JournalEntry> all, int id) => all.lastWhere(
     (e) => e.source == JournalSource.transaction && e.sourceId == id,
@@ -193,6 +205,96 @@ void main() {
     await actions().undo(id);
     expect(await shop.select(shop.transactions).get(), isEmpty);
     expect(await spending(personal), 3000000);
+  });
+
+  test('deleting the payment takes its part out of the other space', () async {
+    final id = await payment(3000000);
+    await actions().save(id, rentAndStallWater());
+    expect(await inStall(), [500000]);
+    await (personal.delete(
+      personal.transactions,
+    )..where((t) => t.id.equals(id))).go();
+    await mover().placeSplitParts();
+    expect(await inStall(), isEmpty);
+    expect(await spending(personal), 0);
+  });
+
+  test(
+    'switching the payment to the other space leaves only it there',
+    () async {
+      final id = await payment(3000000);
+      await actions().save(id, rentAndStallWater());
+      await mover().move(id, 'stall');
+      await mover().placeSplitParts();
+      // The whole payment, once: its part placed earlier is gone.
+      expect(await inStall(), [3000000]);
+      expect(await spending(shop), 3000000);
+    },
+  );
+
+  test('a split saved before parts moved is placed on the next run, '
+      'once, by name when the key is missing there', () async {
+    final id = await payment(3000000);
+    final custom = await personal
+        .into(personal.categories)
+        .insert(
+          CategoriesCompanion.insert(
+            name: 'Stall water',
+            type: CategoryType.expense,
+          ),
+        );
+    final there = await shop
+        .into(shop.categories)
+        .insert(
+          CategoriesCompanion.insert(
+            name: 'stall water',
+            type: CategoryType.expense,
+          ),
+        );
+    await SplitRepository(personal).saveSplit(id, [
+      TransactionPart(amountMinor: 2500000, categoryId: housing),
+      TransactionPart(
+        amountMinor: 500000,
+        categoryId: custom,
+        spaceId: 'stall',
+      ),
+    ]);
+    expect(await inStall(), isEmpty);
+    await mover().placeSplitParts();
+    await mover().placeSplitParts();
+    final placed = await shop.select(shop.transactions).get();
+    expect(placed.map((t) => t.amountMinor), [500000]);
+    expect(placed.single.categoryOverrideId, there);
+    expect(await spending(personal), 2500000);
+  });
+
+  test('a remembered split keeps each part\'s space and places it', () async {
+    final rule = SplitRule.suggestedFrom(rentAndStallWater());
+    expect(rule.parts.map((p) => p.spaceId), [null, 'stall']);
+    final again = SplitRule.fromJson(rule.toJson());
+    expect(again.apply(3000000)!.map((p) => p.spaceId), [null, 'stall']);
+    // A rule remembered before parts kept a space stays in its own.
+    final old = SplitRule.fromJson({
+      'parts': [
+        {'mode': 'fixed', 'category': housing, 'value': 2500000},
+        {'mode': 'rest', 'category': utilities, 'value': 0},
+      ],
+    });
+    expect(old.apply(3000000)!.map((p) => p.spaceId), [null, null]);
+
+    final splits = SplitRepository(personal);
+    final payee = await personal
+        .into(personal.payees)
+        .insert(PayeesCompanion.insert(displayName: 'Sample Apartments'));
+    await splits.remember(payee, SplitRule(parts: rule.parts, askIfOff: false));
+    final id = await payment(3000000);
+    await (personal.update(personal.transactions)
+          ..where((t) => t.id.equals(id)))
+        .write(TransactionsCompanion(payeeId: Value(payee)));
+    expect(await splits.applyRules([id]), 1);
+    await mover().placeSplitParts();
+    expect(await inStall(), [500000]);
+    expect(await spending(personal), 2500000);
   });
 
   test('splitIntoParts leaves a part with no Held for account here', () {

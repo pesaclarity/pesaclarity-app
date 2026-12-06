@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/database/database_providers.dart';
@@ -59,20 +60,13 @@ class SplitActions {
   final SpaceMoveRepository? _spaces;
 
   Future<void> save(int id, List<TransactionPart> parts) async {
-    final was = await _spacesOf(id);
     await _repository.saveSplit(id, parts);
-    await _spaces?.placeParts(id, parts, was: was);
+    await _spaces?.placeSplitParts();
   }
 
   Future<void> undo(int id) async {
-    final was = await _spacesOf(id);
     await _repository.undoSplit(id);
-    await _spaces?.placeParts(id, const [], was: was);
-  }
-
-  Future<Set<String>> _spacesOf(int id) async {
-    final parts = (await _repository.partsOf({id}))[id];
-    return {...?parts?.map((p) => p.spaceId).nonNulls};
+    await _spaces?.placeSplitParts();
   }
 
   Future<void> remember(int payeeId, SplitRule rule) =>
@@ -88,6 +82,33 @@ class SplitActions {
   /// Leaves the payment whole without asking again.
   Future<void> dismissAsk(int id) => _repository.dismissAsk(id);
 }
+
+/// Keeps parts in other spaces placed there as the open space's records
+/// change: a split saved before parts moved, a payment deleted or switched
+/// away (its parts go with it), on every change and once on open.
+final splitPartsPlacerProvider = Provider<void>((ref) {
+  // One run at a time; a change during a run runs it once more after.
+  Future<void>? running;
+  var again = false;
+  Future<void> run() async {
+    do {
+      again = false;
+      try {
+        await ref.read(spaceMoveRepositoryProvider).placeSplitParts();
+      } on Object catch (error) {
+        if (kDebugMode) debugPrint('Placing split parts failed: $error');
+      }
+    } while (again);
+  }
+
+  ref.listen(ledgerChangesProvider, (_, _) {
+    if (running != null) {
+      again = true;
+      return;
+    }
+    running = run().whenComplete(() => running = null);
+  }, fireImmediately: true);
+});
 
 final splitActionsProvider = Provider<SplitActions>(
   (ref) => SplitActions(
