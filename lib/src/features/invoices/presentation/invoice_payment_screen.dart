@@ -198,6 +198,13 @@ class _InvoicePaymentScreenState extends ConsumerState<InvoicePaymentScreen> {
             : 0);
     final yearNote = YearBankCosts(
       lostToRateMinor: yearLost,
+      lostToFeesMinor:
+          year.lostToFeesMinor +
+          (b.converted &&
+                  money?.record.occurredAt.year ==
+                      ref.watch(clockProvider)().year
+              ? b.lostToFeesMinor
+              : 0),
       foreignMinor: year.foreignMinor + (b.converted ? b.referenceMinor : 0),
     );
     final red = theme.colorScheme.error;

@@ -9,7 +9,7 @@ import '../../../shared/widgets/sections.dart';
 import '../../../theme/layout.dart';
 import '../application/invoice_payments.dart';
 
-/// "This year: KES 4,120 lost to bank rates.", with a nudge toward an
+/// "This year: KES 4,120 lost to bank rates and KES 650 to fees.", with a nudge toward an
 /// account in the clients' currency when the rates cost more than 1% of
 /// foreign income ([YearBankCosts.meaningful]). [currency] names that
 /// currency when it is known.
@@ -21,13 +21,18 @@ class YearBankCostsNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final lost = roundToWhole(year.lostToRateMinor, BaseCurrency.code);
+    String whole(int minor) => formatMoney(
+      Money(
+        roundToWhole(minor, BaseCurrency.code),
+        currency: BaseCurrency.code,
+      ),
+    );
     return Notice(
       key: const Key('payment-year'),
       lead: 'This year',
       [
-        '${formatMoney(Money(lost, currency: BaseCurrency.code))} lost to '
-            'bank rates.',
+        '${whole(year.lostToRateMinor)} lost to bank rates'
+            '${year.lostToFeesMinor > 0 ? ' and ${whole(year.lostToFeesMinor)} to fees' : ''}.',
         if (year.meaningful)
           '${currency == null ? "An account in your clients' currency" : 'A $currency account'} '
               'lets you change money when the rate suits you.',
