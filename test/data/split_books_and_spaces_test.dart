@@ -163,9 +163,9 @@ void main() {
     final books = await JournalRepository(personal).entries();
     expect(books.every((e) => e.isBalanced), isTrue);
     final entry = entryOf(books, id);
-    final held = (await (personal.select(
+    final held = await (personal.select(
       personal.accounts,
-    )..where((a) => a.type.equalsValue(AccountType.heldForSpace))).getSingle());
+    )..where((a) => a.type.equalsValue(AccountType.heldForSpace))).getSingle();
     expect(held.linkedSpaceId, 'stall');
     expect(lineOf(entry, BookAccount.heldForSpace(held.id)), 500000);
     expect(lineOf(entry, BookAccount.money(account)), -3003000);
