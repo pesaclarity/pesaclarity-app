@@ -112,6 +112,8 @@ abstract final class BalanceText {
   static const updateIt = 'Update it';
   static const confirmed = 'Thanks. We will ask again in a month.';
   static const waitingForBank = "Waiting for bank's message";
+  static String fromBankMessage(String bank, String day) =>
+      "From $bank's message on $day · available balance";
   static const fromMpesa = 'From M-Pesa';
   static const waitingHeader = 'Today';
   static String waitingNote(String name) =>

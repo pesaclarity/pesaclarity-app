@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../domain/ledger/ledger_entry.dart';
+import '../../../domain/time/calendar.dart';
+import '../../../domain/time/date_formats.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -25,7 +28,15 @@ class BanksToday extends ConsumerStatefulWidget {
 
 class _BanksTodayState extends ConsumerState<BanksToday> {
   late final _fields = {
-    for (final b in widget.banks) b.account.id: TextEditingController(),
+    // Filled with the newest available balance a message printed, if any:
+    // one tap on Save confirms it.
+    for (final b in widget.banks)
+      b.account.id: TextEditingController(
+        text: switch (b.suggested?.availableBalanceMinor) {
+          final minor? => AmountField.textOf(minor),
+          null => '',
+        },
+      ),
   };
   var _saving = false;
 
@@ -103,6 +114,10 @@ class _BanksTodayState extends ConsumerState<BanksToday> {
                         currency: b.opening.currency,
                         allowZero: true,
                       ),
+                      if (b.suggested case final from?) ...[
+                        const SizedBox(height: 4),
+                        SuggestedFrom(b.account.name, from),
+                      ],
                     ],
                   ),
                 ),
@@ -125,4 +140,23 @@ class _BanksTodayState extends ConsumerState<BanksToday> {
       ],
     );
   }
+}
+
+/// "From KCB's message on 12 Nov · available balance", under a field
+/// filled with what [from]'s message printed as available.
+class SuggestedFrom extends StatelessWidget {
+  const SuggestedFrom(this.bank, this.from, {super.key});
+
+  final String bank;
+  final LedgerEntry from;
+
+  @override
+  Widget build(BuildContext context) => Text(
+    BalanceText.fromBankMessage(
+      bank,
+      shortDate(CalendarDate.local(from.occurredAt)),
+    ),
+    style: Theme.of(context).textTheme.bodySmall!
+        .copyWith(color: PesaColors.of(context).textMuted),
+  );
 }

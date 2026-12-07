@@ -17,6 +17,7 @@ extension AccountToInfo on Account {
     hidden: hidden,
     countsOnHand: countsOnHand,
     linkedAccountId: linkedAccountId,
+    openingKnown: openingBalanceMinor != null,
   );
 }
 

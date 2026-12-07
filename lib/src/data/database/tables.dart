@@ -621,6 +621,10 @@ class BalanceRecords extends Table {
   /// The balance the message printed, a checkpoint as on a transaction.
   IntColumn get balanceAfterMinor => integer().nullable()();
   IntColumn get claimedBalanceMinor => integer().nullable()();
+
+  /// The available balance the message printed, shown only, as on a
+  /// transaction.
+  IntColumn get availableBalanceMinor => integer().nullable()();
   IntColumn get owedAfterMinor => integer().nullable()();
   DateTimeColumn get owedDueAt => dateTime().nullable()();
 

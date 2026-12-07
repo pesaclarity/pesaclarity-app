@@ -187,3 +187,20 @@ int? availableGap(LedgerEntry e, int runningMinor) {
   final available = e.availableBalanceMinor;
   return available == null ? null : available - runningMinor;
 }
+
+/// The newest available balance [account]'s messages printed, while
+/// nothing anchors it ([isUnanchored]): offered as what to set, never
+/// counted until the person confirms it. Null when anchored, or when no
+/// message printed one.
+LedgerEntry? suggestedBalance(
+  AccountOpening account,
+  Iterable<LedgerEntry> all,
+) {
+  if (!isUnanchored(account, all)) return null;
+  LedgerEntry? last;
+  for (final e in _own(account, all)) {
+    if (e.availableBalanceMinor == null) continue;
+    if (last == null || !e.occurredAt.isBefore(last.occurredAt)) last = e;
+  }
+  return last;
+}

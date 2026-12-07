@@ -578,6 +578,11 @@ class AppDatabase extends _$AppDatabase {
           transactions,
           transactions.availableBalanceMinor,
         );
+        await _addColumnIfMissing(
+          m,
+          balanceRecords,
+          balanceRecords.availableBalanceMinor,
+        );
         // Rebuilt so the opening balance may be null.
         await m.alterTable(TableMigration(accounts));
         await customStatement(

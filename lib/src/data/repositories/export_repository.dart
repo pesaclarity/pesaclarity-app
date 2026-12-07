@@ -207,7 +207,7 @@ class DriftExportRepository implements ExportRepository {
         name: a.name,
         type: a.type,
         currency: a.currency,
-        openingBalanceMinor: a.openingBalanceMinor ?? 0,
+        openingBalanceMinor: a.openingBalanceMinor,
         openingDate: a.openingDate,
       ),
   ];

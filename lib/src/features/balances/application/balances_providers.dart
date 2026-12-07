@@ -49,6 +49,7 @@ class AccountBalance {
     this.state = BalanceState.known,
     this.overdrawn = false,
     this.waiting = const [],
+    this.suggested,
     this.stillRightDue = false,
     this.entryCount = 0,
   });
@@ -89,6 +90,11 @@ class AccountBalance {
   /// Money sent here from another own account whose bank message has not
   /// come yet ([waitingForBank]), already in [heldMinor].
   final List<LedgerEntry> waiting;
+
+  /// For an unknown balance: the newest message that printed an available
+  /// balance ([suggestedBalance]), offered to set; it counts only once
+  /// the person confirms it.
+  final LedgerEntry? suggested;
 
   /// Whether to ask if the balance the person set is still right
   /// ([stillRightDue]).
@@ -356,6 +362,7 @@ final balancesOverviewProvider = FutureProvider<BalancesOverview>((ref) async {
         ),
         overdrawn: isOverdrawn(opening, walked, wallet - owed + waitingMinor),
         waiting: waiting,
+        suggested: suggestedBalance(opening, walked),
         stillRightDue: stillRightDue(opening, walked, now),
         entryCount: walked
             .where((e) => e.accountId == row.id && !e.isCorrection)

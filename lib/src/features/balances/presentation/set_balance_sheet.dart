@@ -12,6 +12,7 @@ import '../../../theme/pesa_colors.dart';
 import '../application/balance_actions.dart';
 import '../application/balances_providers.dart';
 import 'balance_text.dart';
+import 'banks_today.dart' show SuggestedFrom;
 
 /// Asks what [balance]'s account really holds now and records the
 /// difference as a balance correction.
@@ -34,7 +35,14 @@ class SetBalanceSheet extends ConsumerStatefulWidget {
 
 class _SetBalanceSheetState extends ConsumerState<SetBalanceSheet> {
   final _form = GlobalKey<FormState>();
-  final _amount = TextEditingController();
+  // A bank of unknown balance starts filled with the newest available
+  // balance its messages printed, if any.
+  late final _amount = TextEditingController(
+    text: switch (widget.balance.suggested?.availableBalanceMinor) {
+      final minor? when widget.balance.unknown => AmountField.textOf(minor),
+      _ => '',
+    },
+  );
   late var _owes = widget.balance.heldMinor < 0;
   var _saving = false;
 
@@ -111,6 +119,10 @@ class _SetBalanceSheetState extends ConsumerState<SetBalanceSheet> {
           requireAmount: true,
           autofocus: true,
         ),
+        if (_balance.suggested case final from?) ...[
+          const SizedBox(height: 4),
+          SuggestedFrom(name, from),
+        ],
         const SizedBox(height: Layout.cardGap),
         Text(
           BalanceText.workBack(_balance.entryCount),

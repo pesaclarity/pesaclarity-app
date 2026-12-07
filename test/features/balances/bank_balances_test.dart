@@ -193,6 +193,11 @@ void main() {
     expect(b.waiting, hasLength(1));
     expect(b.heldMinor, kes(25000));
     expect((await overview()).totalMinor('KES'), kes(4500 + 25000));
+    // Home's On hand counts it on the bank as Balances does.
+    expect(
+      (await c.read(onHandProvider.future))!.accountsMinor,
+      kes(4500 + 25000),
+    );
 
     // KCB's message, twenty minutes later: the same money.
     await add([tx(kcb, eat(2026, 11, 18, 10, 20), kes(5000), out: false)]);
@@ -202,18 +207,21 @@ void main() {
     expect((await overview()).totalMinor('KES'), kes(4500 + 25000));
   });
 
-  test('a balance stated after the money left already holds it', () async {
-    await add([
-      tx(
-        mpesa,
-        eat(2026, 11, 18, 10),
-        kes(5000),
-        kind: TransactionKind.paybill,
-        balance: kes(4500),
-        payKind: PayeeIdentifierKind.paybill,
-        payValue: '522522#0123457890',
-      ),
-    ]);
+  Future<void> sendToKcb(DateTime at) => add([
+    tx(
+      mpesa,
+      at,
+      kes(5000),
+      kind: TransactionKind.paybill,
+      balance: kes(4500),
+      payKind: PayeeIdentifierKind.paybill,
+      payValue: '522522#0123457890',
+    ),
+  ]);
+
+  test('a balance set while money waits counts it once, before and after '
+      "the bank's message", () async {
+    await sendToKcb(eat(2026, 11, 18, 10));
     expect((await bank()).waiting, hasLength(1));
     await recordBalanceToday(
       c.read(balancesRepositoryProvider),
@@ -222,9 +230,46 @@ void main() {
       at: now,
     );
     await settle(100);
-    final b = await bank();
+    // A balance stated after the money left already holds it.
+    var b = await bank();
     expect(b.waiting, isEmpty);
     expect(b.heldMinor, kes(30000));
+
+    await add([tx(kcb, eat(2026, 11, 20, 10), kes(5000), out: false)]);
+    b = await bank();
+    expect(b.waiting, isEmpty);
+    expect(b.heldMinor, kes(30000));
+  });
+
+  test('Yes, matches while money waits does not count it twice when the '
+      "bank's message comes later", () async {
+    await recordBalanceToday(
+      c.read(balancesRepositoryProvider),
+      await bank(),
+      kes(20000),
+      at: eat(2026, 11, 10),
+    );
+    await sendToKcb(eat(2026, 11, 19, 10));
+    var b = await bank();
+    expect(b.heldMinor, kes(25000));
+
+    // Confirms the 25,000 shown, then KCB's message for the 5,000 comes.
+    await recordBalanceToday(
+      c.read(balancesRepositoryProvider),
+      b,
+      b.heldMinor,
+      at: now,
+    );
+    await settle(100);
+    b = await bank();
+    expect(b.heldMinor, kes(25000));
+    expect(b.waiting, isEmpty);
+
+    await add([tx(kcb, eat(2026, 11, 20, 11), kes(5000), out: false)]);
+    b = await bank();
+    expect(b.waiting, isEmpty);
+    expect(b.heldMinor, kes(25000));
+    expect((await overview()).totalMinor('KES'), kes(4500 + 25000));
   });
 
   test('Still right? asks a month after the last set, and Yes starts the '
