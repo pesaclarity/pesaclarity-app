@@ -192,6 +192,14 @@ class DriftAccountsRepository implements AccountsRepository {
         openingDate: openingDate,
         institutionId: Value(institutionId),
         reference: Value(reference),
+        // A bank's first message rarely says what it held before: unknown
+        // until a message prints a balance or the person sets one.
+        openingBalanceMinor: type == AccountType.bank
+            ? const Value(null)
+            : const Value.absent(),
+        openingBalanceSource: type == AccountType.bank
+            ? const Value(BalanceSource.unknown)
+            : const Value.absent(),
       ),
     );
     // The first account now shares its institution: name it apart too.

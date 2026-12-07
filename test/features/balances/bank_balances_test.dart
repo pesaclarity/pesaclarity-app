@@ -83,6 +83,9 @@ void main() {
             openingDate: eat(2026, 11, 1, 0),
             institutionId: const Value('kcb'),
             reference: const Value('0123457890'),
+            // As a bank made from its first message opens: unknown.
+            openingBalanceMinor: const Value(null),
+            openingBalanceSource: const Value(BalanceSource.unknown),
           ),
         );
     await add([

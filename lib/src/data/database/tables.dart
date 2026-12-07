@@ -16,8 +16,11 @@ class Accounts extends Table {
       text().withLength(min: 3, max: 3).withDefault(const Constant('KES'))();
 
   /// What it held at [openingDate]. Null when nobody knows (see
-  /// [openingBalanceSource]), never 0 for unknown.
-  IntColumn get openingBalanceMinor => integer().nullable()();
+  /// [openingBalanceSource]), never 0 for unknown: a bank account made
+  /// from its first message opens null. Accounts the app or the person
+  /// open otherwise start at 0.
+  IntColumn get openingBalanceMinor =>
+      integer().nullable().withDefault(const Constant(0))();
 
   /// Where the opening balance came from; null for accounts made before
   /// it was kept and for ones the app opens itself, such as M-Pesa and

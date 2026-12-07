@@ -1024,7 +1024,7 @@ void main() {
       addTearDown(again.close);
       expect(await userVersion(again), again.schemaVersion);
       await expectMigrated(again);
-      // A new account with no opening is stored as unknown.
+      // An unknown opening can be stored again.
       final added = await again
           .into(again.accounts)
           .insert(
@@ -1032,6 +1032,7 @@ void main() {
               name: 'New Bank',
               type: AccountType.bank,
               openingDate: DateTime.utc(2026),
+              openingBalanceMinor: const Value(null),
             ),
           );
       final row = await (again.select(

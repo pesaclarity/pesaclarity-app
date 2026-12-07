@@ -65,10 +65,9 @@ class BankBalancesScreen extends ConsumerWidget {
                 ),
                 textAlign: TextAlign.center,
               ),
-            ] else
-              const LinearProgressIndicator(
-                semanticsLabel: BalanceText.whatsInThese,
-              ),
+            ],
+            // While the balances add up nothing moves: with no bank to ask
+            // the screen goes on by itself.
           ],
         ),
       ),

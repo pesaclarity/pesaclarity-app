@@ -27,6 +27,13 @@ Future<SeededBanks> seedBanks(AppDatabase db) async {
           openingDate: eat(2026, 9, 1, 0),
           institutionId: Value(institution),
           reference: Value(reference),
+          // Banks open as one made from its first message: unknown.
+          openingBalanceMinor: type == AccountType.bank
+              ? const Value(null)
+              : const Value.absent(),
+          openingBalanceSource: type == AccountType.bank
+              ? const Value(BalanceSource.unknown)
+              : const Value.absent(),
         ),
       );
   final mpesa = await account('M-Pesa', AccountType.mpesa, 'mpesa', null);
