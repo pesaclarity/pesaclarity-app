@@ -1,0 +1,147 @@
+name: Shorebird patch (Android)
+
+# Ships a Dart-only fix to a Play release already built by release-play.yml
+# with `shorebird release`, without a store update. Runs only by hand.
+#
+# Refuses, asking for a full release instead, when the change since the
+# release tag touches the database schema or migrations, android/, ios/,
+# pubspec.lock or pubspec.yaml dependencies: a patch can only change Dart
+# code, and a schema change cannot be rolled back on people's phones.
+#
+# Runs in the "play-store" environment, with the same optional
+# PESACLARITY_* secrets and variables as release-play.yml, so the patch is
+# built with the release's dart-defines. Secret: SHOREBIRD_TOKEN.
+# See RELEASING.md, Shorebird code push.
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: Release to patch, as `shorebird release` recorded it (for example 0.5.21+123456)
+        type: string
+        required: true
+      ref:
+        description: Git ref to build the patch from (branch, tag or commit)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shorebird-patch
+  cancel-in-progress: false
+
+env:
+  FLUTTER_VERSION: "3.50.1"
+
+jobs:
+  patch:
+    name: Build and publish the patch
+    runs-on: ubuntu-24.04
+    environment: play-store
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check shorebird.yaml has an app_id
+        run: |
+          if grep -q 'REPLACE_WITH_SHOREBIRD_APP_ID' shorebird.yaml; then
+            echo "::error::shorebird.yaml still has the placeholder app_id. Run 'shorebird init' locally and commit the app_id (RELEASING.md, Shorebird code push)."
+            exit 1
+          fi
+
+      - name: Check the change can ship as a patch
+        env:
+          RELEASE_VERSION: ${{ inputs.release_version }}
+        run: |
+          if ! [[ "$RELEASE_VERSION" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$ ]]; then
+            echo "::error::release_version must look like 0.5.21+123456 (the version shorebird release recorded)."
+            exit 1
+          fi
+          tag="v${BASH_REMATCH[1]}"
+          if ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::No release tag $tag to compare the patch with."
+            exit 1
+          fi
+          blocked=$(git diff --name-only "$tag" HEAD -- \
+            'lib/src/data/database/' '*.drift' 'drift_schemas/' '*migration*' \
+            'android/' 'ios/' 'pubspec.lock' || true)
+          # pubspec.yaml may change its version or assets, not its packages.
+          deps() {
+            python3 -c 'import sys, yaml
+          d = yaml.safe_load(sys.stdin) or {}
+          print(repr([d.get(k) for k in ("dependencies", "dev_dependencies", "dependency_overrides", "environment")]))'
+          }
+          if [ "$(git show "$tag:pubspec.yaml" | deps)" != "$(deps < pubspec.yaml)" ]; then
+            blocked="$blocked
+          pubspec.yaml (dependencies)"
+          fi
+          if [ -n "${blocked//[[:space:]]/}" ]; then
+            echo "::error::These changes since $tag cannot ship as a Shorebird patch. A full release is needed (release-please, then release-play.yml)."
+            printf '%s\n' "$blocked" | sed '/^[[:space:]]*$/d; s/^[[:space:]]*/  /'
+            exit 1
+          fi
+          echo "Patching $RELEASE_VERSION from $(git rev-parse --short HEAD) (compared with $tag)." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1.5.0
+        with:
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate code
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      # Same flags as the release build in release-play.yml.
+      - name: Publish the patch
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
+          API_URL: ${{ secrets.PESACLARITY_API_URL || vars.PESACLARITY_API_URL }}
+          VAULT_URL: ${{ secrets.PESACLARITY_VAULT_URL || vars.PESACLARITY_VAULT_URL || secrets.PESACLARITY_API_URL || vars.PESACLARITY_API_URL }}
+          GOOGLE_CLIENT_ID: ${{ vars.PESACLARITY_GOOGLE_SERVER_CLIENT_ID }}
+          CLOUD_PROJECT: ${{ vars.PESACLARITY_PLAY_CLOUD_PROJECT }}
+          PINNED_HOSTS: ${{ vars.PESACLARITY_PINNED_HOSTS }}
+          TRUSTED_ROOTS: ${{ vars.PESACLARITY_TRUSTED_ROOTS }}
+          RATES_URL: ${{ vars.PESACLARITY_RATES_URL }}
+          RATES_SOURCE_NAME: ${{ vars.PESACLARITY_RATES_SOURCE_NAME }}
+          RATES_SOURCE_URL: ${{ vars.PESACLARITY_RATES_SOURCE_URL }}
+        run: |
+          if [ -z "$SHOREBIRD_TOKEN" ]; then
+            echo "::error::Missing the SHOREBIRD_TOKEN secret (RELEASING.md, Shorebird code push)."
+            exit 1
+          fi
+          build_number="${RELEASE_VERSION#*+}"
+          . tool/rates.env
+          RATES_URL="${RATES_URL:-$PESACLARITY_RATES_URL}"
+          RATES_SOURCE_NAME="${RATES_SOURCE_NAME:-$PESACLARITY_RATES_SOURCE_NAME}"
+          RATES_SOURCE_URL="${RATES_SOURCE_URL:-$PESACLARITY_RATES_SOURCE_URL}"
+          shorebird patch android --release-version="$RELEASE_VERSION" \
+            --flutter-version="$FLUTTER_VERSION" --flavor play --no-confirm \
+            --build-number="$build_number" \
+            --obfuscate --split-debug-info=build/symbols \
+            --dart-define=PESACLARITY_API_URL="$API_URL" \
+            --dart-define=PESACLARITY_VAULT_URL="$VAULT_URL" \
+            --dart-define=PESACLARITY_GOOGLE_SERVER_CLIENT_ID="$GOOGLE_CLIENT_ID" \
+            --dart-define=PESACLARITY_PLAY_CLOUD_PROJECT="$CLOUD_PROJECT" \
+            --dart-define=PESACLARITY_PINNED_HOSTS="$PINNED_HOSTS" \
+            --dart-define=PESACLARITY_TRUSTED_ROOTS="$TRUSTED_ROOTS" \
+            --dart-define=PESACLARITY_RATES_URL="$RATES_URL" \
+            --dart-define=PESACLARITY_RATES_SOURCE_NAME="$RATES_SOURCE_NAME" \
+            --dart-define=PESACLARITY_RATES_SOURCE_URL="$RATES_SOURCE_URL"

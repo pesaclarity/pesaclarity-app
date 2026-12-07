@@ -1,0 +1,8 @@
+# Shorebird code push (Android only). See RELEASING.md, "Shorebird code push".
+#
+# app_id is created by `shorebird init` (needs a Shorebird login). Until it is
+# replaced, the Shorebird release and patch workflows stop with an error.
+# It is not a secret.
+app_id: REPLACE_WITH_SHOREBIRD_APP_ID
+# Download and apply patches in the background on launch.
+auto_update: true

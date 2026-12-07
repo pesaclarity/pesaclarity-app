@@ -108,6 +108,24 @@ Not set up yet. Before the first upload:
 3. Set the signing team in Xcode, or add signing to the `iOS build` workflow with an App Store Connect API key, and upload to TestFlight.
 4. App Review will try the Shortcuts automation: the review notes should explain the three steps on the Connect your messages screen.
 
+## 7. Shorebird code push (Android)
+
+Play releases are built with [Shorebird](https://shorebird.dev) so Dart-only fixes can reach phones without a store update. iOS does not use it.
+
+**Set up once.** Run `shorebird login` and `shorebird init` locally, and commit the `app_id` it writes to `shorebird.yaml` (it replaces `REPLACE_WITH_SHOREBIRD_APP_ID`; it is not a secret). Make a CI token with `shorebird login:ci` and add it as the `SHOREBIRD_TOKEN` secret (repository or `play-store` environment). Both workflows stop with an error until the `app_id` and token are in place. The Flutter version is pinned to `FLUTTER_VERSION` in the workflows; Shorebird must support it (`shorebird flutter versions list`).
+
+**Release.** Nothing changes: `release-play.yml` runs `shorebird release android --artifact aab` with the same flavour, dart-defines, build number and obfuscation, then uploads the same `app-play-release.aab` to Play. The run summary shows the version Shorebird recorded, such as `0.5.21+123456`; patches name it.
+
+**Patch.** Merge the fix, then run **Shorebird patch (Android)** (`shorebird-patch.yml`) from the Actions tab with `release_version` (exactly as recorded, for example `0.5.21+123456`) and `ref` (the branch, tag or commit to build). It compares `ref` with the release tag (`v0.5.21`) and refuses to patch, asking for a full release, when anything touches:
+
+- the database schema or migrations (`lib/src/data/database/`, drift tables, `*migration*`, `*.drift`),
+- `android/` or `ios/`,
+- `pubspec.lock`, or the dependencies in `pubspec.yaml`.
+
+**No migrations in patches.** A patch can be rolled back, but a database that a patched app migrated cannot: the old code would open a newer schema. Schema changes, new plugins and native code always go out as a full release.
+
+**Rollback.** In the [Shorebird console](https://console.shorebird.dev), open the app, the release, then the patch, and roll it back; phones go back to the release's code, or the previous patch, on the next launch. Then fix forward with a new patch or release.
+
 ## Release checklist (not done yet)
 
 - [ ] Server deployed; `PESACLARITY_PINNED_HOSTS` and `PESACLARITY_TRUSTED_ROOTS` set for its hosts

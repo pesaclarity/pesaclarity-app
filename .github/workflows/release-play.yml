@@ -14,7 +14,9 @@ name: Release to Google Play
 #
 # Runs in the "play-store" environment; its secrets and variables are used.
 # Secrets: PLAY_UPLOAD_KEYSTORE_BASE64, PLAY_UPLOAD_KEYSTORE_PASSWORD,
-# PLAY_UPLOAD_KEY_ALIAS, PLAY_UPLOAD_KEY_PASSWORD, PLAY_SERVICE_ACCOUNT_JSON.
+# PLAY_UPLOAD_KEY_ALIAS, PLAY_UPLOAD_KEY_PASSWORD, PLAY_SERVICE_ACCOUNT_JSON,
+# SHOREBIRD_TOKEN (the bundle is built with `shorebird release`; see
+# RELEASING.md, Shorebird code push).
 # Variables (required): PLAY_PACKAGE_NAME, PLAY_VERSION_CODE_OFFSET, and for
 # tags PLAY_TAG_TRACK and PLAY_TAG_STATUS.
 # Secrets or variables (optional; a secret wins): PESACLARITY_API_URL,
@@ -128,6 +130,19 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
+      # Shorebird builds the release with its own Flutter engine, pinned to
+      # FLUTTER_VERSION, and records it so patches can be made later.
+      - name: Check shorebird.yaml has an app_id
+        run: |
+          if grep -q 'REPLACE_WITH_SHOREBIRD_APP_ID' shorebird.yaml; then
+            echo "::error::shorebird.yaml still has the placeholder app_id. Run 'shorebird init' locally and commit the app_id (RELEASING.md, Shorebird code push)."
+            exit 1
+          fi
+
+      - uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1.5.0
+        with:
+          cache: true
+
       - name: Install dependencies
         run: flutter pub get
 
@@ -185,8 +200,9 @@ jobs:
       # the start of 2026 keep rising however the build was started; the run
       # number does not, because a release and a run by hand count separately.
       # The offset leaves room for builds uploaded by hand.
-      - name: Build App Bundle
+      - name: Build App Bundle (Shorebird release)
         env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
           API_URL: ${{ secrets.PESACLARITY_API_URL || vars.PESACLARITY_API_URL }}
           VAULT_URL: ${{ secrets.PESACLARITY_VAULT_URL || vars.PESACLARITY_VAULT_URL || secrets.PESACLARITY_API_URL || vars.PESACLARITY_API_URL }}
           GOOGLE_CLIENT_ID: ${{ vars.PESACLARITY_GOOGLE_SERVER_CLIENT_ID }}
@@ -207,7 +223,16 @@ jobs:
           RATES_URL="${RATES_URL:-$PESACLARITY_RATES_URL}"
           RATES_SOURCE_NAME="${RATES_SOURCE_NAME:-$PESACLARITY_RATES_SOURCE_NAME}"
           RATES_SOURCE_URL="${RATES_SOURCE_URL:-$PESACLARITY_RATES_SOURCE_URL}"
-          flutter build appbundle --release --flavor play \
+          if [ "$GITHUB_EVENT_NAME" != pull_request ] && [ -z "$SHOREBIRD_TOKEN" ]; then
+            echo "::error::Missing the SHOREBIRD_TOKEN secret (RELEASING.md, Shorebird code push)."
+            exit 1
+          fi
+          # Shorebird records the release as <pubspec version>+<build number>;
+          # a patch names that version (shorebird-patch.yml).
+          version=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml)
+          echo "Shorebird release version: $version+$build_number" | tee -a "$GITHUB_STEP_SUMMARY"
+          shorebird release android --flutter-version="$FLUTTER_VERSION" \
+            --artifact aab --flavor play --no-confirm \
             --build-number="$build_number" \
             --obfuscate --split-debug-info=build/symbols \
             --dart-define=PESACLARITY_API_URL="$API_URL" \

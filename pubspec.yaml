@@ -83,6 +83,8 @@ hooks:
 flutter:
   uses-material-design: true
   assets:
+    # Shorebird code push settings (RELEASING.md).
+    - shorebird.yaml
     - assets/policy/
     - assets/tax/
     # Made by tool/make_sounds.py from sine waves: no one else's rights.
