@@ -737,6 +737,14 @@ class Recurring extends Table {
   DateTimeColumn get startDate => dateTime()();
   DateTimeColumn get endDate => dateTime().nullable()();
   IntColumn get accountId => integer().nullable().references(Accounts, #id)();
+
+  /// The debt this bill repays, such as a loan's monthly instalment; null
+  /// for any other bill. The bill goes when its debt is deleted.
+  IntColumn get debtId => integer().nullable().references(
+    Debts,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
 }
 
 /// Subscriptions the person tracks, and suggested ones they marked as

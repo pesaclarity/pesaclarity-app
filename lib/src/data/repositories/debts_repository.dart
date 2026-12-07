@@ -10,6 +10,7 @@ import '../../domain/payees/payee_identifier.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'debt_cascade.dart';
 import 'transactions_repository.dart';
 
 /// Debts, their agreed instalments and the repayments linked to them.
@@ -134,11 +135,8 @@ class DriftDebtsRepository implements DebtsRepository {
   );
 
   @override
-  Future<void> remove(int debtId) => _db.transaction(() async {
-    await (_db.update(_db.transactions)..where((t) => t.debtId.equals(debtId)))
-        .write(const TransactionsCompanion(debtId: Value(null)));
-    await (_db.delete(_db.debts)..where((d) => d.id.equals(debtId))).go();
-  });
+  Future<void> remove(int debtId) =>
+      _db.transaction(() => removeDebtAndLinks(_db, debtId));
 
   @override
   Future<void> setNextDue(int debtId, CalendarDate? date, DateTime setAt) =>
