@@ -256,18 +256,19 @@ class WrapRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 6),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    // Side by side when both fit; with large text the value moves under
+    // its label rather than breaking a word.
+    child: Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      spacing: 12,
+      runSpacing: 2,
       children: [
-        Expanded(child: WrapText(label, size: 15, weight: FontWeight.w700)),
-        const SizedBox(width: 12),
-        Flexible(
-          child: WrapText(
-            value,
-            size: 15,
-            weight: FontWeight.w700,
-            align: TextAlign.end,
-          ),
+        WrapText(label, size: 15, weight: FontWeight.w700),
+        WrapText(
+          value,
+          size: 15,
+          weight: FontWeight.w700,
+          align: TextAlign.end,
         ),
       ],
     ),
