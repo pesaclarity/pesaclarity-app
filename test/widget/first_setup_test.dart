@@ -477,6 +477,7 @@ void main() {
     await tapText(tester, 'Try again');
     expect(find.text('Found 4 transactions'), findsOneWidget);
     await tapText(tester, 'Continue');
+    await _pastBankBalances(tester);
     await tapText(tester, 'Go to Home');
     _expectHome();
   });
