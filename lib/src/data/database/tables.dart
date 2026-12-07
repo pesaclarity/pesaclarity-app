@@ -14,8 +14,15 @@ class Accounts extends Table {
   TextColumn get type => textEnum<AccountType>()();
   TextColumn get currency =>
       text().withLength(min: 3, max: 3).withDefault(const Constant('KES'))();
-  IntColumn get openingBalanceMinor =>
-      integer().withDefault(const Constant(0))();
+
+  /// What it held at [openingDate]. Null when nobody knows (see
+  /// [openingBalanceSource]), never 0 for unknown.
+  IntColumn get openingBalanceMinor => integer().nullable()();
+
+  /// Where the opening balance came from; null for accounts made before
+  /// it was kept and for ones the app opens itself, such as M-Pesa and
+  /// Cash in hand, whose balance their messages or the person give.
+  TextColumn get openingBalanceSource => textEnum<BalanceSource>().nullable()();
   DateTimeColumn get openingDate => dateTime()();
 
   /// The institution whose messages feed this account, such as `mpesa`.

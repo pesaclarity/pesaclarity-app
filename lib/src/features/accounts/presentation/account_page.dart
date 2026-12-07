@@ -21,6 +21,7 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/application/activity_providers.dart';
 import '../../balances/application/balances_providers.dart';
+import '../../balances/presentation/balance_text.dart';
 import '../../balances/presentation/set_balance_sheet.dart';
 import '../application/account_actions.dart';
 import '../application/institution_catalogue.dart';
@@ -323,12 +324,15 @@ class _AccountPageState extends ConsumerState<AccountPage> {
             title: const Text(AccountEditText.setBalance),
             subtitle: Text(
               AccountEditText.appShows(
-                shownMoney(
-                  context,
-                  balance.heldMinor,
-                  currency: balance.opening.currency,
-                  withCurrency: true,
-                ),
+                // A bank of unknown balance never shows a figure.
+                balance.unknown
+                    ? BalanceText.unknown
+                    : shownMoney(
+                        context,
+                        balance.heldMinor,
+                        currency: balance.opening.currency,
+                        withCurrency: true,
+                      ),
               ),
             ),
             trailing: const Icon(Icons.chevron_right),

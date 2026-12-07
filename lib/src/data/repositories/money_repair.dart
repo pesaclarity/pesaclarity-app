@@ -539,7 +539,7 @@ Future<void> keepOwnersPart(AppDatabase business, Map<int, int> parts) async {
       business.accounts,
     )..where((a) => a.id.equals(id))).write(
       AccountsCompanion(
-        openingBalanceMinor: Value(account.openingBalanceMinor + minor),
+        openingBalanceMinor: Value((account.openingBalanceMinor ?? 0) + minor),
       ),
     );
   }
