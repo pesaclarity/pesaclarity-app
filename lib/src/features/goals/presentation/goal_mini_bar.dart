@@ -33,6 +33,12 @@ class GoalMiniBar extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     final percent = (goal.progress * 100).floor();
+    final large = MediaQuery.textScalerOf(context).scale(10) > 15;
+    void add() => showGoalSheet(
+      context,
+      today: CalendarDate.local(ref.read(clockProvider)()),
+      goal: goal,
+    );
     return Dismissible(
       key: ValueKey('goal-mini-bar-${goal.id}'),
       onDismissed: (_) => close(),
@@ -64,19 +70,26 @@ class GoalMiniBar extends ConsumerWidget {
                         Expanded(
                           child: Text(
                             'Goal · ${goal.name} · $percent%',
+                            // One line: at large text on a narrow phone the
+                            // name ends in "..." rather than breaking a word.
+                            maxLines: 1,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodyMedium,
                           ),
                         ),
-                        AddButton(
-                          tooltip: 'Add to ${goal.name}',
-                          onPressed: () => showGoalSheet(
-                            context,
-                            today: CalendarDate.local(
-                              ref.read(clockProvider)(),
-                            ),
-                            goal: goal,
+                        // At large text "+ Add" becomes a round +.
+                        if (large)
+                          StepButton(
+                            icon: Icons.add,
+                            tooltip: 'Add to ${goal.name}',
+                            onPressed: add,
+                          )
+                        else
+                          AddButton(
+                            tooltip: 'Add to ${goal.name}',
+                            onPressed: add,
                           ),
-                        ),
                         IconButton(
                           key: const Key('goal-mini-bar-close'),
                           tooltip: 'Hide goal bar',
