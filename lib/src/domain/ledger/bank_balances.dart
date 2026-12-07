@@ -177,3 +177,13 @@ List<LedgerEntry> waitingForBank(
 /// What [waitingForBank] adds to [account].
 int waitingForBankMinor(AccountOpening account, Iterable<LedgerEntry> all) =>
     waitingForBank(account, all).fold(0, (sum, e) => sum + e.amountMinor);
+
+/// How far [e]'s available balance is from [runningMinor], the balance
+/// the walk reached after it: positive when more is available than the
+/// records say. Null when its message printed no available balance. Only
+/// shown: holds and uncleared funds move an available balance, so it is
+/// never a checkpoint nor a discrepancy.
+int? availableGap(LedgerEntry e, int runningMinor) {
+  final available = e.availableBalanceMinor;
+  return available == null ? null : available - runningMinor;
+}

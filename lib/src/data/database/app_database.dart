@@ -573,6 +573,11 @@ class AppDatabase extends _$AppDatabase {
       // counts, and savings follow their own records.
       if (from < 62) {
         await _addColumnIfMissing(m, accounts, accounts.openingBalanceSource);
+        await _addColumnIfMissing(
+          m,
+          transactions,
+          transactions.availableBalanceMinor,
+        );
         // Rebuilt so the opening balance may be null.
         await m.alterTable(TableMigration(accounts));
         await customStatement(

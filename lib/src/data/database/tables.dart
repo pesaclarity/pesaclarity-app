@@ -529,6 +529,11 @@ class Transactions extends Table {
   /// the entries since; otherwise the balance check flags it.
   IntColumn get claimedBalanceMinor => integer().nullable()();
 
+  /// An available balance the message printed ("Avail bal"): what can be
+  /// spent, holds and uncleared funds already off. Shown and compared, but
+  /// never a checkpoint, so [balanceAfterMinor] stays null for it.
+  IntColumn get availableBalanceMinor => integer().nullable()();
+
   /// What a Fuliza message said is owed in all after it ("Total Fuliza
   /// M-PESA outstanding amount"), and when it is due. A checkpoint on the
   /// Fuliza debt, as a reported balance is on the wallet.
