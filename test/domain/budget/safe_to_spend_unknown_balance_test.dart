@@ -20,18 +20,23 @@ const savings = 4;
 final opened = eat(2026, 11, 1, 0);
 final today = CalendarDate(2026, 11, 20);
 
-AccountOpening account(int id, AccountType type, {int opening = 0}) =>
-    AccountOpening(
-      id: id,
-      type: type,
-      openingBalanceMinor: opening,
-      openingDate: opened,
-    );
+AccountOpening account(
+  int id,
+  AccountType type, {
+  int opening = 0,
+  BalanceSource? source,
+}) => AccountOpening(
+  id: id,
+  type: type,
+  openingBalanceMinor: opening,
+  openingDate: opened,
+  openingSource: source,
+);
 
 final accounts = [
   account(mpesa, AccountType.mpesa),
   // A bank whose messages carry no balance, and nobody set one.
-  account(bank, AccountType.bank),
+  account(bank, AccountType.bank, source: BalanceSource.unknown),
   account(cash, AccountType.cash),
   account(savings, AccountType.moneyMarket, opening: 11484),
 ];
@@ -90,6 +95,19 @@ UntilNextMoney plan(OnHand onHand) => UntilNextMoney.calculate(
 );
 
 void main() {
+  test('a bank opened at 0 by the person is known, not unknown', () {
+    final set = account(bank, AccountType.bank, source: BalanceSource.userSet);
+    final onHand = OnHand.at(
+      [set],
+      const [],
+      balances: journalOf([set], const []),
+      today: today,
+      rainyDayMinor: 0,
+    );
+    expect(onHand.known, isTrue);
+    expect(onHand.totalMinor, 0);
+  });
+
   test('a bank with no known balance reads below zero from its entries', () {
     final journal = journalOf(accounts, scenario());
     expect(

@@ -42,11 +42,11 @@ import '../application/spaces_providers.dart';
 import 'money_markers_card.dart';
 import 'spaces_sheet.dart';
 
-const _pad = EdgeInsets.fromLTRB(
+EdgeInsets _pad(BuildContext context) => EdgeInsets.fromLTRB(
   Layout.gutter,
   8,
   Layout.gutter,
-  Layout.screenBottom,
+  Layout.listEnd(context),
 );
 
 TextStyle _muted(BuildContext context) =>
@@ -87,7 +87,7 @@ class _SpacesScreenState extends ConsumerState<SpacesScreen> {
         ],
       ),
       body: ListView(
-        padding: _pad,
+        padding: _pad(context),
         children: [
           Text(
             'Each space keeps its own records, locked on this phone. Nothing '
@@ -199,7 +199,7 @@ class SpaceSettingsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(space.name)),
       body: ListView(
-        padding: _pad,
+        padding: _pad(context),
         children: [
           const SectionLabel('This space'),
           GroupedSection(
@@ -773,7 +773,7 @@ class _ClearSpaceScreenState extends ConsumerState<ClearSpaceScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Clear data')),
       body: ListView(
-        padding: _pad,
+        padding: _pad(context),
         children: [
           Text(
             '${space.name} keeps its name, accounts, categories and '
@@ -934,7 +934,7 @@ class RecentlyDeletedScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Recently deleted')),
       body: ListView(
-        padding: _pad,
+        padding: _pad(context),
         children: [
           Text(
             'Kept on this phone, still locked. Each goes for good on its date.',
@@ -1017,6 +1017,11 @@ class RecentlyDeletedScreen extends ConsumerWidget {
 }
 
 /// Deletes every space and everything the app keeps, after the app lock.
+/// Shown when Delete all my data could not delete everything.
+const deleteAllFailedMessage =
+    'Not everything could be deleted. Open Delete all my data again to '
+    'delete the rest.';
+
 class DeleteAllScreen extends ConsumerStatefulWidget {
   const DeleteAllScreen({super.key});
 
@@ -1046,7 +1051,7 @@ class _DeleteAllScreenState extends ConsumerState<DeleteAllScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Delete all my data')),
       body: ListView(
-        padding: _pad,
+        padding: _pad(context),
         children: [
           const Notice(
             'Every space, backup setting and record on this phone goes. The '
@@ -1139,9 +1144,29 @@ class _DeleteAllScreenState extends ConsumerState<DeleteAllScreen> {
     if (!mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     final restarter = readAppRestarter(ref);
-    final result = await ref
-        .read(spaceManagerProvider)
-        .deleteEverything(deleteOnline: online, deleteSignIn: signIn);
+    final DeleteEverythingResult result;
+    try {
+      result = await ref
+          .read(spaceManagerProvider)
+          .deleteEverything(deleteOnline: online, deleteSignIn: signIn);
+    } on Object catch (error, stack) {
+      // Never silent: say so, then start again so nothing half-closed is
+      // left on screen. What was deleted stays deleted; trying again
+      // deletes the rest.
+      FlutterError.reportError(
+        FlutterErrorDetails(exception: error, stack: stack),
+      );
+      await messenger
+          .showSnackBar(
+            const SnackBar(
+              key: Key('delete-all-failed'),
+              content: Text(deleteAllFailedMessage),
+            ),
+          )
+          .closed;
+      await restarter.restart();
+      return;
+    }
     // Online, but a step failed partway: say what was not deleted before
     // the app closes.
     final backupLeft = result.onlineCopiesLeft;

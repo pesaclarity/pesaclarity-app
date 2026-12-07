@@ -1,31 +1,8 @@
 import '../books/journal_balances.dart';
-import '../enums.dart';
 import '../time/calendar.dart';
 import 'balances.dart';
+import 'bank_balances.dart';
 import 'ledger_entry.dart';
-
-/// Account kinds whose balance can be unknown: a bank or other account
-/// whose messages carry no balance. M-Pesa's messages print its balance,
-/// cash starts from what the person counts.
-const _mayBeUnknown = {AccountType.bank, AccountType.other};
-
-/// Whether nothing anchors [account]'s balance: it opened at zero, no
-/// message printed a balance and the person set none. What its entries add
-/// up to from zero is no balance at all (a bank whose spending was read
-/// but whose deposits were not reads far below zero), so On hand cannot be
-/// known while it counts.
-///
-/// Once the opening's source is kept (`AccountOpening.openingKnown`, the
-/// bank balances work), that replaces the zero-opening test here.
-bool balanceUnanchored(AccountOpening account, Iterable<LedgerEntry> all) =>
-    _mayBeUnknown.contains(account.type) &&
-    account.openingBalanceMinor == 0 &&
-    !all.any(
-      (e) =>
-          e.accountId == account.id &&
-          e.currency == account.currency &&
-          e.balanceAfterMinor != null,
-    );
 
 /// Day-to-day money at the start of a day: each day-to-day account's real
 /// worth (Fuliza owed taken off), less the rainy day fund and what is set
@@ -42,7 +19,10 @@ class OnHand {
   /// What day-to-day [accounts] held at the start of [today], from the
   /// journal's [balances]. A balance set by hand today (in [entries])
   /// counts from the start of the day, so Home follows the figure the
-  /// person just typed. [goalsKeptMinor] is what the goals kept aside
+  /// person just typed. A bank nothing anchors yet ([isUnanchored]) is
+  /// left out: what its entries add up to from zero is no balance. Money
+  /// waiting for a bank's message counts on the bank, as on Balances.
+  /// [goalsKeptMinor] is what the goals kept aside
   /// hold (see `GoalsAside`).
   factory OnHand.at(
     Iterable<AccountOpening> accounts,
@@ -59,7 +39,7 @@ class OnHand {
     final unknown = <int>{};
     for (final account in accounts) {
       if (account.isSavings) continue;
-      if (balanceUnanchored(account, list)) {
+      if (isUnanchored(account, list)) {
         unknown.add(account.id);
         continue;
       }
@@ -72,7 +52,13 @@ class OnHand {
                 e.date == today,
           )
           .fold(0, (sum, e) => sum + e.signedMinor);
-      byAccount[account.id] = balances.heldAt(account, at: start) + setToday;
+      // Money sent from M-Pesa that the bank's message has not shown yet
+      // counts on the bank, as Balances counts it ([waitingForBank]).
+      final waiting = waitingForBank(account, list)
+          .where((e) => e.occurredAt.isBefore(start))
+          .fold(0, (sum, e) => sum + e.amountMinor);
+      byAccount[account.id] =
+          balances.heldAt(account, at: start) + setToday + waiting;
       owed += balances.fulizaOwedAt(account, at: today.addDays(1).startInstant);
     }
     return OnHand(
@@ -85,7 +71,7 @@ class OnHand {
   }
 
   /// Day-to-day accounts whose balance nobody knows (see
-  /// [balanceUnanchored]); left out of [byAccount].
+  /// [isUnanchored]); left out of [byAccount].
   final Set<int> unknownAccountIds;
 
   /// Whether every day-to-day account's balance is known. Without that,
