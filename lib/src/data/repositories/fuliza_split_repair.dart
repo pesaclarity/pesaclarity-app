@@ -132,12 +132,14 @@ Future<int> splitFulizaNotices(AppDatabase db) async {
           (r.balanceAfterMinor != null || r.counterpartyName != null)) {
         // Fuliza's notice prints no balance and no other party: the
         // payment brought them.
+        // In UTC first: Drift reads times back in the phone's zone.
+        final at = r.occurredAt.toUtc();
         final minute = DateTime.utc(
-          r.occurredAt.year,
-          r.occurredAt.month,
-          r.occurredAt.day,
-          r.occurredAt.hour,
-          r.occurredAt.minute,
+          at.year,
+          at.month,
+          at.day,
+          at.hour,
+          at.minute,
         );
         await db
             .into(t)
