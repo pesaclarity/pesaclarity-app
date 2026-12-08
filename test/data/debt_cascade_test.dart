@@ -122,7 +122,8 @@ void main() {
     expect(left.single.debtId, other);
   });
 
-  test('the orphan repair removes bills deleted debts left behind', () async {
+  test('the orphan repair never deletes a leftover bill; it is listed to '
+      'ask about instead', () async {
     // What the owner's phone holds: the loan is gone, its bill is not.
     final orphan = await addBill('Loan Repayments', instalment);
     await (db.update(db.recurring)..where((r) => r.id.equals(orphan))).write(
@@ -136,16 +137,22 @@ void main() {
       startDate: CalendarDate(2026, 12, 1),
     );
 
-    expect(await repairDebtOrphans(db), 1);
-    expect((await db.select(db.recurring).get()).map((r) => r.id), [rent]);
-    expect(
-      (await forecast()).failingCharges.where(
-        (c) => c.amountMinor == instalment,
-      ),
-      isEmpty,
-    );
-    // Running it again changes nothing.
     expect(await repairDebtOrphans(db), 0);
+    expect(
+      (await db.select(db.recurring).get()).map((r) => r.id),
+      unorderedEquals([orphan, rent]),
+    );
+    expect((await leftoverRepaymentBills(db)).map((b) => b.id), [orphan]);
+    expect(await repairDebtOrphans(db), 0);
+  });
+
+  test('deleting the last debt keeps an unlinked bill that does not name '
+      'it, and lists it as leftover', () async {
+    final loan = await addLoan();
+    final bill = await addBill('Monthly instalment', 999);
+    await debts.remove(loan);
+    expect((await db.select(db.recurring).get()).map((r) => r.id), [bill]);
+    expect((await debts.leftoverRepayments()).map((b) => b.id), [bill]);
   });
 
   test('the orphan repair links, and keeps, a bill whose debt is still '

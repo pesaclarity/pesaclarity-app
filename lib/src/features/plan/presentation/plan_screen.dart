@@ -23,6 +23,7 @@ import '../../../theme/brand_tokens.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../debts/presentation/debts_screen.dart' show monthLabel;
+import '../../debts/presentation/leftover_repayment_cards.dart';
 import '../../income/application/income_providers.dart'
     show untilNextMoneyProvider;
 import '../../reminders/application/reminders_controller.dart';
@@ -121,6 +122,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     ];
 
     return [
+      if (!view.isClosed) const LeftoverRepaymentCards(),
       _IncomeCard(view),
       SectionTitle(
         'By category',

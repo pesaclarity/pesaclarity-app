@@ -1230,8 +1230,8 @@ void main() {
       expect(await userVersion(again), again.schemaVersion);
     });
 
-    test('migrates a version 61 database: bills link to their debt and '
-        'bills deleted debts left behind go, safe to run twice', () async {
+    test('migrates a version 61 database: bills link to their debt, '
+        'leftover bills are kept, safe to run twice', () async {
       final old = AppDatabase(NativeDatabase(file));
       await old.customStatement('ALTER TABLE recurring DROP COLUMN debt_id');
       await old.customStatement(
@@ -1251,7 +1251,7 @@ void main() {
       expect(db.schemaVersion, 63);
       expect((await columns(db, 'recurring')).keys, contains('debt_id'));
       final bills = await db.select(db.recurring).get();
-      expect(bills.map((b) => b.name), ['Rent']);
+      expect(bills.map((b) => b.name), ['Loan Repayments', 'Rent']);
       await db.customStatement('PRAGMA user_version = 61');
       await db.close();
       final again = AppDatabase(NativeDatabase(file));
@@ -1259,8 +1259,8 @@ void main() {
       expect(await userVersion(again), again.schemaVersion);
     });
 
-    test('migrates a version 62 database: bills link to their debt and '
-        'bills deleted debts left behind go, safe to run twice', () async {
+    test('migrates a version 62 database: bills link to their debt, '
+        'leftover bills are kept, safe to run twice', () async {
       final old = AppDatabase(NativeDatabase(file));
       await old.customStatement('ALTER TABLE recurring DROP COLUMN debt_id');
       await old.customStatement(
@@ -1280,7 +1280,7 @@ void main() {
       expect(db.schemaVersion, 63);
       expect((await columns(db, 'recurring')).keys, contains('debt_id'));
       final bills = await db.select(db.recurring).get();
-      expect(bills.map((b) => b.name), ['Rent']);
+      expect(bills.map((b) => b.name), ['Loan Repayments', 'Rent']);
       await db.customStatement('PRAGMA user_version = 62');
       await db.close();
       final again = AppDatabase(NativeDatabase(file));
