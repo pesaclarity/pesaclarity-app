@@ -93,6 +93,8 @@ flutter:
     - assets/models/reader/
     # The categoriser, exported by pesaclarity-ml (akili train).
     - assets/models/categoriser/
+    # Shorebird code push config (app and flavor ids, not secret).
+    - shorebird.yaml
   fonts:
     - family: SpaceGrotesk
       fonts:
