@@ -181,6 +181,18 @@ void main() {
     await tapText(tester, 'Continue');
     await settleFrames(tester);
     await tester.pumpAndSettle();
+    // KCB prints only available balances: its balance today is asked for,
+    // filled with the newest one printed. Saved, so Home has a figure; a
+    // skipped bank would leave safe to spend unknown.
+    final saveBanks = find.byKey(const Key('banks-today-save'));
+    for (var i = 0; i < 40 && find.text('Go to Home').evaluate().isEmpty; i++) {
+      if (saveBanks.evaluate().isNotEmpty) {
+        await tester.ensureVisible(saveBanks);
+        await tester.tap(saveBanks);
+      }
+      await settleFrames(tester);
+      await tester.pumpAndSettle();
+    }
     expect(find.text('Everything so far'), findsOneWidget);
     final insight = watch.elapsed;
 

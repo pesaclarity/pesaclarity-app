@@ -962,6 +962,85 @@ void main() {
       expect(await again.select(again.transactionParts).get(), isEmpty);
     });
 
+    test('migrates a version 61 database: an opening nobody knows becomes '
+        'null, never 0, and is safe to run twice', () async {
+      final old = AppDatabase(NativeDatabase(file));
+      Future<int> account(String name, AccountType type, int opening) => old
+          .into(old.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: name,
+              type: type,
+              openingDate: DateTime.utc(2026),
+              openingBalanceMinor: Value(opening),
+            ),
+          );
+      final bank = await account('Test Bank', AccountType.bank, 0);
+      final told = await account('Told Bank', AccountType.bank, 0);
+      final typed = await account('Typed Bank', AccountType.bank, 500000);
+      final other = await account('Test Wallet', AccountType.other, 0);
+      final mpesa = await account('M-Pesa', AccountType.mpesa, 0);
+      final cash = await account('Cash', AccountType.cash, 0);
+      for (final (id, balance) in [(bank, null), (told, 120000)]) {
+        await old
+            .into(old.transactions)
+            .insert(
+              TransactionsCompanion.insert(
+                accountId: id,
+                occurredAt: DateTime.utc(2026, 12, 3),
+                amountMinor: 1000,
+                direction: TransactionDirection.outflow,
+                source: TransactionSource.sms,
+                balanceAfterMinor: Value(balance),
+              ),
+            );
+      }
+      await old.customStatement('PRAGMA user_version = 61');
+      await old.close();
+
+      Future<void> expectMigrated(AppDatabase db) async {
+        final rows = {
+          for (final a in await db.select(db.accounts).get()) a.id: a,
+        };
+        expect(rows[bank]!.openingBalanceMinor, isNull);
+        expect(rows[bank]!.openingBalanceSource, BalanceSource.unknown);
+        expect(rows[other]!.openingBalanceMinor, isNull);
+        expect(rows[told]!.openingBalanceMinor, 0);
+        expect(rows[told]!.openingBalanceSource, isNull);
+        expect(rows[typed]!.openingBalanceMinor, 500000);
+        expect(rows[typed]!.openingBalanceSource, BalanceSource.userSet);
+        expect(rows[mpesa]!.openingBalanceMinor, 0);
+        expect(rows[cash]!.openingBalanceMinor, 0);
+        expect(await db.select(db.transactions).get(), hasLength(2));
+      }
+
+      final db = AppDatabase(NativeDatabase(file));
+      expect(await userVersion(db), db.schemaVersion);
+      expect(db.schemaVersion, 63);
+      await expectMigrated(db);
+      await db.customStatement('PRAGMA user_version = 61');
+      await db.close();
+      final again = AppDatabase(NativeDatabase(file));
+      addTearDown(again.close);
+      expect(await userVersion(again), again.schemaVersion);
+      await expectMigrated(again);
+      // An unknown opening can be stored again.
+      final added = await again
+          .into(again.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'New Bank',
+              type: AccountType.bank,
+              openingDate: DateTime.utc(2026),
+              openingBalanceMinor: const Value(null),
+            ),
+          );
+      final row = await (again.select(
+        again.accounts,
+      )..where((a) => a.id.equals(added))).getSingle();
+      expect(row.openingBalanceMinor, isNull);
+    });
+
     test('migrates a version 60 database: split payments are posted '
         'again, part by part, and is safe to run twice', () async {
       final old = AppDatabase(NativeDatabase(file));
@@ -1174,6 +1253,35 @@ void main() {
       final bills = await db.select(db.recurring).get();
       expect(bills.map((b) => b.name), ['Rent']);
       await db.customStatement('PRAGMA user_version = 61');
+      await db.close();
+      final again = AppDatabase(NativeDatabase(file));
+      addTearDown(again.close);
+      expect(await userVersion(again), again.schemaVersion);
+    });
+
+    test('migrates a version 62 database: bills link to their debt and '
+        'bills deleted debts left behind go, safe to run twice', () async {
+      final old = AppDatabase(NativeDatabase(file));
+      await old.customStatement('ALTER TABLE recurring DROP COLUMN debt_id');
+      await old.customStatement(
+        'INSERT INTO recurring (name, category_id, amount_minor, frequency, '
+        "start_date) SELECT 'Loan Repayments', id, 5788000, 'monthly', 0 "
+        "FROM categories WHERE key = 'loan_repayment'",
+      );
+      await old.customStatement(
+        'INSERT INTO recurring (name, amount_minor, frequency, start_date) '
+        "VALUES ('Rent', 2000000, 'monthly', 0)",
+      );
+      await old.customStatement('PRAGMA user_version = 62');
+      await old.close();
+
+      final db = AppDatabase(NativeDatabase(file));
+      expect(await userVersion(db), db.schemaVersion);
+      expect(db.schemaVersion, 63);
+      expect((await columns(db, 'recurring')).keys, contains('debt_id'));
+      final bills = await db.select(db.recurring).get();
+      expect(bills.map((b) => b.name), ['Rent']);
+      await db.customStatement('PRAGMA user_version = 62');
       await db.close();
       final again = AppDatabase(NativeDatabase(file));
       addTearDown(again.close);
