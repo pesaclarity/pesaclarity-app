@@ -10,6 +10,7 @@ import '../../domain/plan/surplus_split.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'debt_cascade.dart';
 import 'split_repository.dart';
 
 /// The monthly plan: recurring bills and budgets, one-offs and arrears, and
@@ -274,6 +275,14 @@ class DriftPlanRepository implements PlanRepository {
     CalendarDate? endDate,
   }) async {
     final row = RecurringCompanion(
+      debtId: Value(
+        await debtRepaidBy(
+          _db,
+          name: name,
+          categoryId: categoryId,
+          amountMinor: amountMinor,
+        ),
+      ),
       name: Value(name),
       categoryId: Value(categoryId),
       amountMinor: Value(amountMinor),

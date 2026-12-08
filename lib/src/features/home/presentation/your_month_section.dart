@@ -15,6 +15,7 @@ import '../../balances/application/balances_providers.dart';
 import '../../balances/presentation/balance_warning.dart';
 import '../../balances/presentation/on_hand_sheet.dart';
 import '../../currency/application/currency_controller.dart';
+import '../../debts/presentation/leftover_repayment_cards.dart';
 import '../../goals/presentation/goals_aside_text.dart';
 import '../../spaces/application/money_between_spaces_providers.dart';
 import '../application/cash_flow_forecast_provider.dart';
@@ -155,6 +156,7 @@ class YourMonthSection extends ConsumerWidget {
               child: const Text('Open Plan'),
             ),
           ),
+        const LeftoverRepaymentCards(),
         if (forecast != null) ...[
           const SizedBox(height: 12),
           _ForecastCard(forecast, onTap: () => openActivity(paceWindow)),

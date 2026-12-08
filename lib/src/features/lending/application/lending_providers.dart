@@ -4,6 +4,7 @@ import '../../../core/time/clock.dart';
 import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/lending_repository.dart';
 import '../../../data/repositories/loan_links_repository.dart';
+import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/debts/debt.dart';
 import '../../../domain/debts/family_loan.dart';
 import '../../../domain/lending/lent_loan.dart';
@@ -49,6 +50,8 @@ class LendingOverview {
 }
 
 final lendingOverviewProvider = FutureProvider<LendingOverview>((ref) async {
+  // A debt deleted, or its bills, shows at once.
+  ref.watch(ledgerChangesProvider);
   final today = CalendarDate.local(ref.watch(clockProvider)());
   final debts = ref.watch(debtsRepositoryProvider);
   final borrowed = <BorrowedLoan>[];

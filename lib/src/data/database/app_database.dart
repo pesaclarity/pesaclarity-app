@@ -9,6 +9,7 @@ import '../../domain/enums.dart';
 import '../../domain/people/reminder_text.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
+import '../repositories/debt_cascade.dart';
 import '../repositories/firefly_triggers.dart';
 import '../repositories/journal_repository.dart';
 import '../repositories/sacco_links.dart';
@@ -109,7 +110,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 62;
+  int get schemaVersion => 63;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -605,6 +606,12 @@ class AppDatabase extends _$AppDatabase {
           'INSERT INTO journal_dirty (account_id) SELECT id FROM accounts '
           'WHERE id NOT IN (SELECT account_id FROM journal_dirty)',
         );
+      }
+      // Bills that repay a debt go with it: link them, and remove those
+      // deleted debts left behind. Runs after version 62's bank balances.
+      if (from < 63) {
+        await _addColumnIfMissing(m, recurring, recurring.debtId);
+        await repairDebtOrphans(this);
       }
       // Plain English names: the seeded giving category, unless renamed.
       if (from < 17) {

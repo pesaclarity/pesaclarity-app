@@ -286,3 +286,37 @@ class SplitRepository {
     spaceId: row.spaceId,
   );
 }
+
+/// Remembered splits that put a part in category [from] put it in [to]
+/// instead, as when [from] is deleted into its parent.
+Future<void> moveSplitRuleCategory(
+  AppDatabase db, {
+  required int from,
+  required int to,
+}) async {
+  for (final row in await db.select(db.splitRules).get()) {
+    final rule = SplitRule.fromJson(
+      (jsonDecode(row.rule) as Map).cast<String, Object?>(),
+      askIfOff: row.askIfOff,
+    );
+    if (!rule.parts.any((p) => p.categoryId == from)) continue;
+    final moved = SplitRule(
+      askIfOff: rule.askIfOff,
+      parts: [
+        for (final p in rule.parts)
+          p.categoryId == from
+              ? SplitRulePart(
+                  mode: p.mode,
+                  categoryId: to,
+                  value: p.value,
+                  note: p.note,
+                  spaceId: p.spaceId,
+                )
+              : p,
+      ],
+    );
+    await (db.update(db.splitRules)
+          ..where((r) => r.payeeId.equals(row.payeeId)))
+        .write(SplitRulesCompanion(rule: Value(jsonEncode(moved.toJson()))));
+  }
+}
