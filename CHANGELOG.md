@@ -2,6 +2,23 @@
 
 All notable changes to the app. Versions follow [semantic versioning](https://semver.org): until 1.0, a `feat` bumps the minor version and a `fix` the patch. Entries from 0.2.0 on are written by release-please from commit titles (pull request titles until pull requests into `dev` were rebase-merged).
 
+## [0.5.22](https://github.com/pesaclarity/pesaclarity-app/compare/v0.5.21...v0.5.22) (2026-12-08)
+
+
+### Features
+
+* **android:** add Shorebird OTA updates and update banner ([#596](https://github.com/pesaclarity/pesaclarity-app/issues/596)) ([932b9e1](https://github.com/pesaclarity/pesaclarity-app/commit/932b9e127277f59db196354a3ff095b14279591c))
+* **balances:** bank balances you can trust ([#585](https://github.com/pesaclarity/pesaclarity-app/issues/585)) ([5d6a38a](https://github.com/pesaclarity/pesaclarity-app/commit/5d6a38aa3ec7e3faa04758856650ce614c901c84))
+
+
+### Fixes
+
+* **fuliza:** keep a split payment's time in UTC on phones outside UTC ([774c12b](https://github.com/pesaclarity/pesaclarity-app/commit/774c12b281a899c70869ca3208d002ab0fc53352))
+* **safe-to-spend:** unknown bank balance is unknown, not below zero ([#592](https://github.com/pesaclarity/pesaclarity-app/issues/592)) ([fb6eff4](https://github.com/pesaclarity/pesaclarity-app/commit/fb6eff4ec1d0ad4f84c95cab7adf65434edb0bdf))
+* **shell:** lists scroll clear of the tab and goal bars; goal bar can be closed ([#589](https://github.com/pesaclarity/pesaclarity-app/issues/589)) ([e3cb481](https://github.com/pesaclarity/pesaclarity-app/commit/e3cb4816bcced58f6eb0a9d15beb75cbafaf70d8))
+* **spaces:** make Delete all my data work on iPhone and Android 12+ ([#587](https://github.com/pesaclarity/pesaclarity-app/issues/587)) ([772f514](https://github.com/pesaclarity/pesaclarity-app/commit/772f51477c017ea3c8e3f2cf98e99867e35b85d5))
+* **wrapped:** ledger-level brought in and one kept figure ([#588](https://github.com/pesaclarity/pesaclarity-app/issues/588)) ([8aa7e0b](https://github.com/pesaclarity/pesaclarity-app/commit/8aa7e0b5bea268bd2be04fa5281122a1a208b0da))
+
 ## [0.5.21](https://github.com/pesaclarity/pesaclarity-app/compare/v0.5.20...v0.5.21) (2026-12-07)
 
 
