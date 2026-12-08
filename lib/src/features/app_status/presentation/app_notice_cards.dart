@@ -6,23 +6,24 @@ import '../../../theme/pesa_colors.dart';
 import '../application/app_status_providers.dart';
 import '../application/update_links.dart';
 import '../domain/app_status.dart';
+import 'shorebird_patch_banner.dart';
 
 /// Home's cards under the lead card: "Pesa Clarity 0.4.0 is ready" with an
 /// Update button, and news from the team, such as a bank changing its
 /// messages. Each can be closed; an update comes back when a newer one is
-/// out. Nothing shows until a response has been verified.
+/// out. Feed notices appear after the response has been verified.
 class AppNoticeCards extends ConsumerWidget {
   const AppNoticeCards({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final view = ref.watch(appStatusProvider).value;
-    if (view == null || view.blocking != null) return const SizedBox.shrink();
-    final cards = view.cards;
-    if (cards.isEmpty) return const SizedBox.shrink();
+    if (view?.blocking != null) return const SizedBox.shrink();
+    final cards = view?.cards ?? const <AppNotice>[];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const ShorebirdPatchBanner(),
         for (final notice in cards)
           AppNoticeCard(
             notice,
@@ -43,6 +44,7 @@ class AppNoticeCard extends StatelessWidget {
     this.notice, {
     required this.onClose,
     this.onUpdate,
+    this.updateLabel = 'Update',
     super.key,
   });
 
@@ -51,6 +53,7 @@ class AppNoticeCard extends StatelessWidget {
 
   /// Null hides the Update button, as for news.
   final VoidCallback? onUpdate;
+  final String updateLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -116,7 +119,7 @@ class AppNoticeCard extends StatelessWidget {
                     minimumSize: const Size(0, 44),
                     padding: const EdgeInsets.symmetric(horizontal: 18),
                   ),
-                  child: const Text('Update'),
+                  child: Text(updateLabel),
                 ),
               ],
             ],

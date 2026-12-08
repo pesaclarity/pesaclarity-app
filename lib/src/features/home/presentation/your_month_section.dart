@@ -15,6 +15,7 @@ import '../../balances/application/balances_providers.dart';
 import '../../balances/presentation/balance_warning.dart';
 import '../../balances/presentation/on_hand_sheet.dart';
 import '../../currency/application/currency_controller.dart';
+import '../../debts/presentation/leftover_repayment_cards.dart';
 import '../../goals/presentation/goals_aside_text.dart';
 import '../../spaces/application/money_between_spaces_providers.dart';
 import '../application/cash_flow_forecast_provider.dart';
@@ -93,11 +94,15 @@ class YourMonthSection extends ConsumerWidget {
               FigureTile(
                 key: const Key('home-on-hand'),
                 label: 'On hand',
-                value: _plain(context, untilNext.onHandMinor),
-                note: held == null && goalsNote == null
+                value: untilNext.balanceUnknown
+                    ? 'Not known'
+                    : _plain(context, untilNext.onHandMinor),
+                note: untilNext.balanceUnknown
+                    ? 'A bank balance is missing'
+                    : held == null && goalsNote == null
                     ? second(untilNext.onHandMinor)
                     : [?held, ?goalsNote].join(' · '),
-                belowZero: untilNext.onHandMinor < 0,
+                belowZero: untilNext.belowZero,
                 onTap: () => showOnHandSheet(context),
               )
             else if (safeToSpend == null)
@@ -122,7 +127,13 @@ class YourMonthSection extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (_runwayLabel(forecast) case final runway?)
+            if (onHandParts != null && !onHandParts.known)
+              const FigureTile(
+                label: 'Runway at this pace',
+                value: 'Not known',
+                note: 'A bank balance is missing',
+              )
+            else if (_runwayLabel(forecast) case final runway?)
               FigureTile(
                 label: 'Runway at this pace',
                 value: runway,
@@ -145,6 +156,7 @@ class YourMonthSection extends ConsumerWidget {
               child: const Text('Open Plan'),
             ),
           ),
+        const LeftoverRepaymentCards(),
         if (forecast != null) ...[
           const SizedBox(height: 12),
           _ForecastCard(forecast, onTap: () => openActivity(paceWindow)),

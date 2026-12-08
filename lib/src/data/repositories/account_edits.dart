@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'debt_cascade.dart';
 import 'message_reads_repository.dart';
 import 'sacco_links.dart';
 import 'savings_links.dart';
@@ -108,6 +109,12 @@ class AccountEdits {
             .map((r) => r.read(t.id)!)
             .get();
     await _removeTransactions(ids);
+    // A SACCO's loan is held with its account: it goes too, with its bills.
+    final sacco = await (_db.select(
+      _db.saccoDetails,
+    )..where((s) => s.accountId.equals(accountId))).getSingleOrNull();
+    final loanId = sacco?.loanDebtId;
+    if (loanId != null) await removeDebtAndLinks(_db, loanId);
     await _letGo(accountId);
     await (_db.delete(_db.accounts)..where((a) => a.id.equals(accountId))).go();
     await syncSavingsAccounts(_db);

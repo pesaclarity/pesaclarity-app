@@ -5,6 +5,7 @@ import '../../domain/categories/default_categories.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import 'loan_links_repository.dart';
+import 'split_repository.dart';
 
 /// Categories: the seeded Kenyan set plus any the user adds.
 abstract interface class CategoriesRepository {
@@ -191,6 +192,11 @@ class DriftCategoriesRepository implements CategoriesRepository {
           'WHERE default_category_id = ?',
       'UPDATE budget_items SET category_id = ? WHERE category_id = ?',
       'UPDATE recurring SET category_id = ? WHERE category_id = ?',
+      // Split parts, bill parts and quick records would be left with no
+      // category by their keys: they count in the parent instead.
+      'UPDATE transaction_parts SET category_id = ? WHERE category_id = ?',
+      'UPDATE bill_parts SET category_id = ? WHERE category_id = ?',
+      'UPDATE quick_records SET category_id = ? WHERE category_id = ?',
       // What the categoriser learnt about it now points at the parent.
       'UPDATE OR IGNORE category_corrections SET category_id = ? '
           'WHERE category_id = ?',
@@ -199,6 +205,8 @@ class DriftCategoriesRepository implements CategoriesRepository {
     ]) {
       await _db.customStatement(sql, [parentId, id]);
     }
+    // Remembered splits name categories inside their rule.
+    await moveSplitRuleCategory(_db, from: id, to: parentId);
     // Month-end results are kept per top-level category already.
     await _db.customStatement(
       'DELETE FROM budget_snapshots WHERE category_id = ?',

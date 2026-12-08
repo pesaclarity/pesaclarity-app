@@ -28,13 +28,16 @@ dependencies:
   path_provider: ^2.1.6
   pdf: ^3.13.1
   share_plus: ^13.3.1
+  # Shorebird's official code push client, for play builds only.
+  # tool/prepare_foss.sh deletes this comment and the next line for F-Droid.
+  shorebird_code_push: ^2.0.7
   sqlite3: ^3.9.1
   cryptography: ^2.9.0
   # Pinned to a commit on main for reproducible builds.
   ujumbe:
     git:
       url: https://github.com/pesaclarity/ujumbe-parsers.git
-      ref: 4481e081db5b477a325c24273336895ce6758b1c
+      ref: cd6c49cff97d71b8598395438a3085445c07e474
   # rayo (pesaclarity/rayo, AGPL-3.0) runs the Ask models and the message
   # reader; its build hook compiles its C from source for each target. Pinned
   # to a commit on main (the one pesaclarity-ml exports and scores the reader
@@ -56,10 +59,10 @@ dependencies:
   file_selector: ^1.1.0
   crypto: ^3.0.7
   local_auth: ^3.0.2
-  local_auth_android: ^2.3.0
+  local_auth_android: ^2.3.1
   ffi: ^2.2.0
   cupertino_icons: ^2.0.0
-  material_ui: ^1.11.1
+  material_ui: ^1.12.0
   cupertino_ui: ^1.1.7
 
 dev_dependencies:
@@ -93,6 +96,9 @@ flutter:
     - assets/models/reader/
     # The categoriser, exported by pesaclarity-ml (akili train).
     - assets/models/categoriser/
+    # Shorebird code push config (app and flavor ids, not secret). Play only.
+    - path: shorebird.yaml
+      flavors: [play]
   fonts:
     - family: SpaceGrotesk
       fonts:

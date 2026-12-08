@@ -10,6 +10,7 @@ import '../../domain/payees/payee_identifier.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'debt_cascade.dart';
 import 'transactions_repository.dart';
 
 /// Debts, their agreed instalments and the repayments linked to them.
@@ -35,6 +36,12 @@ abstract interface class DebtsRepository {
   Future<void> updateDetails(int debtId, DebtDetails details);
 
   Future<void> remove(int debtId);
+
+  /// Repayment bills whose loan is gone, to ask the person about.
+  Future<List<({int id, String name})>> leftoverRepayments();
+
+  /// Deletes the leftover repayment bill [billId] and its parts.
+  Future<void> removeLeftoverRepayment(int billId);
 
   /// Sets when [debtId]'s next instalment is due, as the person typed it on
   /// [setAt], or clears it. A repayment message after [setAt] replaces it.
@@ -134,11 +141,17 @@ class DriftDebtsRepository implements DebtsRepository {
   );
 
   @override
-  Future<void> remove(int debtId) => _db.transaction(() async {
-    await (_db.update(_db.transactions)..where((t) => t.debtId.equals(debtId)))
-        .write(const TransactionsCompanion(debtId: Value(null)));
-    await (_db.delete(_db.debts)..where((d) => d.id.equals(debtId))).go();
-  });
+  Future<void> remove(int debtId) =>
+      _db.transaction(() => removeDebtAndLinks(_db, debtId));
+
+  @override
+  Future<List<({int id, String name})>> leftoverRepayments() async => [
+    for (final b in await leftoverRepaymentBills(_db)) (id: b.id, name: b.name),
+  ];
+
+  @override
+  Future<void> removeLeftoverRepayment(int billId) =>
+      (_db.delete(_db.recurring)..where((r) => r.id.equals(billId))).go();
 
   @override
   Future<void> setNextDue(int debtId, CalendarDate? date, DateTime setAt) =>
