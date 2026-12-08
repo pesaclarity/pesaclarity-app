@@ -497,6 +497,8 @@ The play build signs in with Google through Android's Credential Manager (`Googl
 
 ## Releasing to Google Play
 
+For the Android OTA pilot, see [Set up Shorebird for Android](docs/shorebird-android.md).
+
 Without Actions minutes, build the bundle locally with `tool/build_release.sh` and upload it in Play Console; see RELEASING.md, "Manual release to Google Play".
 
 
