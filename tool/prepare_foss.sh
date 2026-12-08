@@ -37,6 +37,8 @@ rm -f lib/src/features/statements/data/pdfium_text_extractor.dart \
 
 # Shorebird: drop the package and the banner that uses it.
 sed -i -E '/^  # Shorebird.s official code push client/,/^  shorebird_code_push:/d' pubspec.yaml
+sed -i -E '/^    # (Shorebird code push config|Plain entry: the Shorebird CLI)/d; /^    - shorebird\.yaml$/d' pubspec.yaml
+rm -f shorebird.yaml
 if grep -q -E '^  shorebird_' pubspec.yaml; then
   echo "Could not remove Shorebird from pubspec.yaml" >&2
   exit 1
