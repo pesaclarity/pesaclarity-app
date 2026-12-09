@@ -2,6 +2,13 @@
 
 All notable changes to the app. Versions follow [semantic versioning](https://semver.org): until 1.0, a `feat` bumps the minor version and a `fix` the patch. Entries from 0.2.0 on are written by release-please from commit titles (pull request titles until pull requests into `dev` were rebase-merged).
 
+## [0.5.23](https://github.com/pesaclarity/pesaclarity-app/compare/v0.5.22...v0.5.23) (2026-12-08)
+
+
+### Fixes
+
+* **android:** list shorebird.yaml as a plain asset so shorebird release accepts it ([#601](https://github.com/pesaclarity/pesaclarity-app/issues/601)) ([7becf99](https://github.com/pesaclarity/pesaclarity-app/commit/7becf995e4bfcaf6adb7a2004dc331b40712abbb))
+
 ## [0.5.22](https://github.com/pesaclarity/pesaclarity-app/compare/v0.5.21...v0.5.22) (2026-12-08)
 
 
