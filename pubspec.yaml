@@ -90,6 +90,8 @@ flutter:
     - assets/tax/
     # Made by tool/make_sounds.py from sine waves: no one else's rights.
     - assets/sounds/
+    # The launcher icon, for the update sheet (a copy of mipmap-xxxhdpi).
+    - assets/icon/
     # Ask's question reader, exported by pesaclarity-ml (akili ask-reader).
     - assets/models/ask/
     # The message reader, exported by pesaclarity-ml (akili reader).

@@ -16,6 +16,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var googleSignIn: GoogleSignInChannel? = null
     private var printer: PrinterChannel? = null
     private var screenCapture: ScreenCaptureChannel? = null
+    private var restart: AppRestartChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Blocks screenshots, screen recording and app-switcher previews of financial data.
@@ -42,6 +43,8 @@ class MainActivity : FlutterFragmentActivity() {
         googleSignIn = GoogleSignInChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         printer = PrinterChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         screenCapture = ScreenCaptureChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        // Per flavour: a cold restart for a code push patch on play, nothing on foss.
+        restart = AppRestartChannel(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -59,6 +62,8 @@ class MainActivity : FlutterFragmentActivity() {
         printer = null
         screenCapture?.dispose()
         screenCapture = null
+        restart?.dispose()
+        restart = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
