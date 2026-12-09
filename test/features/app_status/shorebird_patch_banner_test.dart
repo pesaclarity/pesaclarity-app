@@ -125,7 +125,7 @@ void main() {
     final updater = _FakeUpdater(UpdateStatus.outdated);
     await pump(tester, updater, automatic: false);
     expect(find.text('Update available'), findsOneWidget);
-    expect(find.text('Google Play'), findsOneWidget);
+    expect(find.text('Pesa Clarity'), findsOneWidget);
     expect(find.text('Pesa Clarity'), findsOneWidget);
 
     await tester.tap(find.text('No thanks'));

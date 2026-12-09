@@ -32,7 +32,7 @@ class UpdateAvailableSheet extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Google Play',
+            'Pesa Clarity',
             style: theme.textTheme.labelMedium!.copyWith(color: muted),
           ),
           const SizedBox(height: 16),
@@ -55,10 +55,6 @@ class UpdateAvailableSheet extends StatelessWidget {
                     Text(
                       'Update available',
                       style: theme.textTheme.titleLarge!.copyWith(fontSize: 22),
-                    ),
-                    Text(
-                      'Pesa Clarity',
-                      style: theme.textTheme.bodyMedium!.copyWith(color: muted),
                     ),
                   ],
                 ),
