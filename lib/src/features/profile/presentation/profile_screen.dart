@@ -22,6 +22,7 @@ import '../../../theme/pesa_colors.dart';
 import '../../app_status/application/automatic_updates.dart';
 import '../../app_status/presentation/automatic_updates_tile.dart';
 import '../../ask/presentation/ask_strings.dart';
+import '../../ask/presentation/show_ask_bar_tile.dart';
 import '../../auth/presentation/account_section.dart';
 import '../../backup/application/backup_labels.dart';
 import '../../backup/application/backup_providers.dart';
@@ -354,6 +355,7 @@ class ProfileScreen extends ConsumerWidget {
       ?support,
       buildRow,
       if (ref.watch(codePushActiveProvider)) const AutomaticUpdatesTile(),
+      const ShowAskBarTile(),
       const ModelEngineTile(),
     ];
 

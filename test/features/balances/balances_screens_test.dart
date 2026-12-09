@@ -155,6 +155,7 @@ void main() {
       db,
       AppRoutes.home,
       size: const Size(1000, 1800),
+      askBar: true,
     );
     final bar = find.byKey(const Key('ask-bar'));
     final barHeight = tester.getSize(bar).height;

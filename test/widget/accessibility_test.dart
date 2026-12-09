@@ -450,7 +450,7 @@ void main() {
 
     testAppWidgets('Home scrolls clear of the Ask bar', (tester) async {
       phone(tester, large: false);
-      await pumpApp(tester, db: openTestDatabase());
+      await pumpApp(tester, db: openTestDatabase(), overrides: [askBarOn]);
       await finishOnboarding(tester);
       twice(tester);
       await tester.pumpAndSettle();

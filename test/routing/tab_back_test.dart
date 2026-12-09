@@ -83,6 +83,7 @@ Future<_Phone> _start(WidgetTester tester) async {
     db: phone.db,
     overrides: [
       clockProvider.overrideWithValue(() => personalNow),
+      askBarOn,
       // Ask's rules reader and template sentences, as in a widget test.
       askReaderRuntimeOpenerProvider.overrideWithValue(null),
       askWriterRuntimeOpenerProvider.overrideWithValue(null),
