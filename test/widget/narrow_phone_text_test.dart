@@ -53,6 +53,7 @@ Future<void> _personal(WidgetTester tester, double scale) async {
     db: db,
     overrides: [
       clockProvider.overrideWithValue(() => personalNow),
+      askBarOn,
       askReaderRuntimeOpenerProvider.overrideWithValue(null),
       askWriterRuntimeOpenerProvider.overrideWithValue(null),
       askModelGeneratorProvider.overrideWithValue(null),

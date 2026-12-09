@@ -12,6 +12,7 @@ import 'package:pesaclarity/src/config/flavor.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/domain/privacy/privacy_policy.dart';
+import 'package:pesaclarity/src/features/ask/application/ask_bar_setting.dart';
 import 'package:pesaclarity/src/features/auth/application/auth_controller.dart';
 import 'package:pesaclarity/src/features/auth/data/auth_api.dart';
 import 'package:pesaclarity/src/features/auth/data/google_id_token_source.dart';
@@ -249,4 +250,12 @@ Future<void> backToHome(WidgetTester tester) async {
     ),
   );
   await tester.pumpAndSettle();
+}
+
+/// Show Ask bar turned on, as the person can in Profile. Off by default.
+final askBarOn = showAskBarProvider.overrideWith(_AskBarOn.new);
+
+class _AskBarOn extends ShowAskBarController {
+  @override
+  Future<bool> build() async => true;
 }

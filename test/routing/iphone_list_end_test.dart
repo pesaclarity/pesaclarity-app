@@ -22,6 +22,7 @@ import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dar
 import 'package:pesaclarity/src/routing/app_router.dart';
 import 'package:pesaclarity/src/routing/app_routes.dart';
 import 'package:pesaclarity/src/routing/app_shell.dart';
+import 'package:pesaclarity/src/theme/layout.dart';
 
 import '../domain/fixtures.dart';
 import '../features/balances/balances_harness.dart';
@@ -137,6 +138,7 @@ Future<void> _open(
   WidgetTester tester, {
   required Space space,
   required double textScale,
+  required bool askBar,
 }) async {
   debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
   addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -159,6 +161,7 @@ Future<void> _open(
     overrides: [
       launchGateProvider.overrideWithValue(const AsyncData(true)),
       clockProvider.overrideWithValue(() => scenarioNow),
+      if (askBar) askBarOn,
       activeSpaceProvider.overrideWith((ref) => ref.watch(_openSpace)),
       businessSetupProvider.overrideWith(_Products.new),
       leadGoalProvider.overrideWith(
@@ -185,6 +188,9 @@ class _OpenSpace extends Notifier<Space> {
 
   void open(Space space) => state = space;
 }
+
+/// The end padding of the list [_overlap] last measured.
+double? _lastEndPadding;
 
 /// Opens [path], scrolls its list to the very end and returns how far the
 /// last item reaches below the floating bars (0 or less: clear of them).
@@ -228,6 +234,7 @@ Future<double> _overlap(
   }
 
   viewport.visitChildren(visit);
+  _lastEndPadding = endPadding?.resolvedPadding!.bottom;
   final padded = endPadding == null
       ? double.negativeInfinity
       : viewportBottom - endPadding!.resolvedPadding!.bottom - top;
@@ -258,26 +265,44 @@ void main() {
     'Stock': AppRoutes.stock,
     'Insights': AppRoutes.insights,
   };
-  for (final scale in [1.0, 2.0]) {
-    for (final (space, screens) in [
-      (Space.personal, personal),
-      (_shop, business),
-    ]) {
-      testAppWidgets('on iPhone at ${scale}x text, ${space.name}\'s lists end '
-          'clear of the floating bars', (tester) async {
-        await _open(tester, space: space, textScale: scale);
-        final covered = <String>[];
-        for (final MapEntry(key: name, value: path) in screens.entries) {
-          final overlap = await _overlap(tester, path);
-          // ignore: avoid_print
-          print('${space.name} ${scale}x $name: ${overlap.toStringAsFixed(1)}');
-          if (overlap > 0.5) {
-            covered.add('$name by ${overlap.toStringAsFixed(1)}');
+  for (final askBar in [false, true]) {
+    for (final scale in [1.0, 2.0]) {
+      for (final (space, screens) in [
+        (Space.personal, personal),
+        (_shop, business),
+      ]) {
+        testAppWidgets('on iPhone at ${scale}x text, Ask bar '
+            '${askBar ? 'on' : 'off'}, ${space.name}\'s lists end '
+            'clear of the floating bars', (tester) async {
+          await _open(tester, space: space, textScale: scale, askBar: askBar);
+          final covered = <String>[];
+          final reserved = <String>[];
+          for (final MapEntry(key: name, value: path) in screens.entries) {
+            final overlap = await _overlap(tester, path);
+            final scope = find.byType(AskBarScope);
+            if (!askBar) {
+              expect(find.byType(AskBar), findsNothing, reason: name);
+              // Off, the list keeps no room for the bar: a tab's own end.
+              if (scope.evaluate().isNotEmpty &&
+                  _lastEndPadding != null &&
+                  _lastEndPadding! >
+                      Layout.tabEnd(tester.element(scope.first)) + 0.5) {
+                reserved.add('$name: ${_lastEndPadding!.toStringAsFixed(1)}');
+              }
+            }
+            // ignore: avoid_print
+            print(
+              '${space.name} ${scale}x $name: ${overlap.toStringAsFixed(1)}',
+            );
+            if (overlap > 0.5) {
+              covered.add('$name by ${overlap.toStringAsFixed(1)}');
+            }
           }
-        }
-        await tester.pumpWidget(const SizedBox.shrink());
-        expect(covered, isEmpty, reason: 'last item under the bars');
-      });
+          await tester.pumpWidget(const SizedBox.shrink());
+          expect(covered, isEmpty, reason: 'last item under the bars');
+          expect(reserved, isEmpty, reason: 'room kept for a hidden Ask bar');
+        });
+      }
     }
   }
 }
