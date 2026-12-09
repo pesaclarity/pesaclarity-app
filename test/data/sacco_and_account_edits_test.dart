@@ -10,8 +10,12 @@ import 'package:pesaclarity/src/data/repositories/sacco_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/debts/check_off.dart';
+import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
+import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
 import 'package:pesaclarity/src/domain/payees/payee_identifier.dart';
+import 'package:pesaclarity/src/domain/plan/month_plan.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
+import 'package:pesaclarity/src/domain/wrapped/year_figures.dart';
 
 import '../domain/fixtures.dart';
 import '../helpers/test_app.dart';
@@ -186,6 +190,70 @@ void main() {
     expect(await rowsOn(id), isEmpty);
   });
 
+  test('what repaid the SACCO loan is debt repaid, not saved too: in totals, '
+      'Plan and Your year', () async {
+    await saccos.add(
+      name: 'Mwangaza SACCO',
+      currency: 'KES',
+      paybill: '400 222',
+      depositsMinor: kes(84000),
+      sharesMinor: 0,
+      contributionMinor: kes(3000),
+      at: added,
+      loan: SaccoLoanInput(
+        owedMinor: kes(150000),
+        monthlyMinor: kes(6500),
+        checkOff: false,
+      ),
+    );
+    // One with the loan's instalment in it, and one without.
+    await transactions.addNew([
+      paidSacco(eat(2026, 11, 19), 9500),
+      paidSacco(eat(2026, 11, 26), 3000),
+    ]);
+    final from = eat(2026, 11, 1);
+    final to = eat(2026, 12, 1);
+    final entries = await transactions.ledgerEntries(from: from, to: to);
+    final balances = await journal.read();
+
+    LedgerEntry paid(int shillings) => entries.singleWhere(
+      (e) => e.accountId == mpesa && e.amountMinor == kes(shillings),
+    );
+    final payment = paid(9500);
+    expect(payment.loanPartMinor, kes(6500));
+    expect(paid(3000).loanPartMinor, isNull);
+
+    final totals = LedgerTotals.of(
+      entries,
+      from: from,
+      to: to,
+      journal: balances,
+    );
+    expect(totals.savingMinor, kes(3000 + 3000));
+    expect(totals.debtRepaymentMinor, kes(6500));
+
+    final review = MonthReview.of(
+      MonthPlan(
+        month: YearMonth(2026, 11),
+        lines: const [],
+        categories: const {},
+      ),
+      entries,
+      journal: balances,
+    );
+    int actualIn(int? categoryId) => review.categories
+        .singleWhere((c) => c.categoryId == categoryId)
+        .actualMinor;
+    expect(actualIn(payment.categoryId), kes(3000 + 3000));
+
+    final year = YearFigures.of(
+      entries,
+      from: CalendarDate(2026, 1, 1),
+      to: CalendarDate(2027, 1, 1),
+    );
+    expect(year.savedMinor, kes(3000 + 3000));
+  });
+
   test('a check-off loan is taken off each payday, once', () async {
     final id = await saccos.add(
       name: 'Mwangaza SACCO',
@@ -208,6 +276,33 @@ void main() {
     expect([for (final p in payments) p.amountMinor], [kes(6500), kes(3500)]);
     expect(await owed(debtId, today), 0);
   });
+
+  for (final (first, then) in [(3, 0), (0, 3), (3, -5)]) {
+    test('a check-off taken at UTC${first >= 0 ? '+' : ''}$first is not taken '
+        'again at UTC${then >= 0 ? '+' : ''}$then', () async {
+      addTearDown(UserTimeZone.resetToDevice);
+      final id = await saccos.add(
+        name: 'Mwangaza SACCO',
+        currency: 'KES',
+        depositsMinor: kes(84000),
+        sharesMinor: 0,
+        at: eat(2026, 9, 20, 9),
+        loan: SaccoLoanInput(
+          owedMinor: kes(50000),
+          monthlyMinor: kes(6500),
+          checkOffDay: 28,
+        ),
+      );
+      final debtId = (await saccoDetailsOf(db, id))!.loanDebtId!;
+      final today = CalendarDate(2026, 11, 22);
+      UserTimeZone.set(Duration(hours: first));
+      expect(await takeCheckOffs(db, today), 2);
+      UserTimeZone.set(Duration(hours: then));
+      expect(await takeCheckOffs(db, today), 0);
+      expect(await db.select(db.loanPayments).get(), hasLength(2));
+      expect(await owed(debtId, today), kes(50000 - 6500 * 2));
+    });
+  }
 
   test('merges SACCO accounts and Sacco loans once', () async {
     final sacco = await db

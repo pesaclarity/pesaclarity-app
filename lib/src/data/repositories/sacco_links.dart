@@ -366,6 +366,10 @@ Future<Set<int>> _syncOne(
   return linked;
 }
 
+/// The offsets furthest ahead of and behind UTC that a day can start at.
+const _latestOffset = Duration(hours: 14);
+const _earliestOffset = Duration(hours: -12);
+
 /// Takes each check-off loan's instalment off by itself on every payday
 /// since it was set up, up to [today], as a payment recorded by hand (no
 /// message shows it), never more than is owed. Safe to run any time: a
@@ -391,13 +395,19 @@ Future<int> takeCheckOffs(AppDatabase db, CalendarDate today) =>
           today: today,
         )) {
           final start = payday.startInstant;
-          final end = payday.addDays(1).startInstant;
+          // The payday at any offset it may have been taken at: the time
+          // zone can change between sessions, and paydays are a month
+          // apart, so this never reaches another one.
           final done =
               await (db.select(db.loanPayments)..where(
                     (p) =>
                         p.debtId.equals(debt.id) &
-                        p.paidOn.isBiggerOrEqualValue(start) &
-                        p.paidOn.isSmallerThanValue(end),
+                        p.paidOn.isBiggerOrEqualValue(
+                          payday.startInstantAt(_latestOffset),
+                        ) &
+                        p.paidOn.isSmallerThanValue(
+                          payday.addDays(1).startInstantAt(_earliestOffset),
+                        ),
                   ))
                   .get();
           if (done.isNotEmpty) continue;

@@ -110,7 +110,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 63;
+  int get schemaVersion => 64;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -612,6 +612,22 @@ class AppDatabase extends _$AppDatabase {
       if (from < 63) {
         await _addColumnIfMissing(m, recurring, recurring.debtId);
         await repairDebtOrphans(this);
+      }
+      // A day close is kept at UTC midnight of its day, whatever the time
+      // zone, not at the day's start at the offset of the session that
+      // saved it: each moves to the nearest UTC midnight, which is its day
+      // for any offset within 12 hours, and of two that land on one day
+      // the later close stays.
+      if (from < 64 && await _exists('table', dayCloses.actualTableName)) {
+        await customStatement(
+          'DELETE FROM day_closes WHERE EXISTS (SELECT 1 FROM day_closes o '
+          'WHERE (o.day + 43200) / 86400 = (day_closes.day + 43200) / 86400 '
+          'AND (o.closed_at > day_closes.closed_at OR '
+          '(o.closed_at = day_closes.closed_at AND o.id > day_closes.id)))',
+        );
+        await customStatement(
+          'UPDATE day_closes SET day = ((day + 43200) / 86400) * 86400',
+        );
       }
       // Plain English names: the seeded giving category, unless renamed.
       if (from < 17) {

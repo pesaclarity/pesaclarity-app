@@ -46,6 +46,7 @@ class LedgerEntry {
     this.repaysFamilyLoan = false,
     this.reversedPair = false,
     this.customerPaidMinor,
+    this.loanPartMinor,
     this.hiddenFromTotals = false,
     this.splitWholeMinor,
     this.splitIndex,
@@ -192,6 +193,11 @@ class LedgerEntry {
   /// what that customer owed; anything beyond it is income, as People shows
   /// it. Null when no customer is named on it.
   final int? customerPaidMinor;
+
+  /// For a payment into a SACCO, the part of it that repaid the SACCO's
+  /// loan: it left the SACCO again, so it is not saved
+  /// (`savedByTransferOf`). Null for any other entry.
+  final int? loanPartMinor;
 
   /// Whether the person hid it from totals (decision 0036): it moves its
   /// account as its message says, and counts in no total
@@ -370,6 +376,7 @@ class LedgerEntry {
       repaysFamilyLoan: repaysFamilyLoan,
       reversedPair: reversedPair,
       customerPaidMinor: customerPaidMinor,
+      loanPartMinor: loanPartMinor,
       hiddenFromTotals: hiddenFromTotals ?? this.hiddenFromTotals,
       splitWholeMinor: splitWholeMinor ?? this.splitWholeMinor,
       splitIndex: splitIndex ?? this.splitIndex,

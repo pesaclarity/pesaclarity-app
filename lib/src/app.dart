@@ -14,6 +14,7 @@ import 'features/look/presentation/theme_mode.dart';
 import 'features/reminders/presentation/reminder_taps_on_start.dart';
 import 'features/security/presentation/lock_screen.dart';
 import 'features/sharing/presentation/group_sync_when_open.dart';
+import 'features/timezone/application/timezone_controller.dart';
 import 'routing/app_router.dart';
 import 'shared/accessibility.dart';
 import 'shared/widgets/amounts_hidden.dart';
@@ -28,6 +29,9 @@ class PesaClarityApp extends ConsumerWidget {
     // From the first frame: the copy read at startup until the saved look
     // is read after unlock. The usual is to follow the phone.
     final look = ref.watch(currentLookProvider);
+    // The chosen time zone, read as soon as the key is released, every
+    // session; the app starts again if it was not the one in force.
+    ref.listen(timeZoneControllerProvider, (_, _) {});
     final themes = AppTheme.forAccent(look.accent);
     return MaterialApp.router(
       title: 'Pesa Clarity',
