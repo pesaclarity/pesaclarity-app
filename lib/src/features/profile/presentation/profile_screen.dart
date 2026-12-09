@@ -18,6 +18,8 @@ import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../theme/pesa_colors.dart';
+import '../../app_status/application/automatic_updates.dart';
+import '../../app_status/presentation/automatic_updates_tile.dart';
 import '../../ask/presentation/ask_strings.dart';
 import '../../auth/presentation/account_section.dart';
 import '../../backup/application/backup_labels.dart';
@@ -346,7 +348,13 @@ class ProfileScreen extends ConsumerWidget {
       askRow,
     ];
     final data = [export, if (canImport) importRow, backup, fireflyRow];
-    final about = [privacy, ?support, buildRow, const ModelEngineTile()];
+    final about = [
+      privacy,
+      ?support,
+      buildRow,
+      if (ref.watch(codePushActiveProvider)) const AutomaticUpdatesTile(),
+      const ModelEngineTile(),
+    ];
 
     return Scaffold(
       appBar: AppBar(
