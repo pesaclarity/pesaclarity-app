@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/look/accent.dart';
 import '../../../theme/app_theme.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/look_providers.dart';
 import 'look_sheet.dart';
@@ -105,7 +106,7 @@ class _ColourPageState extends ConsumerState<ColourPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('Colour')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+        padding: Layout.screenList(context),
         children: [
           AccentPresetRow(
             selected: _pick,

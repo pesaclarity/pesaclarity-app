@@ -109,7 +109,7 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
                   )
                 : const LoadingView()
           : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              padding: Layout.screenList(context),
               children: [
                 if (families.isNotEmpty || saccoHoldings.isNotEmpty) ...[
                   OwnAndOweCard(families: families, saccos: saccoHoldings),
@@ -440,7 +440,7 @@ class HiddenAccountsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text(AccountEditText.hiddenAccounts)),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Text(
             'They still count in totals and keep their history. Open one to '

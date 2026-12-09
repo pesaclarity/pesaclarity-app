@@ -14,6 +14,7 @@ import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../insights/application/insights_providers.dart';
 import '../application/payee_actions.dart';
@@ -48,7 +49,7 @@ class CategoriesScreen extends ConsumerWidget {
     return Scaffold(
       appBar: appBar,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        padding: Layout.screenList(context, top: 0),
         children: [
           Text(
             'Open a category to rename it or give it subcategories.',
@@ -176,7 +177,7 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(category.name)),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        padding: Layout.screenList(context, top: 0),
         children: [
           Text(
             [

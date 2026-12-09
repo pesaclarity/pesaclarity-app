@@ -15,6 +15,7 @@ import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/hours_providers.dart';
 import 'log_hours_sheet.dart';
@@ -69,7 +70,7 @@ class _HoursScreenState extends ConsumerState<HoursScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           AdaptiveSegmented<bool>(
             key: const Key('hours-day-week'),

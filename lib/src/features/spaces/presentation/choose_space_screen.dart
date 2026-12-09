@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/space_actions.dart';
 import '../application/spaces_providers.dart';
@@ -39,7 +40,7 @@ class ChooseSpaceScreen extends ConsumerWidget {
     return Scaffold(
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 48, 20, 24),
+          padding: Layout.screenList(context, top: 48),
           children: [
             Text('Which space?', style: theme.textTheme.headlineMedium),
             const SizedBox(height: 8),

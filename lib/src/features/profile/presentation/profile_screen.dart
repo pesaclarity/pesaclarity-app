@@ -17,6 +17,7 @@ import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../app_status/application/automatic_updates.dart';
 import '../../app_status/presentation/automatic_updates_tile.dart';
@@ -365,7 +366,7 @@ class ProfileScreen extends ConsumerWidget {
         actions: const [AmountsEye(), SizedBox(width: 8)],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           const AccountCard(),
           const SizedBox(height: 16),

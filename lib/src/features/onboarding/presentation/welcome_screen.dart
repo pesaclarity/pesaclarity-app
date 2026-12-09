@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/marks.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../auth/presentation/sign_in_panel.dart';
 import '../../privacy/presentation/policy_screen.dart';
@@ -25,7 +26,7 @@ class WelcomeScreen extends StatelessWidget {
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 40, 20, 24),
+            padding: Layout.screenList(context, top: 40),
             child: ConstrainedBox(
               // Keeps the terms at the bottom on tall screens.
               constraints: BoxConstraints(

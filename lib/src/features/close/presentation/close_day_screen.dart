@@ -22,6 +22,7 @@ import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../shared/widgets/value_tile.dart';
 import '../../../theme/app_typography.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/application/activity_providers.dart';
 import '../../documents/application/document_providers.dart';
@@ -168,7 +169,7 @@ class _CloseDayScreenState extends ConsumerState<CloseDayScreen> {
       body: cash == null
           ? const LoadingView()
           : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              padding: Layout.screenList(context),
               children: [
                 Text(
                   business.endsAtHour == 0

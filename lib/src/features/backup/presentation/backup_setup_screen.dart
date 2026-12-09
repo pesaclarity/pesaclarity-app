@@ -90,7 +90,7 @@ class _BackupSetupScreenState extends ConsumerState<BackupSetupScreen> {
     return Form(
       key: _formKey,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Text(
             'Every backup is locked with this passphrase on your phone before '
@@ -151,7 +151,7 @@ class _BackupSetupScreenState extends ConsumerState<BackupSetupScreen> {
     final colors = PesaColors.of(context);
     final groups = key.toDisplayString().split('-');
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      padding: Layout.screenList(context),
       children: [
         Text(
           'This key opens your backups if you forget your passphrase. It is '

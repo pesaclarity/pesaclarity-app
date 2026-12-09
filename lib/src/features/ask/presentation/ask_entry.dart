@@ -207,10 +207,11 @@ class _AskBarScopeState extends ConsumerState<AskBarScope> {
             ? AskStrings.hint
             : AskStrings.hintFor(space.name));
     final background = Theme.of(context).scaffoldBackgroundColor;
+    // On iPhone the screen runs on under the tab bar: the bar sits above
+    // it, and above the home indicator.
+    final covered = Layout.coveredBottom(context);
     final bottomPadding = shown
-        ? _barHeight +
-              AskBarScope.margin.vertical +
-              MediaQuery.paddingOf(context).bottom
+        ? _barHeight + AskBarScope.margin.vertical + covered
         : Layout.tabEnd(context);
     return Stack(
       children: [
@@ -222,7 +223,7 @@ class _AskBarScopeState extends ConsumerState<AskBarScope> {
           Positioned(
             left: 0,
             right: 0,
-            bottom: 0,
+            bottom: covered,
             child: IgnorePointer(
               ignoring: _away,
               child: AnimatedSlide(

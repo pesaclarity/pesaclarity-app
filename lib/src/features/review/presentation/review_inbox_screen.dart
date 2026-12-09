@@ -12,6 +12,7 @@ import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../accounts/application/institution_catalogue.dart';
 import '../../balances/presentation/balance_warning.dart';
@@ -84,7 +85,7 @@ class _ReviewInboxState extends ConsumerState<ReviewInboxScreen> {
         ),
         AsyncValue(hasValue: false) => const LoadingView(),
         _ => ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: Layout.screenList(context),
           children: [
             Text(
               'New wording from your accounts. Check each one once and Pesa '
@@ -216,7 +217,14 @@ class _ItemTile extends ConsumerWidget {
     final title = Row(
       children: [
         Expanded(child: Text(name)),
-        Text(when, style: theme.textTheme.bodySmall),
+        // At large text the date wraps rather than pushing past the edge.
+        Flexible(
+          child: Text(
+            when,
+            textAlign: TextAlign.end,
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
       ],
     );
     final subtitle = Column(

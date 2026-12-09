@@ -11,6 +11,7 @@ import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../application/report_maker.dart';
@@ -214,7 +215,7 @@ class _MakeReportScreenState extends ConsumerState<MakeReportScreen> {
                   )
                 : const LoadingView()
           : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              padding: Layout.screenList(context),
               children: [
                 if (settings.saved.isNotEmpty) ...[
                   Text('Your reports', style: label()),

@@ -99,7 +99,7 @@ class CategoryBreakdownScreen extends ConsumerWidget {
     return Scaffold(
       appBar: appBar,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        padding: Layout.screenList(context, top: 0),
         children: [
           Text(names2.current, style: muted),
           const SizedBox(height: 16),

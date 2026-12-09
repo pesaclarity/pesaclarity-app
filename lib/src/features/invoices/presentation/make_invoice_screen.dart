@@ -352,7 +352,7 @@ class _MakeInvoiceScreenState extends ConsumerState<MakeInvoiceScreen> {
             ? AutovalidateMode.always
             : AutovalidateMode.disabled,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: Layout.screenList(context),
           children: [
             Autocomplete<String>(
               initialValue: TextEditingValue(text: _client.text),

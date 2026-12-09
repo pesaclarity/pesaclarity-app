@@ -8,6 +8,7 @@ import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../export/application/export_service.dart';
 import '../../export/presentation/export_sheet.dart';
@@ -55,7 +56,7 @@ class PayeesScreen extends ConsumerWidget {
     return Scaffold(
       appBar: appBar,
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Text(
             'Name a number or till once. Its category and leak type then '

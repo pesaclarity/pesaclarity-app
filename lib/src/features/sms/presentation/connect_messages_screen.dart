@@ -9,6 +9,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/marks.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../onboarding/application/onboarding_controller.dart';
 import '../../onboarding/presentation/setup_parts.dart';
@@ -99,7 +100,7 @@ class _ConnectMessagesScreenState extends ConsumerState<ConnectMessagesScreen> {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: Layout.screenList(context),
           children: [
             Text('Connect your messages', style: theme.textTheme.headlineSmall),
             const SizedBox(height: 8),

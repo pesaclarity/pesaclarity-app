@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/semantic_ids.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../savings/presentation/savings_accounts_card.dart';
 import '../../sms/presentation/read_again_card.dart';
@@ -28,7 +29,7 @@ class ChooseAccountsScreen extends ConsumerWidget {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Text(
             'Pesa Clarity reads messages only from the accounts switched on '

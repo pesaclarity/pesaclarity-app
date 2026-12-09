@@ -238,7 +238,7 @@ class _ReviewMessageScreenState extends ConsumerState<ReviewMessageScreen> {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: Layout.screenList(context),
           children: [
             _MessageBubble(item.body ?? '', reading),
             const SizedBox(height: 4),

@@ -9,6 +9,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../payees/presentation/transaction_sheet.dart';
 import '../application/skip_providers.dart';
@@ -24,7 +25,7 @@ class SortingScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Sorting')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           const SortFromSettings(),
           const SizedBox(height: 12),
@@ -98,7 +99,7 @@ class SkippedScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text('Skipped (${skipped.length})')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Text(
             'In your totals and in Activity. Tap one to sort it; it leaves '
