@@ -81,7 +81,12 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
       return Scaffold(
         appBar: AppBar(title: const Text('Support Pesa Clarity')),
         body: ListView(
-          padding: const EdgeInsets.symmetric(horizontal: Layout.gutter),
+          padding: EdgeInsets.fromLTRB(
+            Layout.gutter,
+            0,
+            Layout.gutter,
+            Layout.listEnd(context),
+          ),
           children: [
             const EmptyNote('Giving is on the website.'),
             Center(

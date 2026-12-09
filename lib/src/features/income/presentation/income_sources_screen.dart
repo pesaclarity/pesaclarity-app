@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/income/income_sources.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/semantic_ids.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../onboarding/presentation/setup_parts.dart';
 import '../application/income_providers.dart';
@@ -70,7 +71,7 @@ class _IncomeSourcesScreenState extends ConsumerState<IncomeSourcesScreen> {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: Layout.screenList(context),
           children: [
             Text(
               'How does money usually come to you?',

@@ -16,6 +16,7 @@ import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../accounts/application/my_accounts_providers.dart';
 import '../../activity/application/activity_providers.dart';
@@ -99,7 +100,7 @@ class _FullRecordsScreenState extends ConsumerState<FullRecordsScreen> {
         actions: const [AmountsEye(), SizedBox(width: 8)],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Align(
             alignment: AlignmentDirectional.centerStart,

@@ -5,6 +5,7 @@ import '../../../domain/printing/slip.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/printer_actions.dart';
 import '../application/printing_providers.dart';
@@ -57,7 +58,7 @@ class ReceiptPrinterScreen extends ConsumerWidget {
       body: settings == null
           ? const LoadingView()
           : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              padding: Layout.screenList(context),
               children: [
                 Text(
                   supported

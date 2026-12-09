@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import 'sign_in_panel.dart';
 
@@ -18,7 +19,7 @@ class SignInScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Sign in')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Text(
             'An account lets you back up to the Pesa Clarity vault and '

@@ -44,14 +44,27 @@ abstract final class Layout {
   /// Space at the end of a pushed screen's list.
   static const screenBottom = 24.0;
 
-  /// Space at the end of a scrolling list: [screenBottom] plus whatever
-  /// covers the foot of the screen. Inside the tabbed shell on iPhone the
-  /// content runs on under the tab bar, so that is the bar, the round
-  /// button, the goal bar while it shows and the safe area, which the
-  /// shell's Scaffold gives as the bottom padding. A list with its own
-  /// padding does not get that padding by itself, so use this instead.
+  /// How much of the foot of the screen is covered by things floating over
+  /// it. Inside the tabbed shell on iPhone the content runs on under the
+  /// tab bar, so that is the bar, the round button, the goal bar while it
+  /// shows and the home indicator, measured as laid out: the shell's
+  /// Scaffold gives their height as the bottom padding. Elsewhere it is the
+  /// safe area, or nothing.
+  static double coveredBottom(BuildContext context) =>
+      MediaQuery.paddingOf(context).bottom;
+
+  /// Space at the end of a scrolling list: [screenBottom] above
+  /// [coveredBottom]. A list with its own padding does not get that
+  /// padding by itself, so every screen's list ends with this (or
+  /// [tabEnd]) rather than a fixed number, or on iPhone its last item
+  /// stays under the bars.
   static double listEnd(BuildContext context) =>
-      screenBottom + MediaQuery.paddingOf(context).bottom;
+      screenBottom + coveredBottom(context);
+
+  /// A pushed screen's list padding: [gutter] at the sides, [top] above
+  /// and [listEnd] below.
+  static EdgeInsets screenList(BuildContext context, {double top = 8}) =>
+      EdgeInsets.fromLTRB(gutter, top, gutter, listEnd(context));
 
   /// [listEnd] for a tab's own list: never less than [tabBottom].
   static double tabEnd(BuildContext context) =>

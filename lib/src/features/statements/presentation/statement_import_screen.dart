@@ -6,6 +6,7 @@ import '../../../core/money/money_format.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/wrapping_title.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../sms/presentation/explain_text.dart';
 import '../application/statement_import_controller.dart';
@@ -61,7 +62,7 @@ class _StatementImportScreenState extends ConsumerState<StatementImportScreen> {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: Layout.screenList(context),
           children: switch (state.stage) {
             StatementImportStage.intro => [
               const _Explanation(),

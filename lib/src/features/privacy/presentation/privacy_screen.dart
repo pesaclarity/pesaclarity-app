@@ -6,6 +6,7 @@ import '../../../domain/privacy/consent.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/sections.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../app_status/application/update_check_choice.dart';
 import '../application/consent_controller.dart';
@@ -33,7 +34,7 @@ class PrivacyScreen extends ConsumerWidget {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           const SectionLabel('In plain words'),
           PrivacyPromisesCard(counts: reporting),

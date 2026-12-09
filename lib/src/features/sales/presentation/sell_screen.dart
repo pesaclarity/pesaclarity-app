@@ -154,7 +154,7 @@ class _AmountPadScreenState extends State<AmountPadScreen> {
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: Layout.screenList(context),
           children: [
             Text(
               _what,
@@ -542,7 +542,7 @@ class _TilesSellState extends ConsumerState<_TilesSell> {
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: Layout.screenList(context),
           children: [
             TextField(
               key: const Key('sell-search'),

@@ -76,7 +76,7 @@ class _AddSpaceScreenState extends ConsumerState<AddSpaceScreen> {
       appBar: AppBar(title: const Text('Add a space')),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: Layout.screenList(context),
           children: [
             LabeledField(
               label: 'Name',

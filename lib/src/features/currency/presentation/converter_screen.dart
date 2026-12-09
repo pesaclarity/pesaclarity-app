@@ -118,7 +118,7 @@ class _ConverterScreenState extends ConsumerState<ConverterScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Currency converter')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Card(
             child: Padding(

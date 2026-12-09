@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/privacy/consent.dart';
 import '../../../domain/privacy/privacy_policy.dart';
 import '../../../shared/widgets/sections.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/consent_controller.dart';
 import '../application/policy_providers.dart';
@@ -39,7 +40,7 @@ class _PolicyReviewScreenState extends ConsumerState<PolicyReviewScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Privacy policy')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Text(
             'Our privacy policy changed',

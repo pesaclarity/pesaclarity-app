@@ -73,7 +73,7 @@ class ItemScreen extends ConsumerWidget {
         actions: const [AmountsEye(), SizedBox(width: 8)],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           if (item.isProduct)
             Card(

@@ -167,7 +167,7 @@ class _CountStockScreenState extends ConsumerState<CountStockScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Count stock')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Text(
             'Type what is really there. The difference is kept as spoiled, '

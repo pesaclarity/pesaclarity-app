@@ -9,6 +9,7 @@ import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../printing/application/printing_providers.dart';
 import '../../printing/presentation/receipt_printer_screen.dart';
@@ -116,7 +117,7 @@ class DocumentSettingsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: title),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           GroupedSection(
             children: [

@@ -36,7 +36,7 @@ class FirstInsightScreen extends ConsumerWidget {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: Layout.screenList(context),
           children: [
             ...switch (insight) {
               AsyncData(:final value) => _figures(
