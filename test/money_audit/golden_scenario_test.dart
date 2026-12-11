@@ -54,10 +54,9 @@ void main() {
   late int mpesa;
   late int bank;
 
-  Future<int> categoryId(String key) async =>
-      (await (db.select(db.categories)..where((c) => c.key.equals(key)))
-              .getSingle())
-          .id;
+  Future<int> categoryId(String key) async => (await (db.select(
+    db.categories,
+  )..where((c) => c.key.equals(key))).getSingle()).id;
 
   setUp(() async {
     driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
@@ -204,32 +203,33 @@ void main() {
     await db.close();
   });
 
-  Future<T> settled<T>(ProviderListenable<Future<T>> p) async {
+  Future<T> settled<T>(Future<T> Function() read) async {
     for (var i = 0; i < 3; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      await container.read(p);
+      await read();
     }
-    return container.read(p);
+    return read();
   }
 
-  Future<List<LedgerEntry>> entries() => DriftTransactionsRepository(
-    db,
-  ).ledgerEntries(from: DateTime.utc(2026), to: to);
+  Future<List<LedgerEntry>> entries() =>
+      DriftTransactionsRepository(db)
+          .ledgerEntries(from: DateTime.utc(2026), to: to);
 
   Future<LedgerTotals> totals() async => LedgerTotals.of(
     await entries(),
     from: from,
     to: to,
-    journal: await settled(activityJournalProvider.future),
+    journal: await settled(
+      () => container.read(activityJournalProvider.future),
+    ),
   );
 
   Future<int> heldAt(int id) async {
-    final journal = await settled(activityJournalProvider.future);
-    final openings = await DriftAccountsRepository(db).openings();
-    return journal.heldAt(
-      openings.singleWhere((o) => o.id == id),
-      at: now,
+    final journal = await settled(
+      () => container.read(activityJournalProvider.future),
     );
+    final openings = await DriftAccountsRepository(db).openings();
+    return journal.heldAt(openings.singleWhere((o) => o.id == id), at: now);
   }
 
   group('golden month: balances (Accounts, Books journal)', () {
@@ -251,7 +251,7 @@ void main() {
       expect(await heldAt(bank), kes(bankExpected));
     });
     test('cash across accounts (Accounts / On hand)', () async {
-      final onHand = await settled(onHandProvider.future);
+      final onHand = await settled(() => container.read(onHandProvider.future));
       expect(onHand?.accountsMinor, kes(cashExpected));
     });
   });
@@ -261,42 +261,34 @@ void main() {
       expect((await totals()).incomeMinor, kes(incomeExpected));
     });
 
-    test(
-      'expenses include the loan interest',
-      () async {
-        final t = await totals();
-        expect(t.spendingMinor + t.feesMinor, kes(expensesExpected));
-      },
-      skip: 'PF-02',
-    );
+    test('expenses include the loan interest', () async {
+      final t = await totals();
+      expect(t.spendingMinor + t.feesMinor, kes(expensesExpected));
+    }, skip: 'PF-02');
 
-    test(
-      'net income',
-      () async {
-        final t = await totals();
-        expect(
-          t.incomeMinor - t.spendingMinor - t.feesMinor,
-          kes(netIncomeExpected),
-        );
-      },
-      skip: 'PF-02',
-    );
+    test('net income', () async {
+      final t = await totals();
+      expect(
+        t.incomeMinor - t.spendingMinor - t.feesMinor,
+        kes(netIncomeExpected),
+      );
+    }, skip: 'PF-02');
 
     test('Home: money in is the salary, never the loan', () async {
-      final view = await settled(homePeriodViewProvider(HomePeriod.thisMonth).future);
+      final view = await settled(
+        () =>
+            container.read(homePeriodViewProvider(HomePeriod.thisMonth).future),
+      );
       expect(view.sums.inMinor, kes(incomeExpected));
     });
 
-    test(
-      'Home: money out matches expenses',
-      () async {
-        final view = await settled(
-          homePeriodViewProvider(HomePeriod.thisMonth).future,
-        );
-        expect(view.sums.outMinor, kes(expensesExpected));
-      },
-      skip: 'PF-02',
-    );
+    test('Home: money out matches expenses', () async {
+      final view = await settled(
+        () =>
+            container.read(homePeriodViewProvider(HomePeriod.thisMonth).future),
+      );
+      expect(view.sums.outMinor, kes(expensesExpected));
+    }, skip: 'PF-02');
 
     test('Insights month agrees with the totals', () async {
       final list = await entries();
@@ -306,42 +298,35 @@ void main() {
       expect(summary.trend.single.totals.incomeMinor, kes(incomeExpected));
     });
 
-    test(
-      'Plan: spent across categories matches expenses',
-      () async {
-        final plan = await settled(planViewProvider(month).future);
-        final spent = plan.review.categories.fold(
-          0,
-          (s, c) => s + c.actualMinor,
-        );
-        expect(spent, kes(expensesExpected));
-      },
-      skip: 'PF-02',
-    );
+    test('Plan: spent across categories matches expenses', () async {
+      final plan = await settled(
+        () => container.read(planViewProvider(month).future),
+      );
+      final spent = plan.review.categories.fold(0, (s, c) => s + c.actualMinor);
+      expect(spent, kes(expensesExpected));
+    }, skip: 'PF-02');
   });
 
   group('golden month: debt and net worth (Goals)', () {
-    test(
-      'debt left is the principal only',
-      () async {
-        final goals = await settled(goalsOverviewProvider.future);
-        expect(goals.debts.remainingMinor, kes(debtExpected));
-      },
-      skip: 'PF-02',
-    );
+    test('debt left is the principal only', () async {
+      final goals = await settled(
+        () => container.read(goalsOverviewProvider.future),
+      );
+      expect(goals.debts.remainingMinor, kes(debtExpected));
+    }, skip: 'PF-02');
 
-    test(
-      'net worth',
-      () async {
-        final goals = await settled(goalsOverviewProvider.future);
-        expect(goals.netWorth.valueMinor, kes(netWorthExpected));
-      },
-      skip: 'PF-02',
-    );
+    test('net worth', () async {
+      final goals = await settled(
+        () => container.read(goalsOverviewProvider.future),
+      );
+      expect(goals.netWorth.valueMinor, kes(netWorthExpected));
+    }, skip: 'PF-02');
 
     test('net worth change this month is net income', () async {
       // Opening net worth 10,000 (M-Pesa, no debt yet). Change = 74,500.
-      final goals = await settled(goalsOverviewProvider.future);
+      final goals = await settled(
+        () => container.read(goalsOverviewProvider.future),
+      );
       expect(
         goals.netWorth.changeThisMonthMinor,
         kes(netWorthExpected - 10000),
@@ -350,28 +335,24 @@ void main() {
   });
 
   group('golden month: loan proceeds left uncategorised', () {
-    test(
-      'a loan credited by the bank is not income',
-      () async {
-        // The same loan as most bank SMS deliver it: a bank credit with no
-        // category. roleOf gives income (ledger_role.dart:183-197).
-        await DriftTransactionsRepository(db).addNew([
-          TransactionsCompanion.insert(
-            accountId: bank,
-            occurredAt: eat(2026, 11, 7, 10),
-            amountMinor: kes(15000),
-            direction: TransactionDirection.inflow,
-            kind: const Value(TransactionKind.bank),
-            source: TransactionSource.sms,
-            counterpartyName: const Value('Example Bank loan disbursement'),
-            dedupeKey: const Value('golden-loan-bank'),
-            receiptNo: const Value('GLDLOAN002'),
-          ),
-        ]);
-        final t = LedgerTotals.of(await entries(), from: from, to: to);
-        expect(t.incomeMinor, kes(incomeExpected));
-      },
-      skip: 'PF-01',
-    );
+    test('a loan credited by the bank is not income', () async {
+      // The same loan as most bank SMS deliver it: a bank credit with no
+      // category. roleOf gives income (ledger_role.dart:183-197).
+      await DriftTransactionsRepository(db).addNew([
+        TransactionsCompanion.insert(
+          accountId: bank,
+          occurredAt: eat(2026, 11, 7, 10),
+          amountMinor: kes(15000),
+          direction: TransactionDirection.inflow,
+          kind: const Value(TransactionKind.bank),
+          source: TransactionSource.sms,
+          counterpartyName: const Value('Example Bank loan disbursement'),
+          dedupeKey: const Value('golden-loan-bank'),
+          receiptNo: const Value('GLDLOAN002'),
+        ),
+      ]);
+      final t = LedgerTotals.of(await entries(), from: from, to: to);
+      expect(t.incomeMinor, kes(incomeExpected));
+    }, skip: 'PF-01');
   });
 }
