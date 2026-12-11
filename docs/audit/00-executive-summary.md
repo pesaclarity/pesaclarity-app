@@ -6,15 +6,15 @@ Branch `claude/financial-audit` (from `dev`), 2026-12-11. Synthetic data only. D
 
 ## Findings by area
 
-| Area | Doc | Total | Critical | High | Medium | Low | Fix in progress |
+| Area | Doc | Total | Critical | High | Medium | Low | PR #610 status |
 |---|---|---|---|---|---|---|---|
-| Architecture | 01 | 12 | 0 | 3 | 5 | 4 | AR-04, AR-08 |
-| Personal finance | 02 | 14 | 0 | 4 | 7 | 3 | PF-05, PF-08, PF-09 |
-| Ledger | 03 | 12 | 0 | 5 | 5 | 2 | LG-01, LG-11 |
+| Architecture | 01 | 12 | 0 | 3 | 5 | 4 | AR-04 delivered; AR-08 partly |
+| Personal finance | 02 | 14 | 0 | 4 | 7 | 3 | PF-05, PF-08 delivered; PF-09 deferred |
+| Ledger | 03 | 12 | 0 | 5 | 5 | 2 | LG-01 delivered; LG-11 deferred |
 | Fiscal / tax | 04 | 16 | 1 | 7 | 6 | 2 | none (P2P fix changes TOT base) |
 | Consulting | 05 | 14 | 0 | 5 | 6 | 3 | none |
 | UI/UX | 06 | 13 | 0 | 1 | 5 | 6 | none (UX-10 positive) |
-| **Total** | | **81** | **1** | **25** | **34** | **20** | **7** |
+| **Total** | | **81** | **1** | **25** | **34** | **20** | **4 delivered, 2 deferred** |
 
 Status mix: most are "Verified defect"; architectural risks are AR-01/05/06/07/09/10/12, PF-04/12, LG-04/08/12, CW-01; product proposals (need owner mockups) are TX-16, CW-02/05/08/12, UX nav and UX-13.
 
@@ -25,7 +25,7 @@ Status mix: most are "Verified defect"; architectural risks are AR-01/05/06/07/0
 | 1 | TX-01 | Wrong tax regime: consultant on TOT understated by ~463,600 on 3M fees; salons refused TOT |
 | 2 | PF-01 | Bank-credited loan shows as income (golden: 115,000 vs 100,000); inflates health and tax base |
 | 3 | PF-02 | Loan interest never an expense; debt reduced by interest (golden: debt 9,500 vs 10,000) |
-| 4 | PF-05 | Safe-to-spend offers money that does not exist when no goals are set (in progress) |
+| 4 | PF-05 | Safe-to-spend offered money that does not exist (delivered, PR #610) |
 | 5 | TX-08 | Output VAT counted as sales; no VAT payable shown |
 | 6 | TX-05 / TX-06 | KRA payments allocated by pay month; old unpaid TOT drops out of "owed" |
 | 7 | AR-01 / AR-02 / PF-10 | Same month, different "spent" across Home, Plan, My plan, Ask, safe-to-spend |
@@ -35,25 +35,26 @@ Status mix: most are "Verified defect"; architectural risks are AR-01/05/06/07/0
 
 Close behind: CW-03 (non-atomic invoice), CW-04 (USD invoices outside AR), TX-12 (WHT booking), PF-14 (opening balance as gain), CW-01 (no client entity).
 
-## Fixed or in progress — `claude/money-correctness`
+## Delivered — PR #610 (`claude/money-correctness`)
 
 | Change | Findings |
 |---|---|
-| Safe-to-spend capped by cash always | PF-05, AR-08 |
-| Fees counted in safe-to-spend | PF-08, AR-08 |
-| P2P money-in and unlinked loans not income/spending | PF-09, LG-11, AR-08 (re-check PF-01 bank kind after merge) |
-| Journal balance enforced at posting | LG-01, AR-04 |
-| Cross-screen invariant test | AR-02, PF-10 (partial) |
+| Delivered: safe-to-spend capped by cash always | PF-05, AR-08 |
+| Delivered: fees counted in safe-to-spend | PF-08, AR-08 |
+| **Deferred:** P2P money-in and unlinked loans not income. Needs a personal/business flag on entries, which is a schema change for owner review | PF-09, LG-11 |
+| Delivered: journal balance enforced on write | LG-01, AR-04 |
+| Delivered: cross-screen month test | AR-02, PF-10 (partial) |
 
 Golden test (doc 13): 7 pass, 8 skipped-and-failing, all tagged PF-01 / PF-02 / PF-14.
 
 ## Decisions needed from the owner
 
 1. Loan interest model (PF-02/03): new `interestPartMinor` column and "Loan interest"/"Loan received" categories (pesaclarity-ml labels change too).
-2. Uncategorised non-salary inflows default to neutral (`awaitingPayee`) instead of income (PF-01) — changes historic income.
-3. Closed-period policy: block vs post-forward; do tax filings auto-close (LG-03, 09 §4.3).
-4. Legacy unbalanced entries: auto-balance to Not yet sorted on upgrade (09 §4.5).
-5. Restock semantics when business postings are stored (LG-05/06, 09 §4.1).
-6. Tax: income-class per category/invoice and a prompt for existing services spaces (TX-01); scope of the fiscal model (doc 04 §4).
-7. Client entity + merge UI (CW-01), credit notes (CW-08), consulting nav for mixed businesses (CW-02/UX-01), personal nav (doc 06).
-8. "Your books were corrected" copy and which schema versions are supported for upgrade (09 §6, §8).
+2. Personal/business flag on entries (schema), so the deferred P2P/unlinked-loan fix can land (PF-09, LG-11).
+3. Uncategorised non-salary inflows default to neutral (`awaitingPayee`) instead of income (PF-01) — changes historic income.
+4. Closed-period policy: block vs post-forward; do tax filings auto-close (LG-03, 09 §4.3).
+5. Legacy unbalanced entries: auto-balance to Not yet sorted on upgrade (09 §4.5).
+6. Restock semantics when business postings are stored (LG-05/06, 09 §4.1).
+7. Tax: income-class per category/invoice and a prompt for existing services spaces (TX-01); scope of the fiscal model (doc 04 §4).
+8. Client entity + merge UI (CW-01), credit notes (CW-08), consulting nav for mixed businesses (CW-02/UX-01), personal nav (doc 06).
+9. "Your books were corrected" copy and which schema versions are supported for upgrade (09 §6, §8).
