@@ -54,7 +54,8 @@ Payday? detectPayday({
   final incomeCategories = {for (final l in plan.incomeLines) l.categoryId};
 
   bool isSalary(LedgerEntry e) {
-    if (!e.isInflow || roleOf(e) != LedgerRole.income) return false;
+    if (!e.isInflow) return false;
+    if (roleOf(e) != LedgerRole.income && !isUnfiledIncome(e)) return false;
     if (e.currency != currency || !month.contains(e.date)) return false;
     if (e.date.isAfter(today)) return false;
     final category = plan.categories[e.categoryId];

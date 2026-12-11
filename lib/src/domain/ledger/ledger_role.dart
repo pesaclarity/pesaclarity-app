@@ -189,6 +189,13 @@ LedgerRole roleOf(LedgerEntry entry) {
       // business's customers keep paying it income.
       return LedgerRole.awaitingPayee;
     }
+    // In Personal, any other money in nobody filed waits to be reviewed
+    // rather than counting as income (audit PF-01): a loan a bank paid in
+    // reads just like pay. Filed salary, and a business's sales, are as
+    // before.
+    if (entry.categoryType == null && entry.inPersonalSpace) {
+      return LedgerRole.awaitingPayee;
+    }
     return switch (entry.categoryType) {
       CategoryType.debt => LedgerRole.borrowing,
       CategoryType.savings => LedgerRole.ownTransfer,
@@ -271,6 +278,16 @@ int savedByTransferOf(LedgerEntry entry) {
   final saved = entry.amountMinor - (entry.loanPartMinor ?? 0);
   return saved < 0 ? 0 : saved;
 }
+
+/// Whether [entry] is money in that counted as income before Personal's
+/// unfiled money in waited for review (audit PF-01, PF-09): payday still
+/// finds a salary nobody filed, as it always did.
+bool isUnfiledIncome(LedgerEntry entry) =>
+    entry.isInflow &&
+    entry.inPersonalSpace &&
+    entry.categoryType == null &&
+    !(entry.kind == TransactionKind.received && entry.payeeId == null) &&
+    roleOf(entry) == LedgerRole.awaitingPayee;
 
 /// Whether Activity should ask the user to name this entry's payee.
 ///

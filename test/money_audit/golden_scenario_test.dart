@@ -348,7 +348,7 @@ void main() {
   group('golden month: loan proceeds left uncategorised', () {
     test('a loan credited by the bank is not income', () async {
       // The same loan as most bank SMS deliver it: a bank credit with no
-      // category. roleOf gives income (ledger_role.dart:183-197).
+      // category. In Personal it waits for review, never income (PF-01).
       await DriftTransactionsRepository(db).addNew([
         TransactionsCompanion.insert(
           accountId: bank,
@@ -364,6 +364,6 @@ void main() {
       ]);
       final t = LedgerTotals.of(await entries(), from: from, to: to);
       expect(t.incomeMinor, kes(incomeExpected));
-    }, skip: 'PF-01');
+    });
   });
 }
