@@ -46,9 +46,9 @@ class SafeToSpend {
   /// only day-to-day spending in the period, up to and including today,
   /// counts. Refunds in day-to-day categories reduce it.
   ///
-  /// With goals kept aside ([goalsKeptMinor], already taken off
-  /// [onHandMinor]), the days ahead share no more than the free money on
-  /// hand, so the plan never offers what is set aside.
+  /// When [onHandMinor] is known (goals kept aside, [goalsKeptMinor],
+  /// already taken off it), the days ahead share no more than it, so the
+  /// plan never offers money the accounts do not hold or what is set aside.
   factory SafeToSpend.calculate({
     required int budgetMinor,
     required Iterable<LedgerEntry> entries,
@@ -96,7 +96,10 @@ class SafeToSpend {
     }
 
     var left = budgetMinor - before;
-    if (goalsKeptMinor > 0 && onHandMinor != null && onHandMinor < left) {
+    // The days ahead never share more than the money on hand (after goals
+    // kept aside), whatever the budget has left. Unknown on-hand money is
+    // not zero: the budget alone sets the limits then.
+    if (onHandMinor != null && onHandMinor < left) {
       left = onHandMinor;
     }
     var weekdayLimit = 0;
