@@ -48,6 +48,7 @@ class LedgerEntry {
     this.customerPaidMinor,
     this.loanPartMinor,
     this.interestPartMinor,
+    this.inPersonalSpace = false,
     this.hiddenFromTotals = false,
     this.splitWholeMinor,
     this.splitIndex,
@@ -204,6 +205,13 @@ class LedgerEntry {
   /// PF-02): spending, not a payment off the loan (see `interestOf`). Null
   /// when nobody said, which reads as all principal.
   final int? interestPartMinor;
+
+  /// Whether the entry is in the Personal space (audit PF-09, LG-11): read
+  /// from the space its database holds (`AppDatabase.spaceKind`), never
+  /// stored per row, since every row of a space's database is that space's.
+  /// Money from people that nobody put in a category is then not income
+  /// until it is. False for entries built outside a space's database.
+  final bool inPersonalSpace;
 
   /// Whether the person hid it from totals (decision 0036): it moves its
   /// account as its message says, and counts in no total
@@ -423,6 +431,7 @@ class LedgerEntry {
       customerPaidMinor: customerPaidMinor,
       loanPartMinor: loanPartMinor,
       interestPartMinor: keep(interestPartMinor, this.interestPartMinor),
+      inPersonalSpace: inPersonalSpace,
       hiddenFromTotals: hiddenFromTotals ?? this.hiddenFromTotals,
       splitWholeMinor: splitWholeMinor ?? this.splitWholeMinor,
       splitIndex: splitIndex ?? this.splitIndex,

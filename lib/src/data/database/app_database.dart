@@ -110,7 +110,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 65;
+  int get schemaVersion => 66;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -642,6 +642,23 @@ class AppDatabase extends _$AppDatabase {
             transactions.interestPartMinor,
           );
           await _seedMissing(loanSeeds);
+        });
+      }
+      // Which kind of space each entry belongs to (audit PF-09, LG-11):
+      // every row of a database is its space's, and a database that never
+      // recorded its kind is Personal (spaces made since record theirs in
+      // becomeSpace). Personal's is written down where it was left unset,
+      // nothing else changes, and the journal is posted again, since money
+      // in that nobody named or filed no longer posts as income there.
+      if (from < 66) {
+        await transaction(() async {
+          await customStatement(
+            'INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)',
+            [spaceKindKey, jsonEncode(SpaceKind.personal.name)],
+          );
+          if (await spaceKind() == SpaceKind.personal) {
+            await JournalRepository.markForRebuild(this);
+          }
         });
       }
       // Plain English names: the seeded giving category, unless renamed.

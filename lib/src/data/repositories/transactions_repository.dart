@@ -16,6 +16,7 @@ import '../../domain/ledger/own_transfers.dart';
 import '../../domain/ledger/transaction_detail.dart';
 import '../../domain/payees/payee_directory.dart';
 import '../../domain/payees/payee_identifier.dart';
+import '../../domain/spaces/space.dart';
 import '../../domain/split/split_payment.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
@@ -441,6 +442,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }) async {
     // Read beside the rest, not after it.
     final loanParts = _saccoLoanParts();
+    final kind = _db.spaceKind();
     final categories = {
       for (final c in await _db.select(_db.categories).get()) c.id: c,
     };
@@ -517,6 +519,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
         .get();
     final reversed = await _reversedPairs();
     final loanPartOf = await loanParts;
+    final personal = await kind == SpaceKind.personal;
     final read = _RowReader(_db);
     final records = <int, TransactionRecord>{};
     final ownCurrency = _inAccountCurrency && _converter != null
@@ -539,6 +542,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
           reversedPair: reversed.contains(row.data['id']),
           customerPaidMinor: row.data['customer_paid'] as int?,
           loanPartMinor: loanPartOf[row.data['id']! as int],
+          inPersonalSpace: personal,
           into: ownCurrency == null
               ? null
               : ownCurrency[row.data['account_id']! as int] ??
@@ -1293,6 +1297,7 @@ LedgerEntry _toLedgerEntry(
   bool reversedPair = false,
   int? customerPaidMinor,
   int? loanPartMinor,
+  bool inPersonalSpace = false,
   String? into,
 }) {
   // Amounts in another currency are converted into [into], else the base
@@ -1400,6 +1405,7 @@ LedgerEntry _toLedgerEntry(
     customerPaidMinor: customerPaidMinor,
     loanPartMinor: inBase(loanPartMinor),
     interestPartMinor: inBase(record.interestPartMinor),
+    inPersonalSpace: inPersonalSpace,
     hiddenFromTotals: record.hiddenFromTotals,
   );
 }

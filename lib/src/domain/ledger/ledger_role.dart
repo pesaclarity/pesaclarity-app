@@ -182,8 +182,11 @@ LedgerRole roleOf(LedgerEntry entry) {
 
   if (entry.isInflow) {
     if (entry.kind == TransactionKind.received &&
-        entry.payeeId == null &&
-        entry.categoryType == null) {
+        entry.categoryType == null &&
+        (entry.payeeId == null || entry.inPersonalSpace)) {
+      // In Personal, money from a person is not income until the person
+      // says what it was, even once they are named (PF-09, LG-11). A
+      // business's customers keep paying it income.
       return LedgerRole.awaitingPayee;
     }
     return switch (entry.categoryType) {
