@@ -43,6 +43,7 @@ Golden scenario: `test/money_audit/golden_scenario_test.dart` (see §4).
 | PF-11 | Low | Verified defect | Debt balance floors at 0 and loses overpayment/interest information |
 | PF-12 | Low | Architectural risk | Safe-to-spend on-hand read uses `ref.read`, not `watch` |
 | PF-13 | Low | Usability observation | Debt owed not filtered by currency |
+| PF-14 | Medium | Verified defect | Net worth "change this month" counts opening balances of accounts opened this month as a gain |
 
 ### PF-01 Loan proceeds counted as income
 - **Refs:** `lib/src/domain/ledger/ledger_role.dart:183-197` (inflow with `categoryType == null` and kind ≠ `received` → `income`); `:184-188` (P2P received, no payee → awaitingPayee, still "money in").
@@ -100,6 +101,13 @@ Golden scenario: `test/money_audit/golden_scenario_test.dart` (see §4).
 ### PF-13 Debt currency
 - `DebtProgress.remainingMinor` (`debt_progress.dart:46-47`) sums all debts regardless of `Debts.currency`, then `NetWorth` subtracts it from KES assets. A USD debt is subtracted as KES minor units.
 
+### PF-14 Opening balances counted as this month's net-worth gain
+- **Refs:** `lib/src/domain/goals/net_worth.dart:38-49,53-58`; `JournalBalances._debits` reads postings strictly *before* `at` (`journal_balances.dart:158-176`).
+- **Existing:** an account whose `openingDate` is at or after the month start contributes 0 to `startOfMonthMinor`, so its opening balance shows as growth. Golden: opening M-Pesa 10,000 dated 1 Nov 00:00 EAT; change this month = 85,000 (true Δ = 74,500 after PF-02, i.e. net income).
+- **Root cause:** month-start value uses balances at `monthStart` without treating an opening balance as pre-existing wealth.
+- **Fix:** for accounts opened during the month, use `O(a)` as their month-start value (opening is a balance discovery, not income); same for debts registered this month (`startingBalanceMinor`).
+- **Test:** golden `net worth change this month is net income` (skip `PF-02, PF-14`).
+
 ### Checks with no defect found
 - Own transfer pairing (golden: both sides `ownTransfer`, counted once by outflow half, `ledger_totals.dart:115-120`).
 - Duplicate SMS + statement and re-ingest: covered by `test/money_audit/month_totals_test.dart` (pass on dev).
@@ -118,12 +126,15 @@ Golden scenario: `test/money_audit/golden_scenario_test.dart` (see §4).
 
 | Figure | Expected | App | Result |
 |---|---|---|---|
-| M-Pesa | 64,500 | 64,500 | see test run |
-| Bank | 30,000 | 30,000 | see test run |
-| Cash | 94,500 | 94,500 | see test run |
-| Income | 100,000 | 100,000 | see test run |
+| M-Pesa | 64,500 | 64,500 | pass |
+| Bank | 30,000 | 30,000 | pass |
+| Cash | 94,500 | 94,500 | pass |
+| Income | 100,000 | 100,000 | pass |
 | Expenses | 25,500 | 25,000 | skip PF-02 |
 | Debt | 10,000 | 9,500 | skip PF-02 |
 | Net worth | 84,500 | 85,000 | skip PF-02 |
 | Net income | 74,500 | 75,000 | skip PF-02 |
 | Loan as bank credit not income | 100,000 | 115,000 | skip PF-01 |
+| Net worth change this month | 74,500 | 85,000 | skip PF-02, PF-14 |
+| Home money in / out | 100,000 / 25,500 | 100,000 / 25,000 | pass / skip PF-02 |
+| Plan Σ category actual | 25,500 | 25,000 | skip PF-02 |
