@@ -226,10 +226,14 @@ CalendarDate _sameDayNextMonth(CalendarDate d) {
 }
 
 /// What [entry] adds to day-to-day spending: its amount for spending in a
-/// day-to-day category, minus that for a refund in one, otherwise zero.
+/// day-to-day category, with its transaction cost (a paybill of 1,000 with
+/// a 23 fee takes 1,023 off the budget, as it does off Home's money out),
+/// minus that for a refund in one, otherwise zero.
 int dayToDaySpendOf(LedgerEntry entry) {
   if (!entry.isDailySpending) return 0;
-  return spendingOf(entry);
+  final spent = spendingOf(entry);
+  if (roleOf(entry) != LedgerRole.spending) return spent;
+  return spent + feeOf(entry);
 }
 
 /// Learns how much more the user spends on a weekend day than a weekday.
