@@ -480,6 +480,12 @@ class Transactions extends Table {
   IntColumn get goalId => integer().nullable().references(Goals, #id)();
   IntColumn get debtId => integer().nullable().references(Debts, #id)();
 
+  /// For a loan repayment, the part of [amountMinor] that paid interest
+  /// rather than the loan itself (audit PF-02): an expense, filed under
+  /// Loan interest, that never takes off what is owed. Null when nobody
+  /// said, which reads as all principal, as every repayment did before.
+  IntColumn get interestPartMinor => integer().nullable()();
+
   /// Money lent to a friend or relative that this transaction is: money out
   /// that made the loan ("I lent this"), or money in that pays it back
   /// ("Paying me back"). Never spending or income. Removing the loan

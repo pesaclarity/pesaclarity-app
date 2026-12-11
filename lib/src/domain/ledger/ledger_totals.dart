@@ -81,7 +81,7 @@ class LedgerTotals {
           // What came off what was borrowed: the journal counts Fuliza's
           // charges when they are charged, so they stay out.
           case LedgerRole.debtRepayment:
-            repayment += fuliza.principalOf(entry);
+            repayment += fuliza.principalOf(entry) - interestOf(entry);
           case LedgerRole.borrowing:
             borrowing += amount;
           case LedgerRole.ownTransfer when isSavedByTransfer(entry):
@@ -108,8 +108,11 @@ class LedgerTotals {
         case LedgerRole.saving:
           saving += amount;
         case LedgerRole.debtRepayment:
+          // A loan's interest is spending; only the principal is repaid.
+          final interest = interestOf(entry);
+          spending += interest;
           fees += fuliza.feeOf(entry);
-          repayment += fuliza.principalOf(entry);
+          repayment += fuliza.principalOf(entry) - interest;
         case LedgerRole.borrowing:
           borrowing += amount;
         case LedgerRole.ownTransfer:

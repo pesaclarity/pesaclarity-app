@@ -148,6 +148,31 @@ const moneyLentSeed = CategorySeed(
   CategoryType.debt,
 );
 
+/// A loan arriving, such as a bank or app loan paid into an account: money
+/// borrowed, never income (audit PF-03). Seeded beside, not in,
+/// [defaultCategories], so the categoriser's labels stay as the model was
+/// trained (the model never suggests it; the person picks it).
+const loanReceivedSeed = CategorySeed(
+  'loan_received',
+  'Loan received',
+  CategoryType.debt,
+);
+
+/// Interest paid on a loan: an expense, never a payment off the loan
+/// (audit PF-02). The interest part of a repayment counts here. Seeded
+/// beside [defaultCategories] for the same reason as [loanReceivedSeed].
+const loanInterestSeed = CategorySeed(
+  'loan_interest',
+  'Loan interest',
+  CategoryType.expense,
+);
+
+/// The loan categories every space is seeded with.
+const loanSeeds = [loanReceivedSeed, loanInterestSeed];
+
+/// The key of [loanInterestSeed].
+const loanInterestCategoryKey = 'loan_interest';
+
 /// The seeded category money borrowed from friends and family, and paying
 /// it back, is filed under.
 const loanCategoryKey = 'loan_repayment';

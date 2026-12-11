@@ -9,12 +9,14 @@ import '../../domain/categories/default_categories.dart';
 import '../../domain/ledger/balances.dart';
 import '../../domain/ledger/cross_currency_transfers.dart';
 import '../../domain/ledger/ledger_entry.dart';
+import '../../domain/ledger/ledger_role.dart';
 import '../../domain/ledger/message_identity.dart';
 import '../../domain/ledger/own_accounts.dart';
 import '../../domain/ledger/own_transfers.dart';
 import '../../domain/ledger/transaction_detail.dart';
 import '../../domain/payees/payee_directory.dart';
 import '../../domain/payees/payee_identifier.dart';
+import '../../domain/spaces/space.dart';
 import '../../domain/split/split_payment.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
@@ -440,6 +442,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }) async {
     // Read beside the rest, not after it.
     final loanParts = _saccoLoanParts();
+    final kind = _db.spaceKind();
     final categories = {
       for (final c in await _db.select(_db.categories).get()) c.id: c,
     };
@@ -516,6 +519,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
         .get();
     final reversed = await _reversedPairs();
     final loanPartOf = await loanParts;
+    final personal = await kind == SpaceKind.personal;
     final read = _RowReader(_db);
     final records = <int, TransactionRecord>{};
     final ownCurrency = _inAccountCurrency && _converter != null
@@ -538,6 +542,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
           reversedPair: reversed.contains(row.data['id']),
           customerPaidMinor: row.data['customer_paid'] as int?,
           loanPartMinor: loanPartOf[row.data['id']! as int],
+          inPersonalSpace: personal,
           into: ownCurrency == null
               ? null
               : ownCurrency[row.data['account_id']! as int] ??
@@ -566,7 +571,10 @@ class DriftTransactionsRepository implements TransactionsRepository {
       accountIds: accountIds,
       dayToDayOnly: dayToDayOnly,
     );
-    return withSplitParts(_db, entries, parts: await parts);
+    return withLoanInterest(
+      _db,
+      await withSplitParts(_db, entries, parts: await parts),
+    );
   }
 
   /// Of each payment into a SACCO, by its id, the part that repaid the
@@ -1019,6 +1027,26 @@ class DriftTransactionsRepository implements TransactionsRepository {
       );
 }
 
+/// [entries] with each loan repayment that paid interest read as its
+/// principal and its interest, under Loan interest (audit PF-02), so totals
+/// by category count the interest as spending.
+Future<List<LedgerEntry>> withLoanInterest(
+  AppDatabase db,
+  List<LedgerEntry> entries,
+) async {
+  if (!entries.any((e) => interestOf(e) > 0)) return entries;
+  final category = await (db.select(
+    db.categories,
+  )..where((c) => c.key.equals(loanInterestCategoryKey))).getSingleOrNull();
+  return [
+    for (final e in entries)
+      ...e.asLoanParts(
+        interest: interestOf(e),
+        interestCategoryId: category?.id,
+      ),
+  ];
+}
+
 /// [entries] with each split payment read as its parts (see
 /// `splitIntoParts`), its parts' categories resolved as a transaction's
 /// are: a subcategory adds up into its parent.
@@ -1118,6 +1146,7 @@ class _RowReader {
       balanceAfterMinor: d['balance_after_minor'] as int?,
       claimedBalanceMinor: d['claimed_balance_minor'] as int?,
       availableBalanceMinor: d['available_balance_minor'] as int?,
+      interestPartMinor: d['interest_part_minor'] as int?,
       owedAfterMinor: d['owed_after_minor'] as int?,
       owedDueAt: _date(d['owed_due_at']),
       transferPairId: d['transfer_pair_id'] as int?,
@@ -1268,6 +1297,7 @@ LedgerEntry _toLedgerEntry(
   bool reversedPair = false,
   int? customerPaidMinor,
   int? loanPartMinor,
+  bool inPersonalSpace = false,
   String? into,
 }) {
   // Amounts in another currency are converted into [into], else the base
@@ -1374,6 +1404,8 @@ LedgerEntry _toLedgerEntry(
     reversedPair: reversedPair,
     customerPaidMinor: customerPaidMinor,
     loanPartMinor: inBase(loanPartMinor),
+    interestPartMinor: inBase(record.interestPartMinor),
+    inPersonalSpace: inPersonalSpace,
     hiddenFromTotals: record.hiddenFromTotals,
   );
 }

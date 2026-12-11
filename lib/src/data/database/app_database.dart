@@ -110,7 +110,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 64;
+  int get schemaVersion => 66;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -629,6 +629,38 @@ class AppDatabase extends _$AppDatabase {
           'UPDATE day_closes SET day = ((day + 43200) / 86400) * 86400',
         );
       }
+      // Loan interest (audit PF-02/PF-03): a repayment's interest part, and
+      // the Loan received and Loan interest categories. Existing
+      // repayments keep a null interest part, read as all principal, so no
+      // figure changes until the person says what was interest. Only the
+      // two new categories are added: deleted seeded ones stay deleted.
+      if (from < 65) {
+        await transaction(() async {
+          await _addColumnIfMissing(
+            m,
+            transactions,
+            transactions.interestPartMinor,
+          );
+          await _seedMissing(loanSeeds);
+        });
+      }
+      // Which kind of space each entry belongs to (audit PF-09, LG-11):
+      // every row of a database is its space's, and a database that never
+      // recorded its kind is Personal (spaces made since record theirs in
+      // becomeSpace). Personal's is written down where it was left unset,
+      // nothing else changes, and the journal is posted again, since money
+      // in that nobody named or filed no longer posts as income there.
+      if (from < 66) {
+        await transaction(() async {
+          await customStatement(
+            'INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)',
+            [spaceKindKey, jsonEncode(SpaceKind.personal.name)],
+          );
+          if (await spaceKind() == SpaceKind.personal) {
+            await JournalRepository.markForRebuild(this);
+          }
+        });
+      }
       // Plain English names: the seeded giving category, unless renamed.
       if (from < 17) {
         await customStatement(
@@ -832,7 +864,9 @@ class AppDatabase extends _$AppDatabase {
         value: jsonEncode(kind.name),
       ),
     );
-    final keep = {for (final s in categorySeedsFor(kind)) s.key};
+    final keep = {
+      for (final s in [...categorySeedsFor(kind), ...loanSeeds]) s.key,
+    };
     await customStatement(
       'DELETE FROM categories WHERE key IS NOT NULL '
       'AND key NOT IN (${List.filled(keep.length, '?').join(', ')}) '
@@ -845,9 +879,12 @@ class AppDatabase extends _$AppDatabase {
     await seedDefaultCategories();
   });
 
-  Future<void> seedDefaultCategories() async {
+  Future<void> seedDefaultCategories() async =>
+      _seedMissing([...categorySeedsFor(await spaceKind()), ...loanSeeds]);
+
+  /// Adds those of [seeds] missing by key or name.
+  Future<void> _seedMissing(List<CategorySeed> seeds) async {
     final existing = await select(categories).get();
-    final seeds = categorySeedsFor(await spaceKind());
     for (final seed in missingSeeds([
       for (final c in existing) (key: c.key, name: c.name),
     ], seeds)) {

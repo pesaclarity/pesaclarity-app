@@ -30,20 +30,20 @@ Golden scenario: `test/money_audit/golden_scenario_test.dart` (see §4).
 
 | ID | Sev | Status | Title |
 |---|---|---|---|
-| PF-01 | High | Verified defect | Loan proceeds counted as income when uncategorised / bank-credited |
-| PF-02 | High | Verified defect | Loan interest is never an expense and reduces the debt as if principal |
-| PF-03 | Medium | Verified defect | No "loan received" or "interest paid" category; only "Loan repayment" is debt-typed |
+| PF-01 | High | Fixed (claude/phase2-money) | Loan proceeds counted as income when uncategorised / bank-credited |
+| PF-02 | High | Fixed (claude/phase2-money) | Loan interest is never an expense and reduces the debt as if principal |
+| PF-03 | Medium | Fixed (claude/phase2-money) | No "loan received" or "interest paid" category; only "Loan repayment" is debt-typed |
 | PF-04 | High | Architectural risk | Debts are a manual register disconnected from loan inflows; net worth double-counts cash from an unregistered loan |
 | PF-05 | High | Fix in progress (claude/money-correctness) | Safe-to-spend not capped by cash when there are no goals |
 | PF-06 | Medium | Verified defect | Unknown opening balance treated as 0 in net worth and balances |
 | PF-07 | Medium | Verified defect | Net worth silently drops non-KES accounts |
 | PF-08 | Medium | Fix in progress (claude/money-correctness) | Fees excluded from safe-to-spend |
-| PF-09 | Medium | Fix in progress (claude/money-correctness) | Unnamed P2P money in counted as money in; unlinked loans as income/spending |
+| PF-09 | Medium | Fixed for P2P (claude/phase2-money) | Unnamed P2P money in counted as money in; unlinked loans as income/spending |
 | PF-10 | Medium | Partly confirmed | Two computation paths (journal vs role) can disagree |
 | PF-11 | Low | Verified defect | Debt balance floors at 0 and loses overpayment/interest information |
 | PF-12 | Low | Architectural risk | Safe-to-spend on-hand read uses `ref.read`, not `watch` |
 | PF-13 | Low | Usability observation | Debt owed not filtered by currency |
-| PF-14 | Medium | Verified defect | Net worth "change this month" counts opening balances of accounts opened this month as a gain |
+| PF-14 | Medium | Fixed (claude/phase2-money) | Net worth "change this month" counts opening balances of accounts opened this month as a gain |
 
 ### PF-01 Loan proceeds counted as income
 - **Refs:** `lib/src/domain/ledger/ledger_role.dart:183-197` (inflow with `categoryType == null` and kind ≠ `received` → `income`); `:184-188` (P2P received, no payee → awaitingPayee, still "money in").
@@ -54,7 +54,7 @@ Golden scenario: `test/money_audit/golden_scenario_test.dart` (see §4).
 - **Repro:** golden test `a loan credited by the bank is not income` (skip `PF-01`).
 - **Fix:** default uncategorised non-salary inflows to `awaitingPayee` (neutral) rather than income; parse lender disbursement messages to `borrowing`; auto-suggest linking to a Debt.
 - **Migration:** reclassification changes historic income; closed-month snapshots (`MonthSnapshot`) keep old values — show a "recomputed" note.
-- **Status:** Open. Overlaps PF-09 (in-flight PR handles unlinked loans for P2P only; re-verify bank kind after merge).
+- **Status:** Fixed (claude/phase2-money). In Personal, any inflow with no category is `awaitingPayee` (neutral, listed for review) until filed; salary payday detection unchanged (`isUnfiledIncome`); business spaces unchanged. Lender-message parsing and Debt auto-link not done. Golden PF-01 assertion unskipped.
 
 ### PF-02 Interest not an expense; reduces debt as principal
 - **Refs:** `ledger_role.dart:157-158` (`loanRepayment` → `debtRepayment`, whole amount); `ledger_totals.dart:110-112` (`fuliza.principalOf` only splits Fuliza); `data/repositories/debts_repository.dart:414-417` (every linked repayment reduces owed); `default_categories.dart:130` (`interest` is income-type only).
@@ -63,11 +63,13 @@ Golden scenario: `test/money_audit/golden_scenario_test.dart` (see §4).
 - **Fix:** add `interestPartMinor` (mirroring `loanPartMinor`) on transactions; role split: principal → debtRepayment, interest → expense (category "Loan interest", expense type) and fee for Fuliza. Debt owed = starting − Σ principal parts; or reconcile to lender-reported balance (`confirmBalance`). Default split from `annualRateBasisPoints` (`domain/debts/debt.dart:72`) when the message lacks it.
 - **Regression test:** golden assertions skipped with `PF-02` (expenses, net income, Home out, Plan spent, debt, net worth, NW change).
 - **Migration:** new nullable column; backfill none (unknown interest stays 0 and is flagged "interest not known").
+- **Implementation status:** Fixed (claude/phase2-money), data and logic: `transactions.interest_part_minor` (v65), `interestOf`, journal posts interest to Loan interest, debt owed and `repaidBetween` subtract principal only, category totals split interest out. Null = all principal. Entry UI not built (needs mockup). Golden PF-02 assertions unskipped.
 
 ### PF-03 Missing loan categories
 - **Refs:** `lib/src/domain/categories/default_categories.dart:115-116,130,153`.
 - The only debt-typed categories are "Loan repayment" and "Fuliza repayment"; to mark a loan *received* the user must pick "Loan repayment" (golden test does this). Interest paid has no expense category.
 - **Fix:** add `loan_received` (debt) and `loan_interest` (expense) seeds; categoriser labels in pesaclarity-ml must change together.
+- **Implementation status:** Fixed (claude/phase2-money): seeded beside `defaultCategories` (v65), so the on-device categoriser's labels are unchanged; pesaclarity-ml follow-up to add them as labels.
 
 ### PF-04 Debts disconnected from loan inflows
 - **Refs:** `features/goals/application/goals_overview_provider.dart:55-88`; `domain/goals/net_worth.dart:72-95` (`borrowedInto` only adjusts month-start).
@@ -86,8 +88,9 @@ Golden scenario: `test/money_audit/golden_scenario_test.dart` (see §4).
 ### PF-08 Fees not in safe-to-spend — Fix in progress (claude/money-correctness)
 - `safe_to_spend.dart:227-230` `dayToDaySpendOf` = `spendingOf` only; fees reduce cash but not the budget used.
 
-### PF-09 P2P money in / unlinked loans — Fix in progress (claude/money-correctness)
+### PF-09 P2P money in / unlinked loans — Fixed for P2P (claude/phase2-money)
 - `ledger_role.dart:81-91,184-188`.
+- **Implementation status:** entries carry `inPersonalSpace`, derived from the database's recorded space kind (no per-row column; v66 records Personal explicitly where unset and reposts the journal). In Personal, P2P money in with no category is `awaitingPayee` even when the payee is named; business spaces unchanged. Unlinked loans: no robust link signal, left as is.
 
 ### PF-10 Journal vs role paths
 - `ledger_totals.dart:72-97` (posted parts) vs `:98-134` (role). `partsOf` returns null for unposted entries (`journal_balances.dart:145-150`), so they fall back to the role path; a posted entry that posted nothing counts as zero. The two rule sets are maintained separately (e.g. Fuliza fees: journal at charge time vs `fuliza.feeOf` at repayment), so a period total can differ depending on whether the journal was passed (Home/Activity pass it; `InsightsSummary` in the golden test and `SafeToSpend` do not). Golden data agrees on both paths. Needs the cross-path invariant test (in-flight PR adds one).
@@ -107,6 +110,7 @@ Golden scenario: `test/money_audit/golden_scenario_test.dart` (see §4).
 - **Root cause:** month-start value uses balances at `monthStart` without treating an opening balance as pre-existing wealth.
 - **Fix:** for accounts opened during the month, use `O(a)` as their month-start value (opening is a balance discovery, not income); same for debts registered this month (`startingBalanceMinor`).
 - **Test:** golden `net worth change this month is net income` (skip `PF-02, PF-14`).
+- **Implementation status:** Fixed (claude/phase2-money): accounts opened at/after month start count their opening balance at month start. Debts registered this month not changed (already handled by `borrowedInto`). Golden assertion unskipped.
 
 ### Checks with no defect found
 - Own transfer pairing (golden: both sides `ownTransfer`, counted once by outflow half, `ledger_totals.dart:115-120`).
@@ -130,11 +134,11 @@ Golden scenario: `test/money_audit/golden_scenario_test.dart` (see §4).
 | Bank | 30,000 | 30,000 | pass |
 | Cash | 94,500 | 94,500 | pass |
 | Income | 100,000 | 100,000 | pass |
-| Expenses | 25,500 | 25,000 | skip PF-02 |
-| Debt | 10,000 | 9,500 | skip PF-02 |
-| Net worth | 84,500 | 85,000 | skip PF-02 |
-| Net income | 74,500 | 75,000 | skip PF-02 |
-| Loan as bank credit not income | 100,000 | 115,000 | skip PF-01 |
-| Net worth change this month | 74,500 | 85,000 | skip PF-02, PF-14 |
-| Home money in / out | 100,000 / 25,500 | 100,000 / 25,000 | pass / skip PF-02 |
-| Plan Σ category actual | 25,500 | 25,000 | skip PF-02 |
+| Expenses | 25,500 | 25,500 | pass (fixed) |
+| Debt | 10,000 | 10,000 | pass (fixed) |
+| Net worth | 84,500 | 84,500 | pass (fixed) |
+| Net income | 74,500 | 74,500 | pass (fixed) |
+| Loan as bank credit not income | 100,000 | 100,000 | pass (fixed) |
+| Net worth change this month | 74,500 | 74,500 | pass (fixed) |
+| Home money in / out | 100,000 / 25,500 | 100,000 / 25,500 | pass |
+| Plan Σ category actual | 25,500 | 25,500 | pass (fixed) |

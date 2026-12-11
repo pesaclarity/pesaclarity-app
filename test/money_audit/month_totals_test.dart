@@ -71,7 +71,10 @@ void main() {
     test('income, spending, fees and own transfers', () async {
       await ingestor.ingest(month(), institutions);
       final t = LedgerTotals.of(await entries(), from: from, to: to);
-      expect(t.incomeMinor, _kes(50000), reason: 'only the salary');
+      // The salary message is not filed under Salary, so in Personal it
+      // waits for review rather than counting as income (audit PF-01).
+      expect(t.incomeMinor, 0, reason: 'nothing filed as income');
+      expect(t.awaitingPayeeMinor, _kes(50000), reason: 'only the salary');
       expect(t.moneyInMinor, _kes(50000), reason: 'cash put in is no income');
       expect(t.spendingMinor, spending);
       expect(t.feesMinor, fees);
@@ -82,7 +85,7 @@ void main() {
         reason: 'the loan and what was drawn, never the access fee again',
       );
       expect(t.ownTransferMinor, own);
-      expect(t.awaitingPayeeMinor, 0);
+      expect(t.moneyInMinor - t.awaitingPayeeMinor, t.incomeMinor);
     });
 
     test(

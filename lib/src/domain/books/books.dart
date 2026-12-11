@@ -1,4 +1,5 @@
 import '../../core/money/money.dart';
+import '../categories/default_categories.dart';
 import '../enums.dart';
 import '../ledger/balances.dart';
 import '../ledger/ledger_entry.dart';
@@ -493,6 +494,17 @@ JournalEntry _stockEntry(StockEntry m) {
   );
 }
 
+/// Where a loan repayment's interest posts: the Loan interest category,
+/// or Uncategorised spending when the space has none.
+BookAccount _loanInterestAccount(Map<int, BookCategory> categories) {
+  for (final MapEntry(:key, :value) in categories.entries) {
+    if (value.key == loanInterestCategoryKey) {
+      return BookAccount.category(key, income: false);
+    }
+  }
+  return BookAccount.uncategorisedSpending;
+}
+
 /// Posts one transaction by its own meaning, before what the journal reads
 /// into it from the account's balances ([postJournal]).
 JournalEntry postEntry(
@@ -596,7 +608,11 @@ JournalEntry postEntry(
         // lender adds to what is owed.
         inFrom(BookAccount.borrowed, amount);
       } else {
-        outTo(BookAccount.borrowed, amount);
+        // The interest part is spending under Loan interest (audit
+        // PF-02); only the rest comes off what is owed.
+        final interest = interestOf(e);
+        if (interest > 0) outTo(_loanInterestAccount(categories), interest);
+        if (amount > interest) outTo(BookAccount.borrowed, amount - interest);
       }
     case LedgerRole.awaitingPayee:
       inFrom(BookAccount.awaitingPayee, amount);

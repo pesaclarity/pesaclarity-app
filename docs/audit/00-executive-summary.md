@@ -47,6 +47,8 @@ Close behind: CW-03 (non-atomic invoice), CW-04 (USD invoices outside AR), TX-12
 
 Golden test (doc 13): 7 pass, 8 skipped-and-failing, all tagged PF-01 / PF-02 / PF-14.
 
+**Phase 2 (`claude/phase2-money`):** decisions 1-3 implemented (PF-01, PF-02, PF-03, PF-09/LG-11 for P2P, PF-14); all golden assertions pass. Interest entry UI awaits a mockup.
+
 ## Decisions needed from the owner
 
 1. Loan interest model (PF-02/03): new `interestPartMinor` column and "Loan interest"/"Loan received" categories (pesaclarity-ml labels change too).

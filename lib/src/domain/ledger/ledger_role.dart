@@ -182,8 +182,18 @@ LedgerRole roleOf(LedgerEntry entry) {
 
   if (entry.isInflow) {
     if (entry.kind == TransactionKind.received &&
-        entry.payeeId == null &&
-        entry.categoryType == null) {
+        entry.categoryType == null &&
+        (entry.payeeId == null || entry.inPersonalSpace)) {
+      // In Personal, money from a person is not income until the person
+      // says what it was, even once they are named (PF-09, LG-11). A
+      // business's customers keep paying it income.
+      return LedgerRole.awaitingPayee;
+    }
+    // In Personal, any other money in nobody filed waits to be reviewed
+    // rather than counting as income (audit PF-01): a loan a bank paid in
+    // reads just like pay. Filed salary, and a business's sales, are as
+    // before.
+    if (entry.categoryType == null && entry.inPersonalSpace) {
       return LedgerRole.awaitingPayee;
     }
     return switch (entry.categoryType) {
@@ -223,9 +233,23 @@ bool countsInTotals(LedgerEntry entry) => roleOf(entry) != LedgerRole.leftOut;
 /// tags, summaries) follows, so they all add up to the same number.
 int spendingOf(LedgerEntry entry) => switch (roleOf(entry)) {
   LedgerRole.spending => entry.amountMinor,
+  LedgerRole.debtRepayment => interestOf(entry),
   LedgerRole.reversal when entry.isInflow => -entry.amountMinor,
   _ => 0,
 };
+
+/// The interest a loan repayment paid (audit PF-02): its interest part,
+/// never more than its amount, when it is money out repaying a loan other
+/// than Fuliza (whose charges are fees, see `FulizaLedger`); otherwise
+/// zero. It is spending, filed under Loan interest, and never comes off
+/// what is owed: only the rest of the repayment, the principal, does.
+int interestOf(LedgerEntry entry) {
+  final part = entry.interestPartMinor;
+  if (part == null || part <= 0 || !entry.isOutflow) return 0;
+  if (entry.kind == TransactionKind.fulizaRepayment) return 0;
+  if (roleOf(entry) != LedgerRole.debtRepayment) return 0;
+  return part > entry.amountMinor ? entry.amountMinor : part;
+}
 
 /// What [entry] adds to income as it reads alone: its amount when it is
 /// income, less money given back (a reversal going out), otherwise zero.
@@ -254,6 +278,16 @@ int savedByTransferOf(LedgerEntry entry) {
   final saved = entry.amountMinor - (entry.loanPartMinor ?? 0);
   return saved < 0 ? 0 : saved;
 }
+
+/// Whether [entry] is money in that counted as income before Personal's
+/// unfiled money in waited for review (audit PF-01, PF-09): payday still
+/// finds a salary nobody filed, as it always did.
+bool isUnfiledIncome(LedgerEntry entry) =>
+    entry.isInflow &&
+    entry.inPersonalSpace &&
+    entry.categoryType == null &&
+    !(entry.kind == TransactionKind.received && entry.payeeId == null) &&
+    roleOf(entry) == LedgerRole.awaitingPayee;
 
 /// Whether Activity should ask the user to name this entry's payee.
 ///
