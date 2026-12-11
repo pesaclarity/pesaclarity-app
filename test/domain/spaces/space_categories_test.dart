@@ -49,7 +49,10 @@ void main() {
     await db.becomeSpace(SpaceKind.farm);
     expect(await db.spaceKind(), SpaceKind.farm);
     final keys = {for (final c in await db.select(db.categories).get()) c.key};
-    expect(keys, {for (final s in categorySeedsFor(SpaceKind.farm)) s.key});
+    expect(keys, {
+      for (final s in [...categorySeedsFor(SpaceKind.farm), ...loanSeeds])
+        s.key,
+    });
 
     // Later upgrades seed the farm's set, not the personal one.
     await db.seedDefaultCategories();

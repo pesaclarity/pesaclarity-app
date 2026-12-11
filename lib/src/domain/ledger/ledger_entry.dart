@@ -47,6 +47,7 @@ class LedgerEntry {
     this.reversedPair = false,
     this.customerPaidMinor,
     this.loanPartMinor,
+    this.interestPartMinor,
     this.hiddenFromTotals = false,
     this.splitWholeMinor,
     this.splitIndex,
@@ -199,6 +200,11 @@ class LedgerEntry {
   /// (`savedByTransferOf`). Null for any other entry.
   final int? loanPartMinor;
 
+  /// For a loan repayment, the part of it that paid interest (audit
+  /// PF-02): spending, not a payment off the loan (see `interestOf`). Null
+  /// when nobody said, which reads as all principal.
+  final int? interestPartMinor;
+
   /// Whether the person hid it from totals (decision 0036): it moves its
   /// account as its message says, and counts in no total
   /// ([LedgerRole.leftOut]).
@@ -306,6 +312,44 @@ class LedgerEntry {
     splitParts: null,
   );
 
+  /// This loan repayment read as its two parts for totals by category
+  /// (audit PF-02): what went off the loan, in its own category, and the
+  /// interest under [interestCategoryId], an expense. One part, itself,
+  /// when it has no interest part.
+  List<LedgerEntry> asLoanParts({
+    required int interest,
+    required int? interestCategoryId,
+  }) {
+    if (interest <= 0 || isSplitPart) return [this];
+    final principal = amountMinor - interest;
+    return [
+      if (principal > 0)
+        _with(
+          amountMinor: principal,
+          splitWholeMinor: amountMinor,
+          splitIndex: 0,
+          interestPartMinor: null,
+          balanceAfterMinor: null,
+          claimedBalanceMinor: null,
+          owedAfterMinor: null,
+          splitParts: null,
+        ),
+      _with(
+        amountMinor: interest,
+        feeMinor: principal > 0 ? 0 : feeMinor,
+        splitWholeMinor: amountMinor,
+        splitIndex: 1,
+        categoryId: interestCategoryId,
+        subcategoryId: null,
+        categoryType: CategoryType.expense,
+        isDailySpending: false,
+        categoryIsAuto: false,
+        interestPartMinor: interest,
+        splitParts: null,
+      ),
+    ];
+  }
+
   /// This split payment, read whole, with its [parts] for the journal.
   LedgerEntry withSplitParts(List<LedgerEntry> parts) =>
       _with(splitParts: parts);
@@ -332,6 +376,7 @@ class LedgerEntry {
     int? splitIndex,
     Object? awayHeldForAccountId = _keep,
     Object? splitParts = _keep,
+    Object? interestPartMinor = _keep,
   }) {
     T keep<T>(Object? given, T own) =>
         identical(given, _keep) ? own : given as T;
@@ -377,6 +422,7 @@ class LedgerEntry {
       reversedPair: reversedPair,
       customerPaidMinor: customerPaidMinor,
       loanPartMinor: loanPartMinor,
+      interestPartMinor: keep(interestPartMinor, this.interestPartMinor),
       hiddenFromTotals: hiddenFromTotals ?? this.hiddenFromTotals,
       splitWholeMinor: splitWholeMinor ?? this.splitWholeMinor,
       splitIndex: splitIndex ?? this.splitIndex,

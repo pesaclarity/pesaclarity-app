@@ -101,6 +101,7 @@ void main() {
       int? debtId,
       String? receipt,
       String? name,
+      int? interest,
     }) => TransactionsCompanion.insert(
       accountId: accountId,
       occurredAt: at,
@@ -110,6 +111,7 @@ void main() {
       source: TransactionSource.sms,
       categoryOverrideId: Value(category),
       debtId: Value(debtId),
+      interestPartMinor: Value(interest),
       counterpartyName: Value(name),
       dedupeKey: Value('golden-${n++}'),
       receiptNo: Value(receipt ?? 'GLD000000$n'),
@@ -169,8 +171,8 @@ void main() {
         category: loanCategory,
         name: 'Example Bank',
       ),
-      // Principal and interest, both linked to the loan: the app has no
-      // way to mark the interest part (PF-02).
+      // Principal and interest, both linked to the loan; the second is
+      // marked as interest (PF-02).
       tx(
         mpesa,
         eat(2026, 11, 15, 9),
@@ -186,6 +188,7 @@ void main() {
         kind: TransactionKind.loanRepayment,
         debtId: loan,
         name: 'Example Bank',
+        interest: kes(500),
       ),
     ]);
 
@@ -278,7 +281,7 @@ void main() {
     test('expenses include the loan interest', () async {
       final t = await totals();
       expect(t.spendingMinor + t.feesMinor, kes(expensesExpected));
-    }, skip: 'PF-02');
+    });
 
     test('net income', () async {
       final t = await totals();
@@ -286,7 +289,7 @@ void main() {
         t.incomeMinor - t.spendingMinor - t.feesMinor,
         kes(netIncomeExpected),
       );
-    }, skip: 'PF-02');
+    });
 
     test('Home: money in is the salary, never the loan', () async {
       final view = await homeView();
@@ -296,7 +299,7 @@ void main() {
     test('Home: money out matches expenses', () async {
       final view = await homeView();
       expect(view.sums.outMinor, kes(expensesExpected));
-    }, skip: 'PF-02');
+    });
 
     test('Insights month agrees with the totals', () async {
       final list = await entries();
@@ -312,7 +315,7 @@ void main() {
       );
       final spent = plan.review.categories.fold(0, (s, c) => s + c.actualMinor);
       expect(spent, kes(expensesExpected));
-    }, skip: 'PF-02');
+    });
   });
 
   group('golden month: debt and net worth (Goals)', () {
@@ -321,14 +324,14 @@ void main() {
         () => container.read(goalsOverviewProvider.future),
       );
       expect(goals.debts.remainingMinor, kes(debtExpected));
-    }, skip: 'PF-02');
+    });
 
     test('net worth', () async {
       final goals = await settled(
         () => container.read(goalsOverviewProvider.future),
       );
       expect(goals.netWorth.valueMinor, kes(netWorthExpected));
-    }, skip: 'PF-02');
+    });
 
     test('net worth change this month is net income', () async {
       // Opening net worth 10,000 (M-Pesa, no debt yet). Change = 74,500.
@@ -339,7 +342,7 @@ void main() {
         goals.netWorth.changeThisMonthMinor,
         kes(netWorthExpected - 10000),
       );
-    }, skip: 'PF-02, PF-14');
+    }, skip: 'PF-14');
   });
 
   group('golden month: loan proceeds left uncategorised', () {

@@ -223,9 +223,23 @@ bool countsInTotals(LedgerEntry entry) => roleOf(entry) != LedgerRole.leftOut;
 /// tags, summaries) follows, so they all add up to the same number.
 int spendingOf(LedgerEntry entry) => switch (roleOf(entry)) {
   LedgerRole.spending => entry.amountMinor,
+  LedgerRole.debtRepayment => interestOf(entry),
   LedgerRole.reversal when entry.isInflow => -entry.amountMinor,
   _ => 0,
 };
+
+/// The interest a loan repayment paid (audit PF-02): its interest part,
+/// never more than its amount, when it is money out repaying a loan other
+/// than Fuliza (whose charges are fees, see `FulizaLedger`); otherwise
+/// zero. It is spending, filed under Loan interest, and never comes off
+/// what is owed: only the rest of the repayment, the principal, does.
+int interestOf(LedgerEntry entry) {
+  final part = entry.interestPartMinor;
+  if (part == null || part <= 0 || !entry.isOutflow) return 0;
+  if (entry.kind == TransactionKind.fulizaRepayment) return 0;
+  if (roleOf(entry) != LedgerRole.debtRepayment) return 0;
+  return part > entry.amountMinor ? entry.amountMinor : part;
+}
 
 /// What [entry] adds to income as it reads alone: its amount when it is
 /// income, less money given back (a reversal going out), otherwise zero.

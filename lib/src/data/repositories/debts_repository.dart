@@ -62,6 +62,12 @@ abstract interface class DebtsRepository {
   /// Links a transaction to the debt it repays, once the user confirms.
   Future<void> linkRepayment(int transactionId, int debtId);
 
+  /// Records that [interestMinor] of repayment [transactionId] paid
+  /// interest (audit PF-02): spending under Loan interest, never off what
+  /// is owed. Null clears it, so the whole repayment is principal again.
+  /// Throws [ArgumentError] when it is negative or more than the payment.
+  Future<void> setInterestPart(int transactionId, int? interestMinor);
+
   /// Records a payment made by hand, such as cash handed to a relative, that
   /// no message shows.
   Future<void> recordPayment(int debtId, DateTime paidAt, int amountMinor);
@@ -69,7 +75,8 @@ abstract interface class DebtsRepository {
   /// What was first owed on each debt, by id.
   Future<Map<int, int>> startingBalances();
 
-  /// Everything repaid on debts in `[from, to)`, linked or recorded by hand.
+  /// The principal repaid on debts in `[from, to)`, linked or recorded by
+  /// hand: interest parts (audit PF-02) never came off what was owed.
   Future<int> repaidBetween(DateTime from, DateTime to);
 
   /// Every debt with what is owed now: the confirmed balance, or else the
@@ -218,6 +225,27 @@ class DriftDebtsRepository implements DebtsRepository {
           .write(TransactionsCompanion(debtId: Value(debtId)));
 
   @override
+  Future<void> setInterestPart(int transactionId, int? interestMinor) =>
+      _db.transaction(() async {
+        final row = await (_db.select(
+          _db.transactions,
+        )..where((t) => t.id.equals(transactionId))).getSingle();
+        if (interestMinor != null &&
+            (interestMinor < 0 || interestMinor > row.amountMinor)) {
+          throw ArgumentError.value(
+            interestMinor,
+            'interestMinor',
+            'must be between 0 and the payment',
+          );
+        }
+        await (_db.update(
+          _db.transactions,
+        )..where((t) => t.id.equals(transactionId))).write(
+          TransactionsCompanion(interestPartMinor: Value(interestMinor)),
+        );
+      });
+
+  @override
   Future<void> recordPayment(int debtId, DateTime paidAt, int amountMinor) =>
       _db
           .into(_db.loanPayments)
@@ -240,7 +268,9 @@ class DriftDebtsRepository implements DebtsRepository {
     var total = 0;
     for (final repayments in (await _repaymentsByDebt()).values) {
       for (final r in repayments) {
-        if (!r.at.isBefore(from) && r.at.isBefore(to)) total += r.amountMinor;
+        if (!r.at.isBefore(from) && r.at.isBefore(to)) {
+          total += r.amountMinor - r.interestMinor;
+        }
       }
     }
     return total;
@@ -370,9 +400,15 @@ class DriftDebtsRepository implements DebtsRepository {
             .get();
     final byDebt = <int, List<_Repayment>>{};
     for (final row in rows) {
+      final interest = row.interestPartMinor ?? 0;
       (byDebt[row.debtId!] ??= []).add((
         at: row.occurredAt,
         amountMinor: row.amountMinor,
+        interestMinor: interest < 0
+            ? 0
+            : interest > row.amountMinor
+            ? row.amountMinor
+            : interest,
       ));
     }
     final manual = await (_db.select(
@@ -382,6 +418,7 @@ class DriftDebtsRepository implements DebtsRepository {
       (byDebt[row.debtId!] ??= []).add((
         at: row.paidOn,
         amountMinor: row.amountMinor,
+        interestMinor: 0,
       ));
     }
     for (final list in byDebt.values) {
@@ -413,7 +450,7 @@ Debt _toDebt(
   final base = row.balanceMinor ?? row.startingBalanceMinor;
   final repaid = repayments
       .where((r) => asOf == null || !r.at.isBefore(asOf))
-      .fold(0, (sum, r) => sum + r.amountMinor);
+      .fold(0, (sum, r) => sum + r.amountMinor - r.interestMinor);
   final owed = base > repaid ? base - repaid : 0;
 
   final remainingInstalments = agreed.isEmpty
@@ -464,7 +501,9 @@ NextDue? _nextDue(
   );
 }
 
-typedef _Repayment = ({DateTime at, int amountMinor});
+/// A payment towards a debt: [interestMinor] of it paid interest, and only
+/// the rest came off what is owed (audit PF-02).
+typedef _Repayment = ({DateTime at, int amountMinor, int interestMinor});
 
 List<LoanPayment> _loanPayments(List<_Repayment> repayments) => [
   for (final r in repayments)

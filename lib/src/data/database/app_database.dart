@@ -110,7 +110,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 64;
+  int get schemaVersion => 65;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -629,6 +629,21 @@ class AppDatabase extends _$AppDatabase {
           'UPDATE day_closes SET day = ((day + 43200) / 86400) * 86400',
         );
       }
+      // Loan interest (audit PF-02/PF-03): a repayment's interest part, and
+      // the Loan received and Loan interest categories. Existing
+      // repayments keep a null interest part, read as all principal, so no
+      // figure changes until the person says what was interest. Only the
+      // two new categories are added: deleted seeded ones stay deleted.
+      if (from < 65) {
+        await transaction(() async {
+          await _addColumnIfMissing(
+            m,
+            transactions,
+            transactions.interestPartMinor,
+          );
+          await _seedMissing(loanSeeds);
+        });
+      }
       // Plain English names: the seeded giving category, unless renamed.
       if (from < 17) {
         await customStatement(
@@ -832,7 +847,9 @@ class AppDatabase extends _$AppDatabase {
         value: jsonEncode(kind.name),
       ),
     );
-    final keep = {for (final s in categorySeedsFor(kind)) s.key};
+    final keep = {
+      for (final s in [...categorySeedsFor(kind), ...loanSeeds]) s.key,
+    };
     await customStatement(
       'DELETE FROM categories WHERE key IS NOT NULL '
       'AND key NOT IN (${List.filled(keep.length, '?').join(', ')}) '
@@ -845,9 +862,12 @@ class AppDatabase extends _$AppDatabase {
     await seedDefaultCategories();
   });
 
-  Future<void> seedDefaultCategories() async {
+  Future<void> seedDefaultCategories() async =>
+      _seedMissing([...categorySeedsFor(await spaceKind()), ...loanSeeds]);
+
+  /// Adds those of [seeds] missing by key or name.
+  Future<void> _seedMissing(List<CategorySeed> seeds) async {
     final existing = await select(categories).get();
-    final seeds = categorySeedsFor(await spaceKind());
     for (final seed in missingSeeds([
       for (final c in existing) (key: c.key, name: c.name),
     ], seeds)) {
