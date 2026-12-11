@@ -95,8 +95,35 @@ class JournalEntry {
 
   bool get isBalanced => lines.fold(0, (sum, l) => sum + l.amountMinor) == 0;
 
+  /// Throws [UnbalancedJournalEntry] unless debits equal credits. Called
+  /// where entries are posted, so an unbalanced one is never stored; ones
+  /// already stored are only read, and [Books.unbalanced] lists them.
+  void checkBalanced() {
+    if (!isBalanced) throw UnbalancedJournalEntry(this);
+  }
+
   @override
   String toString() => 'JournalEntry(${source.name} $sourceId, $lines)';
+}
+
+/// An entry whose debits and credits differ, refused at posting.
+class UnbalancedJournalEntry implements Exception {
+  UnbalancedJournalEntry(this.entry);
+
+  final JournalEntry entry;
+
+  int get debitsMinor => entry.lines
+      .where((l) => l.amountMinor > 0)
+      .fold(0, (sum, l) => sum + l.amountMinor);
+
+  int get creditsMinor => -entry.lines
+      .where((l) => l.amountMinor < 0)
+      .fold(0, (sum, l) => sum + l.amountMinor);
+
+  @override
+  String toString() =>
+      'UnbalancedJournalEntry: ${entry.source.name} ${entry.sourceId} '
+      'debits $debitsMinor != credits $creditsMinor ${entry.currency}';
 }
 
 /// Category facts the posting needs, by category id.
