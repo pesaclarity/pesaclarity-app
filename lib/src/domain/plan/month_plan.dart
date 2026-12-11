@@ -315,7 +315,9 @@ int _actualOf(LedgerEntry entry, PostedParts? posted) {
       // journal can post a Fuliza repayment with the money in it came
       // out of.
       LedgerRole.debtRepayment => entry.amountMinor,
-      LedgerRole.ownTransfer when isSavedByTransfer(entry) => entry.amountMinor,
+      LedgerRole.ownTransfer when isSavedByTransfer(entry) => savedByTransferOf(
+        entry,
+      ),
       _ => 0,
     };
   }
@@ -324,7 +326,9 @@ int _actualOf(LedgerEntry entry, PostedParts? posted) {
     LedgerRole.tax ||
     LedgerRole.saving ||
     LedgerRole.debtRepayment => entry.amountMinor,
-    LedgerRole.ownTransfer when isSavedByTransfer(entry) => entry.amountMinor,
+    LedgerRole.ownTransfer when isSavedByTransfer(entry) => savedByTransferOf(
+      entry,
+    ),
     _ => 0,
   };
 }

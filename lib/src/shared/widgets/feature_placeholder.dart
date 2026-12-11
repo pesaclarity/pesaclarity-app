@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/layout.dart';
 import '../../theme/pesa_colors.dart';
 
 /// Body for screens that are not built yet: the question the screen answers
@@ -31,7 +32,7 @@ class FeaturePlaceholder extends StatelessWidget {
     final colors = PesaColors.of(context);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      padding: Layout.screenList(context),
       children: [
         if (hero != null) ...[hero!, const SizedBox(height: 16)],
         Card(

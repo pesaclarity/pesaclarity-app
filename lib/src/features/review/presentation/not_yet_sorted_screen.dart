@@ -7,6 +7,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/application/transaction_edit.dart';
 import '../../payees/presentation/transaction_sheet.dart';
@@ -92,7 +93,7 @@ class _NotYetSortedState extends ConsumerState<NotYetSortedScreen> {
       ),
       body: async.hasValue
           ? ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              padding: Layout.screenList(context),
               children: [
                 Text(
                   'Spending with no category and money in with no name.',

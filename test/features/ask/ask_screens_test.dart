@@ -10,6 +10,7 @@ import 'package:pesaclarity/src/domain/categories/category_info.dart';
 import 'package:pesaclarity/src/domain/ledger/activity_feed.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/activity/presentation/activity_screen.dart';
+import 'package:pesaclarity/src/features/ask/application/ask_bar_setting.dart';
 import 'package:pesaclarity/src/features/ask/application/ask_providers.dart';
 import 'package:pesaclarity/src/features/ask/application/ask_settings.dart';
 import 'package:pesaclarity/src/features/ask/presentation/ask_conversations_screen.dart';
@@ -19,6 +20,7 @@ import 'package:pesaclarity/src/features/ask/presentation/ask_settings_screen.da
 import 'package:pesaclarity/src/features/insights/presentation/insights_screen.dart';
 import 'package:pesaclarity/src/routing/app_routes.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
+import 'package:pesaclarity/src/theme/layout.dart';
 import 'package:pesaclarity/src/theme/pesa_colors.dart';
 
 import '../../domain/fixtures.dart';
@@ -32,9 +34,11 @@ Future<ProviderContainer> pumpAsk(
   AppDatabase db, {
   String location = AppRoutes.ask,
   Widget? home,
+  bool askBar = false,
 }) async {
   final c = ProviderContainer(
     overrides: [
+      if (askBar) askBarOn,
       appDatabaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(() => eat(2026, 11, 13, 10)),
       askReaderRuntimeOpenerProvider.overrideWithValue(null),
@@ -222,6 +226,11 @@ void main() {
         ),
       ),
     );
+    // Off until turned on in Profile; the top-bar button stays.
+    expect(find.byKey(const Key('ask-bar')), findsNothing);
+    expect(find.byKey(const Key('home-ask')), findsOneWidget);
+    await c.read(showAskBarProvider.notifier).set(true);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('ask-bar')), findsOneWidget);
     expect(c.read(askBarAwayProvider), isFalse);
     await tester.drag(find.text('Row 3'), const Offset(0, -300));
@@ -263,6 +272,7 @@ void main() {
           );
         },
       ),
+      askBar: true,
     );
     final bar = find.byKey(const Key('ask-bar'));
     // The bar's measured height plus its margin.
@@ -284,6 +294,25 @@ void main() {
     final colors = PesaColors.of(tester.element(bar));
     expect(side.color, colors.border);
     expect(material.color, colors.floating);
+  });
+
+  testAppWidgets('with Show Ask bar off, the list keeps no room for it', (
+    tester,
+  ) async {
+    double? given;
+    await pumpAsk(
+      tester,
+      db,
+      location: '/home',
+      home: AskBarScope(
+        builder: (context, bottomPadding) {
+          given = bottomPadding;
+          return ListView(padding: EdgeInsets.only(bottom: bottomPadding));
+        },
+      ),
+    );
+    expect(find.byKey(const Key('ask-bar')), findsNothing);
+    expect(given, Layout.tabEnd(tester.element(find.byType(AskBarScope))));
   });
 
   test('Activity filters read as an Ask bar', () {

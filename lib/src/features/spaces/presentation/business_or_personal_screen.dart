@@ -7,6 +7,7 @@ import '../../../domain/spaces/money_between_spaces.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../accounts/application/institution_catalogue.dart';
 import '../../accounts/application/mpesa_lines_providers.dart';
@@ -73,7 +74,7 @@ class BusinessOrPersonalScreen extends ConsumerWidget {
           : loading
           ? const LoadingView()
           : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              padding: Layout.screenList(context),
               children: [
                 Text(
                   "Choose where each account's money goes. Shared accounts "

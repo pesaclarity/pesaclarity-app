@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/privacy/privacy_policy.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/policy_providers.dart';
 import 'privacy_widgets.dart';
@@ -101,7 +102,7 @@ class PolicyText extends StatelessWidget {
     };
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      padding: Layout.screenList(context),
       children: [
         Text(policy.title, style: theme.textTheme.headlineSmall),
         const SizedBox(height: 4),

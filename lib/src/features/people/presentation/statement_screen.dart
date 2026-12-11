@@ -99,7 +99,7 @@ class CustomerStatementScreen extends ConsumerWidget {
           ? const LoadingView()
           : c == null
           ? ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              padding: Layout.screenList(context),
               children: const [
                 EmptyNote('Credit sales and payments show here.'),
               ],
@@ -215,7 +215,7 @@ class _Statement extends ConsumerWidget {
         moneyOrHidden(minor, hidden: hidden, withCurrency: false);
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      padding: Layout.screenList(context),
       children: [
         Card(
           child: Padding(

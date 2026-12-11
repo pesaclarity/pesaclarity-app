@@ -4,9 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shorebird_code_push/shorebird_code_push.dart';
 
-import '../../../config/flavor.dart';
-import '../domain/app_status.dart';
-import 'app_notice_cards.dart';
+import '../../../shared/widgets/states.dart';
+import '../application/automatic_updates.dart';
+import 'update_available_sheet.dart';
 
 /// Shorebird's updater; tests replace it. tool/prepare_foss.sh swaps this
 /// file for tool/foss/shorebird_patch_banner.dart, so the foss build has no
@@ -15,46 +15,55 @@ final shorebirdUpdaterProvider = Provider<ShorebirdUpdater>(
   (ref) => ShorebirdUpdater(),
 );
 
-/// The Play patch prompt, in the same card as the other Home notices. Shown
-/// only in play builds made with PESACLARITY_SHOREBIRD=true.
+/// What this run of the app has done about patches, so Home coming and
+/// going does not check, ask or download twice.
+class PatchSession {
+  var checking = false;
+  var downloading = false;
+  var asked = false;
+  var readyNoted = false;
+}
+
+final patchSessionProvider = Provider<PatchSession>((ref) => PatchSession());
+
+/// Checks for a code push patch on launch and on resume, in play builds
+/// made with PESACLARITY_SHOREBIRD=true. With "Update automatically" on it
+/// downloads by itself; off, it asks once a run. Says what happened in a
+/// note at the bottom; draws nothing itself. Mounted on Home, under the
+/// app's ScaffoldMessenger and Navigator.
 class ShorebirdPatchBanner extends ConsumerWidget {
-  const ShorebirdPatchBanner({this.enabled = _built, super.key});
+  const ShorebirdPatchBanner({this.enabled, super.key});
 
-  static const _built = bool.fromEnvironment('PESACLARITY_SHOREBIRD');
-
-  final bool enabled;
+  /// Whether code push runs; the build's own answer when null.
+  final bool? enabled;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!enabled || ref.watch(appFlavorProvider) != AppFlavor.play) {
+    if (!(enabled ?? ref.watch(codePushActiveProvider))) {
       return const SizedBox.shrink();
     }
-    return _PatchNotice(ref.watch(shorebirdUpdaterProvider));
+    return const _PatchWatcher();
   }
 }
 
-enum _PatchState { hidden, available, downloading, retry, ready }
-
-class _PatchNotice extends StatefulWidget {
-  const _PatchNotice(this.updater);
-
-  final ShorebirdUpdater updater;
+class _PatchWatcher extends ConsumerStatefulWidget {
+  const _PatchWatcher();
 
   @override
-  State<_PatchNotice> createState() => _PatchNoticeState();
+  ConsumerState<_PatchWatcher> createState() => _PatchWatcherState();
 }
 
-class _PatchNoticeState extends State<_PatchNotice> {
+class _PatchWatcherState extends ConsumerState<_PatchWatcher> {
   late final AppLifecycleListener _lifecycle;
-  var _state = _PatchState.hidden;
-  var _working = false;
-  var _dismissed = false;
+
+  PatchSession get _session => ref.read(patchSessionProvider);
+  ShorebirdUpdater get _updater => ref.read(shorebirdUpdaterProvider);
 
   @override
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: () => unawaited(_check()));
-    unawaited(_check());
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_check()));
   }
 
   @override
@@ -63,83 +72,85 @@ class _PatchNoticeState extends State<_PatchNotice> {
     super.dispose();
   }
 
-  void _show(_PatchState next) {
-    if (mounted && next != _state) setState(() => _state = next);
+  Future<void> _check() async {
+    final session = _session;
+    if (!mounted || session.checking || session.downloading) return;
+    if (!_updater.isAvailable) return;
+    session.checking = true;
+    try {
+      final UpdateStatus status;
+      try {
+        status = await _updater.checkForUpdate();
+      } catch (_) {
+        return; // Offline, or no release: say nothing.
+      }
+      if (!mounted) return;
+      switch (status) {
+        case UpdateStatus.restartRequired:
+          _noteReady();
+        case UpdateStatus.outdated:
+          final automatic = await ref.read(automaticUpdatesProvider.future);
+          if (!mounted) return;
+          if (automatic) {
+            unawaited(_download());
+          } else if (!session.asked) {
+            session.asked = true;
+            unawaited(_ask());
+          }
+        case _:
+          break;
+      }
+    } finally {
+      session.checking = false;
+    }
   }
 
-  Future<void> _check() async {
-    final updater = widget.updater;
-    if (_working || _dismissed || !updater.isAvailable) return;
-    _working = true;
-    try {
-      final status = await updater.checkForUpdate();
-      _show(switch (status) {
-        UpdateStatus.outdated => _PatchState.available,
-        UpdateStatus.restartRequired => _PatchState.ready,
-        _ => _PatchState.hidden,
-      });
-    } catch (_) {
-      // Offline, or no Shorebird release: keep what is shown.
-    } finally {
-      _working = false;
-    }
+  Future<void> _ask() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final yes = await showUpdateAvailableSheet(context);
+    if (yes != true || !mounted) return;
+    showNoteOn(messenger, 'Downloading the update.');
+    await _download();
   }
 
   Future<void> _download() async {
-    if (_working) return;
-    _working = true;
-    _show(_PatchState.downloading);
+    if (!mounted) return;
+    final session = _session;
+    if (session.downloading) return;
+    session.downloading = true;
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      await widget.updater.update();
-      _show(_PatchState.ready);
+      await _updater.update();
+      session.readyNoted = false;
+      _noteReady(messenger);
     } catch (_) {
-      _show(_PatchState.retry);
+      showNoteOn(
+        messenger,
+        'The update could not be downloaded.',
+        action: 'Try again',
+        onAction: () => unawaited(_download()),
+      );
     } finally {
-      _working = false;
+      session.downloading = false;
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    if (_dismissed || _state == _PatchState.hidden) {
-      return const SizedBox.shrink();
-    }
-    final (title, body, button, action) = switch (_state) {
-      _PatchState.downloading => (
-        'Downloading update',
-        'You can keep using Pesa Clarity while it downloads.',
-        '',
-        null,
-      ),
-      _PatchState.retry => (
-        'Couldn’t download the update',
-        'Check your connection and try again.',
-        'Try again',
-        () => unawaited(_download()),
-      ),
-      _PatchState.ready => (
-        'Update ready',
-        'Close and reopen Pesa Clarity to apply it.',
-        '',
-        null,
-      ),
-      _ => (
-        'A Pesa Clarity update is available',
-        'Download it now; it applies the next time you open the app.',
-        'Download',
-        () => unawaited(_download()),
-      ),
-    };
-    return AppNoticeCard(
-      AppNotice(
-        id: 'shorebird-patch',
-        kind: AppNoticeKind.update,
-        title: title,
-        body: body,
-      ),
-      onUpdate: action,
-      updateLabel: button,
-      onClose: () => setState(() => _dismissed = true),
+  void _noteReady([ScaffoldMessengerState? on]) {
+    final session = _session;
+    if (session.readyNoted) return;
+    final messenger = on ?? ScaffoldMessenger.maybeOf(context);
+    if (messenger == null) return;
+    session.readyNoted = true;
+    final restart = ref.read(appColdRestartProvider);
+    showNoteOn(
+      messenger,
+      'Update downloaded.',
+      action: 'Restart',
+      onAction: () => unawaited(restart()),
+      actionFor: const Duration(seconds: 12),
     );
   }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }

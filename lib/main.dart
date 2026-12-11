@@ -14,6 +14,7 @@ import 'src/features/backup/data/restore_after_setup_store.dart';
 import 'src/features/look/application/look_providers.dart';
 import 'src/features/security/data/secure_store.dart';
 import 'src/features/spaces/data/space_files.dart';
+import 'src/features/timezone/application/timezone_controller.dart';
 
 Future<void> main() async {
   StartupTimeline.start();
@@ -33,15 +34,18 @@ Future<void> main() async {
 /// afresh at setup with nothing of the old scope left.
 Future<void> startApp() async {
   // The space to open and the look, read before the first frame so the
-  // lock screen already has the look, and whether Backup and restore opens
-  // after setup. Each waits on the platform (files and the keystore), so
-  // they are read at once.
-  final (choice, lastSpace, look, restore) = await (
+  // lock screen already has the look, whether Backup and restore opens
+  // after setup, and the time zone, so no day or month is ever worked out
+  // at another offset. Each waits on the platform (files and the
+  // keystore), so they are read at once.
+  final (choice, lastSpace, look, restore, timeZone) = await (
     readOpenSpaceChoice(),
     readActiveSpaceId(),
     readStartupLook(FlutterSecureStore()),
     const RestoreAfterSetupStore().read(),
+    readStartupTimeZone(FlutterSecureStore()),
   ).wait;
+  applyStartupTimeZone(timeZone);
   final spaceId = spaceToOpen(choice, lastSpace);
   StartupTimeline.mark('look read');
   runApp(
@@ -58,6 +62,7 @@ Future<void> startApp() async {
           () => SpaceQuestion(choice == askForSpace),
         ),
         startupLookProvider.overrideWithValue(look),
+        startupTimeZoneProvider.overrideWithValue(timeZone),
         restoreAfterSetupProvider.overrideWith(
           () => RestoreAfterSetup(restore),
         ),

@@ -5,6 +5,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/offline_messages.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/auth_controller.dart';
 import '../domain/auth_models.dart';
@@ -121,7 +122,7 @@ class _DevicesScreenState extends ConsumerState<DevicesScreen> {
               return b.lastSeenAt.compareTo(a.lastSeenAt);
             });
           return ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            padding: Layout.screenList(context),
             children: [
               Text(
                 'Sign out a phone you no longer use or have lost. It loses '

@@ -46,7 +46,7 @@ class TaxScreen extends ConsumerWidget {
                   )
                 : const LoadingView()
           : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              padding: Layout.screenList(context),
               children: [
                 ...switch (view.kind) {
                   TaxKind.incomeTax => _incomeTax(context, view, plain),

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../routing/app_routes.dart';
 import '../../../shared/semantic_ids.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../accounts/application/my_accounts_providers.dart';
 import '../../accounts/presentation/institution_list.dart';
@@ -32,7 +33,7 @@ class MyAccountsScreen extends ConsumerWidget {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: Layout.screenList(context),
           children: [
             Text(
               'Which accounts do you use?',

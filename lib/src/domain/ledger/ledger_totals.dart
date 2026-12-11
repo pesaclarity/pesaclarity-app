@@ -85,7 +85,7 @@ class LedgerTotals {
           case LedgerRole.borrowing:
             borrowing += amount;
           case LedgerRole.ownTransfer when isSavedByTransfer(entry):
-            saving += amount;
+            saving += savedByTransferOf(entry);
           case LedgerRole.ownTransfer when entry.isOutflow:
             transfers += amount;
           case LedgerRole.awaitingPayee:
@@ -114,7 +114,7 @@ class LedgerTotals {
           borrowing += amount;
         case LedgerRole.ownTransfer:
           if (isSavedByTransfer(entry)) {
-            saving += amount;
+            saving += savedByTransferOf(entry);
           } else if (entry.isOutflow) {
             transfers += amount;
           }

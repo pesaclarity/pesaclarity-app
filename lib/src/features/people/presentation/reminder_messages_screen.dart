@@ -6,6 +6,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../reminders/application/business_reminders.dart';
 import '../../reminders/application/reminders_controller.dart';
@@ -105,7 +106,7 @@ class ReminderMessagesScreen extends ConsumerWidget {
           : setup == null
           ? const LoadingView()
           : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+              padding: Layout.screenList(context),
               children: [
                 Text(
                   'Fields fill in on their own: {name}, {amount}, {what}, '

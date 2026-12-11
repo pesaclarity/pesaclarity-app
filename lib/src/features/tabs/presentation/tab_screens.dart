@@ -18,6 +18,7 @@ import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../documents/application/document_providers.dart';
 import '../../printing/application/printing_providers.dart';
@@ -181,7 +182,7 @@ class OpenTabsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Open tabs')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           if (open.isNotEmpty) ...[
             Card(
@@ -441,7 +442,7 @@ class TabScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(tab.name)),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Text(
             'Open since ${formatTime(tab.openedAt)} · '

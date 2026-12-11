@@ -17,8 +17,12 @@ import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
+import '../../app_status/application/automatic_updates.dart';
+import '../../app_status/presentation/automatic_updates_tile.dart';
 import '../../ask/presentation/ask_strings.dart';
+import '../../ask/presentation/show_ask_bar_tile.dart';
 import '../../auth/presentation/account_section.dart';
 import '../../backup/application/backup_labels.dart';
 import '../../backup/application/backup_providers.dart';
@@ -346,7 +350,14 @@ class ProfileScreen extends ConsumerWidget {
       askRow,
     ];
     final data = [export, if (canImport) importRow, backup, fireflyRow];
-    final about = [privacy, ?support, buildRow, const ModelEngineTile()];
+    final about = [
+      privacy,
+      ?support,
+      buildRow,
+      if (ref.watch(codePushActiveProvider)) const AutomaticUpdatesTile(),
+      const ShowAskBarTile(),
+      const ModelEngineTile(),
+    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -357,7 +368,7 @@ class ProfileScreen extends ConsumerWidget {
         actions: const [AmountsEye(), SizedBox(width: 8)],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           const AccountCard(),
           const SizedBox(height: 16),

@@ -10,6 +10,7 @@ import '../../../shared/accessibility.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../spaces/application/spaces_providers.dart';
+import '../application/ask_bar_setting.dart';
 import '../application/ask_settings.dart';
 import 'ask_strings.dart';
 
@@ -165,7 +166,8 @@ class AskBarScope extends ConsumerStatefulWidget {
   final String? label;
   final String route;
 
-  /// Off, the bar does not show, as on Activity without filters.
+  /// Off, the bar does not show, as on Activity without filters. Nor does
+  /// it unless the person turned on Show Ask bar in Profile.
   final bool enabled;
 
   /// Space around the bar: a soft fade above it, a little below.
@@ -199,7 +201,10 @@ class _AskBarScopeState extends ConsumerState<AskBarScope> {
 
   @override
   Widget build(BuildContext context) {
-    final shown = widget.enabled && ref.watch(askShownProvider);
+    final shown =
+        widget.enabled &&
+        ref.watch(askShownProvider) &&
+        (ref.watch(showAskBarProvider).value ?? false);
     final space = ref.watch(activeSpaceProvider);
     final label =
         widget.label ??
@@ -207,10 +212,11 @@ class _AskBarScopeState extends ConsumerState<AskBarScope> {
             ? AskStrings.hint
             : AskStrings.hintFor(space.name));
     final background = Theme.of(context).scaffoldBackgroundColor;
+    // On iPhone the screen runs on under the tab bar: the bar sits above
+    // it, and above the home indicator.
+    final covered = Layout.coveredBottom(context);
     final bottomPadding = shown
-        ? _barHeight +
-              AskBarScope.margin.vertical +
-              MediaQuery.paddingOf(context).bottom
+        ? _barHeight + AskBarScope.margin.vertical + covered
         : Layout.tabEnd(context);
     return Stack(
       children: [
@@ -222,7 +228,7 @@ class _AskBarScopeState extends ConsumerState<AskBarScope> {
           Positioned(
             left: 0,
             right: 0,
-            bottom: 0,
+            bottom: covered,
             child: IgnorePointer(
               ignoring: _away,
               child: AnimatedSlide(

@@ -112,7 +112,7 @@ class _SetupPage extends StatelessWidget {
     appBar: AppBar(title: Text(title)),
     body: SafeArea(
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Text(
             intro,
@@ -280,7 +280,7 @@ class _StartRecordsScreenState extends ConsumerState<StartRecordsScreen> {
             : Form(
                 key: _form,
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  padding: Layout.screenList(context),
                   children: [
                     Text(
                       'Tell us what the business has today, so the records '

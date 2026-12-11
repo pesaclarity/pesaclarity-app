@@ -22,8 +22,12 @@ class DriftDayClosesRepository implements DayClosesRepository {
 
   final AppDatabase _db;
 
+  // A close is kept at UTC midnight of its day, so the time zone, which can
+  // change between sessions, never moves it to another day.
+  static DateTime _key(CalendarDate day) => day.startInstantAt(Duration.zero);
+
   DayClose _close(DayCloseRecord r) => DayClose(
-    day: CalendarDate.local(r.day),
+    day: CalendarDate.of(r.day, Duration.zero),
     expectedMinor: r.expectedMinor,
     countedMinor: r.countedMinor,
     note: r.note,
@@ -33,7 +37,7 @@ class DriftDayClosesRepository implements DayClosesRepository {
   Future<DayClose?> on(CalendarDate day) async {
     final r = await (_db.select(
       _db.dayCloses,
-    )..where((d) => d.day.equals(day.startInstant))).getSingleOrNull();
+    )..where((d) => d.day.equals(_key(day)))).getSingleOrNull();
     return r == null ? null : _close(r);
   }
 
@@ -42,7 +46,7 @@ class DriftDayClosesRepository implements DayClosesRepository {
       .into(_db.dayCloses)
       .insert(
         DayClosesCompanion.insert(
-          day: close.day.startInstant,
+          day: _key(close.day),
           expectedMinor: close.expectedMinor,
           countedMinor: close.countedMinor,
           note: Value(close.note),
@@ -63,7 +67,7 @@ class DriftDayClosesRepository implements DayClosesRepository {
   Future<List<DayClose>> since(CalendarDate from) async => [
     for (final r
         in await (_db.select(_db.dayCloses)
-              ..where((d) => d.day.isBiggerOrEqualValue(from.startInstant))
+              ..where((d) => d.day.isBiggerOrEqualValue(_key(from)))
               ..orderBy([(d) => OrderingTerm.desc(d.day)]))
             .get())
       _close(r),

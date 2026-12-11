@@ -9,6 +9,7 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../accounts/presentation/line_questions.dart';
 import '../../app_status/presentation/app_notice_cards.dart';
@@ -54,7 +55,7 @@ class ThingsToSortScreen extends ConsumerWidget {
       ),
       body: AmountsHiddenScope(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: Layout.screenList(context),
           children: [
             Text(
               'Everything that wants a moment from you, in one place. Done '

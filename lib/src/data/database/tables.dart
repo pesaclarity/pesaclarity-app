@@ -1262,7 +1262,8 @@ class Contacts extends Table {
 class DayCloses extends Table {
   IntColumn get id => integer().autoIncrement()();
 
-  /// The start of the day closed, one close per day.
+  /// The day closed, at UTC midnight whatever the time zone, one close per
+  /// day.
   DateTimeColumn get day => dateTime().unique()();
   IntColumn get expectedMinor => integer()();
   IntColumn get countedMinor => integer()();

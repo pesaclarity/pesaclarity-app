@@ -246,6 +246,15 @@ bool isSavedByTransfer(LedgerEntry entry) =>
     entry.categoryType == CategoryType.savings &&
     roleOf(entry) == LedgerRole.ownTransfer;
 
+/// What [entry] adds to saving as money moved into savings
+/// ([isSavedByTransfer]), otherwise zero. A SACCO payment's loan part left
+/// the SACCO again to repay its loan, and counts as debt repayment instead.
+int savedByTransferOf(LedgerEntry entry) {
+  if (!isSavedByTransfer(entry)) return 0;
+  final saved = entry.amountMinor - (entry.loanPartMinor ?? 0);
+  return saved < 0 ? 0 : saved;
+}
+
 /// Whether Activity should ask the user to name this entry's payee.
 ///
 /// Only person-to-person money with no payee yet; own transfers never ask.

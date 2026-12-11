@@ -22,6 +22,7 @@ import 'package:pesaclarity/src/routing/app_routes.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../../domain/fixtures.dart';
+import '../../helpers/test_app.dart';
 
 /// Saturday 14 November 2026, 10:00 in Nairobi.
 final scenarioNow = eat(2026, 11, 14, 10);
@@ -206,12 +207,14 @@ Future<ProviderContainer> pumpBalances(
   ThemeData? theme,
   Size size = const Size(1000, 2400),
   double ratio = 2.5,
+  bool askBar = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = ratio;
   addTearDown(tester.view.reset);
   final c = ProviderContainer(
     overrides: [
+      if (askBar) askBarOn,
       appDatabaseProvider.overrideWithValue(db),
       clockProvider.overrideWithValue(() => scenarioNow),
       messageReaderProvider.overrideWith(

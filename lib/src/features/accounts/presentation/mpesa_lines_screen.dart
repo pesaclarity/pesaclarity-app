@@ -12,6 +12,7 @@ import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/sections.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../sms/presentation/read_again_card.dart' show countLabel;
 import '../../spaces/application/spaces_providers.dart';
@@ -220,7 +221,7 @@ class _MpesaLinesScreenState extends ConsumerState<MpesaLinesScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text(LinesText.title)),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: Layout.screenList(context),
         children: [
           Text(
             untracked.isEmpty

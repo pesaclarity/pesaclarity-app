@@ -438,6 +438,8 @@ class DriftTransactionsRepository implements TransactionsRepository {
     Set<int>? ids,
     bool dayToDayOnly = false,
   }) async {
+    // Read beside the rest, not after it.
+    final loanParts = _saccoLoanParts();
     final categories = {
       for (final c in await _db.select(_db.categories).get()) c.id: c,
     };
@@ -513,6 +515,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
         )
         .get();
     final reversed = await _reversedPairs();
+    final loanPartOf = await loanParts;
     final read = _RowReader(_db);
     final records = <int, TransactionRecord>{};
     final ownCurrency = _inAccountCurrency && _converter != null
@@ -534,6 +537,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
           repaysFamilyLoan: row.data['repays_family_loan'] == 1,
           reversedPair: reversed.contains(row.data['id']),
           customerPaidMinor: row.data['customer_paid'] as int?,
+          loanPartMinor: loanPartOf[row.data['id']! as int],
           into: ownCurrency == null
               ? null
               : ownCurrency[row.data['account_id']! as int] ??
@@ -563,6 +567,20 @@ class DriftTransactionsRepository implements TransactionsRepository {
       dayToDayOnly: dayToDayOnly,
     );
     return withSplitParts(_db, entries, parts: await parts);
+  }
+
+  /// Of each payment into a SACCO, by its id, the part that repaid the
+  /// SACCO's loan (see `saccoLoanKey`).
+  Future<Map<int, int>> _saccoLoanParts() async {
+    final t = _db.transactions;
+    final parts = <int, int>{};
+    for (final r in await (_db.select(
+      t,
+    )..where((t) => t.dedupeKey.like('sacco-loan:%'))).get()) {
+      final id = int.tryParse(r.dedupeKey!.substring('sacco-loan:'.length));
+      if (id != null) parts[id] = (parts[id] ?? 0) + r.amountMinor;
+    }
+    return parts;
   }
 
   /// The transactions that are a payment and the reversal naming its code,
@@ -1249,6 +1267,7 @@ LedgerEntry _toLedgerEntry(
   bool repaysFamilyLoan = false,
   bool reversedPair = false,
   int? customerPaidMinor,
+  int? loanPartMinor,
   String? into,
 }) {
   // Amounts in another currency are converted into [into], else the base
@@ -1354,6 +1373,7 @@ LedgerEntry _toLedgerEntry(
         repaysFamilyLoan && record.direction == TransactionDirection.outflow,
     reversedPair: reversedPair,
     customerPaidMinor: customerPaidMinor,
+    loanPartMinor: inBase(loanPartMinor),
     hiddenFromTotals: record.hiddenFromTotals,
   );
 }
