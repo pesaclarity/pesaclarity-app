@@ -2,6 +2,20 @@
 
 All notable changes to the app. Versions follow [semantic versioning](https://semver.org): until 1.0, a `feat` bumps the minor version and a `fix` the patch. Entries from 0.2.0 on are written by release-please from commit titles (pull request titles until pull requests into `dev` were rebase-merged).
 
+## [0.5.24](https://github.com/pesaclarity/pesaclarity-app/compare/v0.5.23...v0.5.24) (2026-12-11)
+
+
+### Features
+
+* **app_status:** download code push patches automatically ([#604](https://github.com/pesaclarity/pesaclarity-app/issues/604)) ([5e9f3a8](https://github.com/pesaclarity/pesaclarity-app/commit/5e9f3a88f1c11f2788e6cc70be89970693be1830))
+* **ask:** hide the floating Ask bar unless turned on in Profile ([#606](https://github.com/pesaclarity/pesaclarity-app/issues/606)) ([8d181c9](https://github.com/pesaclarity/pesaclarity-app/commit/8d181c90c511b0654b21a0cd55eb81de8fa09c84))
+
+
+### Fixes
+
+* apply the chosen time zone from the first frame, and count only what stays in a SACCO as saved ([6b752ff](https://github.com/pesaclarity/pesaclarity-app/commit/6b752ff8136160d69e9ca45f0c7ed70fd2b16bd8))
+* **ios:** keep list ends and the Ask bar clear of the floating bars ([#605](https://github.com/pesaclarity/pesaclarity-app/issues/605)) ([9c9a0a7](https://github.com/pesaclarity/pesaclarity-app/commit/9c9a0a7bccacdf5b76533e0e8b65d0c8e0118694))
+
 ## [0.5.23](https://github.com/pesaclarity/pesaclarity-app/compare/v0.5.22...v0.5.23) (2026-12-08)
 
 
