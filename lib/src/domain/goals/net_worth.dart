@@ -18,7 +18,9 @@ class NetWorth {
   /// taken off) plus money lent
   /// and still owed back, less every debt.
   ///
-  /// The start of the month uses balances just before the month began, the
+  /// The start of the month uses balances just before the month began (an
+  /// account opened since counts its opening balance, which it held
+  /// already), the
   /// lent money then outstanding, and today's debts plus what was repaid on
   /// them since, less [debtsTakenThisMonthMinor], the borrowed money that
   /// came in since (see [borrowedInto]): a loan taken this month was not
@@ -42,11 +44,17 @@ class NetWorth {
       at: now,
       where: inCurrency,
     );
-    final balancesThen = balances.totalHeldAt(
-      accounts,
-      at: monthStart,
-      where: inCurrency,
-    );
+    // An account opened this month brought its opening balance with it:
+    // money the person already had, found, not gained (audit PF-14).
+    final balancesThen =
+        balances.totalHeldAt(
+          accounts,
+          at: monthStart,
+          where: (a) => inCurrency(a) && a.openingDate.isBefore(monthStart),
+        ) +
+        accounts
+            .where((a) => inCurrency(a) && !a.openingDate.isBefore(monthStart))
+            .fold<int>(0, (sum, a) => sum + a.openingBalanceMinor);
     return NetWorth(
       assetsMinor: balancesNow + lentOutstandingMinor,
       debtsMinor: debtsOwedMinor,

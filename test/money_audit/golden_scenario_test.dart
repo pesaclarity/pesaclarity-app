@@ -342,7 +342,7 @@ void main() {
         goals.netWorth.changeThisMonthMinor,
         kes(netWorthExpected - 10000),
       );
-    }, skip: 'PF-14');
+    });
   });
 
   group('golden month: loan proceeds left uncategorised', () {
