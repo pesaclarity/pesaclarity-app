@@ -16,7 +16,6 @@ import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/activity/application/activity_providers.dart';
 import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
 import 'package:pesaclarity/src/features/goals/application/goals_overview_provider.dart';
-import 'package:pesaclarity/src/features/home/application/home_period_providers.dart';
 import 'package:pesaclarity/src/features/plan/application/plan_providers.dart';
 
 import '../domain/fixtures.dart';
@@ -232,6 +231,21 @@ void main() {
     return journal.heldAt(openings.singleWhere((o) => o.id == id), at: now);
   }
 
+  // Home's money block, as homePeriodViewProvider builds it
+  // (features/home/application/home_period_providers.dart:31-60). The
+  // provider itself waits on settings providers that need the app shell.
+  Future<HomePeriodView> homeView() async => HomePeriodView.of(
+    await DriftTransactionsRepository(db).ledgerEntries(
+      from: month.firstDay.addDays(-31).startInstant,
+      to: CalendarDate.local(now).addDays(1).startInstant,
+    ),
+    period: HomePeriod.thisMonth,
+    today: CalendarDate.local(now),
+    journal: await settled(
+      () => container.read(activityJournalProvider.future),
+    ),
+  );
+
   group('golden month: balances (Accounts, Books journal)', () {
     test('the transfer pairs and the loan is borrowing', () async {
       final list = await entries();
@@ -275,18 +289,12 @@ void main() {
     }, skip: 'PF-02');
 
     test('Home: money in is the salary, never the loan', () async {
-      final view = await settled(
-        () =>
-            container.read(homePeriodViewProvider(HomePeriod.thisMonth).future),
-      );
+      final view = await homeView();
       expect(view.sums.inMinor, kes(incomeExpected));
     });
 
     test('Home: money out matches expenses', () async {
-      final view = await settled(
-        () =>
-            container.read(homePeriodViewProvider(HomePeriod.thisMonth).future),
-      );
+      final view = await homeView();
       expect(view.sums.outMinor, kes(expensesExpected));
     }, skip: 'PF-02');
 
@@ -331,7 +339,7 @@ void main() {
         goals.netWorth.changeThisMonthMinor,
         kes(netWorthExpected - 10000),
       );
-    }, skip: 'PF-02');
+    }, skip: 'PF-02, PF-14');
   });
 
   group('golden month: loan proceeds left uncategorised', () {
