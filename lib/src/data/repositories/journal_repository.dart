@@ -712,6 +712,12 @@ class JournalRepository {
       if (open.isNotEmpty && kDebugMode) {
         debugPrint('Journal accounts with balances that do not add up: $open');
       }
+      // Entries stored before posting refused unbalanced ones: kept, and
+      // left out of the books as before, but flagged.
+      final unbalanced = await journal.unbalanced();
+      if (unbalanced.isNotEmpty && kDebugMode) {
+        debugPrint('Journal entries that do not balance: $unbalanced');
+      }
     } on Object catch (error) {
       if (kDebugMode) debugPrint('Building the journal failed: $error');
       await markForRebuild(db);
@@ -804,7 +810,14 @@ Future<void> createJournalTriggers(AppDatabase db) async {
 class _JournalWrites {
   final _rows = <(JournalEntriesCompanion, List<PostingsCompanion>)>[];
 
-  void post(JournalEntry e, int? rate, DateTime now) => _rows.add((
+  /// Adds [e], refusing it ([UnbalancedJournalEntry]) unless it balances:
+  /// the whole repost rolls back rather than store half a mistake.
+  void post(JournalEntry e, int? rate, DateTime now) {
+    e.checkBalanced();
+    _add(e, rate, now);
+  }
+
+  void _add(JournalEntry e, int? rate, DateTime now) => _rows.add((
     JournalEntriesCompanion.insert(
       occurredAt: e.at,
       sourceKind: e.source,
