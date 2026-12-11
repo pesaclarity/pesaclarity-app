@@ -23,7 +23,7 @@ Scope: `lib/src/domain/books/`, `lib/src/domain/ledger/`, `lib/src/data/reposito
 | Corrections traceable | `balanceCorrections` vs `notYetSorted` by confirmation (journal.dart:304-322); no user/reason on reversal rows | LG-07 |
 | Opening balances | Posted against `openingBalances` (journal.dart:~260-268) | OK |
 | Suspense resolution | Not yet sorted is aggregate; gaps netted | LG-02 |
-| Transfers not income/expense | Via Money in transit; P2P-in/unlinked loans as income | LG-11 (fix in progress) |
+| Transfers not income/expense | Via Money in transit; P2P-in/unlinked loans as income | LG-11 (fixed for P2P, phase 2) |
 | Transfer fees separate | `BookAccount.fees` lines (journal.dart:365) | OK in journal; safe-to-spend excludes fees (fix in progress) |
 | Personal/business boundary | `heldForSpace`/`ownersAccount`, decision 0027 | OK, not deeply tested here |
 | Reports reproducible | No; past periods change silently | LG-03 |
@@ -93,7 +93,7 @@ Scope: `lib/src/domain/books/`, `lib/src/domain/ledger/`, `lib/src/data/reposito
 - Severity: Medium. Status: Verified (cross-ref). net_worth.dart:43-52 drops non-KES balances; Books are per-currency. Covered in doc for net worth; ledger itself is correct per currency.
 
 ### LG-11 P2P money-in / unlinked loans posted as income
-- Severity: High. Status: Fix in progress (claude/money-correctness). ledger_role.dart:100-165.
+- Severity: High. Status: Fixed for P2P (claude/phase2-money). ledger_role.dart:100-165. In Personal, uncategorised P2P (and, with PF-01, any uncategorised) money in posts to Awaiting payee, not income; journal reposted by migration v66. Business spaces unchanged. Unlinked loans: no robust link, unchanged.
 
 ### LG-12 Posting writes compute ids manually
 - Severity: Low. Status: Architectural risk. `flush` reads `sqlite_sequence`/MAX(id) and assigns ids (jr.dart:853-872); safe inside a single writer transaction, unsafe if another writer inserts concurrently (shared/restored DB). Prefer `insertReturning`.
