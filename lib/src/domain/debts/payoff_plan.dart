@@ -93,9 +93,11 @@ class PayoffMonth {
 /// A month-by-month payoff simulation.
 ///
 /// Each month, in order: interest is added to every formal debt with a rate,
-/// one month's worth of its annual rate on the opening balance, rounded half
-/// up to the minor unit; then the scheduled payments are made; then the extra
-/// goes to the first debt in the payoff order that is still owed. A cleared
+/// one month's worth of its annual rate, rounded half up to the minor unit,
+/// on the month's opening balance for a reducing balance or on the amount
+/// first borrowed for a flat rate ([Debt.monthlyInterestCharged]); then
+/// the scheduled payments are made; then the extra goes to the first debt
+/// in the payoff order that is still owed. A cleared
 /// debt's scheduled payment keeps being paid and rolls on to the next target,
 /// so the monthly total stays the same until everything is cleared.
 ///
@@ -178,7 +180,7 @@ class PayoffPlan {
 
       var monthInterest = 0;
       for (final debt in ordered) {
-        final charged = debt.monthlyInterestOn(balances[debt.id]!);
+        final charged = debt.monthlyInterestCharged(balances[debt.id]!);
         balances[debt.id] = balances[debt.id]! + charged;
         interest[debt.id] = interest[debt.id]! + charged;
         monthInterest += charged;

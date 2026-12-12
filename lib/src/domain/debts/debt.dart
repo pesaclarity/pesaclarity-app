@@ -89,6 +89,17 @@ class Debt {
         _monthlyRateDivisor;
   }
 
+  /// One month's interest while [balance] is still owed, as the rate is
+  /// charged: on [balance] for a reducing balance; for a flat rate, on
+  /// [interestBase] (the amount first borrowed) every month until the
+  /// debt is cleared, however much has been repaid. Nothing once cleared.
+  int monthlyInterestCharged(int balance) {
+    if (balance <= 0) return 0;
+    return monthlyInterestOn(
+      interestMethod == InterestMethod.flat ? interestBase : balance,
+    );
+  }
+
   /// A guess at the interest in one month's payment, to fill in for the
   /// person to check against the statement: a month's interest on what is
   /// owed now for a reducing balance, or on [interestBase] for a flat
