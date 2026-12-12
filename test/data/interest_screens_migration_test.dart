@@ -89,7 +89,13 @@ void main() {
 /// Statements that take a current database back to what [version] kept.
 List<String> downgrades(int version) => [
   'ALTER TABLE loan_payments DROP COLUMN interest_part_minor',
+  'ALTER TABLE debts DROP COLUMN interest_method',
 ];
 
 /// Checks what each step after version 66 leaves behind.
-Future<void> checkUpgraded(AppDatabase db) async {}
+Future<void> checkUpgraded(AppDatabase db) async {
+  // Every loan kept so far reads as reducing balance.
+  final debt = await db.select(db.debts).getSingle();
+  expect(debt.interestMethod, isNull);
+  expect(debt.annualRateBasisPoints, 1300);
+}

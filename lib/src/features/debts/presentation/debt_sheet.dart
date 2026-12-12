@@ -77,6 +77,7 @@ class _DebtSheetState extends State<DebtSheet> {
   late final _payment = TextEditingController();
   late final _interest = TextEditingController();
   late var _nextDue = widget.debt?.nextDue?.date;
+  late var _method = widget.debt?.interestMethod ?? InterestMethod.reducing;
   var _busy = false;
 
   bool get _editing => widget.debt != null;
@@ -107,6 +108,7 @@ class _DebtSheetState extends State<DebtSheet> {
       annualRateBasisPoints: rate == 0 ? null : rate,
       minimumPaymentMinor: minimum,
       isFormal: !_family,
+      interestMethod: _method,
     );
 
     final existing = widget.debt;
@@ -226,6 +228,31 @@ class _DebtSheetState extends State<DebtSheet> {
                     ? 'Enter a rate, such as 13 or 12.5.'
                     : null,
               ),
+            ),
+            const SizedBox(height: 12),
+            LabeledField(
+              label: InterestText.howCharged,
+              child: ChoiceMenu<InterestMethod>(
+                key: const Key('debt-interest-method'),
+                name: InterestText.howCharged,
+                expand: true,
+                options: [
+                  for (final m in InterestMethod.values)
+                    (m, InterestText.method(m)),
+                ],
+                value: _method,
+                itemKey: (m) => Key('interest-method-${m.name}'),
+                onChanged: (m) => setState(() => _method = m),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              InterestText.otherMethod(
+                _method == InterestMethod.flat
+                    ? InterestMethod.reducing
+                    : InterestMethod.flat,
+              ),
+              style: theme.textTheme.bodySmall,
             ),
           ],
           const SizedBox(height: 12),

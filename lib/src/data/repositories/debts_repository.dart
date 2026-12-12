@@ -155,6 +155,10 @@ class DriftDebtsRepository implements DebtsRepository {
     annualRateBasisPoints: Value(d.annualRateBasisPoints),
     minimumPaymentMinor: Value(d.minimumPaymentMinor),
     isFormal: Value(d.isFormal),
+    // Reducing balance is kept as null, as for loans from before.
+    interestMethod: Value(
+      d.interestMethod == InterestMethod.flat ? InterestMethod.flat : null,
+    ),
   );
 
   @override
@@ -521,6 +525,8 @@ Debt _toDebt(
             amountMinor: repayments.last.amountMinor,
           ),
     lastPaymentRef: repayments.isEmpty ? null : repayments.last.ref,
+    interestMethod: row.interestMethod ?? InterestMethod.reducing,
+    borrowedMinor: row.startingBalanceMinor,
   );
 }
 

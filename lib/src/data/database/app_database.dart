@@ -110,7 +110,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 67;
+  int get schemaVersion => 68;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -670,6 +670,13 @@ class AppDatabase extends _$AppDatabase {
             loanPayments,
             loanPayments.interestPartMinor,
           );
+        });
+      }
+      // How a loan's rate is charged. Null for every loan kept so far,
+      // read as reducing balance.
+      if (from < 68) {
+        await transaction(() async {
+          await _addColumnIfMissing(m, debts, debts.interestMethod);
         });
       }
       // Plain English names: the seeded giving category, unless renamed.

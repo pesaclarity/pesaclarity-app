@@ -16,14 +16,18 @@ import '../../helpers/test_app.dart';
 void main() {
   final today = CalendarDate(2026, 12, 5);
 
-  Future<(AppDatabase, Debt)> loan(WidgetTester tester) async {
+  Future<(AppDatabase, Debt)> loan(
+    WidgetTester tester, {
+    DebtType type = DebtType.bankLoan,
+  }) async {
     final db = openTestDatabase();
     final debt = (await tester.runAsync(() async {
       final repo = DriftDebtsRepository(db);
       await repo.add(
         DebtsCompanion.insert(
           lender: 'KCB',
-          type: DebtType.bankLoan,
+          type: type,
+          isFormal: Value(type != DebtType.family),
           startingBalanceMinor: 10000000,
           annualRateBasisPoints: const Value(1300),
         ),
@@ -83,5 +87,45 @@ void main() {
       () => db.select(db.loanPayments).get(),
     );
     expect(payments, isEmpty);
+  });
+
+  testAppWidgets('How it is charged sits under the rate and is kept', (
+    tester,
+  ) async {
+    final (db, debt) = await loan(tester);
+    await pump(tester, db, debt);
+    expect(find.text(InterestText.howCharged), findsOneWidget);
+    expect(
+      find.text(InterestText.method(InterestMethod.reducing)),
+      findsOneWidget,
+    );
+    expect(
+      find.text(InterestText.otherMethod(InterestMethod.flat)),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('debt-interest-method')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(InterestText.method(InterestMethod.flat)).last);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(InterestText.otherMethod(InterestMethod.reducing)),
+      findsOneWidget,
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+    }
+    final row = await tester.runAsync(() => db.select(db.debts).getSingle());
+    expect(row!.interestMethod, InterestMethod.flat);
+  });
+
+  testAppWidgets('a family loan has no rate or way it is charged', (
+    tester,
+  ) async {
+    final (db, debt) = await loan(tester, type: DebtType.family);
+    await pump(tester, db, debt);
+    expect(find.text('Interest a year'), findsNothing);
+    expect(find.text(InterestText.howCharged), findsNothing);
   });
 }

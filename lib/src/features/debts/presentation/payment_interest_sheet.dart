@@ -116,11 +116,8 @@ class _PaymentInterestSheetState extends State<PaymentInterestSheet> {
               InterestText.suggested(
                 amount: shownMoney(context, _suggested, withCurrency: true),
                 rate: debtRateLabel(debt.annualRateBasisPoints),
-                owed: shownMoney(
-                  context,
-                  debt.balanceMinor,
-                  withCurrency: true,
-                ),
+                method: debt.interestMethod,
+                on: shownMoney(context, debt.interestBase, withCurrency: true),
               ),
               style: muted,
             ),

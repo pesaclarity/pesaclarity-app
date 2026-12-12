@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../domain/enums.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/figure_box.dart';
 
@@ -21,10 +22,24 @@ abstract final class InterestText {
   static String suggested({
     required String amount,
     required String rate,
-    required String owed,
+    required InterestMethod method,
+    required String on,
   }) =>
-      'Suggested $amount: $rate reducing balance on $owed for one month. '
-      'Your statement wins.';
+      'Suggested $amount: $rate '
+      '${method == InterestMethod.flat ? 'flat' : 'reducing balance'} on '
+      '$on for one month. Your statement wins.';
+  static const howCharged = 'How it is charged';
+  static String method(InterestMethod m) => switch (m) {
+    InterestMethod.reducing => 'Reducing balance (compounds monthly)',
+    InterestMethod.flat => 'Flat rate (simple)',
+  };
+  static String otherMethod(InterestMethod m) =>
+      'Other choice: ${switch (m) {
+        InterestMethod.reducing => 'Reducing balance (on what is still owed, '
+            'compounds monthly)',
+        InterestMethod.flat => 'Flat rate (simple, on the amount first '
+            'borrowed)',
+      }}. Check your loan agreement.';
 }
 
 /// Whether [interestMinor] fits in a payment of [paymentMinor]: null when

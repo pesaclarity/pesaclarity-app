@@ -239,6 +239,10 @@ class Debts extends Table {
       integer().withDefault(const Constant(0))();
   IntColumn get plannedPaymentMinor => integer().nullable()();
 
+  /// How the rate is charged; null for reducing balance, as for every
+  /// loan kept before it was asked.
+  TextColumn get interestMethod => textEnum<InterestMethod>().nullable()();
+
   /// False for family and friend loans, which get no interest maths.
   BoolColumn get isFormal => boolean().withDefault(const Constant(true))();
 
