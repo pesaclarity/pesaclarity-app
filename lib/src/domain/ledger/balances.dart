@@ -5,7 +5,11 @@ import 'fuliza_terms.dart';
 import 'ledger_entry.dart';
 
 /// Accounts that hold savings rather than day-to-day money.
-const savingsAccountTypes = {AccountType.sacco, AccountType.moneyMarket};
+const savingsAccountTypes = {
+  AccountType.sacco,
+  AccountType.moneyMarket,
+  AccountType.fixedDeposit,
+};
 
 /// What the ledger needs to know to work out an account's balance.
 class AccountOpening {

@@ -104,13 +104,14 @@ part 'app_database.g.dart';
     TransactionParts,
     SplitRules,
     BillParts,
+    AccountRates,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 68;
+  int get schemaVersion => 69;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -677,6 +678,15 @@ class AppDatabase extends _$AppDatabase {
       if (from < 68) {
         await transaction(() async {
           await _addColumnIfMissing(m, debts, debts.interestMethod);
+        });
+      }
+      // Rates on savings, for estimates: a money market fund's yield and a
+      // fixed deposit's terms. A new table, so nothing else changes.
+      if (from < 69) {
+        await transaction(() async {
+          if (!await _exists('table', accountRates.actualTableName)) {
+            await m.createTable(accountRates);
+          }
         });
       }
       // Plain English names: the seeded giving category, unless renamed.

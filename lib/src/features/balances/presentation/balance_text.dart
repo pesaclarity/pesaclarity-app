@@ -263,6 +263,7 @@ abstract final class BalanceText {
     AccountType.mpesa => 'Mobile money',
     AccountType.sacco => 'SACCO',
     AccountType.moneyMarket => 'Money market',
+    AccountType.fixedDeposit => 'Fixed deposit',
     AccountType.other => 'Other',
     AccountType.heldForSpace => 'Held for another space',
     AccountType.ownersAccount => "Owner's account",

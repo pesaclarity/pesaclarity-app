@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
+import '../../../core/money/rate_text.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/debts/debt.dart';
 import '../../../domain/enums.dart';
@@ -69,7 +70,7 @@ class _DebtSheetState extends State<DebtSheet> {
     text: _amountText(widget.debt?.balanceMinor),
   );
   late final _rate = TextEditingController(
-    text: _rateText(widget.debt?.annualRateBasisPoints),
+    text: rateFieldText(widget.debt?.annualRateBasisPoints),
   );
   late final _minimum = TextEditingController(
     text: _amountText(widget.debt?.minimumPaymentMinor),
@@ -100,7 +101,7 @@ class _DebtSheetState extends State<DebtSheet> {
     final container = ProviderScope.containerOf(context, listen: false);
     final debts = container.read(debtActionsProvider);
     final balance = AmountField.amountFrom(_balance.text)!;
-    final rate = _family ? null : _rateFrom(_rate.text);
+    final rate = _family ? null : rateFrom(_rate.text);
     final minimum = AmountField.amountFrom(_minimum.text) ?? 0;
     final details = DebtDetails(
       lender: _lender.text.trim(),
@@ -224,7 +225,7 @@ class _DebtSheetState extends State<DebtSheet> {
                   suffixText: '%',
                   helperText: 'Leave empty for an interest-free loan.',
                 ),
-                validator: (text) => _rateFrom(text ?? '') == null
+                validator: (text) => rateFrom(text ?? '') == null
                     ? 'Enter a rate, such as 13 or 12.5.'
                     : null,
               ),
@@ -346,23 +347,3 @@ extension on _DebtSheetState {
 String _amountText(int? minor) => minor == null || minor == 0
     ? ''
     : formatMoney(Money(minor), withCurrency: false);
-
-String _rateText(int? basisPoints) {
-  if (basisPoints == null || basisPoints == 0) return '';
-  final whole = basisPoints ~/ 100;
-  final hundredths = basisPoints % 100;
-  if (hundredths == 0) return '$whole';
-  return '$whole.${hundredths.toString().padLeft(2, '0').replaceAll(RegExp(r'0$'), '')}';
-}
-
-/// A yearly rate in basis points: 0 for an empty field, null when it is not
-/// a rate.
-int? _rateFrom(String text) {
-  final clean = text.trim().replaceAll('%', '');
-  if (clean.isEmpty) return 0;
-  final match = RegExp(r'^(\d{1,3})(?:\.(\d{1,2}))?$').firstMatch(clean);
-  if (match == null) return null;
-  final whole = int.parse(match.group(1)!);
-  final fraction = (match.group(2) ?? '').padRight(2, '0');
-  return whole * 100 + int.parse(fraction);
-}

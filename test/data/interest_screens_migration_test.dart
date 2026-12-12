@@ -90,6 +90,7 @@ void main() {
 List<String> downgrades(int version) => [
   'ALTER TABLE loan_payments DROP COLUMN interest_part_minor',
   'ALTER TABLE debts DROP COLUMN interest_method',
+  'DROP TABLE account_rates',
 ];
 
 /// Checks what each step after version 66 leaves behind.
@@ -98,4 +99,6 @@ Future<void> checkUpgraded(AppDatabase db) async {
   final debt = await db.select(db.debts).getSingle();
   expect(debt.interestMethod, isNull);
   expect(debt.annualRateBasisPoints, 1300);
+  // Rates on savings start empty.
+  expect(await db.select(db.accountRates).get(), isEmpty);
 }

@@ -362,6 +362,7 @@ String accountTypeLabel(AccountType type) => switch (type) {
   AccountType.mpesa => 'M-Pesa',
   AccountType.sacco => 'SACCO',
   AccountType.moneyMarket => 'Money market',
+  AccountType.fixedDeposit => 'Fixed deposit',
   AccountType.cash => 'Cash',
   AccountType.other => 'Other',
   AccountType.heldForSpace => 'Held for another space',

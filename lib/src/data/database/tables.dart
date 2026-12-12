@@ -1869,3 +1869,32 @@ class BillParts extends Table {
   IntColumn get amountMinor => integer()();
   BoolColumn get isAbout => boolean().withDefault(const Constant(false))();
 }
+
+/// The rate a savings account earns, for estimates only: the current yield
+/// of a money market fund, or a fixed deposit's rate and term. Income is
+/// still only the interest that lands. One row per account at most.
+@DataClassName('AccountRateRow')
+class AccountRates extends Table {
+  IntColumn get accountId =>
+      integer().references(Accounts, #id, onDelete: KeyAction.cascade)();
+
+  /// Yearly rate in basis points (1,120 = 11.2%), before tax.
+  IntColumn get rateBasisPoints => integer()();
+
+  /// When the person last set [rateBasisPoints].
+  DateTimeColumn get rateSetAt => dateTime()();
+
+  /// For a fixed deposit: the day it started, as `yyyymmdd`. Null for a
+  /// money market fund.
+  IntColumn get startDay => integer().nullable()();
+
+  /// For a fixed deposit: its term in months.
+  IntColumn get termMonths => integer().nullable()();
+
+  /// For a fixed deposit: true when interest is paid each month, false
+  /// when at maturity.
+  BoolColumn get paidMonthly => boolean().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {accountId};
+}

@@ -6,6 +6,10 @@ enum AccountType {
   moneyMarket,
   cash,
 
+  /// Money locked at a bank for a term at a fixed rate. Savings: not in On
+  /// hand. Its rate and term only drive estimates (see `AccountRates`).
+  fixedDeposit,
+
   /// An account added by hand that is none of the above.
   other,
 

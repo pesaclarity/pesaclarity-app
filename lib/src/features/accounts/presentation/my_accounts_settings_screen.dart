@@ -9,6 +9,7 @@ import '../../../domain/accounts/account_info.dart';
 import '../../../domain/accounts/account_reference.dart';
 import '../../../domain/accounts/mpesa_lines.dart';
 import '../../../domain/accounts/sacco.dart';
+import '../../../domain/enums.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/semantic_ids.dart';
@@ -19,7 +20,10 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/application/activity_providers.dart';
 import '../../balances/application/balance_actions.dart';
+import '../../balances/presentation/balance_text.dart';
 import '../../currency/application/currency_controller.dart';
+import '../../savings/application/account_rates_providers.dart';
+import '../../savings/presentation/rate_fields.dart';
 import '../../savings/presentation/savings_accounts_card.dart';
 import '../../sms/presentation/paste_messages_screen.dart';
 import '../../spaces/application/spaces_providers.dart';
@@ -372,20 +376,35 @@ class _TrackFulizaRow extends ConsumerWidget {
   );
 }
 
-class _AccountRow extends StatelessWidget {
+class _AccountRow extends ConsumerWidget {
   const _AccountRow({required this.account, required this.from});
 
   final AccountInfo account;
   final String from;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     final name = currencyCatalogue[account.currency]?.name ?? account.currency;
+    // A savings rate, when set, says more than where the money comes from.
+    final rate = rateLine(
+      account.type,
+      ref.watch(accountRatesProvider).value?[account.id],
+    );
+    final fixed = account.type == AccountType.fixedDeposit;
+    final lines = [
+      if (rate == null)
+        from
+      else if (fixed)
+        rate
+      else
+        '${BalanceText.typeLabel(account.type)} · $rate',
+      if (fixed) RateText.locked,
+    ];
     return Semantics(
       button: true,
-      label: '${account.name}, $from, counts in $name. Open',
+      label: '${account.name}, ${lines.join(', ')}, counts in $name. Open',
       excludeSemantics: true,
       child: InkWell(
         key: Key('account-row-${account.id}'),
@@ -399,13 +418,15 @@ class _AccountRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(account.name, style: theme.textTheme.titleSmall),
-                    const SizedBox(height: 2),
-                    Text(
-                      from,
-                      style: theme.textTheme.bodySmall!.copyWith(
-                        color: colors.textMuted,
+                    for (final line in lines) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        line,
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          color: colors.textMuted,
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
