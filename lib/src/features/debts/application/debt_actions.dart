@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/repositories/debts_repository.dart';
 import '../../../domain/debts/debt.dart';
+import '../../../domain/debts/next_due.dart';
 import '../../../domain/time/calendar.dart';
 
 /// What the person does with a debt. Each is the repository's own step (see
@@ -60,6 +61,15 @@ class DebtActions {
     amountMinor,
     interestMinor: interestMinor,
   );
+
+  /// Says [interestMinor] of the payment [ref] was interest; null makes
+  /// it all principal again.
+  Future<void> setPaymentInterest(RepaymentRef ref, int? interestMinor) {
+    final transactionId = ref.transactionId;
+    return transactionId != null
+        ? _repo.setInterestPart(transactionId, interestMinor)
+        : _repo.setHandPaymentInterest(ref.handPaymentId!, interestMinor);
+  }
 
   /// Deletes the debt; its payments go back to plain spending.
   Future<void> remove(int debtId) => _repo.remove(debtId);

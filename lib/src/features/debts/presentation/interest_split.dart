@@ -18,6 +18,13 @@ abstract final class InterestText {
   static const sheetTitle = 'Interest in this payment';
   static const interest = 'Interest';
   static const clear = 'Clear interest';
+  static String suggested({
+    required String amount,
+    required String rate,
+    required String owed,
+  }) =>
+      'Suggested $amount: $rate reducing balance on $owed for one month. '
+      'Your statement wins.';
 }
 
 /// Whether [interestMinor] fits in a payment of [paymentMinor]: null when

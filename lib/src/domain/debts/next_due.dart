@@ -111,6 +111,42 @@ class DueStatus {
 /// One payment on a debt: when and how much.
 typedef DebtPayment = ({CalendarDate date, int amountMinor});
 
+/// Where a payment on a debt is kept, and how much of it was interest:
+/// for saying what was interest after the fact.
+class RepaymentRef {
+  const RepaymentRef.message(int this.transactionId, {this.interestMinor})
+    : handPaymentId = null;
+
+  const RepaymentRef.byHand(int this.handPaymentId, {this.interestMinor})
+    : transactionId = null;
+
+  /// The linked transaction, for a payment from a message or entered in
+  /// Activity; null for one recorded by hand on the debt.
+  final int? transactionId;
+
+  /// The payment recorded by hand on the debt; null otherwise.
+  final int? handPaymentId;
+
+  /// How much of it paid interest; null when nobody said, which counts as
+  /// all principal.
+  final int? interestMinor;
+
+  @override
+  bool operator ==(Object other) =>
+      other is RepaymentRef &&
+      other.transactionId == transactionId &&
+      other.handPaymentId == handPaymentId &&
+      other.interestMinor == interestMinor;
+
+  @override
+  int get hashCode => Object.hash(transactionId, handPaymentId, interestMinor);
+
+  @override
+  String toString() =>
+      'RepaymentRef(${transactionId ?? 'hand $handPaymentId'}, '
+      '$interestMinor)';
+}
+
 /// [date] as stored: `yyyymmdd`, the same whatever the phone's time zone.
 int dayKey(CalendarDate date) =>
     date.year * 10000 + date.month * 100 + date.day;

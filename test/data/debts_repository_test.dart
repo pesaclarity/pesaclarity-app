@@ -6,6 +6,7 @@ import 'package:pesaclarity/src/data/repositories/debts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/payees_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/debts/debt.dart';
+import 'package:pesaclarity/src/domain/debts/next_due.dart';
 import 'package:pesaclarity/src/domain/debts/repayment_matcher.dart';
 import 'package:pesaclarity/src/domain/payees/payee_identifier.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
@@ -363,5 +364,32 @@ void main() {
       );
       expect((await owed(id)).balanceMinor, 100000);
     });
+  });
+
+  test('the last payment says where it is kept and its interest', () async {
+    final id = await debts.add(
+      DebtsCompanion.insert(
+        lender: 'KCB',
+        type: DebtType.bankLoan,
+        startingBalanceMinor: 100000,
+      ),
+    );
+    final tx = await pay(11, 10, 5000, debtId: id);
+    var debt = (await debts.debts(today: today)).single;
+    expect(debt.lastPaymentRef, RepaymentRef.message(tx));
+    await debts.setInterestPart(tx, 800);
+    debt = (await debts.debts(today: today)).single;
+    expect(debt.lastPaymentRef, RepaymentRef.message(tx, interestMinor: 800));
+    expect(debt.balanceMinor, 95800);
+
+    await debts.recordPayment(id, DateTime.utc(2026, 11, 12), 2000);
+    debt = (await debts.debts(today: today)).single;
+    final hand = debt.lastPaymentRef!.handPaymentId!;
+    await debts.setHandPaymentInterest(hand, 2000);
+    debt = (await debts.debts(today: today)).single;
+    expect(debt.balanceMinor, 95800);
+    expect(() => debts.setHandPaymentInterest(hand, 2001), throwsArgumentError);
+    await debts.setHandPaymentInterest(hand, null);
+    expect((await debts.debts(today: today)).single.balanceMinor, 93800);
   });
 }

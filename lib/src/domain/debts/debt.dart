@@ -25,6 +25,7 @@ class Debt {
     this.identifiers = const [],
     this.nextDue,
     this.lastPayment,
+    this.lastPaymentRef,
   }) : currency = currency ?? BaseCurrency.code,
        isFormal = isFormal ?? type != DebtType.family,
        assert(balanceMinor >= 0, 'balanceMinor is never negative'),
@@ -63,6 +64,9 @@ class Debt {
   /// The latest repayment, linked from a message or recorded by hand.
   final DebtPayment? lastPayment;
 
+  /// Where [lastPayment] is kept and its interest part; null with it.
+  final RepaymentRef? lastPaymentRef;
+
   /// False for family and friend loans. Defaults from [type].
   final bool isFormal;
 
@@ -75,6 +79,13 @@ class Debt {
     return (balance * annualRateBasisPoints + _monthlyRateDivisor ~/ 2) ~/
         _monthlyRateDivisor;
   }
+
+  /// A guess at the interest in one month's payment, to fill in for the
+  /// person to check against the statement: a month's interest on what is
+  /// owed now, to the whole unit, as statements print it. Only ever a
+  /// suggestion; what the person enters is kept.
+  int suggestedMonthlyInterest() =>
+      (monthlyInterestOn(balanceMinor) + 50) ~/ 100 * 100;
 
   /// What is due in [month] before any extra.
   ///
@@ -107,6 +118,7 @@ class Debt {
     identifiers: identifiers,
     nextDue: nextDue,
     lastPayment: lastPayment,
+    lastPaymentRef: lastPaymentRef,
   );
 
   @override
