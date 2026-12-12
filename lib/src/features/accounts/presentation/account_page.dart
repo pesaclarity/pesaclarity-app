@@ -32,13 +32,14 @@ import '../application/institution_catalogue.dart';
 import '../application/my_accounts_providers.dart';
 import 'account_currency_screen.dart';
 
-/// The kinds an account added by hand can be, in menu order.
+/// The kinds an account added by hand can be switched to, in menu order.
+/// A fixed deposit is made from Add account, with its terms, and keeps its
+/// type here (the menu always offers the account's own type).
 const editableAccountTypes = [
   AccountType.cash,
   AccountType.bank,
   AccountType.mpesa,
   AccountType.moneyMarket,
-  AccountType.fixedDeposit,
   AccountType.sacco,
   AccountType.other,
 ];
