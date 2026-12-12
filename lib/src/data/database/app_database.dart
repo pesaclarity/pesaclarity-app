@@ -110,7 +110,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 66;
+  int get schemaVersion => 67;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -659,6 +659,17 @@ class AppDatabase extends _$AppDatabase {
           if (await spaceKind() == SpaceKind.personal) {
             await JournalRepository.markForRebuild(this);
           }
+        });
+      }
+      // A payment recorded by hand can carry its interest part too. Null
+      // for every payment kept so far: all principal, as before.
+      if (from < 67) {
+        await transaction(() async {
+          await _addColumnIfMissing(
+            m,
+            loanPayments,
+            loanPayments.interestPartMinor,
+          );
         });
       }
       // Plain English names: the seeded giving category, unless renamed.

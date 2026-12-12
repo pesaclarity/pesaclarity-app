@@ -47,9 +47,19 @@ class DebtActions {
   Future<void> setCustomOrder(List<int> debtIds) =>
       _repo.setCustomOrder(debtIds);
 
-  /// A payment made by hand that no message shows.
-  Future<void> recordPayment(int debtId, DateTime paidAt, int amountMinor) =>
-      _repo.recordPayment(debtId, paidAt, amountMinor);
+  /// A payment made by hand that no message shows, [interestMinor] of it
+  /// interest (null for all principal).
+  Future<void> recordPayment(
+    int debtId,
+    DateTime paidAt,
+    int amountMinor, {
+    int? interestMinor,
+  }) => _repo.recordPayment(
+    debtId,
+    paidAt,
+    amountMinor,
+    interestMinor: interestMinor,
+  );
 
   /// Deletes the debt; its payments go back to plain spending.
   Future<void> remove(int debtId) => _repo.remove(debtId);

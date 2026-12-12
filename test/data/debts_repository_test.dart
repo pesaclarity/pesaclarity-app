@@ -313,4 +313,55 @@ void main() {
       expect(due.source, isNull);
     });
   });
+
+  group('interest in a payment by hand', () {
+    Future<Debt> owed(int id) async =>
+        (await debts.debts(today: today)).singleWhere((d) => d.id == id);
+
+    Future<int> loan() => debts.add(
+      DebtsCompanion.insert(
+        lender: 'KCB',
+        type: DebtType.bankLoan,
+        startingBalanceMinor: 100000,
+      ),
+    );
+
+    test('only the principal comes off what is owed', () async {
+      final id = await loan();
+      await debts.recordPayment(
+        id,
+        DateTime.utc(2026, 11, 12),
+        5000,
+        interestMinor: 500,
+      );
+      expect((await owed(id)).balanceMinor, 95500);
+      expect(
+        await debts.repaidBetween(
+          DateTime.utc(2026, 11),
+          DateTime.utc(2026, 12),
+        ),
+        4500,
+      );
+    });
+
+    test('no interest keeps the whole payment principal', () async {
+      final id = await loan();
+      await debts.recordPayment(id, DateTime.utc(2026, 11, 12), 5000);
+      expect((await owed(id)).balanceMinor, 95000);
+    });
+
+    test('interest above the payment is refused', () async {
+      final id = await loan();
+      expect(
+        () => debts.recordPayment(
+          id,
+          DateTime.utc(2026, 11, 12),
+          5000,
+          interestMinor: 5001,
+        ),
+        throwsArgumentError,
+      );
+      expect((await owed(id)).balanceMinor, 100000);
+    });
+  });
 }

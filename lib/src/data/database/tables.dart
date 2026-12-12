@@ -418,6 +418,11 @@ class LoanPayments extends Table {
   DateTimeColumn get paidOn => dateTime()();
   IntColumn get amountMinor => integer()();
 
+  /// For a payment on a debt: how much of it paid interest, as on the
+  /// loan statement. Only the rest comes off what is owed. Null means all
+  /// principal, as payments kept before it was asked.
+  IntColumn get interestPartMinor => integer().nullable()();
+
   @override
   List<String> get customConstraints => [
     'CHECK ((lent_loan_id IS NULL) != (debt_id IS NULL))',
