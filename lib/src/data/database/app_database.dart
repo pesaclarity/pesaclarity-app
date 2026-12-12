@@ -111,7 +111,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 69;
+  int get schemaVersion => 70;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -121,6 +121,7 @@ class AppDatabase extends _$AppDatabase {
       await createFireflyTriggers(this);
       await seedDefaultCategories();
       await createShareTriggers(this);
+      await createAccountRateShareTriggers(this);
     },
     onUpgrade: (m, from, to) async {
       // Earlier steps read payees with every column, so this one goes first.
@@ -686,6 +687,16 @@ class AppDatabase extends _$AppDatabase {
         await transaction(() async {
           if (!await _exists('table', accountRates.actualTableName)) {
             await m.createTable(accountRates);
+          }
+        });
+      }
+      // A shared space sends each account's rate with the account: a rate
+      // set, changed or cleared marks its account changed. Triggers only,
+      // so no row changes; safe to run twice.
+      if (from < 70) {
+        await transaction(() async {
+          if (await _exists('table', shareDirty.actualTableName)) {
+            await createAccountRateShareTriggers(this);
           }
         });
       }

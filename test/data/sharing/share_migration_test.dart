@@ -59,6 +59,10 @@ void main() {
         await old.customStatement('DROP INDEX ${t}_share_uid');
         await old.customStatement('ALTER TABLE $t DROP COLUMN share_uid');
       }
+      // Version 47 had no savings rates, nor their triggers.
+      for (final suffix in ['insert', 'update', 'delete']) {
+        await old.customStatement('DROP TRIGGER account_rates_share_$suffix');
+      }
       for (final table in [
         'share_changes',
         'share_state',
