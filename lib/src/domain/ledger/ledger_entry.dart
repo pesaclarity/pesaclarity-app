@@ -2,6 +2,13 @@ import '../../core/money/money.dart';
 import '../enums.dart';
 import '../time/calendar.dart';
 
+/// Where the ids of hand payment interest entries start, below zero, so
+/// they never meet a transaction's id or a balance record's (`-id`).
+const handInterestIdBase = 1 << 40;
+
+/// The id of the entry for the interest of hand payment [paymentId].
+int handInterestEntryId(int paymentId) => -(handInterestIdBase + paymentId);
+
 /// One transaction as the ledger rules see it: immutable, amounts in integer
 /// minor units, with its payee's category already resolved.
 class LedgerEntry {
@@ -246,6 +253,15 @@ class LedgerEntry {
 
   /// The balance record's own id, for a balance record.
   int? get balanceRecordId => isBalanceRecord ? -id : null;
+
+  /// Whether this is the interest part of a loan payment recorded by hand
+  /// (see [handInterestEntryId]): spending under Loan interest on no
+  /// account, read only where totals are worked out.
+  bool get isHandPaymentInterest => id <= -handInterestIdBase;
+
+  /// The hand payment's own id, for hand payment interest.
+  int? get handPaymentId =>
+      isHandPaymentInterest ? -id - handInterestIdBase : null;
 
   bool get isInflow => direction == TransactionDirection.inflow;
 

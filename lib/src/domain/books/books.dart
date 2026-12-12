@@ -56,6 +56,11 @@ enum JournalSource {
   /// to sell, moved from what the transaction spent to stock, which is
   /// owned until it sells. [JournalEntry.sourceId] is the transaction's id.
   restock,
+
+  /// In the books only, never stored in the journal: the interest part of
+  /// a loan payment recorded by hand, spent under Loan interest from money
+  /// the books do not keep. [JournalEntry.sourceId] is the payment's id.
+  handPayment,
 }
 
 /// One line of a journal entry. Positive is a debit, negative a credit.
@@ -278,6 +283,7 @@ class Books {
     Iterable<StockEntry> stock = const [],
     Set<int> restocks = const {},
     Iterable<WithheldTax> withheld = const [],
+    Iterable<LedgerEntry> handInterest = const [],
   }) {
     final all = history.toList();
     final out = <JournalEntry>[
@@ -310,6 +316,25 @@ class Books {
     for (final m in stock) {
       out.add(_stockEntry(m));
     }
+    // Interest paid by hand (see `handPaymentInterest`): Loan interest,
+    // paid from money outside the books, which comes in as the person's
+    // own, as an opening balance does.
+    for (final e in handInterest) {
+      final paymentId = e.handPaymentId;
+      if (paymentId == null || e.amountMinor <= 0) continue;
+      out.add(
+        JournalEntry(
+          source: JournalSource.handPayment,
+          sourceId: paymentId,
+          at: e.occurredAt,
+          currency: e.currency,
+          lines: [
+            JournalLine(_loanInterestAccount(categories), e.amountMinor),
+            JournalLine(BookAccount.openingBalances, -e.amountMinor),
+          ],
+        ),
+      );
+    }
     for (final c in credits) {
       out.add(
         JournalEntry(
@@ -339,7 +364,8 @@ class Books {
       JournalSource.withheld ||
       JournalSource.exchange ||
       JournalSource.balanceRecord ||
-      JournalSource.restock => 1,
+      JournalSource.restock ||
+      JournalSource.handPayment => 1,
       JournalSource.balanceDifference => 2,
     };
     for (final p in purchases) {

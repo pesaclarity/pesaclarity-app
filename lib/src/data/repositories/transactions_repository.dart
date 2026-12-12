@@ -564,6 +564,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }) async {
     // The parts are read beside the entries, not after them.
     final parts = SplitRepository(_db).partsOf();
+    // Interest paid by hand is on no account, so only totals of the whole
+    // space count it.
+    final hand = tagId != null || accountIds != null || dayToDayOnly
+        ? null
+        : handPaymentInterest(_db, from: from, to: to);
     final entries = await ledgerEntries(
       from: from,
       to: to,
@@ -571,10 +576,23 @@ class DriftTransactionsRepository implements TransactionsRepository {
       accountIds: accountIds,
       dayToDayOnly: dayToDayOnly,
     );
-    return withLoanInterest(
+    final read = await withLoanInterest(
       _db,
       await withSplitParts(_db, entries, parts: await parts),
     );
+    final handRead = hand == null ? const <LedgerEntry>[] : await hand;
+    if (handRead.isEmpty) return read;
+    // Merged by time, the rest kept in their order.
+    final merged = <LedgerEntry>[];
+    var h = 0;
+    for (final e in read) {
+      while (h < handRead.length &&
+          handRead[h].occurredAt.isBefore(e.occurredAt)) {
+        merged.add(handRead[h++]);
+      }
+      merged.add(e);
+    }
+    return merged..addAll(handRead.skip(h));
   }
 
   /// Of each payment into a SACCO, by its id, the part that repaid the
@@ -1044,6 +1062,56 @@ Future<List<LedgerEntry>> withLoanInterest(
         interest: interestOf(e),
         interestCategoryId: category?.id,
       ),
+  ];
+}
+
+/// The interest part of each loan payment recorded by hand with time in
+/// `[from, to)`, as spending under Loan interest, oldest first. A hand
+/// payment moves no account the app keeps, so it is no transaction; only
+/// its principal comes off what is owed (`DebtsRepository`), and its
+/// interest counts as spending as a repayment's from a message does
+/// ([interestOf]). Each entry is on no account (id 0) and carries
+/// [handInterestEntryId], so it is never listed, never moves a balance
+/// and the stored journal never posts it: totals read it alone, and Books
+/// posts it ([Books.of] `handInterest`).
+Future<List<LedgerEntry>> handPaymentInterest(
+  AppDatabase db, {
+  required DateTime from,
+  required DateTime to,
+}) async {
+  final rows =
+      await (db.select(db.loanPayments)
+            ..where(
+              (p) =>
+                  p.debtId.isNotNull() &
+                  p.interestPartMinor.isBiggerThanValue(0) &
+                  p.paidOn.isBiggerOrEqualValue(from) &
+                  p.paidOn.isSmallerThanValue(to),
+            )
+            ..orderBy([(p) => OrderingTerm.asc(p.paidOn)]))
+          .get();
+  if (rows.isEmpty) return const [];
+  final category = await (db.select(
+    db.categories,
+  )..where((c) => c.key.equals(loanInterestCategoryKey))).getSingleOrNull();
+  final debts = {for (final d in await db.select(db.debts).get()) d.id: d};
+  return [
+    for (final p in rows)
+      if (debts[p.debtId] case final debt?)
+        LedgerEntry(
+          id: handInterestEntryId(p.id),
+          accountId: 0,
+          occurredAt: p.paidOn,
+          amountMinor: p.interestPartMinor!.clamp(0, p.amountMinor),
+          direction: TransactionDirection.outflow,
+          kind: TransactionKind.paybill,
+          currency: debt.currency,
+          categoryId: category?.id,
+          categoryType: CategoryType.expense,
+          source: TransactionSource.manual,
+          payeeName: debt.lender,
+          note: debt.lender,
+        ),
   ];
 }
 

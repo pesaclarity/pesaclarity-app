@@ -101,4 +101,16 @@ Future<void> checkUpgraded(AppDatabase db) async {
   expect(debt.annualRateBasisPoints, 1300);
   // Rates on savings start empty.
   expect(await db.select(db.accountRates).get(), isEmpty);
+  // Version 70: a rate marks its account changed for a shared space.
+  final triggers = await db
+      .customSelect(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+        "AND tbl_name = 'account_rates' ORDER BY name",
+      )
+      .get();
+  expect(triggers.map((r) => r.read<String>('name')), [
+    'account_rates_share_delete',
+    'account_rates_share_insert',
+    'account_rates_share_update',
+  ]);
 }

@@ -1,3 +1,4 @@
+import '../enums.dart';
 import '../spaces/space.dart';
 import 'hlc.dart';
 
@@ -195,4 +196,46 @@ class ShareMember {
 
   /// Marked "Can approve" by the Owner.
   final bool approver;
+}
+
+/// An account's field that carries its own type (`AccountType.name`)
+/// beside `type`, which carries one every version knows
+/// ([sharedAccountType]).
+const accountTypeField = 'accountType';
+
+/// An account's rate fields (`account_rates`): yearly basis points, when it
+/// was set (as stored), a fixed deposit's start (`yyyymmdd`), term in
+/// months and whether interest is paid monthly (1 or 0). All null when the
+/// account has no rate.
+const rateField = 'rate';
+const rateSetField = 'rateSet';
+const rateStartField = 'rateStart';
+const rateTermField = 'rateTerm';
+const ratePaidMonthlyField = 'ratePaidMonthly';
+
+/// Account types an older version may not know, by the nearest one it
+/// does. A version before fixed deposits stores the type it receives as it
+/// is, and then cannot read its accounts at all: a fixed deposit goes as a
+/// money market account (savings, kept out of On hand), with the type
+/// itself in [accountTypeField] for versions that know it.
+const _newerAccountTypes = {'fixedDeposit': 'moneyMarket'};
+
+/// [type] as an account's `type` field sends it.
+String sharedAccountType(String type) => _newerAccountTypes[type] ?? type;
+
+/// [sharedAccountType] in SQL, of the column [column].
+String sharedAccountTypeSql(String column) =>
+    'CASE $column ${[for (final MapEntry(:key, :value) in _newerAccountTypes.entries) "WHEN '$key' THEN '$value'"].join(' ')} '
+    'ELSE $column END';
+
+/// The account type to store for an account's shared [fields]: its own
+/// type when this version knows it, else the type every version knows,
+/// else Other. Never a name this version cannot read back, whatever a
+/// newer version sends; the log keeps the fields as they came.
+String receivedAccountType(Map<String, Object?> fields) {
+  final known = AccountType.values.asNameMap();
+  for (final value in [fields[accountTypeField], fields['type']]) {
+    if (value is String && known.containsKey(value)) return value;
+  }
+  return AccountType.other.name;
 }

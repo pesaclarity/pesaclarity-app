@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/time/clock.dart';
+import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/quick_records_repository.dart';
@@ -23,6 +24,7 @@ import '../../spaces/application/spaces_providers.dart';
 /// with what only a business keeps on top (see [Books.of]).
 final booksProvider = FutureProvider<Books>((ref) async {
   ref.watch(ledgerChangesProvider);
+  final db = ref.watch(appDatabaseProvider);
   final today = CalendarDate.local(ref.watch(clockProvider)());
   final accounts = await ref
       .watch(accountsRepositoryProvider)
@@ -74,6 +76,11 @@ final booksProvider = FutureProvider<Books>((ref) async {
         ? await ref.watch(taxRepositoryProvider).bookEntries()
         : const [],
     restocks: restocks,
+    handInterest: await handPaymentInterest(
+      db,
+      from: DateTime.utc(1970),
+      to: to,
+    ),
   );
 });
 

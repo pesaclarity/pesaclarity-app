@@ -455,10 +455,22 @@ class ShareRepository {
     int id,
   ) async {
     final sql = switch (entity) {
+      // A type older versions do not know goes as the nearest one they
+      // do (see [sharedAccountType]), with the type itself beside it; a
+      // savings account's rate goes as fields of its account.
       ShareEntity.account =>
-        'SELECT share_uid AS uid, name, type, currency, '
-            'opening_balance_minor AS opening, opening_date AS since '
-            "FROM accounts WHERE id = ? AND type <> 'heldForSpace'",
+        'SELECT a.share_uid AS uid, a.name, '
+            '${sharedAccountTypeSql('a.type')} AS type, '
+            'a.type AS $accountTypeField, a.currency, '
+            'a.opening_balance_minor AS opening, a.opening_date AS since, '
+            'r.rate_basis_points AS $rateField, '
+            'r.rate_set_at AS $rateSetField, '
+            'r.start_day AS $rateStartField, '
+            'r.term_months AS $rateTermField, '
+            'r.paid_monthly AS $ratePaidMonthlyField '
+            'FROM accounts a '
+            'LEFT JOIN account_rates r ON r.account_id = a.id '
+            "WHERE a.id = ? AND a.type <> 'heldForSpace'",
       ShareEntity.category =>
         // A subcategory carries its parent's id, which is the same on
         // every phone.
@@ -1441,6 +1453,35 @@ class ShareRepository {
     }
   }
 
+  /// An account's rate as its fields say. Fields from a version that
+  /// sends no rate leave the rate here as it is.
+  Future<void> _applyRate(int? accountId, Map<String, Object?> f) async {
+    if (accountId == null || !f.containsKey(rateField)) return;
+    final rate = f[rateField];
+    final setAt = f[rateSetField];
+    if (rate is! int || setAt is! int) {
+      await _db.customStatement(
+        'DELETE FROM account_rates WHERE account_id = ?',
+        [accountId],
+      );
+      return;
+    }
+    int? whole(Object? v) => v is int ? v : null;
+    await _db.customStatement(
+      'INSERT OR REPLACE INTO account_rates (account_id, rate_basis_points, '
+      'rate_set_at, start_day, term_months, paid_monthly) '
+      'VALUES (?, ?, ?, ?, ?, ?)',
+      [
+        accountId,
+        rate,
+        setAt,
+        whole(f[rateStartField]),
+        whole(f[rateTermField]),
+        whole(f[ratePaidMonthlyField]),
+      ],
+    );
+  }
+
   Future<void> _upsertRow(
     ShareEntity entity,
     String uid,
@@ -1453,7 +1494,7 @@ class ShareRepository {
     var id = await _idOf(table, uid);
     switch (entity) {
       case ShareEntity.account:
-        var type = f['type'];
+        Object? type = receivedAccountType(f);
         if (id != null) {
           // An account kept for money between spaces keeps its kind here.
           final row = await _db
@@ -1490,6 +1531,7 @@ class ShareRepository {
             [...values, id],
           );
         }
+        await _applyRate(await _idOf(table, uid), f);
       case ShareEntity.category:
         if (id == null) {
           // The same name made on two phones becomes one category.
