@@ -2,11 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/money/rate_text.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/accounts/account_info.dart';
 import '../../../domain/accounts/account_reference.dart';
 import '../../../domain/enums.dart';
 import '../../../domain/ledger/balances.dart';
+import '../../../domain/savings/account_rate.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_labels.dart';
 import '../../../routing/app_routes.dart';
@@ -23,12 +25,16 @@ import '../../activity/application/activity_providers.dart';
 import '../../balances/application/balances_providers.dart';
 import '../../balances/presentation/balance_text.dart';
 import '../../balances/presentation/set_balance_sheet.dart';
+import '../../savings/application/account_rates_providers.dart';
+import '../../savings/presentation/rate_fields.dart';
 import '../application/account_actions.dart';
 import '../application/institution_catalogue.dart';
 import '../application/my_accounts_providers.dart';
 import 'account_currency_screen.dart';
 
-/// The kinds an account added by hand can be, in menu order.
+/// The kinds an account added by hand can be switched to, in menu order.
+/// A fixed deposit is made from Add account, with its terms, and keeps its
+/// type here (the menu always offers the account's own type).
 const editableAccountTypes = [
   AccountType.cash,
   AccountType.bank,
@@ -44,6 +50,7 @@ String accountTypeChoice(AccountType type) => switch (type) {
   AccountType.bank => 'Bank',
   AccountType.mpesa => 'Mobile money',
   AccountType.moneyMarket => 'Savings app',
+  AccountType.fixedDeposit => 'Fixed deposit',
   AccountType.sacco => 'SACCO',
   AccountType.other => 'Other',
   AccountType.heldForSpace => 'Held for another space',
@@ -78,7 +85,8 @@ abstract final class AccountEditText {
       'balance adds a correction from today instead.';
   static const typeNote =
       'Type sets the starting point: Cash and Bank count in On hand; '
-      'Savings app and SACCO do not. The switch above can change it.';
+      'Savings app, Fixed deposit and SACCO do not. The switch above can '
+      'change it.';
   static String lockedNote(String sender) =>
       'Set by its messages from $sender, so they stay as the messages say.';
   static const stopReading = 'Stop reading these messages';
@@ -175,6 +183,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
   final _name = TextEditingController();
   final _digits = TextEditingController();
   final _opening = TextEditingController();
+  final _rate = TextEditingController();
+  AccountRate? _savedRate;
+  var _ratesLoaded = false;
+  CalendarDate? _start;
+  var _termMonths = 6;
+  var _paidMonthly = false;
   AccountInfo? _loaded;
   late AccountType _type;
   late CalendarDate _openedOn;
@@ -187,6 +201,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     _name.dispose();
     _digits.dispose();
     _opening.dispose();
+    _rate.dispose();
     super.dispose();
   }
 
@@ -206,6 +221,86 @@ class _AccountPageState extends ConsumerState<AccountPage> {
 
   bool get _countsNow => _counts ?? countsOnHandByType(_type);
 
+  void _loadRate(AccountRate? rate, DateTime openingDate) {
+    _ratesLoaded = true;
+    _savedRate = rate;
+    _rate.text = rateFieldText(rate?.basisPoints);
+    _start = rate?.start ?? CalendarDate.local(openingDate);
+    _termMonths = rate?.termMonths ?? _termMonths;
+    _paidMonthly = rate?.paidMonthly ?? false;
+  }
+
+  /// Saves a money market fund's yield or a fixed deposit's terms, when
+  /// they changed. Rates only drive estimates.
+  Future<void> _saveRate() async {
+    final rates = ref.read(accountRateActionsProvider);
+    final id = _loaded!.id;
+    final typed = rateFrom(_rate.text) ?? 0;
+    final now = ref.read(clockProvider)();
+    final saved = _savedRate;
+    if (_type == AccountType.moneyMarket) {
+      if (typed == (saved?.basisPoints ?? 0) && saved?.start == null) return;
+      await rates.setYield(id, typed == 0 ? null : typed, now);
+    } else if (_type == AccountType.fixedDeposit && typed > 0) {
+      if (saved != null &&
+          saved.basisPoints == typed &&
+          saved.start == _start &&
+          saved.termMonths == _termMonths &&
+          saved.paidMonthly == _paidMonthly) {
+        return;
+      }
+      await rates.setFixedDeposit(
+        id,
+        basisPoints: typed,
+        start: _start!,
+        termMonths: _termMonths,
+        paidMonthly: _paidMonthly,
+        at: now,
+      );
+    }
+  }
+
+  /// [fields] with the rate fields after the name.
+  List<Widget> _withRates(List<Widget> fields, AccountBalance? balance) => [
+    fields.first,
+    if (_ratesLoaded) ..._rateFields(balance),
+    ...fields.skip(1),
+  ];
+
+  /// The rate fields for a money market fund or a fixed deposit, for
+  /// [balance]; none for other accounts.
+  List<Widget> _rateFields(AccountBalance? balance) {
+    final held = balance == null || balance.unknown ? 0 : balance.heldMinor;
+    void changed() => setState(() {});
+    return switch (_type) {
+      AccountType.moneyMarket => [
+        const SizedBox(height: Layout.cardGap),
+        YieldFields(
+          controller: _rate,
+          balanceMinor: held,
+          setAt: _savedRate?.setAt,
+          onChanged: changed,
+        ),
+      ],
+      AccountType.fixedDeposit => [
+        const SizedBox(height: Layout.cardGap),
+        FixedDepositFields(
+          rate: _rate,
+          amountMinor: held,
+          start: _start!,
+          termMonths: _termMonths,
+          paidMonthly: _paidMonthly,
+          today: CalendarDate.local(ref.watch(clockProvider)()),
+          onChanged: changed,
+          onStart: (d) => setState(() => _start = d),
+          onTerm: (m) => setState(() => _termMonths = m),
+          onPaidMonthly: (v) => setState(() => _paidMonthly = v),
+        ),
+      ],
+      _ => const [],
+    };
+  }
+
   Future<void> _save() async {
     final account = _loaded!;
     if (!_form.currentState!.validate()) return;
@@ -223,6 +318,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       countsOnHand: _counts,
       setCountsOnHand: byHand,
     );
+    await _saveRate();
     if (byHand) {
       final typed = AmountField.amountFrom(
         _opening.text,
@@ -254,6 +350,10 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     final accounts = ref.watch(accountInfosProvider);
     final account = accounts.value?[widget.accountId];
     if (account != null && _loaded?.id != account.id) _load(account);
+    final rates = ref.watch(accountRatesProvider);
+    if (account != null && !_ratesLoaded && rates.hasValue) {
+      _loadRate(rates.value![account.id], account.openingDate);
+    }
     final balance = ref
         .watch(balancesOverviewProvider)
         .value
@@ -287,9 +387,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
                   Layout.gutter,
                   Layout.listEnd(context),
                 ),
-                children: account.institutionId == null
-                    ? _byHand(context, account, balance)
-                    : _fromMessages(context, account, balance),
+                children: _withRates(
+                  account.institutionId == null
+                      ? _byHand(context, account, balance)
+                      : _fromMessages(context, account, balance),
+                  balance,
+                ),
               ),
             ),
     );

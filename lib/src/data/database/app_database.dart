@@ -104,13 +104,14 @@ part 'app_database.g.dart';
     TransactionParts,
     SplitRules,
     BillParts,
+    AccountRates,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 66;
+  int get schemaVersion => 69;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -658,6 +659,33 @@ class AppDatabase extends _$AppDatabase {
           );
           if (await spaceKind() == SpaceKind.personal) {
             await JournalRepository.markForRebuild(this);
+          }
+        });
+      }
+      // A payment recorded by hand can carry its interest part too. Null
+      // for every payment kept so far: all principal, as before.
+      if (from < 67) {
+        await transaction(() async {
+          await _addColumnIfMissing(
+            m,
+            loanPayments,
+            loanPayments.interestPartMinor,
+          );
+        });
+      }
+      // How a loan's rate is charged. Null for every loan kept so far,
+      // read as reducing balance.
+      if (from < 68) {
+        await transaction(() async {
+          await _addColumnIfMissing(m, debts, debts.interestMethod);
+        });
+      }
+      // Rates on savings, for estimates: a money market fund's yield and a
+      // fixed deposit's terms. A new table, so nothing else changes.
+      if (from < 69) {
+        await transaction(() async {
+          if (!await _exists('table', accountRates.actualTableName)) {
+            await m.createTable(accountRates);
           }
         });
       }

@@ -68,9 +68,19 @@ abstract interface class DebtsRepository {
   /// Throws [ArgumentError] when it is negative or more than the payment.
   Future<void> setInterestPart(int transactionId, int? interestMinor);
 
+  /// As [setInterestPart], for payment [paymentId] recorded by hand.
+  Future<void> setHandPaymentInterest(int paymentId, int? interestMinor);
+
   /// Records a payment made by hand, such as cash handed to a relative, that
-  /// no message shows.
-  Future<void> recordPayment(int debtId, DateTime paidAt, int amountMinor);
+  /// no message shows. [interestMinor] of it paid interest, as on the loan
+  /// statement; null for all principal. Throws [ArgumentError] when it is
+  /// negative or more than the payment.
+  Future<void> recordPayment(
+    int debtId,
+    DateTime paidAt,
+    int amountMinor, {
+    int? interestMinor,
+  });
 
   /// What was first owed on each debt, by id.
   Future<Map<int, int>> startingBalances();
@@ -145,6 +155,10 @@ class DriftDebtsRepository implements DebtsRepository {
     annualRateBasisPoints: Value(d.annualRateBasisPoints),
     minimumPaymentMinor: Value(d.minimumPaymentMinor),
     isFormal: Value(d.isFormal),
+    // Reducing balance is kept as null, as for loans from before.
+    interestMethod: Value(
+      d.interestMethod == InterestMethod.flat ? InterestMethod.flat : null,
+    ),
   );
 
   @override
@@ -230,14 +244,7 @@ class DriftDebtsRepository implements DebtsRepository {
         final row = await (_db.select(
           _db.transactions,
         )..where((t) => t.id.equals(transactionId))).getSingle();
-        if (interestMinor != null &&
-            (interestMinor < 0 || interestMinor > row.amountMinor)) {
-          throw ArgumentError.value(
-            interestMinor,
-            'interestMinor',
-            'must be between 0 and the payment',
-          );
-        }
+        _checkInterest(interestMinor, row.amountMinor);
         await (_db.update(
           _db.transactions,
         )..where((t) => t.id.equals(transactionId))).write(
@@ -246,16 +253,38 @@ class DriftDebtsRepository implements DebtsRepository {
       });
 
   @override
-  Future<void> recordPayment(int debtId, DateTime paidAt, int amountMinor) =>
-      _db
-          .into(_db.loanPayments)
-          .insert(
-            LoanPaymentsCompanion.insert(
-              debtId: Value(debtId),
-              paidOn: paidAt,
-              amountMinor: amountMinor,
-            ),
-          );
+  Future<void> setHandPaymentInterest(int paymentId, int? interestMinor) =>
+      _db.transaction(() async {
+        final row = await (_db.select(
+          _db.loanPayments,
+        )..where((p) => p.id.equals(paymentId))).getSingle();
+        _checkInterest(interestMinor, row.amountMinor);
+        await (_db.update(
+          _db.loanPayments,
+        )..where((p) => p.id.equals(paymentId))).write(
+          LoanPaymentsCompanion(interestPartMinor: Value(interestMinor)),
+        );
+      });
+
+  @override
+  Future<void> recordPayment(
+    int debtId,
+    DateTime paidAt,
+    int amountMinor, {
+    int? interestMinor,
+  }) {
+    _checkInterest(interestMinor, amountMinor);
+    return _db
+        .into(_db.loanPayments)
+        .insert(
+          LoanPaymentsCompanion.insert(
+            debtId: Value(debtId),
+            paidOn: paidAt,
+            amountMinor: amountMinor,
+            interestPartMinor: Value(interestMinor),
+          ),
+        );
+  }
 
   @override
   Future<Map<int, int>> startingBalances() async => {
@@ -409,6 +438,7 @@ class DriftDebtsRepository implements DebtsRepository {
             : interest > row.amountMinor
             ? row.amountMinor
             : interest,
+        ref: RepaymentRef.message(row.id, interestMinor: row.interestPartMinor),
       ));
     }
     final manual = await (_db.select(
@@ -418,7 +448,8 @@ class DriftDebtsRepository implements DebtsRepository {
       (byDebt[row.debtId!] ??= []).add((
         at: row.paidOn,
         amountMinor: row.amountMinor,
-        interestMinor: 0,
+        interestMinor: (row.interestPartMinor ?? 0).clamp(0, row.amountMinor),
+        ref: RepaymentRef.byHand(row.id, interestMinor: row.interestPartMinor),
       ));
     }
     for (final list in byDebt.values) {
@@ -435,6 +466,18 @@ class DriftDebtsRepository implements DebtsRepository {
       );
     }
     return byPayee;
+  }
+}
+
+/// Throws when [interestMinor] is negative or more than [amountMinor].
+void _checkInterest(int? interestMinor, int amountMinor) {
+  if (interestMinor != null &&
+      (interestMinor < 0 || interestMinor > amountMinor)) {
+    throw ArgumentError.value(
+      interestMinor,
+      'interestMinor',
+      'must be between 0 and the payment',
+    );
   }
 }
 
@@ -481,6 +524,9 @@ Debt _toDebt(
             date: CalendarDate.local(repayments.last.at),
             amountMinor: repayments.last.amountMinor,
           ),
+    lastPaymentRef: repayments.isEmpty ? null : repayments.last.ref,
+    interestMethod: row.interestMethod ?? InterestMethod.reducing,
+    borrowedMinor: row.startingBalanceMinor,
   );
 }
 
@@ -503,7 +549,12 @@ NextDue? _nextDue(
 
 /// A payment towards a debt: [interestMinor] of it paid interest, and only
 /// the rest came off what is owed (audit PF-02).
-typedef _Repayment = ({DateTime at, int amountMinor, int interestMinor});
+typedef _Repayment = ({
+  DateTime at,
+  int amountMinor,
+  int interestMinor,
+  RepaymentRef ref,
+});
 
 List<LoanPayment> _loanPayments(List<_Repayment> repayments) => [
   for (final r in repayments)

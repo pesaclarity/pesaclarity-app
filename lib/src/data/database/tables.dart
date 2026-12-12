@@ -239,6 +239,10 @@ class Debts extends Table {
       integer().withDefault(const Constant(0))();
   IntColumn get plannedPaymentMinor => integer().nullable()();
 
+  /// How the rate is charged; null for reducing balance, as for every
+  /// loan kept before it was asked.
+  TextColumn get interestMethod => textEnum<InterestMethod>().nullable()();
+
   /// False for family and friend loans, which get no interest maths.
   BoolColumn get isFormal => boolean().withDefault(const Constant(true))();
 
@@ -417,6 +421,11 @@ class LoanPayments extends Table {
   )();
   DateTimeColumn get paidOn => dateTime()();
   IntColumn get amountMinor => integer()();
+
+  /// For a payment on a debt: how much of it paid interest, as on the
+  /// loan statement. Only the rest comes off what is owed. Null means all
+  /// principal, as payments kept before it was asked.
+  IntColumn get interestPartMinor => integer().nullable()();
 
   @override
   List<String> get customConstraints => [
@@ -1859,4 +1868,33 @@ class BillParts extends Table {
   /// there are months to average.
   IntColumn get amountMinor => integer()();
   BoolColumn get isAbout => boolean().withDefault(const Constant(false))();
+}
+
+/// The rate a savings account earns, for estimates only: the current yield
+/// of a money market fund, or a fixed deposit's rate and term. Income is
+/// still only the interest that lands. One row per account at most.
+@DataClassName('AccountRateRow')
+class AccountRates extends Table {
+  IntColumn get accountId =>
+      integer().references(Accounts, #id, onDelete: KeyAction.cascade)();
+
+  /// Yearly rate in basis points (1,120 = 11.2%), before tax.
+  IntColumn get rateBasisPoints => integer()();
+
+  /// When the person last set [rateBasisPoints].
+  DateTimeColumn get rateSetAt => dateTime()();
+
+  /// For a fixed deposit: the day it started, as `yyyymmdd`. Null for a
+  /// money market fund.
+  IntColumn get startDay => integer().nullable()();
+
+  /// For a fixed deposit: its term in months.
+  IntColumn get termMonths => integer().nullable()();
+
+  /// For a fixed deposit: true when interest is paid each month, false
+  /// when at maturity.
+  BoolColumn get paidMonthly => boolean().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {accountId};
 }

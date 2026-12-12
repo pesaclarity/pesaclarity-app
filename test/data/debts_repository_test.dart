@@ -6,6 +6,7 @@ import 'package:pesaclarity/src/data/repositories/debts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/payees_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/debts/debt.dart';
+import 'package:pesaclarity/src/domain/debts/next_due.dart';
 import 'package:pesaclarity/src/domain/debts/repayment_matcher.dart';
 import 'package:pesaclarity/src/domain/payees/payee_identifier.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
@@ -312,5 +313,83 @@ void main() {
       expect(due.date, CalendarDate(2026, 12, 15));
       expect(due.source, isNull);
     });
+  });
+
+  group('interest in a payment by hand', () {
+    Future<Debt> owed(int id) async =>
+        (await debts.debts(today: today)).singleWhere((d) => d.id == id);
+
+    Future<int> loan() => debts.add(
+      DebtsCompanion.insert(
+        lender: 'KCB',
+        type: DebtType.bankLoan,
+        startingBalanceMinor: 100000,
+      ),
+    );
+
+    test('only the principal comes off what is owed', () async {
+      final id = await loan();
+      await debts.recordPayment(
+        id,
+        DateTime.utc(2026, 11, 12),
+        5000,
+        interestMinor: 500,
+      );
+      expect((await owed(id)).balanceMinor, 95500);
+      expect(
+        await debts.repaidBetween(
+          DateTime.utc(2026, 11),
+          DateTime.utc(2026, 12),
+        ),
+        4500,
+      );
+    });
+
+    test('no interest keeps the whole payment principal', () async {
+      final id = await loan();
+      await debts.recordPayment(id, DateTime.utc(2026, 11, 12), 5000);
+      expect((await owed(id)).balanceMinor, 95000);
+    });
+
+    test('interest above the payment is refused', () async {
+      final id = await loan();
+      expect(
+        () => debts.recordPayment(
+          id,
+          DateTime.utc(2026, 11, 12),
+          5000,
+          interestMinor: 5001,
+        ),
+        throwsArgumentError,
+      );
+      expect((await owed(id)).balanceMinor, 100000);
+    });
+  });
+
+  test('the last payment says where it is kept and its interest', () async {
+    final id = await debts.add(
+      DebtsCompanion.insert(
+        lender: 'KCB',
+        type: DebtType.bankLoan,
+        startingBalanceMinor: 100000,
+      ),
+    );
+    final tx = await pay(11, 10, 5000, debtId: id);
+    var debt = (await debts.debts(today: today)).single;
+    expect(debt.lastPaymentRef, RepaymentRef.message(tx));
+    await debts.setInterestPart(tx, 800);
+    debt = (await debts.debts(today: today)).single;
+    expect(debt.lastPaymentRef, RepaymentRef.message(tx, interestMinor: 800));
+    expect(debt.balanceMinor, 95800);
+
+    await debts.recordPayment(id, DateTime.utc(2026, 11, 12), 2000);
+    debt = (await debts.debts(today: today)).single;
+    final hand = debt.lastPaymentRef!.handPaymentId!;
+    await debts.setHandPaymentInterest(hand, 2000);
+    debt = (await debts.debts(today: today)).single;
+    expect(debt.balanceMinor, 95800);
+    expect(() => debts.setHandPaymentInterest(hand, 2001), throwsArgumentError);
+    await debts.setHandPaymentInterest(hand, null);
+    expect((await debts.debts(today: today)).single.balanceMinor, 93800);
   });
 }

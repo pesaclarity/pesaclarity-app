@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
+import '../../../core/money/rate_text.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/debts/debt.dart';
 import '../../../domain/enums.dart';
@@ -15,6 +16,7 @@ import '../../../shared/widgets/form_fields.dart';
 import '../../goals/application/goals_overview_provider.dart';
 import '../application/debt_actions.dart';
 import '../application/debts_overview_provider.dart';
+import 'interest_split.dart';
 
 /// How each kind of debt reads on screen.
 String debtTypeLabel(DebtType type) => switch (type) {
@@ -68,13 +70,15 @@ class _DebtSheetState extends State<DebtSheet> {
     text: _amountText(widget.debt?.balanceMinor),
   );
   late final _rate = TextEditingController(
-    text: _rateText(widget.debt?.annualRateBasisPoints),
+    text: rateFieldText(widget.debt?.annualRateBasisPoints),
   );
   late final _minimum = TextEditingController(
     text: _amountText(widget.debt?.minimumPaymentMinor),
   );
   late final _payment = TextEditingController();
+  late final _interest = TextEditingController();
   late var _nextDue = widget.debt?.nextDue?.date;
+  late var _method = widget.debt?.interestMethod ?? InterestMethod.reducing;
   var _busy = false;
 
   bool get _editing => widget.debt != null;
@@ -87,6 +91,7 @@ class _DebtSheetState extends State<DebtSheet> {
     _rate.dispose();
     _minimum.dispose();
     _payment.dispose();
+    _interest.dispose();
     super.dispose();
   }
 
@@ -96,7 +101,7 @@ class _DebtSheetState extends State<DebtSheet> {
     final container = ProviderScope.containerOf(context, listen: false);
     final debts = container.read(debtActionsProvider);
     final balance = AmountField.amountFrom(_balance.text)!;
-    final rate = _family ? null : _rateFrom(_rate.text);
+    final rate = _family ? null : rateFrom(_rate.text);
     final minimum = AmountField.amountFrom(_minimum.text) ?? 0;
     final details = DebtDetails(
       lender: _lender.text.trim(),
@@ -104,6 +109,7 @@ class _DebtSheetState extends State<DebtSheet> {
       annualRateBasisPoints: rate == 0 ? null : rate,
       minimumPaymentMinor: minimum,
       isFormal: !_family,
+      interestMethod: _method,
     );
 
     final existing = widget.debt;
@@ -133,6 +139,8 @@ class _DebtSheetState extends State<DebtSheet> {
   Future<void> _recordPayment() async {
     final amount = AmountField.amountFrom(_payment.text);
     if (amount == null || amount == 0) return;
+    if (!_form.currentState!.validate()) return;
+    final interest = AmountField.amountFrom(_interest.text);
     setState(() => _busy = true);
     final container = ProviderScope.containerOf(context, listen: false);
     await container
@@ -141,6 +149,8 @@ class _DebtSheetState extends State<DebtSheet> {
           widget.debt!.id,
           container.read(clockProvider)(),
           amount,
+          // Empty or 0 keeps it all principal.
+          interestMinor: interest == null || interest == 0 ? null : interest,
         );
     refreshDebts(container);
     if (mounted) Navigator.of(context).pop();
@@ -215,10 +225,35 @@ class _DebtSheetState extends State<DebtSheet> {
                   suffixText: '%',
                   helperText: 'Leave empty for an interest-free loan.',
                 ),
-                validator: (text) => _rateFrom(text ?? '') == null
+                validator: (text) => rateFrom(text ?? '') == null
                     ? 'Enter a rate, such as 13 or 12.5.'
                     : null,
               ),
+            ),
+            const SizedBox(height: 12),
+            LabeledField(
+              label: InterestText.howCharged,
+              child: ChoiceMenu<InterestMethod>(
+                key: const Key('debt-interest-method'),
+                name: InterestText.howCharged,
+                expand: true,
+                options: [
+                  for (final m in InterestMethod.values)
+                    (m, InterestText.method(m)),
+                ],
+                value: _method,
+                itemKey: (m) => Key('interest-method-${m.name}'),
+                onChanged: (m) => setState(() => _method = m),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              InterestText.otherMethod(
+                _method == InterestMethod.flat
+                    ? InterestMethod.reducing
+                    : InterestMethod.flat,
+              ),
+              style: theme.textTheme.bodySmall,
             ),
           ],
           const SizedBox(height: 12),
@@ -258,7 +293,23 @@ class _DebtSheetState extends State<DebtSheet> {
               controller: _payment,
               label: 'Payment',
               allowZero: true,
+              onChanged: (_) => setState(() {}),
             ),
+            const SizedBox(height: 12),
+            AmountField(
+              key: const Key('debt-payment-interest'),
+              controller: _interest,
+              label: InterestText.interestInIt,
+              allowZero: true,
+              onChanged: (_) => setState(() {}),
+              validator: (interest) => interestError(
+                interest,
+                AmountField.amountFrom(_payment.text) ?? 0,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(InterestText.interestHint, style: theme.textTheme.bodySmall),
+            ..._split(),
             const SizedBox(height: 8),
             OutlinedButton(
               onPressed: _busy ? null : _recordPayment,
@@ -279,26 +330,20 @@ class _DebtSheetState extends State<DebtSheet> {
   }
 }
 
+extension on _DebtSheetState {
+  /// How the payment splits, once both it and its interest are typed and
+  /// the interest fits.
+  List<Widget> _split() {
+    final payment = AmountField.amountFrom(_payment.text) ?? 0;
+    final interest = AmountField.amountFrom(_interest.text) ?? 0;
+    if (payment == 0 || interest == 0 || interest > payment) return const [];
+    return [
+      const SizedBox(height: 12),
+      InterestSplit(paymentMinor: payment, interestMinor: interest),
+    ];
+  }
+}
+
 String _amountText(int? minor) => minor == null || minor == 0
     ? ''
     : formatMoney(Money(minor), withCurrency: false);
-
-String _rateText(int? basisPoints) {
-  if (basisPoints == null || basisPoints == 0) return '';
-  final whole = basisPoints ~/ 100;
-  final hundredths = basisPoints % 100;
-  if (hundredths == 0) return '$whole';
-  return '$whole.${hundredths.toString().padLeft(2, '0').replaceAll(RegExp(r'0$'), '')}';
-}
-
-/// A yearly rate in basis points: 0 for an empty field, null when it is not
-/// a rate.
-int? _rateFrom(String text) {
-  final clean = text.trim().replaceAll('%', '');
-  if (clean.isEmpty) return 0;
-  final match = RegExp(r'^(\d{1,3})(?:\.(\d{1,2}))?$').firstMatch(clean);
-  if (match == null) return null;
-  final whole = int.parse(match.group(1)!);
-  final fraction = (match.group(2) ?? '').padRight(2, '0');
-  return whole * 100 + int.parse(fraction);
-}
