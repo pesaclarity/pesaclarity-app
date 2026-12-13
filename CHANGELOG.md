@@ -2,6 +2,20 @@
 
 All notable changes to the app. Versions follow [semantic versioning](https://semver.org): until 1.0, a `feat` bumps the minor version and a `fix` the patch. Entries from 0.2.0 on are written by release-please from commit titles (pull request titles until pull requests into `dev` were rebase-merged).
 
+## [0.5.25](https://github.com/pesaclarity/pesaclarity-app/compare/v0.5.24...v0.5.25) (2026-12-13)
+
+
+### Features
+
+* hand-paid loan interest, flat-rate payoff, savings rates in sync and exports ([39e6b25](https://github.com/pesaclarity/pesaclarity-app/commit/39e6b254b3a3545f16237880328f93d0dd7c5739))
+* loan interest entry, how interest is charged, savings rates and fixed deposits ([b078900](https://github.com/pesaclarity/pesaclarity-app/commit/b07890006ac52475000c1e171739de39f7ea0473))
+* loan interest part, personal-space income rules, opening balance gain ([8a803a0](https://github.com/pesaclarity/pesaclarity-app/commit/8a803a0f93654e71ccc031ff0efdf8b2b4e55d20))
+
+
+### Fixes
+
+* money correctness: safe to spend, fees, journal balance ([0bae503](https://github.com/pesaclarity/pesaclarity-app/commit/0bae503179a3588898d7cfb2526031f7a4eeda5e))
+
 ## [0.5.24](https://github.com/pesaclarity/pesaclarity-app/compare/v0.5.23...v0.5.24) (2026-12-11)
 
 
