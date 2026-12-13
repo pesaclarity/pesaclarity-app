@@ -71,6 +71,8 @@ void main() {
               name: 'M-Pesa',
               type: AccountType.mpesa,
               openingDate: DateTime.utc(2026),
+              // Enough on hand that the budget, not cash, sets the limit.
+              openingBalanceMinor: const Value(10000000),
             ),
           );
 
@@ -134,6 +136,8 @@ void main() {
               name: 'M-Pesa',
               type: AccountType.mpesa,
               openingDate: DateTime.utc(2026),
+              // Enough on hand that the budget, not cash, sets the limit.
+              openingBalanceMinor: const Value(10000000),
             ),
           );
       await db

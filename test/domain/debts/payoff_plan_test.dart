@@ -384,4 +384,85 @@ void main() {
       expect(whatIf.interestSavedMinor, 0);
     });
   });
+
+  group('flat rate (interest_method flat)', () {
+    // Worked by hand: 12% a year flat on 120,000 borrowed is 1,200 a
+    // month, every month until cleared, however much has been repaid.
+    Debt flatLoan({
+      int balance = 12000000,
+      int? borrowed = 12000000,
+      int min = 1120000,
+      InterestMethod method = InterestMethod.flat,
+    }) => Debt(
+      id: 7,
+      lender: 'Test Flat Bank',
+      type: DebtType.bankLoan,
+      balanceMinor: balance,
+      annualRateBasisPoints: 1200,
+      minimumPaymentMinor: min,
+      interestMethod: method,
+      borrowedMinor: borrowed,
+    );
+
+    test('charges on what was borrowed, not on what is left', () {
+      final plan = PayoffPlan.minimumsOnly([flatLoan()], nov);
+      // 11,200 a month: 1,200 interest, 10,000 principal, so 12 months.
+      expect(plan.months.map((m) => m.interestMinor).toSet(), {120000});
+      expect(plan.months[0].balancesMinor[7], 11000000);
+      expect(plan.months[5].balancesMinor[7], 6000000);
+      expect(plan.debt(7).paidOffIn, YearMonth(2027, 10));
+      expect(plan.debt(7).interestMinor, 12 * 120000);
+      expect(plan.debt(7).paidMinor, 12 * 1120000);
+    });
+
+    test('a loan part repaid still pays interest on the amount borrowed', () {
+      // 60,000 left of 120,000: still 1,200 a month. 6,200 a month pays
+      // 5,000 of principal, so 12 months and 14,400 interest.
+      final plan = PayoffPlan.minimumsOnly([
+        flatLoan(balance: 6000000, min: 620000),
+      ], nov);
+      expect(plan.months.first.interestMinor, 120000);
+      expect(plan.months.last.interestMinor, 120000);
+      expect(plan.debt(7).paidOffIn, YearMonth(2027, 10));
+      expect(plan.debt(7).interestMinor, 1440000);
+    });
+
+    test('costs more than the same loan on a reducing balance', () {
+      final flat = PayoffPlan.minimumsOnly([flatLoan()], nov);
+      final reducing = PayoffPlan.minimumsOnly([
+        flatLoan(method: InterestMethod.reducing),
+      ], nov);
+      // Reducing: 1% of 120,000 is 1,200 in the first month, then 1% of
+      // 110,000 is 1,100 in the second.
+      expect(reducing.months[0].interestMinor, 120000);
+      expect(reducing.months[1].interestMinor, 110000);
+      expect(
+        reducing.debt(7).interestMinor,
+        lessThan(flat.debt(7).interestMinor),
+      );
+    });
+
+    test('with nothing known of what was borrowed, charges on the start', () {
+      final plan = PayoffPlan.minimumsOnly([
+        flatLoan(balance: 6000000, borrowed: null, min: 560000),
+      ], nov);
+      // 1% of 60,000 is 600 a month; 5,000 principal a month: 12 months.
+      expect(plan.months.map((m) => m.interestMinor).toSet(), {60000});
+      expect(plan.debt(7).paidOffIn, YearMonth(2027, 10));
+    });
+
+    test('stops charging once cleared, extra and all', () {
+      final plan = PayoffPlan.simulate([
+        flatLoan(),
+      ], PayoffOptions(startMonth: nov, extraMonthlyMinor: 880000));
+      // 20,000 a month: 1,200 interest, 18,800 principal. After six
+      // months 7,200 is left (120,000 - 6 x 18,800); the seventh month
+      // owes 7,200 + 1,200 = 8,400 and clears.
+      expect(plan.months[5].balancesMinor[7], 720000);
+      expect(plan.months[6].paidMinor[7], 840000);
+      expect(plan.debt(7).paidOffIn, YearMonth(2027, 5));
+      expect(plan.debt(7).interestMinor, 7 * 120000);
+      expect(plan.months, hasLength(7));
+    });
+  });
 }

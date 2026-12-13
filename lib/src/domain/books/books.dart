@@ -1,4 +1,5 @@
 import '../../core/money/money.dart';
+import '../categories/default_categories.dart';
 import '../enums.dart';
 import '../ledger/balances.dart';
 import '../ledger/ledger_entry.dart';
@@ -55,6 +56,11 @@ enum JournalSource {
   /// to sell, moved from what the transaction spent to stock, which is
   /// owned until it sells. [JournalEntry.sourceId] is the transaction's id.
   restock,
+
+  /// In the books only, never stored in the journal: the interest part of
+  /// a loan payment recorded by hand, spent under Loan interest from money
+  /// the books do not keep. [JournalEntry.sourceId] is the payment's id.
+  handPayment,
 }
 
 /// One line of a journal entry. Positive is a debit, negative a credit.
@@ -95,8 +101,35 @@ class JournalEntry {
 
   bool get isBalanced => lines.fold(0, (sum, l) => sum + l.amountMinor) == 0;
 
+  /// Throws [UnbalancedJournalEntry] unless debits equal credits. Called
+  /// where entries are posted, so an unbalanced one is never stored; ones
+  /// already stored are only read, and [Books.unbalanced] lists them.
+  void checkBalanced() {
+    if (!isBalanced) throw UnbalancedJournalEntry(this);
+  }
+
   @override
   String toString() => 'JournalEntry(${source.name} $sourceId, $lines)';
+}
+
+/// An entry whose debits and credits differ, refused at posting.
+class UnbalancedJournalEntry implements Exception {
+  UnbalancedJournalEntry(this.entry);
+
+  final JournalEntry entry;
+
+  int get debitsMinor => entry.lines
+      .where((l) => l.amountMinor > 0)
+      .fold(0, (sum, l) => sum + l.amountMinor);
+
+  int get creditsMinor => -entry.lines
+      .where((l) => l.amountMinor < 0)
+      .fold(0, (sum, l) => sum + l.amountMinor);
+
+  @override
+  String toString() =>
+      'UnbalancedJournalEntry: ${entry.source.name} ${entry.sourceId} '
+      'debits $debitsMinor != credits $creditsMinor ${entry.currency}';
 }
 
 /// Category facts the posting needs, by category id.
@@ -250,6 +283,7 @@ class Books {
     Iterable<StockEntry> stock = const [],
     Set<int> restocks = const {},
     Iterable<WithheldTax> withheld = const [],
+    Iterable<LedgerEntry> handInterest = const [],
   }) {
     final all = history.toList();
     final out = <JournalEntry>[
@@ -282,6 +316,25 @@ class Books {
     for (final m in stock) {
       out.add(_stockEntry(m));
     }
+    // Interest paid by hand (see `handPaymentInterest`): Loan interest,
+    // paid from money outside the books, which comes in as the person's
+    // own, as an opening balance does.
+    for (final e in handInterest) {
+      final paymentId = e.handPaymentId;
+      if (paymentId == null || e.amountMinor <= 0) continue;
+      out.add(
+        JournalEntry(
+          source: JournalSource.handPayment,
+          sourceId: paymentId,
+          at: e.occurredAt,
+          currency: e.currency,
+          lines: [
+            JournalLine(_loanInterestAccount(categories), e.amountMinor),
+            JournalLine(BookAccount.openingBalances, -e.amountMinor),
+          ],
+        ),
+      );
+    }
     for (final c in credits) {
       out.add(
         JournalEntry(
@@ -311,7 +364,8 @@ class Books {
       JournalSource.withheld ||
       JournalSource.exchange ||
       JournalSource.balanceRecord ||
-      JournalSource.restock => 1,
+      JournalSource.restock ||
+      JournalSource.handPayment => 1,
       JournalSource.balanceDifference => 2,
     };
     for (final p in purchases) {
@@ -466,6 +520,17 @@ JournalEntry _stockEntry(StockEntry m) {
   );
 }
 
+/// Where a loan repayment's interest posts: the Loan interest category,
+/// or Uncategorised spending when the space has none.
+BookAccount _loanInterestAccount(Map<int, BookCategory> categories) {
+  for (final MapEntry(:key, :value) in categories.entries) {
+    if (value.key == loanInterestCategoryKey) {
+      return BookAccount.category(key, income: false);
+    }
+  }
+  return BookAccount.uncategorisedSpending;
+}
+
 /// Posts one transaction by its own meaning, before what the journal reads
 /// into it from the account's balances ([postJournal]).
 JournalEntry postEntry(
@@ -569,7 +634,11 @@ JournalEntry postEntry(
         // lender adds to what is owed.
         inFrom(BookAccount.borrowed, amount);
       } else {
-        outTo(BookAccount.borrowed, amount);
+        // The interest part is spending under Loan interest (audit
+        // PF-02); only the rest comes off what is owed.
+        final interest = interestOf(e);
+        if (interest > 0) outTo(_loanInterestAccount(categories), interest);
+        if (amount > interest) outTo(BookAccount.borrowed, amount - interest);
       }
     case LedgerRole.awaitingPayee:
       inFrom(BookAccount.awaitingPayee, amount);

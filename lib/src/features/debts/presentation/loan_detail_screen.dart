@@ -20,6 +20,8 @@ import '../application/debts_overview_provider.dart';
 import 'debt_sheet.dart';
 import 'debts_screen.dart' show debtRateLabel;
 import 'due_line.dart';
+import 'interest_split.dart';
+import 'payment_interest_sheet.dart';
 
 /// Opens the details of the loan [debtId].
 Future<void> showLoanDetail(BuildContext context, int debtId) =>
@@ -195,6 +197,13 @@ class _ScheduleCard extends ConsumerWidget {
               '${_weekday(last.date)}, '
               '${dayLabel(last.date, thisYear: today.year)}',
         ),
+      if (last != null && debt.lastPaymentRef != null && debt.isFormal)
+        _InterestLine(
+          debt: debt,
+          payment: last,
+          paymentRef: debt.lastPaymentRef!,
+          thisYear: today.year,
+        ),
       if (due != null) _SourceLine(due.source, today: today),
     ];
     if (rows.isEmpty) return const SizedBox.shrink();
@@ -220,6 +229,68 @@ class _ScheduleCard extends ConsumerWidget {
           ? 'paid since'
           : relativeDays(due.date, today: today),
       noteColor: color,
+    );
+  }
+}
+
+/// How much of the last payment was interest, with the way to say so:
+/// "All counted as principal · Add interest" until someone does.
+class _InterestLine extends StatelessWidget {
+  const _InterestLine({
+    required this.debt,
+    required this.payment,
+    required this.paymentRef,
+    required this.thisYear,
+  });
+
+  final Debt debt;
+  final DebtPayment payment;
+  final RepaymentRef paymentRef;
+  final int thisYear;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall!.copyWith(
+      color: PesaColors.of(context).textMuted,
+    );
+    final interest = paymentRef.interestMinor;
+    return Padding(
+      padding: const EdgeInsetsDirectional.fromSTEB(
+        Layout.cardPadding,
+        4,
+        8,
+        4,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              interest == null
+                  ? InterestText.allPrincipal
+                  : InterestText.interestOf(
+                      shownMoney(context, interest, withCurrency: true),
+                    ),
+              style: style,
+            ),
+          ),
+          TextButton(
+            key: const Key('loan-add-interest'),
+            onPressed: () => showPaymentInterestSheet(
+              context,
+              debt: debt,
+              payment: payment,
+              ref: paymentRef,
+              thisYear: thisYear,
+            ),
+            child: Text(
+              interest == null
+                  ? InterestText.addInterest
+                  : InterestText.editInterest,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

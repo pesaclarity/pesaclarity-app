@@ -104,13 +104,14 @@ part 'app_database.g.dart';
     TransactionParts,
     SplitRules,
     BillParts,
+    AccountRates,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 64;
+  int get schemaVersion => 70;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -120,6 +121,7 @@ class AppDatabase extends _$AppDatabase {
       await createFireflyTriggers(this);
       await seedDefaultCategories();
       await createShareTriggers(this);
+      await createAccountRateShareTriggers(this);
     },
     onUpgrade: (m, from, to) async {
       // Earlier steps read payees with every column, so this one goes first.
@@ -629,6 +631,75 @@ class AppDatabase extends _$AppDatabase {
           'UPDATE day_closes SET day = ((day + 43200) / 86400) * 86400',
         );
       }
+      // Loan interest (audit PF-02/PF-03): a repayment's interest part, and
+      // the Loan received and Loan interest categories. Existing
+      // repayments keep a null interest part, read as all principal, so no
+      // figure changes until the person says what was interest. Only the
+      // two new categories are added: deleted seeded ones stay deleted.
+      if (from < 65) {
+        await transaction(() async {
+          await _addColumnIfMissing(
+            m,
+            transactions,
+            transactions.interestPartMinor,
+          );
+          await _seedMissing(loanSeeds);
+        });
+      }
+      // Which kind of space each entry belongs to (audit PF-09, LG-11):
+      // every row of a database is its space's, and a database that never
+      // recorded its kind is Personal (spaces made since record theirs in
+      // becomeSpace). Personal's is written down where it was left unset,
+      // nothing else changes, and the journal is posted again, since money
+      // in that nobody named or filed no longer posts as income there.
+      if (from < 66) {
+        await transaction(() async {
+          await customStatement(
+            'INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)',
+            [spaceKindKey, jsonEncode(SpaceKind.personal.name)],
+          );
+          if (await spaceKind() == SpaceKind.personal) {
+            await JournalRepository.markForRebuild(this);
+          }
+        });
+      }
+      // A payment recorded by hand can carry its interest part too. Null
+      // for every payment kept so far: all principal, as before.
+      if (from < 67) {
+        await transaction(() async {
+          await _addColumnIfMissing(
+            m,
+            loanPayments,
+            loanPayments.interestPartMinor,
+          );
+        });
+      }
+      // How a loan's rate is charged. Null for every loan kept so far,
+      // read as reducing balance.
+      if (from < 68) {
+        await transaction(() async {
+          await _addColumnIfMissing(m, debts, debts.interestMethod);
+        });
+      }
+      // Rates on savings, for estimates: a money market fund's yield and a
+      // fixed deposit's terms. A new table, so nothing else changes.
+      if (from < 69) {
+        await transaction(() async {
+          if (!await _exists('table', accountRates.actualTableName)) {
+            await m.createTable(accountRates);
+          }
+        });
+      }
+      // A shared space sends each account's rate with the account: a rate
+      // set, changed or cleared marks its account changed. Triggers only,
+      // so no row changes; safe to run twice.
+      if (from < 70) {
+        await transaction(() async {
+          if (await _exists('table', shareDirty.actualTableName)) {
+            await createAccountRateShareTriggers(this);
+          }
+        });
+      }
       // Plain English names: the seeded giving category, unless renamed.
       if (from < 17) {
         await customStatement(
@@ -832,7 +903,9 @@ class AppDatabase extends _$AppDatabase {
         value: jsonEncode(kind.name),
       ),
     );
-    final keep = {for (final s in categorySeedsFor(kind)) s.key};
+    final keep = {
+      for (final s in [...categorySeedsFor(kind), ...loanSeeds]) s.key,
+    };
     await customStatement(
       'DELETE FROM categories WHERE key IS NOT NULL '
       'AND key NOT IN (${List.filled(keep.length, '?').join(', ')}) '
@@ -845,9 +918,12 @@ class AppDatabase extends _$AppDatabase {
     await seedDefaultCategories();
   });
 
-  Future<void> seedDefaultCategories() async {
+  Future<void> seedDefaultCategories() async =>
+      _seedMissing([...categorySeedsFor(await spaceKind()), ...loanSeeds]);
+
+  /// Adds those of [seeds] missing by key or name.
+  Future<void> _seedMissing(List<CategorySeed> seeds) async {
     final existing = await select(categories).get();
-    final seeds = categorySeedsFor(await spaceKind());
     for (final seed in missingSeeds([
       for (final c in existing) (key: c.key, name: c.name),
     ], seeds)) {

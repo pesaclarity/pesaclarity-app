@@ -30,6 +30,9 @@ abstract interface class ExportRepository {
 
   Future<List<ExportAccount>> accounts();
 
+  /// Each savings account's rate (`account_rates`), by account name.
+  Future<List<ExportAccountRate>> accountRates();
+
   /// Category names by id; subcategories as "Transport › Uber".
   Future<Map<int, String>> categoryNames();
 
@@ -211,6 +214,28 @@ class DriftExportRepository implements ExportRepository {
         openingDate: a.openingDate,
       ),
   ];
+
+  @override
+  Future<List<ExportAccountRate>> accountRates() async {
+    final query = _db.select(_db.accountRates).join([
+      innerJoin(
+        _db.accounts,
+        _db.accounts.id.equalsExp(_db.accountRates.accountId),
+      ),
+    ])..orderBy([OrderingTerm.asc(_db.accounts.name)]);
+    return [
+      for (final row in await query.get())
+        if (row.readTable(_db.accountRates) case final r)
+          (
+            account: row.readTable(_db.accounts).name,
+            basisPoints: r.rateBasisPoints,
+            setAt: r.rateSetAt,
+            startDay: r.startDay,
+            termMonths: r.termMonths,
+            paidMonthly: r.paidMonthly,
+          ),
+    ];
+  }
 
   @override
   Future<Map<int, String>> categoryNames() async => categoryPaths([

@@ -116,4 +116,42 @@ void main() {
     expect(table.rows[0][3], 'Unknown');
     expect((table.rows[1][3] as Money).minorUnits, 0);
   });
+
+  test('savings rates export with a fixed deposit\'s terms', () {
+    final table = accountRatesTable([
+      (
+        account: 'Test Bank fixed deposit',
+        basisPoints: 1050,
+        setAt: DateTime.utc(2026, 11, 1, 6),
+        startDay: 20261101,
+        termMonths: 6,
+        paidMonthly: false,
+      ),
+      (
+        account: 'Test money market',
+        basisPoints: 1120,
+        setAt: DateTime.utc(2026, 11, 2, 6),
+        startDay: null,
+        termMonths: null,
+        paidMonthly: null,
+      ),
+    ]);
+    expect(table.title, 'Savings rates');
+    expect(table.rows[0], [
+      'Test Bank fixed deposit',
+      '10.5%',
+      DateTime.utc(2026, 11, 1, 6),
+      '2026-11-01',
+      6,
+      'At maturity',
+    ]);
+    expect(table.rows[1], [
+      'Test money market',
+      '11.2%',
+      DateTime.utc(2026, 11, 2, 6),
+      '',
+      '',
+      '',
+    ]);
+  });
 }

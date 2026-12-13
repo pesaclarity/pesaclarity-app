@@ -9,12 +9,14 @@ import '../../domain/categories/default_categories.dart';
 import '../../domain/ledger/balances.dart';
 import '../../domain/ledger/cross_currency_transfers.dart';
 import '../../domain/ledger/ledger_entry.dart';
+import '../../domain/ledger/ledger_role.dart';
 import '../../domain/ledger/message_identity.dart';
 import '../../domain/ledger/own_accounts.dart';
 import '../../domain/ledger/own_transfers.dart';
 import '../../domain/ledger/transaction_detail.dart';
 import '../../domain/payees/payee_directory.dart';
 import '../../domain/payees/payee_identifier.dart';
+import '../../domain/spaces/space.dart';
 import '../../domain/split/split_payment.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
@@ -440,6 +442,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }) async {
     // Read beside the rest, not after it.
     final loanParts = _saccoLoanParts();
+    final kind = _db.spaceKind();
     final categories = {
       for (final c in await _db.select(_db.categories).get()) c.id: c,
     };
@@ -516,6 +519,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
         .get();
     final reversed = await _reversedPairs();
     final loanPartOf = await loanParts;
+    final personal = await kind == SpaceKind.personal;
     final read = _RowReader(_db);
     final records = <int, TransactionRecord>{};
     final ownCurrency = _inAccountCurrency && _converter != null
@@ -538,6 +542,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
           reversedPair: reversed.contains(row.data['id']),
           customerPaidMinor: row.data['customer_paid'] as int?,
           loanPartMinor: loanPartOf[row.data['id']! as int],
+          inPersonalSpace: personal,
           into: ownCurrency == null
               ? null
               : ownCurrency[row.data['account_id']! as int] ??
@@ -559,6 +564,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }) async {
     // The parts are read beside the entries, not after them.
     final parts = SplitRepository(_db).partsOf();
+    // Interest paid by hand is on no account, so only totals of the whole
+    // space count it.
+    final hand = tagId != null || accountIds != null || dayToDayOnly
+        ? null
+        : handPaymentInterest(_db, from: from, to: to);
     final entries = await ledgerEntries(
       from: from,
       to: to,
@@ -566,7 +576,23 @@ class DriftTransactionsRepository implements TransactionsRepository {
       accountIds: accountIds,
       dayToDayOnly: dayToDayOnly,
     );
-    return withSplitParts(_db, entries, parts: await parts);
+    final read = await withLoanInterest(
+      _db,
+      await withSplitParts(_db, entries, parts: await parts),
+    );
+    final handRead = hand == null ? const <LedgerEntry>[] : await hand;
+    if (handRead.isEmpty) return read;
+    // Merged by time, the rest kept in their order.
+    final merged = <LedgerEntry>[];
+    var h = 0;
+    for (final e in read) {
+      while (h < handRead.length &&
+          handRead[h].occurredAt.isBefore(e.occurredAt)) {
+        merged.add(handRead[h++]);
+      }
+      merged.add(e);
+    }
+    return merged..addAll(handRead.skip(h));
   }
 
   /// Of each payment into a SACCO, by its id, the part that repaid the
@@ -1019,6 +1045,76 @@ class DriftTransactionsRepository implements TransactionsRepository {
       );
 }
 
+/// [entries] with each loan repayment that paid interest read as its
+/// principal and its interest, under Loan interest (audit PF-02), so totals
+/// by category count the interest as spending.
+Future<List<LedgerEntry>> withLoanInterest(
+  AppDatabase db,
+  List<LedgerEntry> entries,
+) async {
+  if (!entries.any((e) => interestOf(e) > 0)) return entries;
+  final category = await (db.select(
+    db.categories,
+  )..where((c) => c.key.equals(loanInterestCategoryKey))).getSingleOrNull();
+  return [
+    for (final e in entries)
+      ...e.asLoanParts(
+        interest: interestOf(e),
+        interestCategoryId: category?.id,
+      ),
+  ];
+}
+
+/// The interest part of each loan payment recorded by hand with time in
+/// `[from, to)`, as spending under Loan interest, oldest first. A hand
+/// payment moves no account the app keeps, so it is no transaction; only
+/// its principal comes off what is owed (`DebtsRepository`), and its
+/// interest counts as spending as a repayment's from a message does
+/// ([interestOf]). Each entry is on no account (id 0) and carries
+/// [handInterestEntryId], so it is never listed, never moves a balance
+/// and the stored journal never posts it: totals read it alone, and Books
+/// posts it ([Books.of] `handInterest`).
+Future<List<LedgerEntry>> handPaymentInterest(
+  AppDatabase db, {
+  required DateTime from,
+  required DateTime to,
+}) async {
+  final rows =
+      await (db.select(db.loanPayments)
+            ..where(
+              (p) =>
+                  p.debtId.isNotNull() &
+                  p.interestPartMinor.isBiggerThanValue(0) &
+                  p.paidOn.isBiggerOrEqualValue(from) &
+                  p.paidOn.isSmallerThanValue(to),
+            )
+            ..orderBy([(p) => OrderingTerm.asc(p.paidOn)]))
+          .get();
+  if (rows.isEmpty) return const [];
+  final category = await (db.select(
+    db.categories,
+  )..where((c) => c.key.equals(loanInterestCategoryKey))).getSingleOrNull();
+  final debts = {for (final d in await db.select(db.debts).get()) d.id: d};
+  return [
+    for (final p in rows)
+      if (debts[p.debtId] case final debt?)
+        LedgerEntry(
+          id: handInterestEntryId(p.id),
+          accountId: 0,
+          occurredAt: p.paidOn,
+          amountMinor: p.interestPartMinor!.clamp(0, p.amountMinor),
+          direction: TransactionDirection.outflow,
+          kind: TransactionKind.paybill,
+          currency: debt.currency,
+          categoryId: category?.id,
+          categoryType: CategoryType.expense,
+          source: TransactionSource.manual,
+          payeeName: debt.lender,
+          note: debt.lender,
+        ),
+  ];
+}
+
 /// [entries] with each split payment read as its parts (see
 /// `splitIntoParts`), its parts' categories resolved as a transaction's
 /// are: a subcategory adds up into its parent.
@@ -1118,6 +1214,7 @@ class _RowReader {
       balanceAfterMinor: d['balance_after_minor'] as int?,
       claimedBalanceMinor: d['claimed_balance_minor'] as int?,
       availableBalanceMinor: d['available_balance_minor'] as int?,
+      interestPartMinor: d['interest_part_minor'] as int?,
       owedAfterMinor: d['owed_after_minor'] as int?,
       owedDueAt: _date(d['owed_due_at']),
       transferPairId: d['transfer_pair_id'] as int?,
@@ -1268,6 +1365,7 @@ LedgerEntry _toLedgerEntry(
   bool reversedPair = false,
   int? customerPaidMinor,
   int? loanPartMinor,
+  bool inPersonalSpace = false,
   String? into,
 }) {
   // Amounts in another currency are converted into [into], else the base
@@ -1374,6 +1472,8 @@ LedgerEntry _toLedgerEntry(
     reversedPair: reversedPair,
     customerPaidMinor: customerPaidMinor,
     loanPartMinor: inBase(loanPartMinor),
+    interestPartMinor: inBase(record.interestPartMinor),
+    inPersonalSpace: inPersonalSpace,
     hiddenFromTotals: record.hiddenFromTotals,
   );
 }

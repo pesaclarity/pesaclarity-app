@@ -243,7 +243,9 @@ class FireflyMoneyAccount {
   /// Firefly III's `account_role` for it.
   String get role => switch (type) {
     AccountType.cash => 'cashWalletAsset',
-    AccountType.sacco || AccountType.moneyMarket => 'savingAsset',
+    AccountType.sacco ||
+    AccountType.moneyMarket ||
+    AccountType.fixedDeposit => 'savingAsset',
     _ when product != null => 'savingAsset',
     _ => 'defaultAsset',
   };

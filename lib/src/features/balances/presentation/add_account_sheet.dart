@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/money/rate_text.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/enums.dart';
+import '../../../domain/time/calendar.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
@@ -11,6 +13,8 @@ import '../../../theme/pesa_colors.dart';
 import '../../accounts/presentation/account_page.dart' show accountTypeChoice;
 import '../../currency/application/currency_controller.dart';
 import '../../currency/presentation/currency_picker.dart';
+import '../../savings/application/account_rates_providers.dart';
+import '../../savings/presentation/rate_fields.dart';
 import '../application/balance_actions.dart';
 import 'balance_text.dart';
 
@@ -20,6 +24,7 @@ const addableAccountTypes = [
   AccountType.bank,
   AccountType.mpesa,
   AccountType.moneyMarket,
+  AccountType.fixedDeposit,
   AccountType.other,
 ];
 
@@ -40,7 +45,12 @@ class _AddAccountSheetState extends ConsumerState<AddAccountSheet> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController(text: 'Cash');
   final _balance = TextEditingController();
+  final _bank = TextEditingController();
+  final _rate = TextEditingController();
   var _type = AccountType.cash;
+  late var _start = CalendarDate.local(ref.read(clockProvider)());
+  var _termMonths = 6;
+  var _paidMonthly = false;
   String? _currency;
   var _saving = false;
 
@@ -48,6 +58,8 @@ class _AddAccountSheetState extends ConsumerState<AddAccountSheet> {
   void dispose() {
     _name.dispose();
     _balance.dispose();
+    _bank.dispose();
+    _rate.dispose();
     super.dispose();
   }
 
@@ -68,10 +80,14 @@ class _AddAccountSheetState extends ConsumerState<AddAccountSheet> {
   Future<void> _save(String currency) async {
     if (!_form.currentState!.validate()) return;
     setState(() => _saving = true);
-    final name = _name.text.trim();
+    final fixed = _fixed;
+    final name = fixed
+        ? RateText.fixedName(_bank.text.trim())
+        : _name.text.trim();
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    await ref
+    final now = ref.read(clockProvider)();
+    final id = await ref
         .read(balanceEditsProvider)
         .addAccount(
           name: name,
@@ -79,13 +95,30 @@ class _AddAccountSheetState extends ConsumerState<AddAccountSheet> {
           currency: currency,
           balanceMinor:
               AmountField.amountFrom(_balance.text, currency: currency) ?? 0,
-          at: ref.read(clockProvider)(),
+          // A fixed deposit holds its amount from the day it started.
+          at: fixed && _start.startInstant.isBefore(now)
+              ? _start.startInstant
+              : now,
         );
+    if (fixed) {
+      await ref
+          .read(accountRateActionsProvider)
+          .setFixedDeposit(
+            id,
+            basisPoints: rateFrom(_rate.text) ?? 0,
+            start: _start,
+            termMonths: _termMonths,
+            paidMonthly: _paidMonthly,
+            at: now,
+          );
+    }
     navigator.pop();
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(BalanceText.accountAdded(name))));
   }
+
+  bool get _fixed => _type == AccountType.fixedDeposit;
 
   @override
   Widget build(BuildContext context) {
@@ -94,23 +127,37 @@ class _AddAccountSheetState extends ConsumerState<AddAccountSheet> {
       color: PesaColors.of(context).textMuted,
     );
     final String currency = _currency ?? ref.watch(baseCurrencyProvider);
+    final fixed = _fixed;
     return Form(
       key: _form,
       child: SheetBody(
-        title: BalanceText.addAccount,
-        subtitle: BalanceText.addAccountIntro,
+        title: fixed ? BalanceText.typeLabel(_type) : BalanceText.addAccount,
+        subtitle: fixed ? null : BalanceText.addAccountIntro,
         children: [
-          LabeledField(
-            label: BalanceText.accountName,
-            child: TextFormField(
-              key: const Key('add-account-name'),
-              controller: _name,
-              textCapitalization: TextCapitalization.words,
-              validator: (text) => (text ?? '').trim().isEmpty
-                  ? 'Give it a name, such as Cash.'
-                  : null,
+          if (fixed)
+            LabeledField(
+              label: RateText.bank,
+              child: TextFormField(
+                key: const Key('add-account-bank'),
+                controller: _bank,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(hintText: RateText.bankHint),
+                validator: (text) =>
+                    (text ?? '').trim().isEmpty ? RateText.needBank : null,
+              ),
+            )
+          else
+            LabeledField(
+              label: BalanceText.accountName,
+              child: TextFormField(
+                key: const Key('add-account-name'),
+                controller: _name,
+                textCapitalization: TextCapitalization.words,
+                validator: (text) => (text ?? '').trim().isEmpty
+                    ? 'Give it a name, such as Cash.'
+                    : null,
+              ),
             ),
-          ),
           const SizedBox(height: Layout.cardGap),
           Text(BalanceText.accountType, style: muted),
           const SizedBox(height: 4),
@@ -133,27 +180,48 @@ class _AddAccountSheetState extends ConsumerState<AddAccountSheet> {
               _type = type;
             }),
           ),
-          const SizedBox(height: Layout.cardGap),
-          ListTile(
-            key: const Key('add-account-currency'),
-            contentPadding: EdgeInsets.zero,
-            title: const Text(BalanceText.currency),
-            subtitle: Text(currency),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => _pickCurrency(currency),
-          ),
+          if (!fixed) ...[
+            const SizedBox(height: Layout.cardGap),
+            ListTile(
+              key: const Key('add-account-currency'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text(BalanceText.currency),
+              subtitle: Text(currency),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _pickCurrency(currency),
+            ),
+          ] else
+            const SizedBox(height: Layout.cardGap),
           AmountField(
             key: const Key('add-account-balance'),
             controller: _balance,
-            label: BalanceText.currentBalance,
+            label: fixed ? RateText.amount : BalanceText.currentBalance,
             currency: currency,
-            allowZero: true,
+            allowZero: !fixed,
+            onChanged: fixed ? (_) => setState(() {}) : null,
           ),
+          if (fixed) ...[
+            const SizedBox(height: Layout.cardGap),
+            FixedDepositFields(
+              rate: _rate,
+              amountMinor:
+                  AmountField.amountFrom(_balance.text, currency: currency) ??
+                  0,
+              start: _start,
+              termMonths: _termMonths,
+              paidMonthly: _paidMonthly,
+              today: CalendarDate.local(ref.watch(clockProvider)()),
+              onChanged: () => setState(() {}),
+              onStart: (d) => setState(() => _start = d),
+              onTerm: (m) => setState(() => _termMonths = m),
+              onPaidMonthly: (v) => setState(() => _paidMonthly = v),
+            ),
+          ],
           const SizedBox(height: 24),
           FilledButton(
             key: const Key('add-account-save'),
             onPressed: _saving ? null : () => _save(currency),
-            child: const Text(BalanceText.addAccountSave),
+            child: Text(fixed ? RateText.add : BalanceText.addAccountSave),
           ),
         ],
       ),

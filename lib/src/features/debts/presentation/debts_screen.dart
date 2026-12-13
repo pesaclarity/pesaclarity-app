@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/money/balance_visibility.dart';
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
+import '../../../core/money/rate_text.dart';
 import '../../../domain/debts/check_off.dart';
 import '../../../domain/debts/debt.dart';
 import '../../../domain/debts/fuliza_tracker.dart';
@@ -557,13 +558,7 @@ String _whatIfText(
 }
 
 /// A yearly rate in basis points as the app shows it, such as `12.5%`.
-String debtRateLabel(int basisPoints) {
-  final whole = basisPoints ~/ 100;
-  final hundredths = basisPoints % 100;
-  if (hundredths == 0) return '$whole%';
-  final text = hundredths.toString().padLeft(2, '0');
-  return '$whole.${text.endsWith('0') ? text[0] : text}%';
-}
+String debtRateLabel(int basisPoints) => ratePercent(basisPoints);
 
 /// An estimate in whole shillings, such as "about 1,900".
 String _roughly(int minor) =>

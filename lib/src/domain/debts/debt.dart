@@ -25,6 +25,9 @@ class Debt {
     this.identifiers = const [],
     this.nextDue,
     this.lastPayment,
+    this.lastPaymentRef,
+    this.interestMethod = InterestMethod.reducing,
+    this.borrowedMinor,
   }) : currency = currency ?? BaseCurrency.code,
        isFormal = isFormal ?? type != DebtType.family,
        assert(balanceMinor >= 0, 'balanceMinor is never negative'),
@@ -63,6 +66,16 @@ class Debt {
   /// The latest repayment, linked from a message or recorded by hand.
   final DebtPayment? lastPayment;
 
+  /// How the rate is charged.
+  final InterestMethod interestMethod;
+
+  /// What was first owed when the debt was added; null when not known.
+  /// Read as the amount first borrowed for a flat rate.
+  final int? borrowedMinor;
+
+  /// Where [lastPayment] is kept and its interest part; null with it.
+  final RepaymentRef? lastPaymentRef;
+
   /// False for family and friend loans. Defaults from [type].
   final bool isFormal;
 
@@ -75,6 +88,34 @@ class Debt {
     return (balance * annualRateBasisPoints + _monthlyRateDivisor ~/ 2) ~/
         _monthlyRateDivisor;
   }
+
+  /// One month's interest while [balance] is still owed, as the rate is
+  /// charged: on [balance] for a reducing balance; for a flat rate, on
+  /// [interestBase] (the amount first borrowed) every month until the
+  /// debt is cleared, however much has been repaid. Nothing once cleared.
+  int monthlyInterestCharged(int balance) {
+    if (balance <= 0) return 0;
+    return monthlyInterestOn(
+      interestMethod == InterestMethod.flat ? interestBase : balance,
+    );
+  }
+
+  /// A guess at the interest in one month's payment, to fill in for the
+  /// person to check against the statement: a month's interest on what is
+  /// owed now for a reducing balance, or on [interestBase] for a flat
+  /// rate, to the whole unit, as statements print it. Only ever a
+  /// suggestion; what the person enters is kept.
+  int suggestedMonthlyInterest() =>
+      (monthlyInterestOn(interestBase) + 50) ~/ 100 * 100;
+
+  /// What the rate is charged on: what is owed now for a reducing balance;
+  /// for a flat rate, the amount first borrowed. The app keeps what was
+  /// owed when the debt was added ([borrowedMinor]), which is the amount
+  /// borrowed for a loan added when it was taken; without it, what is
+  /// owed now.
+  int get interestBase => interestMethod == InterestMethod.flat
+      ? borrowedMinor ?? balanceMinor
+      : balanceMinor;
 
   /// What is due in [month] before any extra.
   ///
@@ -107,6 +148,9 @@ class Debt {
     identifiers: identifiers,
     nextDue: nextDue,
     lastPayment: lastPayment,
+    lastPaymentRef: lastPaymentRef,
+    interestMethod: interestMethod,
+    borrowedMinor: borrowedMinor,
   );
 
   @override
@@ -146,6 +190,7 @@ class DebtDetails {
     required this.annualRateBasisPoints,
     required this.minimumPaymentMinor,
     required this.isFormal,
+    this.interestMethod = InterestMethod.reducing,
   });
 
   final String lender;
@@ -157,4 +202,7 @@ class DebtDetails {
 
   /// False for a loan from family or friends.
   final bool isFormal;
+
+  /// How the rate is charged.
+  final InterestMethod interestMethod;
 }

@@ -23,7 +23,9 @@ CashColumn? cashColumnOf(AccountType type) => switch (type) {
   AccountType.cash => CashColumn.cash,
   AccountType.mpesa => CashColumn.mpesa,
   AccountType.bank || AccountType.other => CashColumn.bank,
-  AccountType.sacco || AccountType.moneyMarket => null,
+  AccountType.sacco ||
+  AccountType.moneyMarket ||
+  AccountType.fixedDeposit => null,
   // Money between spaces is not the space's own money (decision 0027).
   AccountType.heldForSpace ||
   AccountType.ownersAccount ||

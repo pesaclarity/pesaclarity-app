@@ -415,7 +415,8 @@ void main() {
     Map<(BookAccount, String), int> held(Map<(BookAccount, String), int> b) => {
       for (final MapEntry(:key, :value) in b.entries)
         if (key.$1.accountClass != BookAccountClass.income &&
-            key.$1.accountClass != BookAccountClass.expense)
+            key.$1.accountClass != BookAccountClass.expense &&
+            key.$1 != BookAccount.notYetSorted)
           key: value,
     };
     int net(Map<(BookAccount, String), int> b) => b.entries.fold(
@@ -423,6 +424,9 @@ void main() {
       (sum, e) => switch (e.key.$1.accountClass) {
         BookAccountClass.income => sum + e.value,
         BookAccountClass.expense => sum - e.value,
+        // Money in waiting to be filed (Personal, audit PF-09): filed
+        // under the merged payee's category, it leaves Not yet sorted.
+        _ when e.key.$1 == BookAccount.notYetSorted => sum + e.value,
         _ => sum,
       },
     );
@@ -435,7 +439,8 @@ void main() {
     );
     final whileMerged = await books();
     // What every account holds and owes stays; only which category the
-    // payee's uncategorised money is under moves, as the sheet says.
+    // payee's uncategorised money is under moves, as the sheet says, and
+    // money in from them that waited to be filed is filed with it.
     expect(held(whileMerged), held(before));
     expect(net(whileMerged), net(before));
     expect(await book.money(), money);

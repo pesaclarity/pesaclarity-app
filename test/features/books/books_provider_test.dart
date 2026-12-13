@@ -95,7 +95,12 @@ void main() {
     // A view over the journal (decision 0018, stage 4), with no plug: the
     // first reported balance says what the account started from.
     expect(books.balanceOf(BookAccount.balanceDifferences, currency: 'KES'), 0);
-    expect(books.balanceOf(BookAccount.notYetSorted, currency: 'KES'), 0);
+    // The 1,500 in that nobody filed waits to be sorted in Personal, never
+    // income (audit PF-01).
+    expect(
+      books.balanceOf(BookAccount.notYetSorted, currency: 'KES'),
+      kes(1500),
+    );
     expect(
       books.balanceOf(BookAccount.openingBalances, currency: 'KES'),
       kes(3500 - (1500 - 407 - 100)),

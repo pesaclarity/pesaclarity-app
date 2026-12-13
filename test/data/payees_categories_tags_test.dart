@@ -68,7 +68,7 @@ void main() {
   group('categories', () {
     test('a new database starts with the default Kenyan set', () async {
       final all = await categories.watchAll().first;
-      expect(all, hasLength(defaultCategories.length));
+      expect(all, hasLength(defaultCategories.length + loanSeeds.length));
       final groceries = await categories.byKey('groceries');
       expect(groceries!.name, 'Groceries and household');
       expect(groceries.isDailySpending, isTrue);
@@ -80,7 +80,7 @@ void main() {
       await db.seedDefaultCategories();
       expect(
         await categories.watchAll().first,
-        hasLength(defaultCategories.length),
+        hasLength(defaultCategories.length + loanSeeds.length),
       );
     });
 

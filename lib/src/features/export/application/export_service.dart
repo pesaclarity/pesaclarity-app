@@ -246,6 +246,7 @@ class ExportService {
             categoriesTable(await _exports.categories()),
             tagsListTable(await _exports.tags()),
             accountsTable(await _exports.accounts()),
+            accountRatesTable(await _exports.accountRates()),
           ],
         );
     }

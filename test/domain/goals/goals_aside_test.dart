@@ -187,11 +187,12 @@ void main() {
     final today = CalendarDate(2026, 11, 22);
 
     test('the days ahead share no more than the free money', () {
+      // 25,000 on hand with nothing kept aside; 5,000 once 20,000 is.
       final plain = SafeToSpend.calculate(
         budgetMinor: kes(60000),
         entries: const [],
         today: today,
-        onHandMinor: kes(5000),
+        onHandMinor: kes(25000),
       );
       final kept = SafeToSpend.calculate(
         budgetMinor: kes(60000),

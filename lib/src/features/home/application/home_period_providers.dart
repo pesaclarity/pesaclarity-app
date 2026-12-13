@@ -38,12 +38,17 @@ Future<HomePeriodView> _viewOf(
   final span = payday != null && !payday.isAfter(today)
       ? DateSpan(payday, today)
       : period.spanOn(today, weekStartsOn: weekStartsOn);
-  final entries = await ref
-      .watch(transactionsRepositoryProvider)
-      .ledgerEntries(
-        from: span.first.addDays(-_lookBackDays).startInstant,
-        to: span.last.addDays(1).startInstant,
-      );
+  final from = span.first.addDays(-_lookBackDays).startInstant;
+  final to = span.last.addDays(1).startInstant;
+  final db = ref.watch(appDatabaseProvider);
+  final entries = [
+    ...await ref
+        .watch(transactionsRepositoryProvider)
+        .ledgerEntries(from: from, to: to),
+    // Interest paid by hand is spending on no account: it counts in the
+    // period's money out and is never a line.
+    ...await handPaymentInterest(db, from: from, to: to),
+  ];
   final journal = await ref.watch(activityJournalProvider.future);
   // As Activity: with Fuliza not tracked, its rows leave the days.
   final fulizaRows = ref.watch(fulizaTrackingProvider).value?.shown ?? true;

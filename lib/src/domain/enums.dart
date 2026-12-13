@@ -6,6 +6,10 @@ enum AccountType {
   moneyMarket,
   cash,
 
+  /// Money locked at a bank for a term at a fixed rate. Savings: not in On
+  /// hand. Its rate and term only drive estimates (see `AccountRates`).
+  fixedDeposit,
+
   /// An account added by hand that is none of the above.
   other,
 
@@ -115,6 +119,16 @@ enum SubscriptionStatus { tracking, dismissed }
 
 /// A budget line that is not a recurring bill.
 enum BudgetItemKind { oneOff, carriedArrears }
+
+/// How a loan's rate is charged. Only the suggested interest in a payment
+/// reads it; the payoff plan is unchanged.
+enum InterestMethod {
+  /// On what is still owed, month by month: most bank and SACCO loans.
+  reducing,
+
+  /// On the amount first borrowed, the same each month.
+  flat,
+}
 
 enum DebtType {
   bankLoan,

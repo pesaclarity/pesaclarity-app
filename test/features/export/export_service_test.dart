@@ -117,6 +117,7 @@ void main() {
       'Categories',
       'Tag list',
       'Accounts',
+      'Savings rates',
     ]);
     expect(workbook.tables.first.rows, hasLength(3));
 
@@ -128,7 +129,7 @@ void main() {
         .decodeBytes(xlsx.readAsBytesSync())
         .files
         .where((f) => f.name.startsWith('xl/worksheets/'));
-    expect(sheets, hasLength(8));
+    expect(sheets, hasLength(9));
 
     final zip = await service.share(
       const FullWorkbookExport(),

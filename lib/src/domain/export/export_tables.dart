@@ -1,6 +1,7 @@
 import '../../core/export/export_table.dart';
 import '../../core/money/money.dart';
 import '../../core/money/money_format.dart';
+import '../../core/money/rate_text.dart';
 import '../categories/default_categories.dart';
 import '../enums.dart';
 import '../tags/tag_totals.dart';
@@ -316,6 +317,52 @@ ExportTable accountsTable(Iterable<ExportAccount> accounts) => ExportTable(
   ],
 );
 
+/// A savings account's rate as the rates sheet shows it (see
+/// `account_rates`): a money market fund's yield, or a fixed deposit's
+/// rate and terms.
+typedef ExportAccountRate = ({
+  String account,
+  int basisPoints,
+  DateTime setAt,
+
+  /// A fixed deposit's start, as `yyyymmdd`; null for a variable yield.
+  int? startDay,
+  int? termMonths,
+  bool? paidMonthly,
+});
+
+/// Rates only drive estimates; income is still the interest that lands.
+ExportTable accountRatesTable(Iterable<ExportAccountRate> rates) => ExportTable(
+  title: 'Savings rates',
+  columns: const [
+    'Account',
+    'Rate a year',
+    'Rate set',
+    'Fixed deposit start',
+    'Term (months)',
+    'Interest paid',
+  ],
+  rows: [
+    for (final r in rates)
+      [
+        r.account,
+        ratePercent(r.basisPoints),
+        r.setAt,
+        if (r.startDay case final day?)
+          '${day ~/ 10000}-${(day ~/ 100 % 100).toString().padLeft(2, '0')}-'
+              '${(day % 100).toString().padLeft(2, '0')}'
+        else
+          '',
+        r.termMonths ?? '',
+        switch (r.paidMonthly) {
+          true => 'Monthly',
+          false when r.startDay != null => 'At maturity',
+          _ => '',
+        },
+      ],
+  ],
+);
+
 String kindLabel(TransactionKind kind) => switch (kind) {
   TransactionKind.sent => 'Sent',
   TransactionKind.received => 'Received',
@@ -362,6 +409,7 @@ String accountTypeLabel(AccountType type) => switch (type) {
   AccountType.mpesa => 'M-Pesa',
   AccountType.sacco => 'SACCO',
   AccountType.moneyMarket => 'Money market',
+  AccountType.fixedDeposit => 'Fixed deposit',
   AccountType.cash => 'Cash',
   AccountType.other => 'Other',
   AccountType.heldForSpace => 'Held for another space',

@@ -138,7 +138,15 @@ class HomePeriodView {
     final all = history.toList();
     final inSpan = [
       for (final e in all)
-        if (span.contains(e.date) && (listed == null || listed(e))) e,
+        if (span.contains(e.date) &&
+            !e.isHandPaymentInterest &&
+            (listed == null || listed(e)))
+          e,
+    ];
+    // A day's sums are Activity's, which lists no hand payment interest.
+    final onDays = [
+      for (final e in all)
+        if (!e.isHandPaymentInterest) e,
     ];
     final feed = buildActivityFeed(inSpan, all: all);
     return HomePeriodView(
@@ -151,7 +159,7 @@ class HomePeriodView {
             date: day.date,
             lines: day.lines,
             sums: InOut.of(
-              all,
+              onDays,
               DateSpan(day.date, day.date),
               currency: currency,
               journal: journal,

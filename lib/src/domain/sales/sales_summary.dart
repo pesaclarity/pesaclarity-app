@@ -68,7 +68,8 @@ SalePaymentMethod? _wayOf(
         AccountType.bank ||
         AccountType.other ||
         AccountType.sacco ||
-        AccountType.moneyMarket => SalePaymentMethod.bank,
+        AccountType.moneyMarket ||
+        AccountType.fixedDeposit => SalePaymentMethod.bank,
         AccountType.heldForSpace ||
         AccountType.ownersAccount ||
         AccountType.paidBySpace ||
