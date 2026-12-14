@@ -30,7 +30,21 @@ class InvoiceDoc {
     this.qr,
     this.paid = false,
     this.attachedPages = const [],
+    this.parts,
+    this.reference,
+    this.vatNote,
   });
+
+  /// The package's documents in order (doc 16 §7); null for the invoice,
+  /// its timesheet and attached pages as before.
+  final List<PackagePart>? parts;
+
+  /// Reference-currency figures, labelled "reference" (owner default 4).
+  final ReferenceFigures? reference;
+
+  /// VAT wording, shown only as given (owner default 7: a placeholder
+  /// marked "confirm with tax adviser", never stated as fact).
+  final String? vatNote;
 
   final StoredInvoice invoice;
   final String business;
@@ -60,11 +74,53 @@ class InvoiceDoc {
     logo: logo,
     qr: qr,
     paid: paid,
+    reference: reference,
+    vatNote: vatNote,
   );
 
   String fileName(String part) =>
       '${invoice.number.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '-')}'
       '${part.isEmpty ? '' : '-$part'}.pdf';
+}
+
+/// VAT wording for exported services: a placeholder until a tax adviser
+/// confirms it (owner default 7).
+const vatExportPlaceholder =
+    'Export of service, 0% VAT - placeholder: confirm with tax adviser';
+
+/// An invoice's figures in its reference currency at its approved rate.
+class ReferenceFigures {
+  const ReferenceFigures({
+    required this.currency,
+    required this.feesMinor,
+    required this.reimbursedMinor,
+    required this.rateLabel,
+  });
+
+  final String currency;
+  final int feesMinor;
+  final int reimbursedMinor;
+
+  /// Such as `1 EUR = 147.34 KES (manual, 2026-10-31)`.
+  final String rateLabel;
+}
+
+enum PackagePartKind { invoice, timesheet, pages }
+
+/// One document of an invoice package.
+class PackagePart {
+  const PackagePart.invoice()
+    : kind = PackagePartKind.invoice,
+      pages = const [];
+  const PackagePart.timesheet()
+    : kind = PackagePartKind.timesheet,
+      pages = const [];
+  const PackagePart.pages(this.pages) : kind = PackagePartKind.pages;
+
+  final PackagePartKind kind;
+
+  /// Page pictures of a kept document (receipt, eTIMS invoice).
+  final List<Uint8List> pages;
 }
 
 String _date(CalendarDate d) => periodText(ReportPeriod(d, d.addDays(1), ''));
@@ -92,7 +148,8 @@ Future<Uint8List> renderInvoicePdf(
   final i = doc.invoice;
   final s = doc.settings;
   final t = i.totals;
-  String plain(int minor) => formatMoney(Money(minor), withCurrency: false);
+  String plain(int minor) =>
+      formatMoney(Money(minor, currency: i.currency), withCurrency: false);
   String money(int minor) => minor < 0 ? '- ${plain(-minor)}' : plain(minor);
   final pdf = pw.Document(
     title: _latin1('Invoice ${i.number}'),
@@ -236,7 +293,7 @@ Future<Uint8List> renderInvoicePdf(
   final bankLine = payTo ?? s.bank;
   final qr = payTo == null ? doc.qr : null;
 
-  if (withInvoice) {
+  void addInvoice() {
     pdf.addPage(
       pw.MultiPage(
         pageTheme: pw.PageTheme(
@@ -437,6 +494,23 @@ Future<Uint8List> renderInvoicePdf(
               ),
             ],
           ),
+          if (doc.reference case final r?) ...[
+            pw.SizedBox(height: 8),
+            pw.Text(
+              _latin1(
+                'Reference only, not the amount to pay: ${r.currency} '
+                '${formatMoney(Money(r.feesMinor, currency: r.currency), withCurrency: false)} fees'
+                '${r.reimbursedMinor == 0 ? '' : ' + ${formatMoney(Money(r.reimbursedMinor, currency: r.currency), withCurrency: false)} reimbursements'}'
+                ' = ${formatMoney(Money(r.feesMinor + r.reimbursedMinor, currency: r.currency), withCurrency: false)}'
+                ' at ${r.rateLabel}',
+              ),
+              style: pw.TextStyle(fontSize: 8, color: muted),
+            ),
+          ],
+          if (doc.vatNote case final v?) ...[
+            pw.SizedBox(height: 4),
+            pw.Text(_latin1(v), style: pw.TextStyle(fontSize: 8, color: muted)),
+          ],
           pw.SizedBox(height: 18),
           if (account != null || bankLine != null || qr != null)
             pw.Container(
@@ -525,7 +599,7 @@ Future<Uint8List> renderInvoicePdf(
     );
   }
 
-  if (withTimesheet && i.timesheet && doc.hours.isNotEmpty) {
+  void addTimesheet() {
     final days = <CalendarDate, List<HourEntry>>{};
     for (final e in doc.hours) {
       days.putIfAbsent(e.day, () => []).add(e);
@@ -686,14 +760,36 @@ Future<Uint8List> renderInvoicePdf(
       ),
     );
   }
-  for (final page in withInvoice ? doc.attachedPages : const <Uint8List>[]) {
-    pdf.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(24),
-        build: (context) => pw.Center(child: pw.Image(pw.MemoryImage(page))),
-      ),
-    );
+
+  void addPages(List<Uint8List> pages) {
+    for (final page in pages) {
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(24),
+          build: (context) => pw.Center(child: pw.Image(pw.MemoryImage(page))),
+        ),
+      );
+    }
+  }
+
+  final hasTimesheet = i.timesheet && doc.hours.isNotEmpty;
+  final parts =
+      doc.parts ??
+      [
+        if (withInvoice) const PackagePart.invoice(),
+        if (withTimesheet && hasTimesheet) const PackagePart.timesheet(),
+        if (withInvoice) PackagePart.pages(doc.attachedPages),
+      ];
+  for (final part in parts) {
+    switch (part.kind) {
+      case PackagePartKind.invoice:
+        addInvoice();
+      case PackagePartKind.timesheet:
+        if (hasTimesheet) addTimesheet();
+      case PackagePartKind.pages:
+        addPages(part.pages);
+    }
   }
   return pdf.save();
 }
