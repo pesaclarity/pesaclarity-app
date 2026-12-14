@@ -551,7 +551,8 @@ Future<Uint8List> renderInvoicePdf(
                 ],
               ),
             ),
-          if (i.notes case final notes? when notes.isNotEmpty) ...[
+          if (i.notes ?? doc.settings.invoiceNote case final notes?
+              when notes.isNotEmpty) ...[
             pw.SizedBox(height: 12),
             pw.Text(_latin1(notes), style: pw.TextStyle(color: muted)),
           ],
@@ -612,6 +613,7 @@ Future<Uint8List> renderInvoicePdf(
       bool bold = false,
       bool head = false,
     }) => pw.TableRow(
+      repeat: head && doc.settings.repeatHeader,
       decoration: head ? pw.BoxDecoration(color: headerFill) : null,
       children: [
         for (final (n, v) in c.indexed)
@@ -655,47 +657,48 @@ Future<Uint8List> renderInvoicePdf(
           ),
           pw.Text(_latin1(doc.business), style: pw.TextStyle(color: muted)),
           pw.SizedBox(height: 12),
-          pw.Table(
-            columnWidths: const {
-              0: pw.FlexColumnWidth(1.3),
-              1: pw.FlexColumnWidth(2.6),
-              2: pw.FlexColumnWidth(1.8),
-              3: pw.FlexColumnWidth(0.8),
-              4: pw.FlexColumnWidth(1.1),
-            },
-            border: pw.TableBorder(
-              horizontalInside: pw.BorderSide(color: line, width: 0.5),
-            ),
-            children: [
-              cells([
-                'Day',
-                'What',
-                'Project',
-                'Hours',
-                i.currency,
-              ], head: true),
-              for (final d in order) ...[
-                for (final (n, e) in days[d]!.indexed)
-                  cells([
-                    if (n == 0)
-                      '${weekdayName(d).substring(0, 3)} ${shortDate(d)}'
-                    else
-                      '',
-                    e.what,
-                    e.project ?? '',
-                    hoursText(e.minutes),
-                    e.amountMinor == 0 ? '' : plain(e.amountMinor),
-                  ]),
+          if (!doc.settings.timesheetSummary)
+            pw.Table(
+              columnWidths: const {
+                0: pw.FlexColumnWidth(1.3),
+                1: pw.FlexColumnWidth(2.6),
+                2: pw.FlexColumnWidth(1.8),
+                3: pw.FlexColumnWidth(0.8),
+                4: pw.FlexColumnWidth(1.1),
+              },
+              border: pw.TableBorder(
+                horizontalInside: pw.BorderSide(color: line, width: 0.5),
+              ),
+              children: [
                 cells([
-                  '',
-                  'Day total',
-                  '',
-                  hoursText(days[d]!.fold(0, (a, e) => a + e.minutes)),
-                  plain(days[d]!.fold(0, (a, e) => a + e.amountMinor)),
-                ], bold: true),
+                  'Day',
+                  'What',
+                  'Project',
+                  'Hours',
+                  i.currency,
+                ], head: true),
+                for (final d in order) ...[
+                  for (final (n, e) in days[d]!.indexed)
+                    cells([
+                      if (n == 0)
+                        '${weekdayName(d).substring(0, 3)} ${shortDate(d)}'
+                      else
+                        '',
+                      e.what,
+                      e.project ?? '',
+                      hoursText(e.minutes),
+                      e.amountMinor == 0 ? '' : plain(e.amountMinor),
+                    ]),
+                  cells([
+                    '',
+                    'Day total',
+                    '',
+                    hoursText(days[d]!.fold(0, (a, e) => a + e.minutes)),
+                    plain(days[d]!.fold(0, (a, e) => a + e.amountMinor)),
+                  ], bold: true),
+                ],
               ],
-            ],
-          ),
+            ),
           pw.SizedBox(height: 12),
           pw.Table(
             columnWidths: const {

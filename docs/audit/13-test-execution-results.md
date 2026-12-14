@@ -338,3 +338,25 @@ so every stored entry balances in its currency and in KES.
   or expense receipts from this screen (mockup 14 C); drag handles
   (buttons used for accessibility).
 - Screenshot: `docs/audit/screenshots/consulting-package.png`.
+
+## Run 19 — Invoice template (mockup 15)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/consulting test/features/invoices test/features/documents test/domain/documents` | **86 passed** |
+| accessibility on `test/screenshots/consulting_template_screens_test.dart` | **10 passed** (labels shortened so they are not cut at 2× text) |
+| `tool/check --fast` | **All checks passed** (77 s); layers 13, duplication 1105 |
+
+- Invoices › Invoice template: supplier name and KRA PIN, payment
+  instructions (bank, M-Pesa) shown from the business's document settings,
+  with a link to edit logo, colour and details there; days to pay (used
+  as the due date when a consulting draft is issued), an invoice note
+  printed on invoices without their own, timesheet layout summary or
+  detailed, and repeat table header. "Page n of N" was already in every
+  page footer.
+- Settings are stored with the existing document settings (JSON, no
+  schema change); older saved settings read with the defaults (15 days,
+  header repeated).
+- Not yet: a live A4 preview on the screen (the PDF itself is the
+  preview through Package › Export).
+- Screenshot: `docs/audit/screenshots/consulting-template.png`.

@@ -7,6 +7,7 @@ import '../../../data/repositories/consulting_billing_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/consulting/billing/fx_choice.dart';
 import '../../../domain/time/calendar.dart';
+import '../../documents/application/document_providers.dart';
 
 /// A consulting invoice as the rate screens show it.
 class InvoiceRatesView {
@@ -160,7 +161,12 @@ class InvoiceRates {
 
   /// Issues the draft today.
   Future<void> issue(int invoiceId) async {
-    await _repo.issue(invoiceId, on: CalendarDate.local(_now));
+    final settings = await _ref.read(documentSettingsProvider.future);
+    await _repo.issue(
+      invoiceId,
+      on: CalendarDate.local(_now),
+      dueDays: settings.dueDays,
+    );
     _ref.invalidate(invoiceRatesProvider(invoiceId));
   }
 }

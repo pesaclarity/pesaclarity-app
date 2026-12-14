@@ -51,6 +51,10 @@ class DocumentSettings {
     this.invoiceHeader = InvoiceHeader.strip,
     this.branding = true,
     this.signature = false,
+    this.dueDays = 15,
+    this.invoiceNote,
+    this.timesheetSummary = false,
+    this.repeatHeader = true,
   });
 
   /// Defaults to the space's name.
@@ -82,6 +86,20 @@ class DocumentSettings {
 
   /// Space to sign and stamp at the end of an invoice.
   final bool signature;
+
+  /// Invoice template (mockup 15): days from issue to due.
+  final int dueDays;
+
+  /// Printed on invoices that carry no note of their own, such as
+  /// "Export of service".
+  final String? invoiceNote;
+
+  /// The attached timesheet as one row per project rather than one per
+  /// entry.
+  final bool timesheetSummary;
+
+  /// The timesheet's table header on every page.
+  final bool repeatHeader;
 
   /// The business's name: its own, else [space].
   String nameOr(String space) => business ?? space;
@@ -134,6 +152,10 @@ class DocumentSettings {
     InvoiceHeader? invoiceHeader,
     bool? branding,
     bool? signature,
+    int? dueDays,
+    String? Function()? invoiceNote,
+    bool? timesheetSummary,
+    bool? repeatHeader,
   }) => DocumentSettings(
     business: business == null ? this.business : business(),
     place: place == null ? this.place : place(),
@@ -153,6 +175,10 @@ class DocumentSettings {
     invoiceHeader: invoiceHeader ?? this.invoiceHeader,
     branding: branding ?? this.branding,
     signature: signature ?? this.signature,
+    dueDays: dueDays ?? this.dueDays,
+    invoiceNote: invoiceNote == null ? this.invoiceNote : invoiceNote(),
+    timesheetSummary: timesheetSummary ?? this.timesheetSummary,
+    repeatHeader: repeatHeader ?? this.repeatHeader,
   );
 
   Map<String, Object?> toJson() => {
@@ -174,6 +200,10 @@ class DocumentSettings {
     'invoiceHeader': invoiceHeader.name,
     'branding': branding,
     'signature': signature,
+    'dueDays': dueDays,
+    'invoiceNote': ?invoiceNote,
+    'timesheetSummary': timesheetSummary,
+    'repeatHeader': repeatHeader,
   };
 
   static DocumentSettings fromJson(Map<String, Object?>? json) {
@@ -220,6 +250,10 @@ class DocumentSettings {
           InvoiceHeader.strip,
       branding: json['branding'] != false,
       signature: json['signature'] == true,
+      dueDays: whole('dueDays', 15),
+      invoiceNote: text('invoiceNote'),
+      timesheetSummary: json['timesheetSummary'] == true,
+      repeatHeader: json['repeatHeader'] != false,
     );
   }
 }

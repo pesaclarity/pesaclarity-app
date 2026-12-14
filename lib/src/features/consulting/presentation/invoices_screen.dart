@@ -69,6 +69,12 @@ class _ConsultingInvoicesScreenState
         title: const Text('Invoices'),
         actions: [
           IconButton(
+            key: const Key('invoices-template'),
+            tooltip: 'Invoice template',
+            icon: const Icon(Icons.article_outlined),
+            onPressed: () => context.push(AppRoutes.consultingTemplate),
+          ),
+          IconButton(
             key: const Key('invoices-reconcile'),
             tooltip: 'Match payments',
             icon: const Icon(Icons.compare_arrows),

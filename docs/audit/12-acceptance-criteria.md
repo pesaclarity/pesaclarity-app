@@ -86,3 +86,4 @@ Tested in `test/money_audit/consulting_fx_rates_test.dart`:
 
 | Payment reconciliation screen (mockup 08): reported, received, unmatched and matched states; match and undo as reversals; client credit refund and approved release | `reconciliation_test.dart`, `consulting_books_journal_test.dart` | Met. Not yet: the 5% WHT suggestion chip and certificate number field of mockup 08 B |
 | Invoice package (mockup 14): order, include, eTIMS check, export/share | `package_test.dart` | Partly met: adding files/photos/receipts from the sheet (14 C) pending |
+| Invoice template (mockup 15): identity, payment, terms, note, timesheet layout, repeated header, page n of N | `invoice_template_test.dart` | Met; in-screen A4 preview pending |

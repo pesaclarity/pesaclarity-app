@@ -273,6 +273,9 @@ abstract final class AppRoutes {
   /// A new consulting invoice for a client and period.
   static const consultingNewInvoice = '/stock/consulting/new-invoice';
 
+  /// The invoice template (mockup 15).
+  static const consultingTemplate = '/stock/consulting/template';
+
   /// Payment reconciliation (mockup 08).
   static const consultingReconciliation = '/stock/consulting/reconciliation';
 
