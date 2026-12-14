@@ -1,6 +1,7 @@
 // Exchange-rate arithmetic: exact, overflow-safe, pairs checked, typed
 // inverse rates kept as typed. Synthetic values only.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pesaclarity/src/domain/consulting/billing/billing.dart';
 import 'package:pesaclarity/src/domain/consulting/billing/fx_choice.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
@@ -37,6 +38,42 @@ void main() {
       expect(mulDivRound(5, 1, 2), 3);
       expect(mulDivRound(-5, 1, 2), -3);
       expect(() => mulDivRound(1, 1, 0), throwsArgumentError);
+    });
+
+    test('currency digit shifts never multiply natively', () {
+      // KWD (3 digits) from JPY (0 digits): a 10^3 shift on a huge amount
+      // would overflow before the exact step.
+      expect(
+        convertMinor(9300000000000000, 'JPY', 'KWD', 2000),
+        18600000000000000,
+      );
+      // And the other way: KWD to JPY divides by 10^3 exactly.
+      expect(
+        convertMinor(9000000000000, 'KWD', 'JPY', 500000000),
+        4500000000000,
+      );
+      expect(
+        impliedRateMicros(9300000000000000, 'JPY', 18600000000000000, 'KWD'),
+        2000,
+      );
+    });
+
+    test('a fee line prices a huge day rate exactly', () {
+      final line = BillingRegister()
+          .bill(
+            invoiceKey: 1,
+            entries: [TimeEntry(id: 1, date: day, minutes: 9000, task: 'T')],
+            schedule: RateSchedule([
+              DayRate(
+                amountMinor: 4000000000000000,
+                currency: 'EUR',
+                effectiveFrom: CalendarDate(2026, 1, 1),
+              ),
+            ]),
+          )
+          .single;
+      // 9,000 minutes × 4e15 ÷ 480 = 7.5e16, past 64 bits before dividing.
+      expect(line.amountMinor, 75000000000000000);
     });
 
     test('a foreign holding keeps its cost exactly at scale', () {

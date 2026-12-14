@@ -6,12 +6,6 @@ import 'fx_choice.dart';
 // units, durations are whole minutes, days are exact fractions, and
 // rounding to the minor unit happens once, half up, at the line.
 
-/// `numerator * multiplier / divisor`, rounded half up (non-negative).
-int _mulDiv(int numerator, int multiplier, int divisor) {
-  final product = numerator * multiplier;
-  return (product + divisor ~/ 2) ~/ divisor;
-}
-
 int _gcd(int a, int b) => b == 0 ? a.abs() : _gcd(b, a % b);
 
 /// An exact non-negative fraction, such as 22 days or half a day.
@@ -118,7 +112,8 @@ class FeeLine {
   Fraction get days => Fraction(minutes, rate.minutesPerDay);
 
   /// Exact minutes × day rate ÷ minutes a day, rounded once.
-  int get amountMinor => _mulDiv(minutes, rate.amountMinor, rate.minutesPerDay);
+  int get amountMinor =>
+      mulDivRound(minutes, rate.amountMinor, rate.minutesPerDay);
 
   String get currency => rate.currency;
 }

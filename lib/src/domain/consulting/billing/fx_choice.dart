@@ -86,12 +86,20 @@ String formatRateMicros(int micros) {
   return frac.isEmpty ? '$whole' : '$whole.$frac';
 }
 
-/// `a × b ÷ c`, exact past 64 bits, rounded half away from zero once.
-/// Throws when [c] is zero or the result does not fit in 64 bits.
-int mulDivRound(int a, int b, int c) {
-  if (c == 0) throw ArgumentError.value(c, 'c', 'division by zero');
-  final n = BigInt.from(a) * BigInt.from(b);
-  final d = BigInt.from(c);
+/// The product of [numerators] over the product of [denominators],
+/// exact past 64 bits (every factor goes into BigInt before any
+/// multiplication), rounded half away from zero once. Throws when a
+/// denominator is zero or the result does not fit in 64 bits.
+int ratioRound(List<int> numerators, List<int> denominators) {
+  var n = BigInt.one;
+  for (final f in numerators) {
+    n *= BigInt.from(f);
+  }
+  var d = BigInt.one;
+  for (final f in denominators) {
+    if (f == 0) throw ArgumentError.value(f, 'denominator', 'is zero');
+    d *= BigInt.from(f);
+  }
   final negative = n.isNegative != d.isNegative && n != BigInt.zero;
   final q = (n.abs() + d.abs() ~/ BigInt.two) ~/ d.abs();
   final out = negative ? -q : q;
@@ -99,6 +107,14 @@ int mulDivRound(int a, int b, int c) {
   return out.toInt();
 }
 
+/// `a × b ÷ c`, exact past 64 bits, rounded half away from zero once.
+/// Throws when [c] is zero or the result does not fit in 64 bits.
+int mulDivRound(int a, int b, int c) {
+  if (c == 0) throw ArgumentError.value(c, 'c', 'division by zero');
+  return ratioRound([a, b], [c]);
+}
+
+/// 10 to the power of [n] (n is a currency's minor digits, at most 4).
 int _pow10(int n) {
   var out = 1;
   for (var i = 0; i < n; i++) {
@@ -112,10 +128,9 @@ int _pow10(int n) {
 /// KWD 3), rounded half away from zero once, without overflow.
 int convertMinor(int amountMinor, String from, String to, int rateMicros) {
   final shift = minorUnitDigits(to) - minorUnitDigits(from);
-  return mulDivRound(
-    amountMinor * (shift > 0 ? _pow10(shift) : 1),
-    checkRateMicros(rateMicros),
-    1000000 * (shift < 0 ? _pow10(-shift) : 1),
+  return ratioRound(
+    [amountMinor, checkRateMicros(rateMicros), _pow10(shift > 0 ? shift : 0)],
+    [1000000, _pow10(shift < 0 ? -shift : 0)],
   );
 }
 
@@ -281,10 +296,9 @@ int impliedRateMicros(
     throw InvalidRateError(receivedMinor);
   }
   final shift = minorUnitDigits(from) - minorUnitDigits(to);
-  return mulDivRound(
-    receivedMinor * (shift > 0 ? _pow10(shift) : 1),
-    1000000,
-    appliedMinor * (shift < 0 ? _pow10(-shift) : 1),
+  return ratioRound(
+    [receivedMinor, 1000000, _pow10(shift > 0 ? shift : 0)],
+    [appliedMinor, _pow10(shift < 0 ? -shift : 0)],
   );
 }
 
