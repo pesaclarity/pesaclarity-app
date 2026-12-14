@@ -214,3 +214,28 @@ issued earlier get no made-up accounting snapshot, and the step runs twice
 without harm. The schema-version assertions in `app_database_test.dart`
 and the consulting migration test move from 79 to 80, the version marker
 only; no financial expected value changed.
+
+## Run 14 — Books posting per doc 18 (derived per invoice)
+
+| Command | Result |
+|---|---|
+| `flutter test test/money_audit/consulting_books_posting_test.dart` | **10 passed** |
+| `flutter test test/money_audit test/data/consulting_screen_support_test.dart` | **142 passed, 0 failed** |
+| `tool/check --fast` | **All checks passed** (78 s); layers 13, duplication 1105 |
+
+Balances asserted, not only balanced journals: golden EUR 1,000.00 at
+147.34 settled by KES 150,000.00 (receivable EUR 0.00 / KES 0.00, fees
+KES 147,340.00, bank KES 150,000.00, FX gain KES 2,660.00, transit 0.00 in
+EUR and KES, nothing in Payments to match); partials at 148.00 and 146.00
+(gain 264.00, loss 804.00, bank 146,800.00, no residue); confirmed but
+unlinked receipt in Payments to match; client-reported payment posts
+nothing; withholding at certificate KES 9,695.40 with FX loss 29.04, and
+with no certificate a gap, still owed; bank charge at carrying value;
+write-off KES 29,468.00 and its dated reversal (as-at before it still
+shows it); payment reversal posts the exact opposite; same-currency KES
+settlement with no FX.
+
+Not yet: posting into the space journal (`JournalRepository`) and
+replacing a linked transaction's own income line (doc 18 §7.3); client
+credit postings (the `client_credits` table exists, nothing writes it
+yet); third-currency receipts (reported as a gap).

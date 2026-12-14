@@ -82,3 +82,5 @@ Tested in `test/money_audit/consulting_fx_rates_test.dart`:
    against its weighted-average carrying cost; a non-KES base currency
    works the same. USD, GBP, JPY (0 digits), KWD (3 digits) and UGX
    covered; no currency is assumed.
+
+| Books posting per doc 18: issue at the accounting rate, exchange bridge zero per currency, realised FX apart, WHT at certificate amount, no residue on clearing, reversals exact | `consulting_books_posting_test.dart` | Met per invoice (derived); space-journal integration, client credits and third-currency receipts pending |

@@ -1,0 +1,404 @@
+import 'fx_choice.dart' show ratioRound;
+
+/// The Books accounts consulting invoices post to (doc 18 §4).
+enum ConsultingBook {
+  /// Owed to you: the receivable, in the invoice currency.
+  owedToYou,
+
+  /// Professional fees (revenue).
+  professionalFees,
+
+  /// Reimbursements recovered (income), principal-basis costs only.
+  reimbursementsRecovered,
+
+  /// Recoverable from clients (asset), on-behalf costs.
+  recoverableFromClients,
+
+  /// A reimbursement whose basis the person has not given yet: held apart,
+  /// never income, until classified (doc 18 §8).
+  reimbursementToClassify,
+
+  /// The bank or M-Pesa account a linked payment arrived in.
+  bank,
+
+  /// Payments to match: confirmed receipts not yet linked (doc 18 §7.1).
+  paymentsToMatch,
+
+  /// Money in transit, one sub-account per currency: the exchange bridge.
+  moneyInTransit,
+
+  /// Realised FX gain (income, apart from revenue; policy 6).
+  realisedFxGain,
+
+  /// Realised FX loss (expense, apart from operating costs; policy 6).
+  realisedFxLoss,
+
+  /// Withholding tax credit, at the certificate amount (policy 2).
+  withholdingTaxCredit,
+
+  /// Bank charges.
+  bankCharges,
+
+  /// Bad debt.
+  badDebt,
+
+  /// Client credit (liability; policy 4).
+  clientCredit,
+
+  /// An approved, exceptional release of client credit (policy 4).
+  clientCreditReleased,
+}
+
+/// One line: [amountMinor] in [currency] (debit positive, credit
+/// negative) and its value in the functional currency.
+class BookLine {
+  const BookLine(
+    this.book,
+    this.currency,
+    this.amountMinor,
+    this.functionalMinor,
+  );
+
+  final ConsultingBook book;
+  final String currency;
+  final int amountMinor;
+  final int functionalMinor;
+
+  BookLine get opposite =>
+      BookLine(book, currency, -amountMinor, -functionalMinor);
+
+  @override
+  String toString() => '${book.name} $currency $amountMinor ($functionalMinor)';
+}
+
+/// One posting: dated, with an identity of its own (doc 18 §9), and its
+/// lines, which balance in the functional currency.
+class BookPosting {
+  const BookPosting(this.day, this.source, this.lines);
+
+  /// `yyyymmdd`.
+  final int day;
+
+  /// What made it: `issue:12`, `payment:40`, `reversal:41`, `writeoff:3`.
+  final String source;
+  final List<BookLine> lines;
+
+  int get functionalTotal => lines.fold(0, (s, l) => s + l.functionalMinor);
+}
+
+/// The invoice as issued, for posting.
+class PostableInvoice {
+  const PostableInvoice({
+    required this.id,
+    required this.issuedOn,
+    required this.currency,
+    required this.functionalCurrency,
+    required this.feesMinor,
+    required this.accountingRateMicros,
+    this.costs = const [],
+    this.reimbursementRateMicros,
+  });
+
+  final int id;
+  final int issuedOn;
+  final String currency;
+  final String functionalCurrency;
+  final int feesMinor;
+
+  /// Functional units per invoice unit, in millionths (the accounting
+  /// recognition rate); 1,000,000 when the invoice is in the functional
+  /// currency.
+  final int accountingRateMicros;
+
+  /// Reimbursement lines by basis, in the invoice currency.
+  final List<PostableCost> costs;
+  final int? reimbursementRateMicros;
+}
+
+/// A reimbursement on the invoice: `on_behalf`, `principal` or null.
+class PostableCost {
+  const PostableCost(this.amountMinor, this.basis);
+  final int amountMinor;
+  final String? basis;
+}
+
+/// A payment part or a reversal of one.
+class PostableAllocation {
+  const PostableAllocation({
+    required this.id,
+    required this.day,
+    required this.kind,
+    required this.appliedMinor,
+    required this.receivedMinor,
+    required this.receivedCurrency,
+    required this.linked,
+    this.reversesId,
+  });
+
+  final int id;
+  final int day;
+
+  /// `payment`, `withheldTax`, `bankCharge`.
+  final String kind;
+  final int appliedMinor;
+
+  /// What arrived (cash) or what the certificate shows (withholding).
+  final int receivedMinor;
+  final String receivedCurrency;
+
+  /// Linked to a bank or M-Pesa transaction.
+  final bool linked;
+  final int? reversesId;
+}
+
+class PostableWriteOff {
+  const PostableWriteOff({
+    required this.id,
+    required this.day,
+    required this.amountMinor,
+    this.reversedOn,
+  });
+
+  final int id;
+  final int day;
+  final int amountMinor;
+  final int? reversedOn;
+}
+
+/// Something the postings could not do, said plainly rather than guessed.
+class PostingGap {
+  const PostingGap(this.source, this.reason);
+  final String source;
+  final String reason;
+
+  @override
+  String toString() => '$source: $reason';
+}
+
+/// The Books for one consulting invoice (doc 18 §6): the postings, and
+/// what could not be posted yet.
+class InvoiceBooks {
+  InvoiceBooks(this.postings, this.gaps);
+
+  final List<BookPosting> postings;
+  final List<PostingGap> gaps;
+
+  /// Each account's balance per currency, as at [day] (all when null):
+  /// (amount in its currency, functional value).
+  Map<(ConsultingBook, String), (int, int)> balances({int? asAt}) {
+    final out = <(ConsultingBook, String), (int, int)>{};
+    for (final p in postings) {
+      if (asAt != null && p.day > asAt) continue;
+      for (final l in p.lines) {
+        final (a, f) = out[(l.book, l.currency)] ?? (0, 0);
+        out[(l.book, l.currency)] = (a + l.amountMinor, f + l.functionalMinor);
+      }
+    }
+    return out;
+  }
+
+  /// [book]'s balance in [currency]: (amount, functional).
+  (int, int) balance(ConsultingBook book, String currency, {int? asAt}) =>
+      balances(asAt: asAt)[(book, currency)] ?? (0, 0);
+}
+
+/// Posts [invoice] and its [allocations] and [writeOffs] per doc 18:
+/// issue at the accounting rate; each settlement through the exchange
+/// bridge, which nets to zero in each currency; realised FX apart from
+/// revenue; withholding at the certificate amount; the allocation that
+/// clears the receivable relieves the rest of its carrying value, so no
+/// functional residue is left; reversals post the exact opposite on their
+/// own day. A receipt in a third currency, or withholding with no
+/// certificate amount, is a [PostingGap], never a guess.
+InvoiceBooks postInvoice(
+  PostableInvoice invoice, {
+  List<PostableAllocation> allocations = const [],
+  List<PostableWriteOff> writeOffs = const [],
+}) {
+  final code = invoice.currency;
+  final base = invoice.functionalCurrency;
+  final postings = <BookPosting>[];
+  final gaps = <PostingGap>[];
+  int value(int minor, int micros) => ratioRound([minor, micros], [1000000]);
+
+  // Issue.
+  final fees = value(invoice.feesMinor, invoice.accountingRateMicros);
+  final costRate =
+      invoice.reimbursementRateMicros ?? invoice.accountingRateMicros;
+  final issue = <BookLine>[
+    BookLine(ConsultingBook.professionalFees, code, -invoice.feesMinor, -fees),
+  ];
+  var owed = invoice.feesMinor;
+  var carrying = fees;
+  for (final c in invoice.costs) {
+    final f = value(c.amountMinor, costRate);
+    issue.add(
+      BookLine(
+        switch (c.basis) {
+          'on_behalf' => ConsultingBook.recoverableFromClients,
+          'principal' => ConsultingBook.reimbursementsRecovered,
+          _ => ConsultingBook.reimbursementToClassify,
+        },
+        code,
+        -c.amountMinor,
+        -f,
+      ),
+    );
+    owed += c.amountMinor;
+    carrying += f;
+  }
+  issue.insert(0, BookLine(ConsultingBook.owedToYou, code, owed, carrying));
+  postings.add(BookPosting(invoice.issuedOn, 'issue:${invoice.id}', issue));
+
+  // Settlements, write-offs and reversals in date order; on one day,
+  // allocations before write-offs before reversals.
+  var leftMinor = owed;
+  var leftCarrying = carrying;
+  final made = <int, List<BookLine>>{};
+  final relieved = <int, (int, int)>{};
+  final events = <(int, int, int, void Function())>[];
+
+  /// Relieves [minor] of the receivable: the rest of the carrying value
+  /// when it clears it, otherwise minor × the accounting rate.
+  int relieve(int minor) {
+    final f = minor >= leftMinor
+        ? leftCarrying
+        : value(minor, invoice.accountingRateMicros);
+    leftMinor -= minor;
+    leftCarrying -= f;
+    return f;
+  }
+
+  for (final a in allocations.where((a) => a.reversesId == null)) {
+    events.add((
+      a.day,
+      0,
+      a.id,
+      () {
+        final source = 'payment:${a.id}';
+        if (a.kind == 'withheldTax' &&
+            a.receivedCurrency == code &&
+            code != base) {
+          gaps.add(
+            PostingGap(
+              source,
+              'withholding has no certificate amount in $base yet; it '
+              'stays owed in the Books',
+            ),
+          );
+          return;
+        }
+        final x = a.receivedCurrency;
+        if (x != code && x != base) {
+          gaps.add(
+            PostingGap(source, 'received in $x, a third currency: not posted'),
+          );
+          return;
+        }
+        final c = relieve(a.appliedMinor);
+        relieved[a.id] = (a.appliedMinor, c);
+        final to = switch (a.kind) {
+          'withheldTax' => ConsultingBook.withholdingTaxCredit,
+          'bankCharge' => ConsultingBook.bankCharges,
+          _ => a.linked ? ConsultingBook.bank : ConsultingBook.paymentsToMatch,
+        };
+        final lines = <BookLine>[];
+        if (x == code) {
+          // Same currency: no bridge, no FX.
+          lines
+            ..add(BookLine(to, code, a.appliedMinor, c))
+            ..add(
+              BookLine(ConsultingBook.owedToYou, code, -a.appliedMinor, -c),
+            );
+        } else {
+          // The exchange bridge (doc 18 §6.3): cash, receivable,
+          // conversion and difference legs.
+          final r = a.receivedMinor;
+          final diff = r - c;
+          lines.addAll([
+            BookLine(to, x, r, r),
+            BookLine(ConsultingBook.moneyInTransit, x, -r, -r),
+            BookLine(ConsultingBook.moneyInTransit, code, a.appliedMinor, c),
+            BookLine(ConsultingBook.owedToYou, code, -a.appliedMinor, -c),
+            BookLine(ConsultingBook.moneyInTransit, x, c, c),
+            BookLine(ConsultingBook.moneyInTransit, code, -a.appliedMinor, -c),
+            if (diff != 0) ...[
+              BookLine(ConsultingBook.moneyInTransit, x, diff, diff),
+              BookLine(
+                diff > 0
+                    ? ConsultingBook.realisedFxGain
+                    : ConsultingBook.realisedFxLoss,
+                x,
+                -diff,
+                -diff,
+              ),
+            ],
+          ]);
+        }
+        made[a.id] = lines;
+        postings.add(BookPosting(a.day, source, lines));
+      },
+    ));
+  }
+  for (final r in allocations.where((a) => a.reversesId != null)) {
+    events.add((
+      r.day,
+      2,
+      r.id,
+      () {
+        final original = made[r.reversesId];
+        if (original == null) return; // Never posted: nothing to undo.
+        final (minor, c) = relieved[r.reversesId]!;
+        leftMinor += minor;
+        leftCarrying += c;
+        postings.add(
+          BookPosting(r.day, 'reversal:${r.id}', [
+            for (final l in original) l.opposite,
+          ]),
+        );
+      },
+    ));
+  }
+  for (final w in writeOffs) {
+    final lines = <BookLine>[];
+    events.add((
+      w.day,
+      1,
+      w.id,
+      () {
+        final c = relieve(w.amountMinor);
+        lines.addAll([
+          BookLine(ConsultingBook.badDebt, base, c, c),
+          BookLine(ConsultingBook.owedToYou, code, -w.amountMinor, -c),
+        ]);
+        postings.add(BookPosting(w.day, 'writeoff:${w.id}', lines));
+      },
+    ));
+    if (w.reversedOn case final back?) {
+      events.add((
+        back,
+        2,
+        w.id,
+        () {
+          leftMinor += w.amountMinor;
+          leftCarrying += lines.first.functionalMinor;
+          postings.add(
+            BookPosting(back, 'writeoff-reversal:${w.id}', [
+              for (final l in lines) l.opposite,
+            ]),
+          );
+        },
+      ));
+    }
+  }
+  events.sort((a, b) {
+    for (final (x, y) in [(a.$1, b.$1), (a.$2, b.$2), (a.$3, b.$3)]) {
+      if (x != y) return x.compareTo(y);
+    }
+    return 0;
+  });
+  for (final e in events) {
+    e.$4();
+  }
+  return InvoiceBooks(postings, gaps);
+}

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/money/money.dart';
 import '../../domain/consulting/billing/billing.dart';
+import '../../domain/consulting/billing/books_posting.dart';
 import '../../domain/consulting/billing/fx_choice.dart';
 import '../../domain/consulting/billing/fx_choice.dart' as fx;
 import '../../domain/consulting/billing/invoice_package.dart';
@@ -1768,6 +1769,81 @@ class ConsultingBillingRepository {
         c.on.startInstant.difference(around.startInstant).inHours.abs();
     out.sort((a, b) => gap(a).compareTo(gap(b)));
     return out;
+  }
+
+  /// The Books postings for issued invoice [invoiceId] (doc 18 §6), with
+  /// what could not be posted yet. Derived from the records each time;
+  /// nothing here is stored or rewritten.
+  Future<InvoiceBooks> booksOf(int invoiceId) async {
+    final inv = await _invoice(invoiceId);
+    if (inv.status == 'draft') throw StateError('Not issued');
+    final base = inv.referenceCurrency ?? referenceCurrency;
+    var micros = 1000000;
+    int? costMicros;
+    if (inv.currency != base) {
+      final id = inv.accountingFxSnapshotId ?? inv.fxSnapshotId;
+      if (id == null) {
+        throw MissingRateError(
+          inv.currency,
+          base,
+          CalendarDate.local(inv.issuedOn),
+        );
+      }
+      micros = (await _fx(id)).rateMicros;
+      if (inv.reimbursementFxSnapshotId case final r?) {
+        costMicros = (await _fx(r)).rateMicros;
+      }
+    }
+    final costs = <PostableCost>[];
+    if (inv.costsMinor > 0) {
+      final expenses = await expensesOf(invoiceId);
+      final byBasis = <String?, int>{};
+      for (final e in expenses) {
+        byBasis[e.basis] = (byBasis[e.basis] ?? 0) + (e.reimbursedMinor ?? 0);
+      }
+      final named = byBasis.values.fold(0, (s, v) => s + v);
+      // Whatever the lines do not explain is held apart, never income.
+      if (named != inv.costsMinor) {
+        byBasis[null] = (byBasis[null] ?? 0) + inv.costsMinor - named;
+      }
+      for (final MapEntry(:key, :value) in byBasis.entries) {
+        if (value != 0) costs.add(PostableCost(value, key));
+      }
+    }
+    return postInvoice(
+      PostableInvoice(
+        id: inv.id,
+        issuedOn: dayKey(CalendarDate.local(inv.issuedOn)),
+        currency: inv.currency,
+        functionalCurrency: base,
+        feesMinor: inv.feesMinor,
+        accountingRateMicros: micros,
+        reimbursementRateMicros: costMicros,
+        costs: costs,
+      ),
+      allocations: [
+        for (final p in await _paymentRows(invoiceId))
+          PostableAllocation(
+            id: p.id,
+            day: dayKey(CalendarDate.local(p.paidOn)),
+            kind: p.kind ?? 'payment',
+            appliedMinor: p.appliedMinor,
+            receivedMinor: p.receivedMinor,
+            receivedCurrency: p.receivedCurrency,
+            linked: p.transactionId != null,
+            reversesId: p.reversesId,
+          ),
+      ],
+      writeOffs: [
+        for (final w in await _writeOffRows(invoiceId))
+          PostableWriteOff(
+            id: w.id,
+            day: w.onDay,
+            amountMinor: w.amountMinor,
+            reversedOn: w.reversedOn,
+          ),
+      ],
+    );
   }
 
   /// Payments and their reversals on [invoiceId], oldest first.
