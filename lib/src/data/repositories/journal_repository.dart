@@ -11,6 +11,7 @@ import '../../domain/books/book_account.dart';
 import '../../domain/books/books.dart';
 import '../../domain/books/journal.dart';
 import '../../domain/books/journal_balances.dart';
+import '../../domain/consulting/billing/books_journal.dart';
 import '../../domain/ledger/balances.dart';
 import '../../domain/ledger/cross_currency_transfers.dart';
 import '../../domain/ledger/ledger_entry.dart';
@@ -21,6 +22,7 @@ import '../database/database_providers.dart';
 import 'accounts_repository.dart';
 import 'app_settings_repository.dart';
 import 'balance_records_repository.dart';
+import 'consulting_journal.dart';
 import 'fuliza_tracking.dart';
 import 'split_repository.dart';
 import 'transactions_repository.dart';
@@ -38,6 +40,9 @@ class JournalSync {
   final int reversed;
 
   bool get changed => posted > 0 || reversed > 0;
+
+  JournalSync operator +(JournalSync o) =>
+      JournalSync(posted: posted + o.posted, reversed: reversed + o.reversed);
 
   @override
   String toString() => 'JournalSync(posted: $posted, reversed: $reversed)';
@@ -208,24 +213,144 @@ class JournalRepository {
   /// at changed.
   Future<JournalSync> sync() => _db.transaction(() async {
     await _markExchangesIfRatesChanged();
+    final consulting = await _consultingChanged();
     final dirty = {
       for (final d in await _db.select(_db.journalDirty).get()) d.accountId,
     };
-    if (dirty.isEmpty) return JournalSync.none;
-    final done = await _repost(dirty.contains(_rebuildAll) ? null : dirty);
-    await (_db.delete(
-      _db.journalDirty,
-    )..where((d) => d.accountId.isIn(dirty))).go();
+    var done = JournalSync.none;
+    if (dirty.isNotEmpty) {
+      done = await _repost(dirty.contains(_rebuildAll) ? null : dirty);
+      await (_db.delete(
+        _db.journalDirty,
+      )..where((d) => d.accountId.isIn(dirty))).go();
+    }
+    if (consulting) done = done + await _postConsulting();
     return done;
   });
 
   /// Reposts every account, and reverses entries that belong to none.
   Future<JournalSync> rebuild() => _db.transaction(() async {
     await _markExchangesIfRatesChanged();
+    await _consultingChanged();
     final done = await _repost(null);
     await _db.delete(_db.journalDirty).go();
-    return done;
+    return done + await _postConsulting();
   });
+
+  /// The consulting rows' fingerprint as last posted, in this repository.
+  String? _seenConsulting;
+
+  /// Transactions whose income linked receipts replace, as last posted:
+  /// what [_repostOnce] applies (doc 18 §7.3).
+  Map<int, (int, String)> _linked = const {};
+
+  static const _linkedPostedKey = 'journal.consultingLinked';
+
+  /// Whether consulting billing changed since it was last posted here.
+  /// Marks the accounts of transactions whose linked receipts changed, so
+  /// their income is replaced, or given back, once.
+  Future<bool> _consultingChanged() async {
+    final books = ConsultingJournal(_db);
+    final signature = await books.signature();
+    if (signature == _seenConsulting) return false;
+    final eligible = await books.eligible();
+    final linked = eligible ? await books.linked() : <int, (int, String)>{};
+    final settings = DriftAppSettingsRepository(_db);
+    final before = <int, String>{
+      for (final MapEntry(:key, :value)
+          in ((await settings.readJson(_linkedPostedKey)) ?? const {}).entries)
+        int.parse(key): '$value',
+    };
+    final now = <int, String>{
+      for (final MapEntry(:key, value: (m, c)) in linked.entries) key: '$m $c',
+    };
+    final changed = {
+      for (final id in {...before.keys, ...now.keys})
+        if (before[id] != now[id]) id,
+    };
+    if (changed.isNotEmpty) {
+      final t = _db.transactions;
+      final accounts =
+          await (_db.selectOnly(t, distinct: true)
+                ..addColumns([t.accountId])
+                ..where(t.id.isIn(changed)))
+              .map((row) => row.read(t.accountId)!)
+              .get();
+      for (final id in accounts) {
+        await _db
+            .into(_db.journalDirty)
+            .insertOnConflictUpdate(
+              JournalDirtyCompanion(accountId: Value(id)),
+            );
+      }
+      await settings.writeJson(_linkedPostedKey, {
+        for (final MapEntry(:key, :value) in now.entries) '$key': value,
+      });
+    }
+    _linked = linked;
+    _seenConsulting = signature;
+    return true;
+  }
+
+  /// Posts the consulting Books (doc 18) once each: an entry whose
+  /// identity and shape are already live is kept; one that changed is
+  /// reversed and posted again, dated as its event; one no longer wanted
+  /// is reversed. Nothing is deleted.
+  Future<JournalSync> _postConsulting() async {
+    final books = ConsultingJournal(_db);
+    final wanted = await books.eligible()
+        ? await books.wanted()
+        : const <ConsultingJournalEntry>[];
+    final live = <String, List<_Stored>>{};
+    for (final s in await _liveConsulting()) {
+      (live[s.row.memo ?? ''] ??= []).add(s);
+    }
+    var posted = 0;
+    var reversed = 0;
+    final now = _clock();
+    final writes = _JournalWrites();
+    for (final w in wanted) {
+      final e = w.entry;
+      final shape = _ratedShape(e.at, e.memo, [
+        for (final (i, l) in e.lines.indexed)
+          (l.account.key, l.amountMinor, e.currency, w.rates[i]),
+      ]);
+      final stored = live.remove(e.memo) ?? const [];
+      var kept = false;
+      for (final s in stored) {
+        if (!kept && s.shape == shape) {
+          kept = true;
+        } else {
+          writes.reverse(s, now);
+          reversed++;
+        }
+      }
+      if (kept) continue;
+      writes.postRated(e, w.rates, now);
+      posted++;
+    }
+    for (final gone in live.values.expand((s) => s)) {
+      writes.reverse(gone, now);
+      reversed++;
+    }
+    await writes.flush(_db);
+    return JournalSync(posted: posted, reversed: reversed);
+  }
+
+  /// Live consulting entries, each shaped with its postings' own rates.
+  Future<List<_Stored>> _liveConsulting() async => [
+    for (final (row, lines) in await _withPostings(
+      "$_liveOnly AND j.source_kind = '${JournalSource.consulting.name}'",
+    ))
+      _Stored(
+        row,
+        lines,
+        _ratedShape(row.occurredAt, row.memo, [
+          for (final p in lines)
+            (p.account, p.amountMinor, p.currency, p.rateMicros),
+        ]),
+      ),
+  ];
 
   /// What the rates the exchange entries use were last posted at (see
   /// [CurrencyService.storedRatesSignature]), as this repository last
@@ -313,14 +438,24 @@ class JournalRepository {
         null => false,
       },
     );
-    final wanted = postJournal(
-      accounts: r.accounts,
-      history: r.history,
-      categories: r.categories,
-      partners: r.partners,
-      moved: r.moved,
-      rateOn: acrossCurrencies ? dayRatesOf(converter) : null,
-    );
+    final wanted =
+        postJournal(
+          accounts: r.accounts,
+          history: r.history,
+          categories: r.categories,
+          partners: r.partners,
+          moved: r.moved,
+          rateOn: acrossCurrencies ? dayRatesOf(converter) : null,
+        ).map((e) {
+          // A receipt linked to a consulting invoice settles the receivable;
+          // its own income is replaced, never counted again (doc 18 §7.3).
+          if (e.source != JournalSource.transaction) return e;
+          return switch (_linked[e.sourceId]) {
+            (final minor, final currency) when currency == e.currency =>
+              replaceLinkedIncome(e, minor),
+            _ => e,
+          };
+        }).toList();
     final rates = {
       for (final t in await (_db.select(
         _db.transactions,
@@ -336,6 +471,8 @@ class JournalRepository {
 
     final byKey = <(JournalSource, int), List<_Stored>>{};
     for (final s in await _live(accountIds)) {
+      // Consulting entries are posted apart ([_postConsulting]).
+      if (s.row.sourceKind == JournalSource.consulting) continue;
       (byKey[(s.row.sourceKind, s.row.sourceId)] ??= []).add(s);
     }
     var posted = 0;
@@ -549,10 +686,18 @@ class JournalRepository {
             ?.baseMinor;
       }
 
+      final rated = row.sourceKind == JournalSource.consulting;
       final converted = [
         for (final l in postings)
           if (BookAccount.parse(l.account) case final account?)
-            (account, inBase(l.amountMinor)),
+            (
+              account,
+              // A consulting posting keeps the functional value it was
+              // posted at (doc 18 §3): never a later day's rate.
+              rated && converter != null && l.rateMicros != null
+                  ? (l.amountMinor * l.rateMicros! / 1e6).round()
+                  : inBase(l.amountMinor),
+            ),
       ];
       final allConverted = converted.every((c) => c.$2 != null);
       final lines = allConverted
@@ -817,6 +962,25 @@ class _JournalWrites {
     _add(e, rate, now);
   }
 
+  /// Adds [e] with each line's own rate ([rates], in line order).
+  void postRated(JournalEntry e, List<int?> rates, DateTime now) {
+    e.checkBalanced();
+    _rows.add((
+      JournalEntriesCompanion.insert(
+        occurredAt: e.at,
+        sourceKind: e.source,
+        sourceId: e.sourceId,
+        memo: Value(e.memo),
+        recordedAt: now,
+        accountId: Value(e.accountId),
+      ),
+      [
+        for (final (i, l) in e.lines.indexed)
+          _posting(l.account.key, l.amountMinor, e.currency, rates[i]),
+      ],
+    ));
+  }
+
   void _add(JournalEntry e, int? rate, DateTime now) => _rows.add((
     JournalEntriesCompanion.insert(
       occurredAt: e.at,
@@ -982,6 +1146,19 @@ List<JournalEntry> _revalued(
     }
   }
   return out;
+}
+
+/// A comparable form of a consulting entry: its date to the second, its
+/// identity, and its postings with their own rates in a fixed order.
+String _ratedShape(
+  DateTime at,
+  String? memo,
+  List<(String, int, String, int?)> lines,
+) {
+  final sorted = [for (final (a, m, c, r) in lines) '$a=$m $c@${r ?? ''}']
+    ..sort();
+  return '${at.millisecondsSinceEpoch ~/ 1000}|${memo ?? ''}|'
+      '${sorted.join(',')}';
 }
 
 /// A comparable form of an entry: its date to the second (as stored), memo,

@@ -142,7 +142,45 @@ enum BookAccountKind {
   /// business's money. [BookAccount.id] is its `AccountType.paidBySpace`
   /// account's id. It counts in neither money in nor money out, so it is
   /// never income.
-  paidBySpace(BookAccountClass.equity);
+  paidBySpace(BookAccountClass.equity),
+
+  /// Consulting fees earned, recognised on issue (doc 18 §4, decision 1).
+  professionalFees(BookAccountClass.income),
+
+  /// Costs passed on to a client the consultant bought as principal.
+  reimbursementsRecovered(BookAccountClass.income),
+
+  /// Costs paid on a client's behalf, to be paid back.
+  recoverableFromClients(BookAccountClass.asset),
+
+  /// Costs on an invoice whose basis is not given yet: held apart, never
+  /// income, until the person classifies them.
+  reimbursementToClassify(BookAccountClass.liability),
+
+  /// Confirmed receipts not yet tied to their bank or M-Pesa transaction,
+  /// and the clearing side of a linked one (doc 18 §7.1): zero once every
+  /// receipt is matched.
+  paymentsToMatch(BookAccountClass.asset),
+
+  /// Realised exchange gains on receipts, apart from revenue (policy 6).
+  realisedFxGain(BookAccountClass.income),
+
+  /// Realised exchange losses on receipts, apart from costs (policy 6).
+  realisedFxLoss(BookAccountClass.expense),
+
+  /// Tax clients withheld, at the certificate amount (policy 2).
+  withholdingTaxCredit(BookAccountClass.asset),
+
+  /// What was owed and written off.
+  badDebt(BookAccountClass.expense),
+
+  /// What clients paid beyond their invoices: owed back to them, never
+  /// income (policy 4).
+  clientCredit(BookAccountClass.liability),
+
+  /// Client credit released to income by an approved, documented decision
+  /// (policy 4).
+  clientCreditReleased(BookAccountClass.income);
 
   const BookAccountKind(this.accountClass);
 

@@ -61,6 +61,12 @@ enum JournalSource {
   /// a loan payment recorded by hand, spent under Loan interest from money
   /// the books do not keep. [JournalEntry.sourceId] is the payment's id.
   handPayment,
+
+  /// A consulting invoice's Books (doc 18 §6), or a client credit's:
+  /// [JournalEntry.sourceId] is the invoice's id (the credit's for a
+  /// credit) and [JournalEntry.memo] the posting's identity, such as
+  /// `consulting/47/payment:312/KES` (doc 18 §9).
+  consulting,
 }
 
 /// One line of a journal entry. Positive is a debit, negative a credit.
@@ -365,7 +371,8 @@ class Books {
       JournalSource.exchange ||
       JournalSource.balanceRecord ||
       JournalSource.restock ||
-      JournalSource.handPayment => 1,
+      JournalSource.handPayment ||
+      JournalSource.consulting => 1,
       JournalSource.balanceDifference => 2,
     };
     for (final p in purchases) {
