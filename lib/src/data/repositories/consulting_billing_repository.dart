@@ -9,6 +9,7 @@ import '../../domain/consulting/billing/fx_choice.dart' as fx;
 import '../../domain/consulting/billing/invoice_package.dart';
 import '../../domain/consulting/billing/invoice_status.dart';
 import '../../domain/consulting/billing/ledger.dart';
+import '../../domain/consulting/billing/legacy_report.dart';
 import '../../domain/money/amount_checks.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
@@ -762,6 +763,9 @@ class ConsultingBillingRepository {
       baseId = await _snapshot(receivedToBase, RatePurpose.statutory, at: at);
     }
     account.pay(Allocation(on: on, amountMinor: amountMinor, kind: kind));
+    if (transactionId != null) {
+      await _checkWithinTransaction(transactionId, received, receivedIn);
+    }
     return _db
         .into(_db.invoicePayments)
         .insert(
@@ -894,6 +898,13 @@ class ConsultingBillingRepository {
       final inv = await _invoice(invoiceId);
       final clientId = inv.clientId;
       if (clientId == null) throw StateError('The invoice has no client');
+      if (transactionId != null) {
+        await _checkWithinTransaction(
+          transactionId,
+          overpaidMinor,
+          receivedCurrency ?? inv.currency,
+        );
+      }
       await _credit(
         clientId,
         kind: 'overpayment',
@@ -1734,7 +1745,12 @@ class ConsultingBillingRepository {
   }
 
   /// The unreversed payment [transactionId] is linked to, if any.
-  Future<InvoicePaymentRecord?> _linkedPayment(int transactionId) async {
+  Future<InvoicePaymentRecord?> _linkedPayment(int transactionId) async =>
+      (await _livePaymentsOf(transactionId)).firstOrNull;
+
+  /// The allocations from [transactionId] that are neither reversed nor
+  /// reversals, oldest first.
+  Future<List<InvoicePaymentRecord>> _livePaymentsOf(int transactionId) async {
     final rows = await (_db.select(
       _db.invoicePayments,
     )..where((p) => p.transactionId.equals(transactionId))).get();
@@ -1744,10 +1760,10 @@ class ConsultingBillingRepository {
       )..where((p) => p.reversesId.isNotNull())).get())
         r.reversesId,
     };
-    for (final r in rows) {
-      if (r.reversesId == null && !reversed.contains(r.id)) return r;
-    }
-    return null;
+    return [
+      for (final r in rows)
+        if (r.reversesId == null && !reversed.contains(r.id)) r,
+    ];
   }
 
   /// Money in that could be [invoiceId]'s payment: inflows within
@@ -1877,6 +1893,90 @@ class ConsultingBillingRepository {
     );
   }
 
+  /// The legacy reconciliation report (doc 18 §11), read only.
+  Future<List<LegacyReportRow>> legacyReconciliation() async {
+    final rows = await (_db.select(
+      _db.invoices,
+    )..where((i) => i.status.isNotIn(const ['draft']))).get();
+    return legacyReport([
+      for (final i in rows)
+        LegacyInvoiceFacts(
+          id: i.id,
+          number: i.number,
+          client: i.client,
+          clientId: i.clientId,
+          issuedDay: dayKey(CalendarDate.local(i.issuedOn)),
+          currency: i.currency,
+          totalMinor: i.feesMinor + i.costsMinor + i.vatMinor - i.discountMinor,
+          consulting: i.requestId != null,
+          saleId: i.saleId,
+          duplicateOfId: i.duplicateOfId,
+          resolution: i.duplicateResolution,
+        ),
+    ]);
+  }
+
+  /// Records how the person resolved legacy invoice [legacyId] against
+  /// consulting invoice [consultingId]: `kept_both`, `void_this` or
+  /// `merged`. Nothing is deleted; the consulting invoice posts the Books.
+  Future<void> resolveDuplicate(
+    int legacyId, {
+    required int consultingId,
+    required String resolution,
+  }) async {
+    if (!const {'kept_both', 'void_this', 'merged'}.contains(resolution)) {
+      throw ArgumentError.value(resolution, 'resolution');
+    }
+    final l = await _invoice(legacyId);
+    final c = await _invoice(consultingId);
+    if (l.requestId != null || c.requestId == null) {
+      throw StateError('Pair a legacy invoice with a consulting one');
+    }
+    await (_db.update(_db.invoices)..where((i) => i.id.equals(legacyId))).write(
+      InvoicesCompanion(
+        duplicateOfId: Value(consultingId),
+        duplicateResolution: Value(resolution),
+        legacySource: const Value('legacy'),
+      ),
+    );
+  }
+
+  /// Refuses [moreMinor] in [currency] from [transactionId] when, with
+  /// what its live allocations and credits already take, it would exceed
+  /// the transaction's amount (doc 18 §7.3 rule 1).
+  Future<void> _checkWithinTransaction(
+    int transactionId,
+    int moreMinor,
+    String currency,
+  ) async {
+    final t = await (_db.select(
+      _db.transactions,
+    )..where((r) => r.id.equals(transactionId))).getSingleOrNull();
+    if (t == null) return; // Not in this space's records: nothing to check.
+    if (t.currency != currency) {
+      throw StateError(
+        'The transaction is in ${t.currency}; the receipt says $currency',
+      );
+    }
+    var taken = 0;
+    for (final p in await _livePaymentsOf(transactionId)) {
+      if ((p.kind ?? 'payment') != 'payment') continue;
+      taken += p.receivedMinor;
+    }
+    for (final c in await (_db.select(
+      _db.clientCredits,
+    )..where((c) => c.transactionId.equals(transactionId))).get()) {
+      if (c.amountMinor > 0) taken += c.amountMinor;
+    }
+    if (taken + moreMinor > t.amountMinor) {
+      throw AllocationExceedsTransaction(
+        transactionId,
+        t.amountMinor,
+        taken + moreMinor,
+      );
+    }
+  }
+
   /// What [p], received in a third currency, was worth in [base] at the
   /// rate confirmed with it; null otherwise or when no rate was given.
   Future<int?> _thirdCurrencyValue(InvoicePaymentRecord p, String base) async {
@@ -1954,6 +2054,9 @@ class ConsultingBillingRepository {
         _db.clientCredits,
       )..where((c) => c.requestId.equals(requestId))).getSingleOrNull();
       if (done != null) return done.id;
+    }
+    if (transactionId != null) {
+      await _checkWithinTransaction(transactionId, amountMinor, currency);
     }
     return _credit(
       clientId,
@@ -2191,4 +2294,22 @@ class ReceiptCandidate {
   final String currency;
   final String account;
   final String? from;
+}
+
+/// More allocated from one transaction than it brought in (doc 18 §7.3).
+class AllocationExceedsTransaction implements Exception {
+  AllocationExceedsTransaction(
+    this.transactionId,
+    this.amountMinor,
+    this.wantedMinor,
+  );
+
+  final int transactionId;
+  final int amountMinor;
+  final int wantedMinor;
+
+  @override
+  String toString() =>
+      'Transaction $transactionId brought $amountMinor; allocations would '
+      'take $wantedMinor';
 }

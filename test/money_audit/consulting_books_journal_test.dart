@@ -368,6 +368,47 @@ void main() {
       );
     });
 
+    test('one transaction across invoices, never beyond it', () async {
+      final a = await invoice(currency: 'KES', dayMinor: 6000000);
+      final t = await moneyIn(10000000, 20);
+      await repo.recordPayment(
+        a,
+        on: CalendarDate(2026, 11, 20),
+        at: at,
+        paidMinor: 6000000,
+        transactionId: t,
+      );
+      final client = (await repo.invoice(a)).clientId!;
+      await expectLater(
+        repo.recordUnappliedReceipt(
+          client,
+          amountMinor: 4000001,
+          currency: 'KES',
+          on: CalendarDate(2026, 11, 20),
+          at: at,
+          transactionId: t,
+        ),
+        throwsA(isA<AllocationExceedsTransaction>()),
+      );
+      await repo.recordUnappliedReceipt(
+        client,
+        amountMinor: 4000000,
+        currency: 'KES',
+        on: CalendarDate(2026, 11, 20),
+        at: at,
+        transactionId: t,
+      );
+      await journal.sync();
+      await noResidue();
+      expect(await raw(BookAccount.money(bank), 'KES'), 10000000);
+      expect(await raw(credit, 'KES'), -4000000);
+      expect(await raw(fees, 'KES'), -6000000);
+      expect(
+        await raw(BookAccount.category(salesCategory, income: true), 'KES'),
+        0,
+      );
+    });
+
     test('a third currency at its confirmed rate', () async {
       final id = await invoice();
       // USD 1,020.00 for the EUR 1,000.00; the consultant confirms

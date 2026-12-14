@@ -275,3 +275,21 @@ Asserted as stored journal balances per currency and, through
 Conversion legs that do not net in one currency close against Currency
 exchange at the functional value posted (each posting row keeps its rate),
 so every stored entry balances in its currency and in KES.
+
+## Run 16 — Over-allocation check and legacy duplicate report
+
+| Command | Result |
+|---|---|
+| `flutter test test/money_audit test/data/consulting_screen_support_test.dart test/domain/consulting` | **155 passed, 0 failed** |
+| `tool/check --fast` | **All checks passed** (161 s); layers 13, duplication 1105 |
+
+- §7.3 rule 1: one KES 100,000.00 transaction settles a KES 60,000.00
+  invoice and gives KES 40,000.00 of unapplied credit; KES 40,000.01
+  is refused (`AllocationExceedsTransaction`); bank 100,000.00, fees
+  60,000.00, credit 40,000.00, income category 0.00, no clearing residue.
+  A receipt whose currency differs from its transaction's is refused.
+- §11: the read-only report pairs a legacy invoice with a consulting one
+  only on exact facts (same client and number, or same client, amount and
+  day), never merges, and shows a recorded resolution
+  (`kept_both`/`void_this`/`merged`) as resolved. Not yet: skipping the
+  legacy credit sale in the Books once resolved, and the report screen.
