@@ -493,3 +493,24 @@ so every stored entry balances in its currency and in KES.
   period close, journal reason/uniqueness), mockup 17 plan payments and
   the §D obligation tables need schema beyond v80: not built; proposal in
   doc 15 §A.6.
+
+## Run 26 — Final pass for this session (at the commit after 424b7aa)
+
+Directory shards, each `flutter test test/<dir>` with `timeout 590`:
+
+| Shard | Result |
+|---|---|
+| android, config, core, perf, routing, shared, theme, tool | 6, 9, 147, 6, 143, 70, 51, 73 passed |
+| domain | first run **1 failed**: `interest_estimate_review_test` (the new tax rules read `interest_estimate.dart`, which that guard forbids). Fixed in code, not in the test: the savings withholding rates moved to `domain/tax/savings_withholding.dart` and are re-exported. Re-run **1600 passed** |
+| money_audit | **138 passed**, 0 skipped |
+| data | 642 passed |
+| widget | 479 passed |
+| features (3 shards of 17/17/17 directories) | 681, 262 (1 skipped), 584 passed |
+| screenshots (marketing; skipped without the flag) | 1 passed, 176 skipped |
+
+| Command | Result |
+|---|---|
+| full `tool/check` (2451 s) | **All checks passed**: format, analyse, layers 13 (no new breaks), duplication 1105, tests **4892 passed, 177 skipped, 0 failed**, accessibility step (`tool/accessibility.sh`) passed with **text contrast 976 of 976 screens**, dependency scan ok |
+
+Skips are the marketing screenshots and the Firefly III live test (needs
+`FIREFLY_URL`/`FIREFLY_TOKEN`), as in run 1.

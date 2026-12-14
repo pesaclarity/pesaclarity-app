@@ -18,7 +18,7 @@ These are the owner's 16 criteria. Status is as of 2026-12-14 on branch `feat/fi
 | 12 | Payments can be reconciled without duplicate entry | Exact match automatic; one certificate entry; same-currency grouping; unapply; WHT recorded without a rate | CW-09, CW-10, CW-11 | **Partly** (exact auto-match works) |
 | 13 | Client profitability is calculated consistently | Client P&L = invoiced − rebilled − attributed costs, equal across report and client page | CW-12, CW-04 | **Not met** |
 | 14 | Common workflows are demonstrably simpler | Doc 05 §2 targets met: new client < 30 s, expense < 10 s, time entry < 10 s, payment in 1 action | CW-01, doc 05 §2 | **Partly** (invoice and payment targets met; client, expense and free time entry missed) |
-| 15 | All relevant regression tests pass | Full suite green; money_audit with no finding skips left for shipped fixes | doc 13 run 1: 4559 passed, 0 failed, 141 skipped (screenshots + Firefly only); money_audit 37 passed, 0 skipped | **Met** for this branch so far (re-checked in run 2) |
+| 15 | All relevant regression tests pass | Full suite green; money_audit with no finding skips left for shipped fixes | doc 13 run 26: full `tool/check` 4892 passed, 0 failed, 177 skipped (screenshots + Firefly only); money_audit 138 passed, 0 skipped; accessibility contrast 976/976 | **Met** for this branch so far (re-checked in run 26) |
 | 16 | Remaining limitations are documented | Each open finding has ID, status and roadmap item | docs 00–13; doc 11 | **Met** |
 
 Summary: 4 Met, 10 Partly, 2 Not met.
