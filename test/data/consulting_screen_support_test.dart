@@ -1,5 +1,6 @@
 // Repository reads and edits behind the consulting screens: timer, entry
-// edits and copy last week. Synthetic data only.
+// edits, copy last week, expenses, invoice queries and discarding a
+// draft. Synthetic data only.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,10 +90,8 @@ void main() {
         requestId: 'nov',
         at: at,
       );
-      final billed = await (db.select(
-        db.hourEntries,
-      )..where((h) => h.invoiceId.equals(id))).get();
-      expect([for (final h in billed) h.minutes], [240]);
+      final lines = await repo.linesOf(id);
+      expect(lines.fold<int>(0, (s, l) => s + (l.minutes ?? 0)), 240);
     });
   });
 
@@ -179,6 +178,123 @@ void main() {
         7500,
       );
       expect(await repo.rateOn(client, CalendarDate(2025, 12, 31)), isNull);
+    });
+  });
+
+  group('expenses', () {
+    Future<int> add({int amount = 11600, String supplier = 'Supplier A'}) =>
+        repo.addExpense(
+          clientId: client,
+          supplier: ' $supplier ',
+          spentOn: CalendarDate(2026, 11, 6),
+          amountMinor: amount,
+          currency: 'USD',
+          taxMinor: 1600,
+          paid: false,
+          note: 'Taxi',
+          at: at,
+        );
+
+    test('saved as given, listed newest first, duplicates found', () async {
+      final a = await add();
+      final e = await repo.expense(a);
+      expect(
+        (e.supplier, e.taxMinor, e.paymentStatus, e.note),
+        ('Supplier A', 1600, 'unpaid', 'Taxi'),
+      );
+      final b = await add(supplier: 'supplier a');
+      expect(
+        [
+          for (final s in await repo.sameExpenses(
+            supplier: 'SUPPLIER A',
+            spentOn: CalendarDate(2026, 11, 6),
+            amountMinor: 11600,
+            currency: 'USD',
+            except: a,
+          ))
+            s.id,
+        ],
+        [b],
+      );
+      expect(
+        [for (final x in await repo.expenses(clientId: client)) x.id],
+        [b, a],
+      );
+    });
+
+    test('edited until billed, then kept', () async {
+      final a = await add();
+      await repo.editExpense(
+        a,
+        supplier: 'Supplier B',
+        spentOn: CalendarDate(2026, 11, 7),
+        amountMinor: 12000,
+        currency: 'USD',
+      );
+      expect((await repo.expense(a)).amountMinor, 12000);
+      await repo.approveExpense(a, amountMinor: 11000, currency: 'EUR');
+      await log(CalendarDate(2026, 11, 7), 480);
+      final id = await repo.draftForPeriod(
+        clientId: client,
+        from: CalendarDate(2026, 11, 1),
+        to: CalendarDate(2026, 11, 30),
+        requestId: 'nov',
+        at: at,
+      );
+      expect(await repo.expenseInvoice(a), id);
+      expect([for (final x in await repo.expensesOf(id)) x.id], [a]);
+      await expectLater(
+        repo.editExpense(
+          a,
+          supplier: 'X',
+          spentOn: CalendarDate(2026, 11, 7),
+          amountMinor: 1,
+          currency: 'USD',
+        ),
+        throwsStateError,
+      );
+    });
+  });
+
+  group('invoices', () {
+    test('listed, read, and a draft discarded frees its work', () async {
+      final e = await log(CalendarDate(2026, 11, 3), 480);
+      final x = await repo.addExpense(
+        clientId: client,
+        supplier: 'Supplier A',
+        spentOn: CalendarDate(2026, 11, 3),
+        amountMinor: 5000,
+        currency: 'EUR',
+        at: at,
+      );
+      await repo.approveExpense(x, amountMinor: 5000, currency: 'EUR');
+      final id = await repo.draftForPeriod(
+        clientId: client,
+        from: CalendarDate(2026, 11, 1),
+        to: CalendarDate(2026, 11, 30),
+        requestId: 'nov',
+        at: at,
+      );
+      expect([for (final i in await repo.consultingInvoices()) i.id], [id]);
+      expect((await repo.invoice(id)).status, 'draft');
+      expect(await repo.linesOf(id), hasLength(2));
+      expect(await repo.paymentsOf(id), isEmpty);
+      expect(await repo.writeOffsOf(id), isEmpty);
+
+      await repo.discardDraft(id);
+      expect((await repo.invoice(id)).status, 'void');
+      expect(await repo.consultingInvoices(), isEmpty);
+      expect(await repo.expenseInvoice(x), isNull);
+      await repo.editEntries([e], minutes: 240);
+      final again = await repo.draftForPeriod(
+        clientId: client,
+        from: CalendarDate(2026, 11, 1),
+        to: CalendarDate(2026, 11, 30),
+        requestId: 'nov-2',
+        at: at,
+      );
+      expect(again, isNot(id));
+      await expectLater(repo.discardDraft(id), throwsStateError);
     });
   });
 }

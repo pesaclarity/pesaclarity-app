@@ -165,16 +165,24 @@ class ConsultingBillingRepository {
     required String currency,
     required DateTime at,
     int? receiptDocumentId,
+    int taxMinor = 0,
+    bool paid = true,
+    bool eligible = true,
+    String? note,
   }) => _db
       .into(_db.reimbursableExpenses)
       .insert(
         ReimbursableExpensesCompanion.insert(
           clientId: Value(clientId),
-          supplier: supplier,
+          supplier: supplier.trim(),
           spentOn: dayKey(spentOn),
           amountMinor: amountMinor,
           currency: currency,
           receiptDocumentId: Value(receiptDocumentId),
+          taxMinor: Value(taxMinor),
+          paymentStatus: Value(paid ? 'paid' : 'unpaid'),
+          eligible: Value(eligible),
+          note: Value(note),
           createdAt: at,
         ),
       );
@@ -1391,6 +1399,163 @@ class ConsultingBillingRepository {
             ])
             ..limit(1))
           .getSingleOrNull();
+
+  /// Reimbursable expenses, newest first, for [clientId] when given.
+  Future<List<ReimbursableExpenseRecord>> expenses({int? clientId}) =>
+      (_db.select(_db.reimbursableExpenses)
+            ..where(
+              (e) => clientId == null
+                  ? const Constant(true)
+                  : e.clientId.equals(clientId),
+            )
+            ..orderBy([
+              (e) => OrderingTerm.desc(e.spentOn),
+              (e) => OrderingTerm.desc(e.id),
+            ]))
+          .get();
+
+  Future<ReimbursableExpenseRecord> expense(int id) => (_db.select(
+    _db.reimbursableExpenses,
+  )..where((e) => e.id.equals(id))).getSingle();
+
+  /// The invoice [expenseId] is billed on; null while unbilled.
+  Future<int?> expenseInvoice(int expenseId) async {
+    final rows = await _db
+        .customSelect(
+          'SELECT l.invoice_id AS i FROM expense_allocations a JOIN '
+          'invoice_lines l ON l.id = a.invoice_line_id WHERE a.expense_id = ?',
+          variables: [Variable(expenseId)],
+        )
+        .get();
+    return rows.firstOrNull?.read<int>('i');
+  }
+
+  /// Other expenses with the same supplier, day, amount and currency: a
+  /// likely second claim for one cost.
+  Future<List<ReimbursableExpenseRecord>> sameExpenses({
+    required String supplier,
+    required CalendarDate spentOn,
+    required int amountMinor,
+    required String currency,
+    int? except,
+  }) =>
+      (_db.select(_db.reimbursableExpenses)..where(
+            (e) =>
+                e.supplier.lower().equals(supplier.trim().toLowerCase()) &
+                e.spentOn.equals(dayKey(spentOn)) &
+                e.amountMinor.equals(amountMinor) &
+                e.currency.equals(currency) &
+                (except == null
+                    ? const Constant(true)
+                    : e.id.equals(except).not()),
+          ))
+          .get();
+
+  /// Saves an expense's details as the supplier gave them. A billed
+  /// expense is refused.
+  Future<void> editExpense(
+    int id, {
+    required String supplier,
+    required CalendarDate spentOn,
+    required int amountMinor,
+    required String currency,
+    int taxMinor = 0,
+    bool paid = true,
+    bool eligible = true,
+    int? receiptDocumentId,
+    String? note,
+  }) => _db.transaction(() async {
+    if (await expenseInvoice(id) != null) {
+      throw StateError('Expense $id is billed');
+    }
+    await (_db.update(
+      _db.reimbursableExpenses,
+    )..where((e) => e.id.equals(id))).write(
+      ReimbursableExpensesCompanion(
+        supplier: Value(supplier.trim()),
+        spentOn: Value(dayKey(spentOn)),
+        amountMinor: Value(amountMinor),
+        currency: Value(currency),
+        taxMinor: Value(taxMinor),
+        paymentStatus: Value(paid ? 'paid' : 'unpaid'),
+        eligible: Value(eligible),
+        receiptDocumentId: Value(receiptDocumentId),
+        note: Value(note),
+      ),
+    );
+  });
+
+  /// Consulting invoices (made as drafts on this path), newest first;
+  /// void drafts left out.
+  Future<List<InvoiceRecord>> consultingInvoices({int? clientId}) =>
+      (_db.select(_db.invoices)
+            ..where(
+              (i) =>
+                  i.requestId.isNotNull() &
+                  i.status.isIn(const ['draft', 'issued']) &
+                  (clientId == null
+                      ? const Constant(true)
+                      : i.clientId.equals(clientId)),
+            )
+            ..orderBy([
+              (i) => OrderingTerm.desc(i.issuedOn),
+              (i) => OrderingTerm.desc(i.id),
+            ]))
+          .get();
+
+  Future<InvoiceRecord> invoice(int id) => _invoice(id);
+
+  Future<List<InvoiceLineRecord>> linesOf(int invoiceId) =>
+      (_db.select(_db.invoiceLines)
+            ..where((l) => l.invoiceId.equals(invoiceId))
+            ..orderBy([(l) => OrderingTerm.asc(l.id)]))
+          .get();
+
+  /// The expenses billed on [invoiceId], as the supplier gave them.
+  Future<List<ReimbursableExpenseRecord>> expensesOf(int invoiceId) async {
+    final ids = await _db
+        .customSelect(
+          'SELECT a.expense_id AS e FROM expense_allocations a JOIN '
+          'invoice_lines l ON l.id = a.invoice_line_id WHERE l.invoice_id = ?',
+          variables: [Variable(invoiceId)],
+        )
+        .map((r) => r.read<int>('e'))
+        .get();
+    return (_db.select(_db.reimbursableExpenses)
+          ..where((e) => e.id.isIn(ids))
+          ..orderBy([(e) => OrderingTerm.asc(e.spentOn)]))
+        .get();
+  }
+
+  /// Payments and their reversals on [invoiceId], oldest first.
+  Future<List<InvoicePaymentRecord>> paymentsOf(int invoiceId) =>
+      (_db.select(_db.invoicePayments)
+            ..where((p) => p.invoiceId.equals(invoiceId))
+            ..orderBy([(p) => OrderingTerm.asc(p.id)]))
+          .get();
+
+  Future<List<InvoiceWriteOffRecord>> writeOffsOf(int invoiceId) =>
+      (_db.select(_db.invoiceWriteOffs)
+            ..where((w) => w.invoiceId.equals(invoiceId))
+            ..orderBy([(w) => OrderingTerm.asc(w.id)]))
+          .get();
+
+  /// Drops draft [invoiceId]: its entries and expenses are free to bill
+  /// again; the draft is kept as void, never deleted.
+  Future<void> discardDraft(int invoiceId) => _db.transaction(() async {
+    final inv = await _invoice(invoiceId);
+    if (inv.status != 'draft') throw StateError('Only a draft is discarded');
+    await (_db.update(_db.hourEntries)
+          ..where((h) => h.invoiceId.equals(invoiceId)))
+        .write(const HourEntriesCompanion(invoiceId: Value(null)));
+    await _db.customStatement(
+      'DELETE FROM expense_allocations WHERE invoice_line_id IN '
+      '(SELECT id FROM invoice_lines WHERE invoice_id = ?)',
+      [invoiceId],
+    );
+    await (_db.update(_db.invoices)..where((i) => i.id.equals(invoiceId)))
+        .write(const InvoicesCompanion(status: Value('void')));
+  });
 }
 
 /// Earned vs invoiced vs collected vs outstanding, in one currency.
