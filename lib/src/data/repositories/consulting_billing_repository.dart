@@ -100,8 +100,29 @@ class ConsultingBillingRepository {
     required DateTime at,
     bool billable = true,
     int? contractId,
-  }) => _db.transaction(() async {
+  }) {
     if (minutes <= 0) throw ArgumentError.value(minutes, 'minutes');
+    return _entry(
+      clientId: clientId,
+      date: date,
+      minutes: minutes,
+      task: task,
+      at: at,
+      billable: billable,
+      contractId: contractId,
+    );
+  }
+
+  Future<int> _entry({
+    required int clientId,
+    required CalendarDate date,
+    required int minutes,
+    required String task,
+    required DateTime at,
+    bool billable = true,
+    int? contractId,
+    DateTime? timerStartedAt,
+  }) => _db.transaction(() async {
     final client = await this.client(clientId);
     final rate = (await _schedule(clientId)).rateOn(date);
     final rateRow =
@@ -129,6 +150,7 @@ class ConsultingBillingRepository {
             rateCurrency: Value(rate.currency),
             rateUnit: const Value('day'),
             minutesPerDaySnapshot: Value(rate.minutesPerDay),
+            timerStartedAt: Value(timerStartedAt),
             createdAt: at,
           ),
         );
@@ -416,6 +438,8 @@ class ConsultingBillingRepository {
                     h.clientId.equals(clientId) &
                     h.invoiceId.isNull() &
                     h.billable.equals(true) &
+                    h.timerStartedAt.isNull() &
+                    h.minutes.isBiggerThanValue(0) &
                     h.day.isBiggerOrEqualValue(from.startInstant) &
                     h.day.isSmallerThanValue(to.addDays(1).startInstant),
               )
@@ -914,7 +938,12 @@ class ConsultingBillingRepository {
   Future<BillingPosition> position(int clientId, String currency) async {
     final entries =
         await (_db.select(_db.hourEntries)..where(
-              (h) => h.clientId.equals(clientId) & h.billable.equals(true),
+              (h) =>
+                  h.clientId.equals(clientId) &
+                  h.billable.equals(true) &
+                  // A running timer has no minutes yet.
+                  h.timerStartedAt.isNull() &
+                  h.minutes.isBiggerThanValue(0),
             ))
             .get();
     // Priced per rate line, rounded once per line as on an invoice.
@@ -1203,6 +1232,165 @@ class ConsultingBillingRepository {
           );
     }
   });
+
+  // Reads and edits for the consulting screens (doc 16 §13).
+
+  /// Clients not archived, by name.
+  Future<List<ClientRecord>> clients() =>
+      (_db.select(_db.clients)
+            ..where((c) => c.archivedAt.isNull())
+            ..orderBy([(c) => OrderingTerm.asc(c.name)]))
+          .get();
+
+  /// Entries with a client from [from] to [to], both included, by day.
+  Future<List<HourEntryRecord>> entries({
+    required CalendarDate from,
+    required CalendarDate to,
+    int? clientId,
+  }) =>
+      (_db.select(_db.hourEntries)
+            ..where(
+              (h) =>
+                  h.clientId.isNotNull() &
+                  (clientId == null
+                      ? const Constant(true)
+                      : h.clientId.equals(clientId)) &
+                  h.day.isBiggerOrEqualValue(from.startInstant) &
+                  h.day.isSmallerThanValue(to.addDays(1).startInstant),
+            )
+            ..orderBy([
+              (h) => OrderingTerm.asc(h.day),
+              (h) => OrderingTerm.asc(h.id),
+            ]))
+          .get();
+
+  /// The entry whose timer is running; null when none is.
+  Future<HourEntryRecord?> runningTimer() =>
+      (_db.select(_db.hourEntries)
+            ..where((h) => h.timerStartedAt.isNotNull())
+            ..limit(1))
+          .getSingleOrNull();
+
+  /// Starts a timer on [task] for [clientId] today; one at a time.
+  Future<int> startTimer({
+    required int clientId,
+    required String task,
+    required DateTime at,
+    bool billable = true,
+  }) async {
+    if (await runningTimer() != null) throw StateError('A timer is running');
+    return _entry(
+      clientId: clientId,
+      date: CalendarDate.local(at),
+      minutes: 0,
+      task: task,
+      at: at,
+      billable: billable,
+      timerStartedAt: at,
+    );
+  }
+
+  /// Stops timer [id] at [at]: its minutes are the exact time run, to the
+  /// nearest minute (at least one), with no block rounding.
+  Future<int> stopTimer(int id, {required DateTime at}) async {
+    final h = await _hourEntry(id);
+    final started = h.timerStartedAt;
+    if (started == null) throw StateError('No timer on entry $id');
+    final seconds = at.difference(started).inSeconds;
+    final minutes = seconds <= 90 ? 1 : (seconds + 30) ~/ 60;
+    await (_db.update(_db.hourEntries)..where((r) => r.id.equals(id))).write(
+      HourEntriesCompanion(
+        minutes: Value(minutes),
+        timerStartedAt: const Value(null),
+      ),
+    );
+    return minutes;
+  }
+
+  Future<HourEntryRecord> _hourEntry(int id) =>
+      (_db.select(_db.hourEntries)..where((h) => h.id.equals(id))).getSingle();
+
+  /// Changes unbilled entries [ids]; a billed or settled entry is refused
+  /// (its invoice holds it).
+  Future<void> editEntries(
+    List<int> ids, {
+    int? minutes,
+    String? task,
+    bool? billable,
+  }) => _db.transaction(() async {
+    if (minutes != null && minutes <= 0) {
+      throw ArgumentError.value(minutes, 'minutes');
+    }
+    await _checkOpen(ids);
+    await (_db.update(_db.hourEntries)..where((h) => h.id.isIn(ids))).write(
+      HourEntriesCompanion(
+        minutes: minutes == null ? const Value.absent() : Value(minutes),
+        task: task == null ? const Value.absent() : Value(task),
+        what: task == null ? const Value.absent() : Value(task),
+        billable: billable == null ? const Value.absent() : Value(billable),
+      ),
+    );
+  });
+
+  /// Removes unbilled entries [ids].
+  Future<void> deleteEntries(List<int> ids) => _db.transaction(() async {
+    await _checkOpen(ids);
+    await (_db.delete(_db.hourEntries)..where((h) => h.id.isIn(ids))).go();
+  });
+
+  Future<void> _checkOpen(List<int> ids) async {
+    final billed = await (_db.select(
+      _db.hourEntries,
+    )..where((h) => h.id.isIn(ids) & h.invoiceId.isNotNull())).get();
+    final settled = await (_db.select(
+      _db.clientReceiptEntries,
+    )..where((r) => r.hourEntryId.isIn(ids))).get();
+    if (billed.isNotEmpty || settled.isNotEmpty) {
+      throw StateError('Billed entries are kept as billed');
+    }
+  }
+
+  /// Copies the week before [weekStart] into the week from it, day for
+  /// day, each at the rate in force on its new day. Returns the new ids.
+  Future<List<int>> copyLastWeek({
+    required CalendarDate weekStart,
+    required DateTime at,
+  }) => _db.transaction(() async {
+    final last = await entries(
+      from: weekStart.addDays(-7),
+      to: weekStart.addDays(-1),
+    );
+    return [
+      for (final h in last)
+        if (h.minutes > 0 && h.timerStartedAt == null)
+          await logTime(
+            clientId: h.clientId!,
+            date: CalendarDate.local(h.day).addDays(7),
+            minutes: h.minutes,
+            task: h.task ?? h.what,
+            billable: h.billable,
+            contractId: h.contractId,
+            at: at,
+          ),
+    ];
+  });
+
+  /// The day rate in force for [clientId] on [on], with the day it took
+  /// effect; null when none is set.
+  Future<BillingRateRecord?> rateOn(int clientId, CalendarDate on) =>
+      (_db.select(_db.billingRates)
+            ..where(
+              (r) =>
+                  r.clientId.equals(clientId) &
+                  r.unit.equals('day') &
+                  r.effectiveFrom.isSmallerOrEqualValue(dayKey(on)),
+            )
+            ..orderBy([
+              (r) => OrderingTerm.desc(r.effectiveFrom),
+              (r) => OrderingTerm.desc(r.id),
+            ])
+            ..limit(1))
+          .getSingleOrNull();
 }
 
 /// Earned vs invoiced vs collected vs outstanding, in one currency.
