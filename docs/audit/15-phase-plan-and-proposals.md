@@ -38,6 +38,12 @@ Approved mockups: `docs/audit/mockups/` (01–09).
   payment stays open; candidates first; parsable pasted SMS imported as
   a real transaction; proof files in the encrypted backup; undo is a
   reversal). Queued after the ledger, before tax.
+- **Schema v81 and the period-close policy: APPROVED (2026-12-14)**, the
+  owner's words: "Go with recommendations". v81 is one step,
+  `_addLedgerControls` (v80 → v81), covering items 1–7 of §A.6. Period
+  close is **post-forward**: an edit to a closed period posts a dated
+  correction in the current open period with a reference to the
+  original; the closed period is never rewritten.
 
 ## Owner-approved design decisions (2026-12-14)
 
@@ -277,7 +283,34 @@ Approved 2026-12-14 (C.2.1, C.2.3, C.2.4, C.3 FK, realised FX), with §F.
 Unapply depends on A.2.3 (not approved): use an explicit reversal row on
 `invoice_payments` instead until §A is approved.
 
-### A.6 Schema version 81 — proposal (stopped at v80, 2026-12-14)
+### A.6 Schema version 81 — approved 2026-12-14, built
+
+**Approval (2026-12-14), verbatim: "Go with recommendations".** v81 is one
+step, `_addLedgerControls` (v80 → v81), items 1–7 below. Period close
+policy: **post-forward** (a dated correction in the current open period,
+referencing the original; the closed period is never rewritten).
+
+**As built** (`lib/src/data/database/app_database.dart`,
+`test/data/ledger_controls_migration_test.dart`): items 1, 2, 3, 5, 6, 7
+as tabled; item 4 adds `journal_entries.reason`. Two deviations, reported
+to the owner:
+
+- `reverses_entry_id` is not added: `journal_entries.reverses` has
+  linked a reversal to the entry it cancels since before v71; a second
+  column would say the same thing twice.
+- The partial unique index `(source, source_id) WHERE reversed_at IS
+  NULL` is **not created**. Several live entries per source are by
+  design (a consulting invoice posts one entry per event and currency
+  under its invoice id; a cross-currency transaction posts a transaction
+  and an exchange entry), so the index would refuse ordinary postings on
+  any file where the check happened to pass. The step runs the
+  duplicate-live check and records its result (`indexCreated: false` and
+  each source with more than one live entry) under the app setting
+  `ledger.v81.journalSources`; nothing is deleted. **Needs the owner:** a
+  finer key (for example source, id, currency and identity memo) in a
+  later step.
+
+The original proposal follows.
 
 The rehabilitation run was told to stop any item that needs schema beyond
 v80 and propose it here. Every part of §A does, so **none of §A is built**;
@@ -293,7 +326,7 @@ no-op), no row rewritten, no backfill except none-by-design:
 |---|---|---|---|
 | 1 | `debt_interest_adjustments` (A.2.4: `debt_id` FK cascade, `on_date`, `amount_minor` CHECK > 0, `reason` NOT NULL CHECK length > 0, `lender_balance_minor`, `app_balance_minor`, `created_at`) | N02 loan check (mockup 03): one dated interest adjustment with a required reason; repayments untouched; Dr loan interest / Cr loan | none |
 | 2 | `reconciliation_exceptions` (A.2.1, unique `(account_id, period_start, period_end)`) | gaps as individual items, never netted | none; created by the next balance check |
-| 3 | `period_closes` (A.2.2, `period` unique) | period close; **owner choice still open: block vs post-forward** (proposal: post-forward with a reference to the original) | none |
+| 3 | `period_closes` (A.2.2, `period` unique) | period close; **post-forward, approved 2026-12-14** | none |
 | 4 | `journal_entries.reason`, `journal_entries.reverses_entry_id`, partial unique index `(source, source_id) WHERE reversed_at IS NULL` | LG-04/LG-07 | none; the index is created only after `unbalanced()` and a duplicate-live check pass, otherwise the step records the duplicates for the report and skips the index (never deletes) |
 | 5 | `plan_payments` (`id`, `recurring_id` FK cascade, `due_on`, `amount_minor` > 0, `paid_on`, `account_id` nullable, `reference`, `proof_document_id` FK set null, `status` `waiting|matched|final`, `matched_transaction_id`, `note`, `created_at`, `undone_at`) | mockup 17 mark paid without a transaction (owner defaults 1–7) | none |
 | 6 | `tax_obligations`, `tax_payment_allocations`, `categories.income_class` (D.2.1–3) | §D obligations and allocation | none; `income_class` prompts, never defaulted |
@@ -423,7 +456,7 @@ are included; an older backup upgrades through these steps.
 | Phase | Status on this branch |
 |---|---|
 | 1 Personal finance integrity | N01, N03, N04 done; N02 domain done, persistence awaits approval (A.2.4) |
-| 2 Ledger integrity & reconciliation | Approved 2026-12-14; not started |
+| 2 Ledger integrity & reconciliation | Approved 2026-12-14; schema v81 built (doc 13 run 33) |
 | 3 Fiscal & tax | Approved 2026-12-14 (working assumptions, verify-flagged); not started |
 | 4 Canonical clients | Schema done (v71: clients, merges, backfill by exact trimmed name; v72 projects' client). Merge/undo UI not started |
 | 5 Invoice accounting & payment reconciliation | Schema done (v73–v79); `ConsultingBillingRepository` runs the October fixture end to end against the database (draft → atomic issue → part payment → rest with WHT; forfeit/reversal; payment reversal). PDF/package and screens not started |

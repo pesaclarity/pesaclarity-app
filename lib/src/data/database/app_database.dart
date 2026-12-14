@@ -125,13 +125,21 @@ part 'app_database.g.dart';
     InvoicePackageItems,
     ClientPackageDefaults,
     ClientCredits,
+    DebtInterestAdjustments,
+    ReconciliationExceptions,
+    PeriodCloses,
+    PlanPayments,
+    TaxObligations,
+    TaxPaymentAllocations,
+    ClientMergeDismissals,
+    RetainerSchedules,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 80;
+  static const latestSchemaVersion = 81;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -828,6 +836,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 80 && _at(80)) {
             await transaction(() => _addBooksLinks(m));
           }
+          if (from < 81 && _at(81)) {
+            await transaction(() => _addLedgerControls(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1154,6 +1165,75 @@ class AppDatabase extends _$AppDatabase {
     }
     await createBillingTriggers(this);
   }
+
+  /// Version 81 (doc 15 §A.6, approved by the owner 2026-12-14 as one
+  /// step): debt interest adjustments, reconciliation exceptions, period
+  /// closes, the journal's reason, plan payments, tax obligations and
+  /// allocations, categories' income class, client merge dismissals and
+  /// retainer schedules. Additive only: nothing dropped, no row rewritten,
+  /// nothing backfilled. Safe to run twice.
+  ///
+  /// The journal already links a reversal to the entry it cancels
+  /// (`journal_entries.reverses`), so no second link column is added. The
+  /// partial unique index of §A.6 item 4 is not created: see
+  /// [duplicateLiveJournalSources].
+  Future<void> _addLedgerControls(Migrator m) async {
+    await _createTablesIfMissing(m, [
+      debtInterestAdjustments,
+      reconciliationExceptions,
+      periodCloses,
+      planPayments,
+      taxObligations,
+      taxPaymentAllocations,
+      clientMergeDismissals,
+      retainerSchedules,
+    ]);
+    for (final i in [reconciliationExceptionsWindow, taxObligationsPeriod]) {
+      await _createIndexIfMissing(m, i);
+    }
+    await _addColumnIfMissing(m, journalEntries, journalEntries.reason);
+    await _addColumnIfMissing(m, categories, categories.incomeClass);
+    final duplicates = await duplicateLiveJournalSources();
+    if (!await _exists('table', appSettings.actualTableName)) return;
+    await customStatement(
+      'INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)',
+      [
+        ledgerIndexReportKey,
+        jsonEncode({
+          'checkedAt': DateTime.now().toUtc().toIso8601String(),
+          'indexCreated': false,
+          'duplicateLive': [
+            for (final (kind, id, n) in duplicates)
+              {'source': kind, 'sourceId': id, 'entries': n},
+          ],
+        }),
+      ],
+    );
+  }
+
+  /// Where the v81 step leaves its report on the journal's sources.
+  static const ledgerIndexReportKey = 'ledger.v81.journalSources';
+
+  /// Sources with more than one live journal entry (neither reversed nor a
+  /// reversal): (source kind, source id, live entries). Reported, never
+  /// deleted. Several live entries per source are by design today (one per
+  /// currency for consulting events and exchanges), so the unique index
+  /// on `(source_kind, source_id)` of §A.6 item 4 would refuse ordinary
+  /// postings and is left out until the owner approves a finer key.
+  Future<List<(String, int, int)>> duplicateLiveJournalSources() async => [
+    for (final r in await customSelect(
+      'SELECT source_kind, source_id, COUNT(*) AS n FROM journal_entries j '
+      'WHERE j.reverses IS NULL AND j.id NOT IN (SELECT reverses FROM '
+      'journal_entries WHERE reverses IS NOT NULL) '
+      'GROUP BY source_kind, source_id HAVING COUNT(*) > 1 '
+      'ORDER BY source_kind, source_id',
+    ).get())
+      (
+        r.read<String>('source_kind'),
+        r.read<int>('source_id'),
+        r.read<int>('n'),
+      ),
+  ];
 
   /// Tables only Ask uses. They stay on this phone: backups leave them
   /// empty.

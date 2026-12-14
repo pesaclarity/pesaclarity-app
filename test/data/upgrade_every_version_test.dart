@@ -6,7 +6,7 @@
 //
 // No schema dumps of old releases are kept, so each fixture is the current
 // schema with synthetic records, taken back where the tests know how
-// (the steps from version 66 and the consulting steps 71–80 are dropped)
+// (the steps from version 66 and the consulting steps 71–80 and the ledger step 81 are dropped)
 // and stamped with the old version. Every upgrade step is written to run
 // on what is already there, so this replays every step from each version.
 import 'dart:io';
@@ -20,6 +20,7 @@ import 'package:pesaclarity/src/data/database/upgrade_guard.dart';
 
 import 'consulting_billing_migration_test.dart' as consulting;
 import 'interest_screens_migration_test.dart' as v66;
+import 'ledger_controls_migration_test.dart' as ledger;
 
 void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
@@ -86,6 +87,7 @@ void main() {
       }
     }
     for (final s in [
+      if (version < 81) ...ledger.v81Downgrades,
       if (version < 71) ...consulting.downgrades,
       if (version >= 71 && version < 80) ...consulting.v80Downgrades,
       if (version < 70) ...v66.downgrades(version),

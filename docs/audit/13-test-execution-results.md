@@ -625,3 +625,14 @@ Skips are the marketing screenshots and the Firefly III live test (needs
 
 Skips: the marketing screenshots (now including the new docs screenshots
 outside the accessibility flag) and the Firefly III live test, as in run 26.
+
+## Run 33 — Schema v81 `_addLedgerControls` (owner approval 2026-12-14)
+
+| Command | Result |
+|---|---|
+| `flutter test test/data/ledger_controls_migration_test.dart` | **5 passed**: from 80 (new tables empty, journal entries, postings and transactions identical, `unbalanced()` empty, bank balance 3,800.00 as seeded, no income class guessed); duplicate-live check reported with nothing deleted; rerun no-op; a failure mid-step leaves v80 with no new table or column; new CHECKs refuse bad rows |
+| `flutter test` on upgrade_every_version (1…80 → 81), books_links, consulting_billing migration, upgrade_safety, app_database, ledger_controls | **184 passed** |
+
+- Schema-version expectations changed from 80 to 81 only.
+- Held back and reported: the partial unique index on live journal
+  sources (doc 15 §A.6 "As built"); `reverses` already links reversals.

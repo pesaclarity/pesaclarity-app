@@ -23,6 +23,12 @@ These are the owner's 16 criteria. Status is as of 2026-12-14 on branch `feat/fi
 
 Summary: 4 Met, 10 Partly, 2 Not met.
 
+**Schema v81 approved (2026-12-14), verbatim: "Go with recommendations".**
+One step, `_addLedgerControls` (v80 → v81), doc 15 §A.6 items 1–7;
+period close post-forward (a dated correction in the open period with a
+reference to the original; a closed period is never rewritten). Built in
+doc 13 run 33; the unique live-entry index is held back (doc 15 §A.6).
+
 ## Personal Space mockups (01–03), this branch
 
 | Mockup | Built (no schema beyond v80) | Not yet (needs v81 or later) |

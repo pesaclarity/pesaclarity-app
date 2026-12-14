@@ -102,9 +102,9 @@ void main() {
 
     final db = AppDatabase(NativeDatabase(file));
     addTearDown(db.close);
-    expect(db.schemaVersion, 80);
+    expect(db.schemaVersion, 81);
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.read<int>('user_version'), 80);
+    expect(version.read<int>('user_version'), 81);
     final inv = await db
         .customSelect(
           'SELECT id, number, fees_minor, fx_snapshot_id, fx_rate_micros, status '
@@ -137,7 +137,7 @@ void main() {
     db = AppDatabase(NativeDatabase(file));
     addTearDown(db.close);
     final v = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(v.read<int>('user_version'), 80);
+    expect(v.read<int>('user_version'), 81);
     final cols = [
       for (final r
           in await db.customSelect('PRAGMA table_info(invoices)').get())

@@ -92,7 +92,7 @@ void main() {
             .customSelect('PRAGMA user_version')
             .getSingle()
             .then((r) => r.read<int>('user_version'));
-        expect(userVersion, 80);
+        expect(userVersion, 81);
         final clients = await db.select(db.clients).get();
         // "Acme Ltd" and "Acme Ltd " are one; "ACME LTD" stays apart.
         expect(clients.map((c) => c.name).toSet(), {

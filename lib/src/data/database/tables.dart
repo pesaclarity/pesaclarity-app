@@ -131,6 +131,14 @@ class Categories extends Table {
   /// subcategory takes its parent's type and day-to-day setting, and its
   /// money adds up into the parent everywhere totals are shown.
   IntColumn get parentId => integer().nullable().references(Categories, #id)();
+
+  /// Version 81 (doc 15 §D.2.3): what kind of income this category holds,
+  /// for TOT eligibility: `professional`, `rent`, `goods` or `other`. Null
+  /// until the person answers; never defaulted.
+  TextColumn get incomeClass => text().nullable().check(
+    // ignore: recursive_getters
+    incomeClass.isIn(const ['professional', 'rent', 'goods', 'other']),
+  )();
 }
 
 class Tags extends Table {
@@ -705,6 +713,10 @@ class JournalEntries extends Table {
   TextColumn get sourceKind => textEnum<JournalSource>()();
   IntColumn get sourceId => integer()();
   TextColumn get memo => text().nullable()();
+
+  /// Version 81 (doc 15 §A.2.3): why the entry was made, for a correction
+  /// or reversal the person asked for. Null for automatic postings.
+  TextColumn get reason => text().nullable()();
 
   /// The entry this one cancels, for a reversal.
   IntColumn get reverses =>
@@ -2524,4 +2536,195 @@ class ClientCredits extends Table {
     "CHECK (kind <> 'release' OR (approved_at IS NOT NULL AND "
         "length(trim(coalesce(reason, ''))) > 0))",
   ];
+}
+
+// Version 81 (doc 15 §A.6, approved 2026-12-14): ledger controls, plan
+// payments, tax obligations and two client-workspace gaps. One step,
+// additive only.
+
+/// One dated interest adjustment on a loan (N02, mockup 03 C): the gap
+/// between what the lender says is owed and what the app holds, booked as
+/// interest with a reason. Repayments are never touched; a lower lender
+/// balance is never interest.
+@DataClassName('DebtInterestAdjustment')
+class DebtInterestAdjustments extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get debtId =>
+      integer().references(Debts, #id, onDelete: KeyAction.cascade)();
+  DateTimeColumn get onDate => dateTime()();
+  IntColumn get amountMinor => integer()();
+  TextColumn get reason => text()();
+
+  /// The evidence: what the lender said, and what the app held, that day.
+  IntColumn get lenderBalanceMinor => integer()();
+  IntColumn get appBalanceMinor => integer()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor > 0)',
+    'CHECK (length(trim(reason)) > 0)',
+  ];
+}
+
+/// One reconciliation gap as its own item (A.2.1): never netted with
+/// another. A re-run updates the item for the same window.
+@DataClassName('ReconciliationException')
+@TableIndex(
+  name: 'reconciliation_exceptions_window',
+  columns: {#accountId, #periodStart, #periodEnd},
+  unique: true,
+)
+class ReconciliationExceptions extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get accountId =>
+      integer().references(Accounts, #id, onDelete: KeyAction.cascade)();
+  DateTimeColumn get foundAt => dateTime()();
+  DateTimeColumn get periodStart => dateTime()();
+  DateTimeColumn get periodEnd => dateTime()();
+  IntColumn get expectedMinor => integer()();
+  IntColumn get actualMinor => integer()();
+  IntColumn get gapMinor => integer()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+
+  /// `open` (including "still waiting", with its reason), `explained`, or
+  /// `written_off` ("ignore", with its reason).
+  TextColumn get status => text()
+      .withDefault(const Constant('open'))
+      // ignore: recursive_getters
+      .check(status.isIn(const ['open', 'explained', 'written_off']))();
+  IntColumn get resolutionTransactionId => integer().nullable().references(
+    Transactions,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  TextColumn get reason => text().nullable()();
+  DateTimeColumn get resolvedAt => dateTime().nullable()();
+}
+
+/// A closed month (A.2.2). Policy (owner, 2026-12-14): post-forward. A
+/// change to a closed month posts a dated correction in the open period
+/// with a reference to the original; the closed month is never rewritten.
+@DataClassName('PeriodClose')
+class PeriodCloses extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// `YYYY-MM`.
+  TextColumn get period => text().withLength(min: 7, max: 7).unique()();
+  DateTimeColumn get closedAt => dateTime()();
+  TextColumn get closedBy => text().nullable()();
+  TextColumn get reason => text().nullable()();
+  DateTimeColumn get reopenedAt => dateTime().nullable()();
+
+  /// The month's totals at close, to show they never change.
+  TextColumn get snapshotJson => text()();
+}
+
+/// A plan item marked paid without a transaction (mockup 17).
+@DataClassName('PlanPayment')
+class PlanPayments extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get recurringId =>
+      integer().references(Recurring, #id, onDelete: KeyAction.cascade)();
+  DateTimeColumn get dueOn => dateTime()();
+  IntColumn get amountMinor => integer()();
+  DateTimeColumn get paidOn => dateTime()();
+
+  /// Null for "an account not in the app".
+  IntColumn get accountId => integer().nullable()();
+  TextColumn get reference => text().nullable()();
+  IntColumn get proofDocumentId => integer().nullable().references(
+    DocumentFiles,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  TextColumn get status => text()
+      .withDefault(const Constant('waiting'))
+      // ignore: recursive_getters
+      .check(status.isIn(const ['waiting', 'matched', 'final']))();
+  IntColumn get matchedTransactionId => integer().nullable()();
+  TextColumn get note => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get undoneAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => ['CHECK (amount_minor > 0)'];
+}
+
+/// A tax obligation (§D.2.1), computed with the pack version stored on it.
+/// Every figure is a working assumption: verify with KRA.
+@DataClassName('TaxObligation')
+@TableIndex(
+  name: 'tax_obligations_period',
+  columns: {#kind, #period},
+  unique: true,
+)
+class TaxObligations extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get kind => text().check(
+    // ignore: recursive_getters
+    kind.isIn(const ['tot', 'vat', 'instalment', 'income', 'wht']),
+  )();
+
+  /// `YYYY-MM` or `YYYY`.
+  TextColumn get period => text()();
+  DateTimeColumn get dueOn => dateTime()();
+
+  /// KES.
+  IntColumn get amountMinor => integer()();
+  TextColumn get packVersion => text()();
+  DateTimeColumn get computedAt => dateTime()();
+  DateTimeColumn get filedAt => dateTime().nullable()();
+  TextColumn get status => text().withDefault(const Constant('open'))();
+}
+
+/// A KRA payment allocated to an obligation explicitly (§D.2.2).
+@DataClassName('TaxPaymentAllocation')
+class TaxPaymentAllocations extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get transactionId =>
+      integer().references(Transactions, #id, onDelete: KeyAction.cascade)();
+  IntColumn get obligationId =>
+      integer().references(TaxObligations, #id, onDelete: KeyAction.cascade)();
+  IntColumn get amountMinor => integer()();
+
+  @override
+  List<String> get customConstraints => ['CHECK (amount_minor > 0)'];
+}
+
+/// Two clients the person said are not the same (mockup 05): never
+/// suggested as duplicates again. [clientA] is the lower id.
+@DataClassName('ClientMergeDismissal')
+class ClientMergeDismissals extends Table {
+  IntColumn get clientA =>
+      integer().references(Clients, #id, onDelete: KeyAction.cascade)();
+  IntColumn get clientB =>
+      integer().references(Clients, #id, onDelete: KeyAction.cascade)();
+  DateTimeColumn get dismissedAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {clientA, clientB};
+
+  @override
+  List<String> get customConstraints => ['CHECK (client_a < client_b)'];
+}
+
+/// A retainer's schedule (mockup 06 C): what each period should bill, and
+/// the invoice that billed it.
+@DataClassName('RetainerScheduleRow')
+class RetainerSchedules extends Table {
+  IntColumn get engagementId =>
+      integer().references(Engagements, #id, onDelete: KeyAction.cascade)();
+
+  /// `YYYY-MM`.
+  TextColumn get period => text().withLength(min: 7, max: 7)();
+  IntColumn get amountMinor => integer()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+  IntColumn get invoiceId => integer().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {engagementId, period};
+
+  @override
+  List<String> get customConstraints => ['CHECK (amount_minor > 0)'];
 }
