@@ -43,6 +43,7 @@ Summary: 4 Met, 9 Partly, 3 Not met.
 | Rate snapshot unaffected by later rate; no double billing; ½ day exact; missing FX rate is an error | same | Met (domain) |
 | Invoice status derived (draft, issued, part paid, paid, overdue, forfeited); reversible forfeit; entry status inherited | same | Met (domain/repository); UI: invoices by status, record payment (chosen day, linked bank/M-Pesa transaction or awaiting a match, cash/withholding/charge/settles shown apart, saved once) and forfeit on a chosen day; payment and write-off reversals with day and reason (`invoices_test.dart`); days showing their invoice status (16 C) pending |
 | Payment status kept apart from overdue (part paid and overdue at once, days late) | `consulting_as_at_test.dart` | Met (domain and UI: "Overdue · N days late" shown with part paid, `invoices_test.dart`) |
+| Books posting per doc 18: issue at the accounting rate, exchange bridge zero per currency, realised FX apart, WHT at certificate amount, no residue on clearing, reversals exact | `consulting_books_posting_test.dart` | Met per invoice (derived); space-journal integration, client credits and third-currency receipts pending |
 | Status and balances as at a date: later payments, reversals and write-offs never change an earlier report | `consulting_as_at_test.dart`, `consulting_october_repository_test.dart` | Met (domain/repository); UI pending |
 | Cash received excludes WHT, bank charges and write-offs (October with 5% WHT: EUR 1,503.39 cash, EUR 66.00 WHT) | `consulting_october_repository_test.dart` | Met (repository); UI pending |
 | One entry named twice in one bill refused up front | `consulting_october_fixture_test.dart` | Met (domain) |
@@ -82,5 +83,3 @@ Tested in `test/money_audit/consulting_fx_rates_test.dart`:
    against its weighted-average carrying cost; a non-KES base currency
    works the same. USD, GBP, JPY (0 digits), KWD (3 digits) and UGX
    covered; no currency is assumed.
-
-| Books posting per doc 18: issue at the accounting rate, exchange bridge zero per currency, realised FX apart, WHT at certificate amount, no residue on clearing, reversals exact | `consulting_books_posting_test.dart` | Met per invoice (derived); space-journal integration, client credits and third-currency receipts pending |
