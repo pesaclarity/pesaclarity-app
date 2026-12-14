@@ -171,6 +171,28 @@ void main() {
     );
   });
 
+  test('paying outside an invoice is all or nothing', () {
+    final register = BillingRegister();
+    register.bill(
+      invoiceKey: 1,
+      entries: [octoberEntries()[2]],
+      schedule: RateSchedule([rate]),
+    );
+    // Entry 3 is billed: the whole request is refused, 1 and 2 untouched.
+    expect(() => register.payOutsideInvoice([1, 2, 3]), throwsStateError);
+    expect(
+      (register.isPaidOutside(1), register.isPaidOutside(2)),
+      (false, false),
+    );
+    expect(
+      () => register.payOutsideInvoice([4, 4]),
+      throwsA(isA<DuplicateEntryError>()),
+    );
+    expect(register.isPaidOutside(4), isFalse);
+    register.payOutsideInvoice([1, 2]);
+    expect(() => register.payOutsideInvoice([2]), throwsStateError);
+  });
+
   test('work paid outside an invoice cannot be billed later', () {
     final register = BillingRegister()..payOutsideInvoice([5]);
     expect(

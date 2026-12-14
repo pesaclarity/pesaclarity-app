@@ -201,13 +201,24 @@ class BillingRegister {
 
   /// Records [entryIds] as paid outside an invoice (a receipt against the
   /// client), so they can never be billed later.
+  /// The whole request is checked before anything is recorded.
   void payOutsideInvoice(Iterable<int> entryIds) {
-    for (final id in entryIds) {
+    final ids = entryIds.toList();
+    final seen = <int>{};
+    final repeated = <int>{
+      for (final id in ids)
+        if (!seen.add(id)) id,
+    };
+    if (repeated.isNotEmpty) throw DuplicateEntryError(repeated.toList());
+    for (final id in ids) {
       if (_billedBy.containsKey(id)) {
         throw StateError('Entry $id is billed; pay its invoice instead');
       }
-      _paidOutside.add(id);
+      if (_paidOutside.contains(id)) {
+        throw StateError('Entry $id is already paid outside an invoice');
+      }
     }
+    _paidOutside.addAll(ids);
   }
 }
 
