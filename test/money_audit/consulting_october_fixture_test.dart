@@ -148,6 +148,31 @@ void main() {
     );
   });
 
+  test('a request naming an entry twice is refused before anything', () {
+    final register = BillingRegister();
+    final entries = octoberEntries();
+    expect(
+      () => register.bill(
+        invoiceKey: 1,
+        entries: [...entries, entries.first],
+        schedule: RateSchedule([rate]),
+      ),
+      throwsA(
+        isA<DuplicateEntryError>().having((e) => e.entryIds, 'ids', [1]),
+      ),
+    );
+    // Nothing was recorded: the same entries bill cleanly after.
+    expect(register.invoiceOf(1), isNull);
+    expect(
+      register.bill(
+        invoiceKey: 1,
+        entries: entries,
+        schedule: RateSchedule([rate]),
+      ),
+      isNotEmpty,
+    );
+  });
+
   test('work paid outside an invoice cannot be billed later', () {
     final register = BillingRegister()..payOutsideInvoice([5]);
     expect(

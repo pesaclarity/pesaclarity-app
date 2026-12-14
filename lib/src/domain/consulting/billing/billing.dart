@@ -167,8 +167,17 @@ class BillingRegister {
     required Iterable<TimeEntry> entries,
     required RateSchedule schedule,
   }) {
+    final all = entries.toList();
+    // Validated before any pricing or recording: an entry named twice in
+    // one request would otherwise be billed twice.
+    final seen = <int>{};
+    final repeated = <int>{
+      for (final e in all)
+        if (!seen.add(e.id)) e.id,
+    };
+    if (repeated.isNotEmpty) throw DuplicateEntryError(repeated.toList());
     final billable = [
-      for (final e in entries)
+      for (final e in all)
         if (e.billable) e,
     ];
     for (final e in billable) {
@@ -250,6 +259,14 @@ class Reimbursement {
     }
     return totals;
   }
+}
+
+/// A billing request that names the same entry more than once.
+class DuplicateEntryError extends ArgumentError {
+  DuplicateEntryError(this.entryIds)
+    : super('Entries named more than once: ${entryIds.join(', ')}');
+
+  final List<int> entryIds;
 }
 
 /// A missing exchange rate: an error, never substituted.
