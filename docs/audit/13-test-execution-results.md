@@ -796,3 +796,22 @@ Screenshots (light, 1.0x): `docs/audit/screenshots/plan-mark-paid-sheet.png`,
   but no button.
 
 Screenshot (light, 1.0x): `docs/audit/screenshots/tax-obligations.png`.
+
+## Run 43 — Retainer schedule and "at current pace" (mockup 06 C)
+
+| Command | Result |
+|---|---|
+| `flutter test test/domain/consulting/retainer_test.dart` | **3 passed**: budget KES 1,200,000.00 with 600,000.00 billed in 30 days runs out 31 Dec (30 days more); part days round up (667 left at 333 a day → 3 days); nothing billed gives no pace; a used budget is used today; status Planned / Sent / Paid from the invoice |
+| `flutter test test/domain/consulting test/features/consulting test/data/consulting_clients_test.dart` | **62 passed** (new widget test: three months of EUR 1,500.00 planned from the engagement screen, all "Planned"; planning a kept month again with another amount leaves 1,500.00; a month links to its invoice once) |
+| accessibility on `consulting_client_screens_test.dart` (engagement with a retainer, one month sent) | **50 passed**; contrast 20 of 20 |
+| `tool/check --fast` | **All checks passed** (70 s); layers 13, duplication within 1105 |
+
+- Built: `RetainerSchedulesRepository` (plan months insert-or-ignore,
+  never overwritten; link an invoice once), status derived from the
+  invoice (never stored), "At current pace" on the Hours card from billed
+  so far since the engagement was created, in its own currency only.
+- Not yet: drafting the retainer invoice 3 days before (the mockup's
+  note); the person drafts from New invoice and the month must be linked
+  (`linkInvoice`) — there is no button for that link on screen yet.
+
+Screenshot (light, 1.0x, full length): `docs/audit/screenshots/consulting-engagement-retainer.png`.
