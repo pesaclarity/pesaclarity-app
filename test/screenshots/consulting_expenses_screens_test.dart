@@ -29,6 +29,8 @@ void main() {
     await tester.tap(find.text('Lakeside Cloud Ltd'));
     await settleFrames(tester);
     await tester.enterText(find.byKey(const Key('approve-amount')), '109.86');
+    await tester.tap(find.byKey(const Key('basis-on_behalf')));
+    await tester.pump();
     await snap(tester, variant: 'consulting-expense-approve');
   });
 }

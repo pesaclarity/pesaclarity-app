@@ -514,3 +514,22 @@ Directory shards, each `flutter test test/<dir>` with `timeout 590`:
 
 Skips are the marketing screenshots and the Firefly III live test (needs
 `FIREFLY_URL`/`FIREFLY_TOKEN`), as in run 1.
+
+## Run 27 — Reimbursement basis UI (doc 18 §8, column since v80)
+
+| Command | Result |
+|---|---|
+| `flutter test test/data/expense_basis_test.dart test/features/consulting/expenses_test.dart` | **6 passed** |
+| `flutter test test/money_audit test/features/consulting` | **184 passed** |
+| accessibility on `consulting_expenses_screens_test.dart` | **10 passed**; contrast 168 of 168 |
+| `tool/check --fast` | **All checks passed** (162 s); layers 13, duplication 1105 |
+
+- Approve sheet asks "How is it recovered?": paid on the client's behalf
+  (a disbursement, never income) or charged on as income. Nothing is
+  defaulted; each expense shows its basis or "Basis not set".
+- `setExpenseBasis` accepts only `on_behalf`/`principal`, and is refused
+  once the expense is on an issued invoice (its Books posting is fixed;
+  history is not rewritten). An expense issued with no basis stays
+  "to classify" in the Books, as before.
+- Screenshots: `docs/audit/screenshots/consulting-expenses.png`,
+  `consulting-expense-approve.png`.

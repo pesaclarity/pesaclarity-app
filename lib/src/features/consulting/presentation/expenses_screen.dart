@@ -145,6 +145,11 @@ class _ExpenseTile extends StatelessWidget {
                   ? Tone.warning
                   : Tone.success,
             ),
+            Tag(
+              basisLabel(e.basis),
+              key: Key('expense-basis-${e.id}'),
+              tone: e.basis == null ? Tone.warning : Tone.info,
+            ),
           ],
         ),
       ),
@@ -377,6 +382,7 @@ class _ApproveExpenseSheetState extends ConsumerState<ApproveExpenseSheet> {
           ),
   );
   String? _currency;
+  late String? _basis = widget.expense.basis;
 
   @override
   void dispose() {
@@ -415,6 +421,37 @@ class _ApproveExpenseSheetState extends ConsumerState<ApproveExpenseSheet> {
           'No rate is assumed.',
         ),
         const SizedBox(height: 16),
+        Text(
+          'How is it recovered?',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final b in const ['on_behalf', 'principal'])
+              ChoiceChip(
+                key: Key('basis-$b'),
+                label: Text(basisLabel(b)),
+                selected: _basis == b,
+                onSelected: (_) => setState(() => _basis = b),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(switch (_basis) {
+          'on_behalf' =>
+            'A disbursement: it clears what the client owes you back and is '
+                'never income.',
+          'principal' =>
+            'Part of your sales: the recovery is income and the cost is '
+                'your expense.',
+          _ =>
+            'Not set yet. Until you say, the Books hold it apart as '
+                '"to classify", never as income.',
+        }),
+        const SizedBox(height: 16),
         SizedBox(
           width: double.infinity,
           height: Layout.minTouch,
@@ -423,9 +460,15 @@ class _ApproveExpenseSheetState extends ConsumerState<ApproveExpenseSheet> {
             onPressed: amount == null
                 ? null
                 : () async {
-                    await ref
-                        .read(expensesActionsProvider)
-                        .approve(e.id, amountMinor: amount, currency: code);
+                    final actions = ref.read(expensesActionsProvider);
+                    await actions.approve(
+                      e.id,
+                      amountMinor: amount,
+                      currency: code,
+                    );
+                    if (_basis case final b? when b != e.basis) {
+                      await actions.setBasis(e.id, b);
+                    }
                     if (context.mounted) Navigator.of(context).pop();
                   },
             child: Text('Approve ${_money(amount ?? 0, code)}', maxLines: 1),

@@ -33,6 +33,7 @@ class ExpenseView {
     this.reimbursedCurrency,
     this.invoiceId,
     this.invoiceNumber,
+    this.basis,
   });
 
   final int id;
@@ -48,7 +49,20 @@ class ExpenseView {
   final String? reimbursedCurrency;
   final int? invoiceId;
   final String? invoiceNumber;
+
+  /// `on_behalf`, `principal`, or null while the person has not said.
+  final String? basis;
+
+  /// Whether [basis] can still change: not once an invoice is issued.
+  bool get basisOpen => stage != ExpenseStage.billed;
 }
+
+/// How a recovered cost is treated, in plain words.
+String basisLabel(String? basis) => switch (basis) {
+  'on_behalf' => 'Paid on the client\'s behalf',
+  'principal' => 'Charged on as income',
+  _ => 'Basis not set',
+};
 
 /// [clientId]'s reimbursable expenses (all clients for null).
 final expensesProvider = FutureProvider.family<List<ExpenseView>, int?>((
@@ -84,6 +98,7 @@ Future<ExpenseView> _view(ConsultingBillingRepository repo, int id) async {
     reimbursedCurrency: e.reimbursedCurrency,
     invoiceId: invoiceId,
     invoiceNumber: invoice?.status == 'draft' ? null : invoice?.number,
+    basis: e.basis,
   );
 }
 
@@ -149,6 +164,12 @@ class Expenses {
       amountMinor: amountMinor,
       currency: currency,
     );
+    _ref.invalidate(expensesProvider);
+  }
+
+  /// Sets how [id] is recovered; refused once it is on an issued invoice.
+  Future<void> setBasis(int id, String basis) async {
+    await _repo.setExpenseBasis(id, basis);
     _ref.invalidate(expensesProvider);
   }
 }

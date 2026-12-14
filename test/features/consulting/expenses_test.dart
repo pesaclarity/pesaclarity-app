@@ -146,4 +146,28 @@ void main() {
     expect(find.text('Meridian Docs Inc'), findsOneWidget);
     expect(find.text('USD 147.35'), findsOneWidget);
   });
+
+  testAppWidgets('the basis is chosen by the person and shown', (tester) async {
+    final (_, id) = await sampleExpense(tester, db, now);
+    await pump(tester);
+    expect(find.text('Basis not set'), findsOneWidget);
+    await tester.tap(find.text('Lakeside Cloud Ltd'));
+    await settleFrames(tester);
+    expect(
+      find.textContaining('the Books hold it apart as "to classify"'),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byKey(const Key('approve-amount')), '109.86');
+    await tester.tap(find.byKey(const Key('basis-on_behalf')));
+    await tester.pump();
+    expect(find.textContaining('never income'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('approve-save')));
+    await tester.tap(find.byKey(const Key('approve-save')));
+    await settleFrames(tester);
+    expect(find.text("Paid on the client's behalf"), findsOneWidget);
+    final e = await tester.runAsync(
+      () => ConsultingBillingRepository(db).expense(id),
+    );
+    expect(e!.basis, 'on_behalf');
+  });
 }

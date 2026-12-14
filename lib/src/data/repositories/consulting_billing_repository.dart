@@ -225,6 +225,25 @@ class ConsultingBillingRepository {
         ),
       );
 
+  /// Sets how [id] is recovered (doc 18 §8): `on_behalf` (a disbursement,
+  /// never revenue) or `principal` (charged on as income). Refused once
+  /// the expense is on an issued invoice: its Books treatment is fixed
+  /// then, and history is not rewritten.
+  Future<void> setExpenseBasis(int id, String basis) => _db.transaction(
+    () async {
+      if (!const {'on_behalf', 'principal'}.contains(basis)) {
+        throw ArgumentError.value(basis, 'basis');
+      }
+      final invoiceId = await expenseInvoice(id);
+      if (invoiceId != null && (await _invoice(invoiceId)).status != 'draft') {
+        throw StateError('Expense $id is on an issued invoice');
+      }
+      await (_db.update(_db.reimbursableExpenses)
+            ..where((e) => e.id.equals(id)))
+          .write(ReimbursableExpensesCompanion(basis: Value(basis)));
+    },
+  );
+
   /// Keeps [choice] as a rate snapshot for [purpose]; [confirmed] when
   /// the person approved it.
   Future<int> _snapshot(
