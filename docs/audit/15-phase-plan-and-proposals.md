@@ -1,0 +1,346 @@
+# 15 — Phase plan and schema proposals (sections 3, 4, 5 of the brief)
+
+Branch `feat/financial-and-consulting-rehabilitation`. Nothing in this
+document's schema is implemented yet.
+
+**Approval record.** On **2026-12-14** the owner approved the consulting
+database changes in §B, §C and §F (canonical clients with stable ids and
+safe backfill without auto-merge, engagements/projects, effective-dated
+rates with snapshots, timesheet entries, reimbursable expenses with
+traceability, invoices with atomic issuance and unique per-space-per-year
+numbers, allocations/payments/reversals/credit notes, multi-currency
+amounts with rate/source/date snapshots, eTIMS document attachments) and
+the screens and PDF package on top of them. **Not covered:** the ledger
+items in §A (reconciliation exceptions, period controls, journal reason
+and uniqueness, `debt_interest_adjustments`) and the tax engine in §D;
+those still need separate approval.
+Approved mockups: `docs/audit/mockups/` (01–09).
+
+## Owner-approved design decisions (2026-12-14)
+
+These were approved with the mockups and are used in the proposals below.
+They are product decisions, not schema approvals.
+
+| # | Decision | Used in |
+|---|---|---|
+| D1 | Safe to spend = min(budget left, on hand − committed bills due before the next **confirmed** payday). Inferred payday candidates never count until confirmed. | N01 (doc 14), Phase 6 |
+| D2 | Historical loan reconciliation: one dated interest adjustment for the gap vs the lender balance, with a reason; past repayments untouched. | N02 (doc 14), §A.4 |
+| D3 | WHT on payment: offer "Tax withheld" only when shortfall = 5% of the invoice (±KES 1 tolerance); otherwise part payment / bank charge. Flag a missing certificate 30 days after the payment. | §C.3 |
+| D4 | Client merge: manual only, undo within 30 days (recorded as a reversal); KRA PIN not required, but a merge is blocked when both clients have different PINs. | §B.2 |
+| D5 | Invoice numbers: one series per business space per year (`INV-2026-047`), unique and idempotent. | §C.2 |
+| D6 | USD→KES for tax: CBK rate on the day the money is received; marked "verify with KRA". | §C.4, §D |
+| D7 | Retainers: auto-draft 3 days before due; the user presses Issue. | §C.2 |
+| D8 | Statutory figures (VAT threshold, instalment dates, WHT 5%) stay named constants marked "verify with KRA/accountant"; nothing hardcoded silently. | §D |
+
+---
+
+## A. Brief §3 — Ledger integrity and reconciliation (Phase 2)
+
+### A.1 Current state (from the code)
+
+- Journal: `journal_entries`, `postings`, `journal_dirty`
+  (`lib/src/data/database/tables.dart`), written by `JournalRepository`
+  (`lib/src/data/repositories/journal_repository.dart`). Balance is enforced
+  on write since PR #610 (`flush` refuses an unbalanced entry, LG-01);
+  `unbalanced()` (line ~653) is used after rebuilds and in tests.
+- One live entry per source is kept by code (keyed by source and id,
+  extras reversed), not by a database constraint (LG-04).
+- `JournalRepository.markForRebuild` (used by migration 66) reposts the
+  whole journal: past figures can change on upgrade (LG-08). There is no
+  record of what changed (see N03 in doc 14 for the income explanation).
+- Reconciliation: `balance_check.dart`, `gap_leads.dart`,
+  `not_yet_sorted.dart` (`lib/src/domain/ledger/`). Gaps are computed
+  and the "Not yet sorted" total is aggregate; opposing gaps net (LG-02).
+- No period close; reversals can be backdated (LG-03). Business-book
+  entries are generated at read time, never stored (LG-05/06).
+- Corrections carry no reason or actor (LG-07).
+- Loans: `debts.balance_minor` / `balance_as_of` hold a confirmed lender
+  balance; repayments after it come off it. Confirming a new balance
+  silently absorbs any interest gap (N02).
+
+### A.2 Proposed schema (needs approval)
+
+1. `reconciliation_exceptions`
+   - `id` PK, `account_id` FK → accounts (cascade), `found_at`,
+     `period_start`, `period_end`, `expected_minor`, `actual_minor`,
+     `gap_minor`, `currency`, `status` (`open|explained|written_off`),
+     `resolution_transaction_id` FK → transactions (set null), `reason`
+     text, `resolved_at`.
+   - Unique `(account_id, period_start, period_end)`: one exception per
+     gap window; a re-run updates, never duplicates.
+   - Backfill: none. Exceptions are created from the next balance check;
+     existing gaps appear as open items, nothing is netted.
+2. `period_closes`
+   - `id` PK, `space_scope` (the space DB is the scope), `period` text
+     `YYYY-MM` unique, `closed_at`, `closed_by` (device/user label),
+     `reason`, `reopened_at` nullable, `snapshot_json` (totals at close).
+   - Posting into a closed period is refused; a correction posts forward
+     into the open period with a reference to the original (policy
+     "post-forward", needs owner choice vs "block").
+3. `journal_entries`: add `reason` text nullable and `reverses_entry_id`
+   int nullable FK → journal_entries; add a partial unique index
+   `(source, source_id) WHERE reversed_at IS NULL` (LG-04).
+4. `debt_interest_adjustments` (from D2 / N02)
+   - `id` PK, `debt_id` FK → debts (cascade), `on_date`, `amount_minor`
+     (> 0, CHECK), `reason` text NOT NULL (CHECK length > 0),
+     `lender_balance_minor`, `app_balance_minor` (the evidence),
+     `created_at`.
+   - Posts Dr Loan interest (expense) / Cr Loan (liability) on `on_date`.
+   - Backfill: none; nothing is guessed for existing loans.
+
+### A.3 Invariants
+
+- Every posted entry balances per currency (already enforced).
+- At most one live entry per source (DB-enforced after A.2.3).
+- A gap is an item until explained; gaps never net across windows.
+- A closed period's totals equal its `snapshot_json` forever.
+- Interest adjustments only increase a loan; a lower lender balance is
+  never booked as negative interest (domain refuses, doc 14 N02).
+
+### A.4 Test plan
+
+- Migration tests from v64, v66, v70: tables created, no row changed,
+  journal `unbalanced()` empty, rerun no-op, failure leaves old version.
+- Property test: random postings never violate per-currency balance.
+- Reconciliation: two opposing gaps produce two open exceptions.
+- Period close: posting into a closed month is refused (or posted
+  forward), and the month's report is byte-identical before/after.
+- Loan: `LoanReconciliation` (doc 14) → adjustment row → debt balance
+  equals lender balance; repayments unchanged; journal balanced.
+
+### A.5 Approval needed
+
+A.2.1–A.2.4 (all new tables / columns / indexes), and the period-close
+policy (block vs post-forward; whether filing tax auto-closes).
+
+---
+
+## B. Brief §4 — Canonical clients (Phase 4)
+
+### B.1 Current state
+
+- No client entity. A client is a free-text string on
+  `contracts.client`, `engagements.client`, `hour_entries.client`,
+  `invoices.client` (`tables.dart` ~1330–1460) and `withheld_taxes.person`.
+- `Contacts` exists for tabs (customers who owe), unrelated to consulting.
+- Grouping is by exact string, so "Acme Ltd" and "ACME Ltd " are two
+  clients; renaming one invoice does not rename the client elsewhere.
+- Payees have a merge model already (`payee_merges`, `payee_merge_moves`,
+  `payees_apart`) that is a good template for an undoable merge.
+
+### B.2 Proposed schema (needs approval)
+
+1. `clients`
+   - `id` PK, `name` (1–120), `kra_pin` nullable (CHECK format
+     `^[AP][0-9]{9}[A-Z]$` when set; verify the format with KRA),
+     `email`, `phone`, `default_currency` (3), `default_due_days`,
+     `withholding_rate` nullable (basis points), `notes`,
+     `created_at`, `archived_at`.
+   - Unique `kra_pin` where not null.
+2. `client_id` int nullable FK → clients (set null) on `contracts`,
+   `engagements`, `hour_entries`, `invoices`, `withheld_taxes`. The text
+   columns stay (history, PDFs) and are not dropped.
+3. `client_merges` (D4): `id`, `kept_client_id`, `merged_client_id`,
+   `merged_at`, `undone_at`, plus `client_merge_moves` (`merge_id`,
+   `table_name`, `row_id`) so an undo restores exactly the rows moved.
+   Undo allowed for 30 days and recorded as a reversal (a new row with
+   `undone_at`), never by deleting history. A merge is refused when both
+   clients have different non-null PINs.
+
+### B.3 Backfill (migration)
+
+- In one transaction, for each table, collect distinct `trim(client)`
+  strings. Create one client per **exact trimmed string** (case kept).
+  Set `client_id` on rows whose `trim(client)` matches.
+- **No automatic merging of similar names** ("Acme", "ACME Ltd"). The
+  app lists likely duplicates (case/spacing/punctuation-insensitive
+  match) as suggestions; only the person merges (D4).
+- Idempotent: rows that already have `client_id` are skipped; a client
+  with the same exact name is reused.
+- Non-destructive: no text column changed or dropped.
+
+### B.4 Invariants
+
+- Every consulting row with a non-empty client string has a `client_id`
+  after migration; the string is unchanged.
+- Sum of invoiced / collected per client equals the totals by the old
+  string grouping immediately after backfill.
+- A merge followed by undo restores every moved row exactly.
+
+### B.5 Test plan
+
+- Migration from v70 with "Acme Ltd", "Acme Ltd " and "ACME LTD": two
+  clients (trim makes the first two equal); "ACME LTD" stays separate and
+  appears only as a suggested duplicate.
+- Rerun no-op; totals per client equal old string totals.
+- Merge blocked on different PINs; undo within 30 days; refused after.
+
+### B.6 Approval
+
+Approved 2026-12-14 (B.2 and the backfill). Open: whether
+`withheld_taxes.person` joins.
+
+---
+
+## C. Brief §4/§5 — Invoice accounting and payment reconciliation (Phase 5)
+
+### C.1 Current state
+
+- `invoices` / `invoice_lines` / `invoice_payments`; an invoice creates a
+  credit sale (`sale_id`) that holds what is owed. Creation is not one
+  transaction (CW-03).
+- Number: `DocumentSettings` formats `<prefix>INV-0018`
+  (`lib/src/domain/documents/document_settings.dart:108`); no unique
+  constraint (CW-06), not per year.
+- Non-KES invoices are outside AR in the books (CW-04).
+- WHT credit is created only on full payment (TX-12); certificate is a
+  date on the invoice (`certificate_on`) and a number on
+  `withheld_taxes`.
+- Payments auto-match exact amount + name; no unapply (CW-10/11).
+- Retainers: `contracts.fee_minor`, `invoice_day`; invoices made by the
+  user.
+
+### C.2 Proposed changes (needs approval)
+
+1. Invoice numbering (D5): `invoice_series` (`year` PK, `next_number`)
+   per space DB; `invoices.number` UNIQUE; number assigned inside the
+   create transaction; creating with an existing idempotency key
+   (`invoices.request_id` text UNIQUE) returns the existing invoice.
+   Format `INV-YYYY-NNN`. Existing numbers are kept as issued.
+2. Atomic create: invoice, lines, credit sale and hour/milestone locks in
+   one transaction (no schema).
+3. Retainers (D7): a draft invoice (`invoices.status` `draft|issued|void`,
+   default `issued` for existing rows) generated 3 days before
+   `invoice_day`; only Issue assigns the number.
+4. Multi-currency AR: `invoices.fx_rate_micros` and `kes_amount_minor`
+   at issue for reporting; realised FX difference on payment posted to
+   an FX gain/loss account. Needs approval with §D.
+
+### C.3 Payment reconciliation (D3)
+
+- Shortfall on a payment is classified by rule: if
+  `|shortfall − round(5% × invoice gross)| ≤ 100` minor units (KES 1),
+  offer "Tax withheld"; else offer part payment or bank charge. The 5% is
+  `TaxPack.withholdingRate` (named, "verify with KRA").
+- WHT becomes a receivable/credit at payment time, not at full payment
+  (TX-12): `withheld_taxes.invoice_payment_id` FK.
+- Missing certificate flagged 30 days after the payment (a query; no
+  schema beyond the FK).
+- Unapply: deleting an `invoice_payments` row reverses its journal
+  entry with a reason (needs A.2.3).
+
+### C.4 Invariants
+
+- Invoice numbers unique per space; a retry never makes a second
+  invoice.
+- Owed = gross − applied payments − recognised WHT, per invoice, and
+  the sum over invoices equals AR in the books for every currency.
+- WHT offered only within the ±KES 1 band.
+
+### C.5 Test plan
+
+- Concurrent/double create with the same `request_id` → one invoice.
+- Year rollover → `INV-2027-001`.
+- Payment 95,000 on 100,000 → "Tax withheld" offered; 94,000 → not.
+- USD invoice: AR in KES at issue rate; payment at CBK rate of the
+  receipt day; FX difference posted.
+- Certificate flag appears on day 30, not day 29.
+
+### C.6 Approval
+
+Approved 2026-12-14 (C.2.1, C.2.3, C.2.4, C.3 FK, realised FX), with §F.
+Unapply depends on A.2.3 (not approved): use an explicit reversal row on
+`invoice_payments` instead until §A is approved.
+
+---
+
+## D. Brief §5 — Fiscal and tax (Phase 3)
+
+### D.1 Current state
+
+- `TaxPack` (`lib/src/domain/tax/tax_pack.dart`) holds rates, thresholds
+  and dates with sources; shipped in the app, never fetched. Good basis
+  for D8.
+- `tax_estimate.dart` estimates TOT / income tax for the display
+  currency; findings TX-01..TX-16 (doc 04) stand: TOT eligibility by
+  "services" flag instead of statutory exclusions (TX-01), non-KES
+  dropped (TX-03), payments allocated by pay month (TX-05), only two
+  months owed (TX-06), VAT not accounted (TX-08), history recomputed with
+  today's pack (TX-11).
+- Savings withholding (15%) now a named constant set (doc 14 N04).
+
+### D.2 Proposed schema (needs approval)
+
+1. `tax_obligations`: `id`, `kind` (`tot|vat|instalment|income|wht`),
+   `period` (`YYYY-MM` or `YYYY`), `due_on`, `amount_minor` (KES),
+   `pack_version` (the pack it was computed with), `computed_at`,
+   `filed_at`, `status`. Unique `(kind, period)`.
+2. `tax_payment_allocations`: `transaction_id` FK, `obligation_id` FK,
+   `amount_minor`. A KRA payment is allocated to obligations explicitly
+   (oldest first suggested; person confirms), never by pay month (TX-05).
+   Overpayment stays as a credit row (TX-10).
+3. `categories.income_class` nullable (`professional|rent|goods|other`)
+   for TOT eligibility (TX-01); existing services spaces get a prompt,
+   never a silent default.
+4. KES model (D6): store `kes_amount_minor` and `cbk_rate_micros` on
+   receipt for non-KES income; the rate source is "CBK, day of receipt,
+   verify with KRA". Without a rate the entry is shown as "needs rate",
+   never dropped (TX-03/04).
+
+### D.3 Invariants
+
+- Each obligation is computed with the pack version stored on it; a
+  new pack never changes a filed period (TX-11).
+- Sum of allocations ≤ payment; unallocated is a credit.
+- All statutory numbers come from `TaxPack` named fields with a source
+  and "verify with KRA/accountant" note (D8).
+
+### D.4 Test plan
+
+Doc 10 §5 fixtures: late payment to the right period; old unpaid TOT
+stays owed; credit carried; WHT receivable; USD income converted at the
+receipt-day rate; filed period unchanged after a pack update.
+
+### D.5 Approval needed
+
+All of D.2. Statutory values to verify with KRA (kra.go.ke was not
+reachable from the build network): TOT rate and band, VAT threshold,
+WHT 5% on professional fees and its KES 24,000 threshold, instalment
+dates and trigger, WHT 15% on interest, 5% SACCO dividends, exempt
+infrastructure bonds, KRA PIN format.
+
+---
+
+## F. Consulting billing schema (doc 16) — approved 2026-12-14
+
+Requirements in `16-consulting-billing-requirements.md`. The calculation
+core already exists as pure domain code
+(`lib/src/domain/consulting/billing/`, October fixture in
+`test/money_audit/consulting_october_fixture_test.dart`); these tables
+persist it. One migration step per group, each transactional, idempotent,
+non-destructive, tested from the current version and from v60.
+
+| Group | Tables / columns | Notes |
+|---|---|---|
+| Clients | `clients`, `client_merges`, `client_merge_moves`; `client_id` FKs (§B) | Backfill exact trimmed names; no similar-name merge |
+| Engagements & projects | `engagements.client_id`; `contract_projects` reused; `projects` per client | Many projects per client |
+| Rates | `billing_rates` (`engagement_id`/`project_id`, `unit` day/hour/retainer/fixed, `amount_minor`, `currency`, `minutes_per_day`, `effective_from`) | Effective-dated; never edited in place once used |
+| Timesheets | `hour_entries` gains `task`, `client_id`, `engagement_id`, `timer_started_at`, `approved_at`, `rate_snapshot_minor`, `rate_currency`, `minutes_per_day_snapshot` | Exact minutes; billed lock via `invoice_id` (unique per entry) |
+| Expenses | `reimbursable_expenses` (supplier, date, original amount/currency, tax part, discount, receipt document id, payment status, eligible, reimbursed amount + source, status); `expense_allocations` (expense → invoice line) | Many → one line; unique per expense; recoveries ≠ revenue |
+| Invoices | `invoices` gains `status` (draft/issued/void only; paid/part/overdue derived), `request_id` UNIQUE, `service_from/to`, `reference_currency`, `fx_rate_micros`, `fx_source`, `fx_date`; `invoice_series` | Atomic issue; `INV-YYYY-NNN` per space |
+| Payments | `invoice_payments` gains `reverses_id`; `invoice_write_offs` (amount, reason, on, reversed_on, reversal_reason); `credit_notes` + lines; `client_receipts` with `client_receipt_entries` ("paid outside an invoice") | Status derived (§16.9); nothing deleted |
+| FX | `fx_snapshots` (from, to, rate_micros, date, source) referenced by invoices and payments; realised gain/loss posted on settlement | Missing rate = error |
+| eTIMS & package | `etims_documents` (invoice id, reference, date, amount, currency, document id, matched component); `invoice_package_items` (invoice id, document id or generated kind, position, included) | Never revenue; originals preserved |
+
+## E. Phase status
+
+| Phase | Status on this branch |
+|---|---|
+| 1 Personal finance integrity | N01, N03, N04 done; N02 domain done, persistence awaits approval (A.2.4) |
+| 2 Ledger integrity & reconciliation | Proposal (§A), awaiting approval |
+| 3 Fiscal & tax | Proposal (§D), awaiting approval |
+| 4 Canonical clients | Schema approved 2026-12-14 (§B, §F); not started |
+| 5 Invoice accounting & payment reconciliation | Schema approved 2026-12-14 (§C, §F); calculation core + October fixture done |
+| 6 Personal UX | Mockups approved; implementation not started |
+| 7 Consulting UX | Mockups 04–09 approved; not started. Timesheet entry/timer/views, invoice template/branding settings, invoice package builder and payment-status screens await mockups |
+| 8 Production readiness & regression | Not started |
