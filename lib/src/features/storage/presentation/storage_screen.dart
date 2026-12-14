@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/time/clock.dart';
+import '../../../routing/app_router.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/marks.dart';
@@ -306,13 +307,21 @@ class CacheClearOnStart extends ConsumerStatefulWidget {
 }
 
 class _CacheClearOnStartState extends ConsumerState<CacheClearOnStart> {
+  bool _done = false;
+
   @override
   void initState() {
     super.initState();
-    ref
-        .read(storageActionsProvider)
-        .autoClearIfDue()
-        .then<void>((_) {}, onError: (Object _) {});
+    // Only once the app is unlocked and open: the setting lives in the
+    // database, which stays shut until then.
+    ref.listenManual(launchGateProvider, (_, gate) {
+      if (!(gate.value ?? false) || _done) return;
+      _done = true;
+      ref
+          .read(storageActionsProvider)
+          .autoClearIfDue()
+          .then<void>((_) {}, onError: (Object _) {});
+    }, fireImmediately: true);
   }
 
   @override
