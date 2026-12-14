@@ -46,6 +46,48 @@ Owner requirements, December 2026. Schema for them is in doc 15 §B, §C,
   issue; FX gain/loss on settlement.
 - Never substitute a missing rate; never recompute an issued invoice.
 
+### 5.1 Consultant-controlled exchange rates (owner, 2026-12-14; replaces default 3)
+
+- Sources: manual; client agreed rate; engagement rate; previously used
+  rate; online only as an optional suggestion the person asks for.
+  Online availability never blocks anything; everything works offline.
+- Suggestion order: engagement → client → last used for the pair →
+  manual entry (`suggestRate`, `fx_choice.dart`).
+- Preferred rates per client and engagement, effective-dated
+  (`preferred_fx_rates`), added never edited.
+- Separate rates for fees, reimbursements, settlement and statutory
+  (`fx_snapshots.purpose`); invoice-level override before issue;
+  explicit confirmation (`confirmRates`) required before Issue.
+- Rates are exact decimals in millionths (never floats); always shown
+  as pair, direction, rate, source, date (`RateChoice.label`).
+  Missing, zero, negative, NaN or malformed rates are rejected.
+- Issued invoices keep their approved snapshot and original amounts;
+  nothing is recalculated.
+- Mockup 18 approved with defaults: (1) settlement stores the amount
+  actually received in the receiving account's currency and derives the
+  rate (a typed rate is kept too); (2) realised FX is against the
+  invoice (commercial) rate, the statutory rate is for tax only; (3)
+  "Save as agreed rate" applies to the row changed; (4) a rate typed
+  home→foreign is stored as foreign→home to 6 decimals with the typed
+  figure and direction; (5) disabled Issue uses the normal style.
+- **No currency is assumed.** Billing, receiving and base currencies
+  are generic ISO 4217 with their own minor digits (JPY 0, KWD 3);
+  the reference currency is the space's base currency
+  (`BaseCurrency.code`), not KES. The October fixture merely uses EUR.
+- Receiving currencies: a payment into an account in the invoice's
+  currency converts nothing and books no FX; one in a third currency
+  records the invoice→received rate (derived) and measures FX in the
+  base currency with a rate of its own. FX on a foreign balance is
+  realised when it is converted, against its carrying cost.
+  **Carrying-rate method (accounting choice): weighted average of the
+  balance's base-currency cost** (`ForeignHolding`). Unrealised
+  revaluation is display-only, never posted. Mockup 18 panel C is one
+  example of these paths.
+- Pending: recording the conversion rate on own transfers between
+  accounts (domain `ForeignHolding` is built and tested; wiring into
+  transfers comes with the ledger checkpoints), and the rate picker
+  screen (mockup 18).
+
 ## 6. Invoice template
 
 - Supplier and client identity and tax IDs, number, issue date, service
@@ -115,7 +157,7 @@ so only the figures above are used.
 |---|---|---|
 | 1 | eTIMS amount typed by the user; a mismatch against fees warns, never blocks export. | `EtimsDocument.reconcile` returns `none` → warning |
 | 2 | Reimbursement entered per expense (explicit amount in invoice currency), summed into the invoice line; originals traceable. | `Reimbursement` + `SupplierCost` (to split per expense with §F `expense_allocations`) |
-| 3 | FX snapshot at issue date; default source CBK mean; user may change source/rate before issue; frozen after. | `FxSnapshot` (source stored) |
+| 3 | ~~FX snapshot at issue date; default source CBK mean~~ **Replaced by §5.1** (consultant-controlled rates, confirmed before issue, frozen after). | `confirmRates`, `fx_snapshots` |
 | 4 | KES reference amounts on the client PDF, labelled "reference". | PDF layer (pending) |
 | 5 | Timer durations exact; days never rounded. | `TimeEntry.minutes`, `Fraction` |
 | 6 | Package document order saved per client as the default. | `invoice_package_items` / client setting (pending) |
@@ -130,5 +172,7 @@ so only the figures above are used.
 Approved mockups: 04–09 (consulting home, client workspace, engagement,
 time-to-invoice, payment reconciliation, tax centre) and 10–16
 (timesheet incl. timer, time entry, monthly billing, reimbursable
-expense, invoice package, invoice template, payment status). Screens are
-built after the schema groups land (doc 15 §F); none are built yet.
+expense, invoice package, invoice template, payment status). Schema groups
+landed (schema 71–79, doc 15 §F.1) and the repository runs the October
+fixture end to end (`test/money_audit/consulting_october_repository_test.dart`).
+PDF/package (owner defaults 4, 6, 7) and screens are not built yet.

@@ -44,3 +44,27 @@ Summary: 4 Met, 9 Partly, 3 Not met.
 | Invoice status derived (draft, issued, part paid, paid, overdue, forfeited); reversible forfeit; entry status inherited | same | Met (domain) |
 | Persisted end to end (time entry → issue → payment) on real repositories | doc 15 §F | Not met (schema approved, not built) |
 | Monthly package in < 2 minutes after setup | doc 16 §10 | Not met (screens not built) |
+
+## Exchange rates and receiving currencies (doc 16 §5.1)
+
+Tested in `test/money_audit/consulting_fx_rates_test.dart`:
+
+1. An invoice issues with a manual rate (EUR/KES 147.34) whatever an
+   online rate says.
+2. Drafting, confirming and issuing work with no network (any HTTP
+   client creation fails the test).
+3. A new client preferred rate leaves issued invoices unchanged; rates
+   cannot be re-confirmed after issue.
+4. A suggested rate is overridden freely; only validity is checked
+   (empty, zero, negative, NaN, exponent or >6 decimals rejected); a
+   rate typed the other way round is stored canonically with the typed
+   figure and direction.
+5. Reference figures and journal use the approved snapshot.
+6. Commercial (fees/reimbursement), settlement and statutory rates are
+   kept and traced apart; realised FX is against the commercial rate.
+7. Receiving currency is any currency: same as the invoice → no FX;
+   a third currency → settlement rate derived from the amounts and FX in
+   the base currency; a foreign balance converted later realises FX
+   against its weighted-average carrying cost; a non-KES base currency
+   works the same. USD, GBP, JPY (0 digits), KWD (3 digits) and UGX
+   covered; no currency is assumed.

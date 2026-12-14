@@ -16,6 +16,28 @@ and uniqueness, `debt_interest_adjustments`) and the tax engine in §D;
 those still need separate approval.
 Approved mockups: `docs/audit/mockups/` (01–09).
 
+**Further approvals (2026-12-14, relayed by the coordinator).**
+- **§A ledger: APPROVED** — reconciliation exceptions as individual
+  unresolved items (never net-only gaps), persistent integrity
+  diagnostics in production builds, the reconciliation centre
+  (mockup 03), investigation of legacy unbalanced entries without
+  discarding records, period close and controls, journal reason and
+  uniqueness, and `debt_interest_adjustments` for N02 with its UI
+  (mockup 03 loan check). Queued after the consulting checkpoints.
+- **§D tax engine: APPROVED** with best known Kenyan rules as
+  working assumptions; every statutory figure a named, dated,
+  versioned constant marked "not verified against KRA — confirm with a
+  tax adviser" and shown as "Verify with KRA"; effective-dated values
+  so updates never rewrite history; consultancy income excluded from
+  TOT. Queued after the ledger and plan-item checkpoints.
+- **Mockup 17 (mark a plan item paid without a transaction): APPROVED**
+  with owner defaults 1–7 (auto-match by amount or reference ±3 days;
+  later message replaces silently only on same account and amount;
+  after "Confirm as final" a later match is a possible duplicate; part
+  payment stays open; candidates first; parsable pasted SMS imported as
+  a real transaction; proof files in the encrypted backup; undo is a
+  reversal). Queued after the ledger, before tax.
+
 ## Owner-approved design decisions (2026-12-14)
 
 These were approved with the mockups and are used in the proposals below.
@@ -332,15 +354,40 @@ non-destructive, tested from the current version and from v60.
 | FX | `fx_snapshots` (from, to, rate_micros, date, source) referenced by invoices and payments; realised gain/loss posted on settlement | Missing rate = error |
 | eTIMS & package | `etims_documents` (invoice id, reference, date, amount, currency, document id, matched component); `invoice_package_items` (invoice id, document id or generated kind, position, included) | Never revenue; originals preserved |
 
+### F.1 As built (schema 71–79)
+
+| Step | Group | Built |
+|---|---|---|
+| 71 | Clients | `clients` (KRA PIN shape CHECK, partial unique PIN), `client_merges`, `client_merge_moves`; `client_id` on contracts, engagements, hour_entries, invoices, withheld_taxes. Backfill: one client per exact trimmed name (case kept); `withheld_taxes` not backfilled (§B.6 open) |
+| 72 | Projects | `contract_projects.client_id` from its contract (projects reused, as §F says) |
+| 73 | Rates | `billing_rates` (client/engagement/contract/project, unit, amount, currency, minutes per day, `effective_from` yyyymmdd) |
+| 74 | Timesheets | hour_entries: contract/engagement links, task, timer, approval, `rate_id` + rate snapshot; triggers: a used rate cannot be edited, an entry cannot move to a second invoice |
+| 75 | Expenses | `reimbursable_expenses`, `expense_allocations` (PK expense: billed once) |
+| 76 | Invoices | status draft/issued/void (existing rows issued), `request_id` unique, service period, reference currency + FX columns, `series_year/number` unique, `invoice_series`; fee lines carry minutes/rate snapshot |
+| 77 | Payments | invoice_payments `kind`, `reverses_id`, `reason`; `invoice_write_offs`, `credit_notes` + lines, `client_receipts` + entries (an entry settled outside an invoice cannot be billed, trigger); `withheld_taxes.invoice_payment_id` |
+| 78 | FX | `fx_snapshots` (purpose fees/reimbursement/settlement/statutory, source, typed figure and direction, confirmed at), `preferred_fx_rates` (client/engagement, effective-dated); invoices `fx_snapshot_id` + `reimbursement_fx_snapshot_id`; payments settlement `fx_snapshot_id` + `statutory_fx_snapshot_id` (doc 16 §5.1). The reference currency is the space's base currency, never a fixed KES |
+| 79 | eTIMS & package | `etims_documents`, `invoice_package_items`, `client_package_defaults` (owner default 6) |
+
+Deviation (not material): invoice numbers are unique only for series
+numbers; numbers issued before the series were never checked and may
+repeat, so a unique index on all numbers could fail the upgrade. The
+journal for consulting invoices is read-time (`invoicePostings`), like
+the business books; issuing on the new path does not yet create the
+legacy credit sale, so Books does not show these invoices until the
+ledger checkpoints wire them. Sync: consulting tables are not shared
+(share log covers accounts, categories, transactions, budgets), so older
+peers are unaffected. Backup: whole-database snapshot, so the new tables
+are included; an older backup upgrades through these steps.
+
 ## E. Phase status
 
 | Phase | Status on this branch |
 |---|---|
 | 1 Personal finance integrity | N01, N03, N04 done; N02 domain done, persistence awaits approval (A.2.4) |
-| 2 Ledger integrity & reconciliation | Proposal (§A), awaiting approval |
-| 3 Fiscal & tax | Proposal (§D), awaiting approval |
-| 4 Canonical clients | Schema approved 2026-12-14 (§B, §F); not started |
-| 5 Invoice accounting & payment reconciliation | Schema approved 2026-12-14 (§C, §F); calculation core + October fixture done |
+| 2 Ledger integrity & reconciliation | Approved 2026-12-14; not started |
+| 3 Fiscal & tax | Approved 2026-12-14 (working assumptions, verify-flagged); not started |
+| 4 Canonical clients | Schema done (v71: clients, merges, backfill by exact trimmed name; v72 projects' client). Merge/undo UI not started |
+| 5 Invoice accounting & payment reconciliation | Schema done (v73–v79); `ConsultingBillingRepository` runs the October fixture end to end against the database (draft → atomic issue → part payment → rest with WHT; forfeit/reversal; payment reversal). PDF/package and screens not started |
 | 6 Personal UX | Mockups approved; implementation not started |
 | 7 Consulting UX | Mockups 04–09 approved; not started. Timesheet entry/timer/views, invoice template/branding settings, invoice package builder and payment-status screens await mockups |
 | 8 Production readiness & regression | Not started |

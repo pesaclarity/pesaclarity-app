@@ -47,3 +47,15 @@ docs 14–16), 2026-12-14, same environment as run 1.
 
 No failures. Golden expected values in `test/money_audit/` were not
 changed; no existing test expectation was changed.
+
+## Run 3 — consulting schema, repository and exchange rates
+
+Branch working tree before commit, 2026-12-14, same environment.
+
+| Command | Result |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test --reporter json` | **4623 passed, 1 failed, 141 skipped**; the failure was the version-55 migration test, whose downgrade left the new `hour_entries.contract_id` pointing at the dropped `contracts` table (test set-up, not behaviour). The set-up now drops that column too; `test/data/app_database_test.dart` then **78 passed, 0 failed**. No expected values changed apart from the schema version number (70 → 79) |
+| `flutter test test/money_audit/ test/data/consulting_billing_migration_test.dart` | **77 passed, 0 failed** (October fixture end to end against the database: 7; exchange rates and receiving currencies: 15; migration from v70 and v60, rerun, guards: 4) |
+| `tool/check --fast` | **All checks passed** (63 s): layers "13 old ones left" (unchanged), duplication "1105 duplicated lines ... 40 repeated blocks" (at budget, unchanged) |
+| `tool/accessibility.sh` | Not run: no screen changed in this checkpoint |
