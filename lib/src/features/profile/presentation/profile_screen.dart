@@ -237,6 +237,14 @@ class ProfileScreen extends ConsumerWidget {
         onTap: () => context.go(AppRoutes.backup),
       ),
     );
+    final storage = ListTile(
+      key: const Key('profile-storage'),
+      leading: const RowIcon(Icons.sd_storage_outlined),
+      title: const Text('Storage'),
+      subtitle: const Text('What the app keeps on this phone'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.go(AppRoutes.storage),
+    );
     final firefly = ref.watch(fireflySettingsProvider).value;
     final fireflyRow = Semantics(
       identifier: SemanticIds.profileFirefly,
@@ -349,7 +357,13 @@ class ProfileScreen extends ConsumerWidget {
       subscriptionsRow,
       askRow,
     ];
-    final data = [export, if (canImport) importRow, backup, fireflyRow];
+    final data = [
+      export,
+      if (canImport) importRow,
+      backup,
+      storage,
+      fireflyRow,
+    ];
     final about = [
       privacy,
       ?support,

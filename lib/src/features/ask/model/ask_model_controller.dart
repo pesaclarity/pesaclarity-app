@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../../core/network/pinned_http_client.dart';
 import '../../../data/repositories/app_settings_repository.dart';
+import '../../../domain/storage/storage_rules.dart';
 import '../application/ask_providers.dart';
 import 'ask_model_capability.dart';
 import 'ask_model_catalogue.dart';
@@ -337,7 +338,10 @@ class AskModelController extends Notifier<AskModelState> {
     await dir.create(recursive: true);
     await _device.excludeFromBackup(dir.path);
     final have = files.partBytes(model);
-    if (!fitsSpace(model, await _freeBytes(dir), alreadyHave: have)) {
+    final free = await _freeBytes(dir);
+    // Under 500 MB free, downloads wait for space (mockup 19).
+    if (!fitsSpace(model, free, alreadyHave: have) ||
+        shouldPauseForSpace(free)) {
       state = state.copyWith(
         phase: AskModelPhase.failed,
         problem: () => AskModelProblem.space,

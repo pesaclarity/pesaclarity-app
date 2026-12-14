@@ -78,6 +78,9 @@ abstract final class AppRoutes {
   /// Three questions that start Plan and suggest a goal.
   static const aboutYou = '/home/profile/about';
   static const backup = '/home/profile/backup';
+
+  /// What the app keeps on this phone, and clearing it.
+  static const storage = '/home/profile/storage';
   static const backupSetup = '/home/profile/backup/setup';
 
   /// Sending to the person's own Firefly III (decision 0029).

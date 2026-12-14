@@ -86,6 +86,7 @@ import '../features/statements/presentation/statement_import_screen.dart';
 import '../features/stock/presentation/count_stock_screen.dart';
 import '../features/stock/presentation/item_screen.dart';
 import '../features/stock/presentation/stock_screen.dart';
+import '../features/storage/presentation/storage_screen.dart';
 import '../features/subscriptions/presentation/subscriptions_screen.dart';
 import '../features/support/presentation/gifts_screen.dart';
 import '../features/support/presentation/support_screen.dart';
@@ -356,6 +357,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                                 const BackupSetupScreen(),
                           ),
                         ],
+                      ),
+                      AppRoute(
+                        path: 'storage',
+                        builder: (context, state) => const StorageScreen(),
                       ),
                       AppRoute(
                         path: 'firefly',

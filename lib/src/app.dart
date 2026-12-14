@@ -15,6 +15,7 @@ import 'features/look/presentation/theme_mode.dart';
 import 'features/reminders/presentation/reminder_taps_on_start.dart';
 import 'features/security/presentation/lock_screen.dart';
 import 'features/sharing/presentation/group_sync_when_open.dart';
+import 'features/storage/presentation/storage_screen.dart';
 import 'features/timezone/application/timezone_controller.dart';
 import 'routing/app_router.dart';
 import 'shared/accessibility.dart';
@@ -62,7 +63,9 @@ class PesaClarityApp extends ConsumerWidget {
                           child: LearnWhenDue(
                             child: AskBeforeUpdateCheck(
                               child: CrashReportsOnStart(
-                                child: ReminderTapsOnStart(child: child!),
+                                child: ReminderTapsOnStart(
+                                  child: CacheClearOnStart(child: child!),
+                                ),
                               ),
                             ),
                           ),
