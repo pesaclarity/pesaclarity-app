@@ -382,11 +382,19 @@ class ConsultingBillingRepository {
 
   /// Realised FX gain (positive) or loss in the reference currency over
   /// [invoiceId]'s payments with a settlement rate.
-  Future<int> realisedFx(int invoiceId) async {
+  ///
+  /// With [asOf], only payments made by the end of that day and not
+  /// reversed by then count: later events never change it.
+  Future<int> realisedFx(int invoiceId, {CalendarDate? asOf}) async {
     final inv = await _invoice(invoiceId);
     final booked = await referenceAmounts(invoiceId);
     final total = inv.feesMinor + inv.costsMinor;
-    final payments = await _paymentRows(invoiceId);
+    bool byThen(InvoicePaymentRecord p) =>
+        asOf == null || !CalendarDate.local(p.paidOn).isAfter(asOf);
+    final payments = [
+      for (final p in await _paymentRows(invoiceId))
+        if (byThen(p)) p,
+    ];
     final reversed = {
       for (final p in payments)
         if (p.reversesId != null) p.reversesId!,
@@ -944,9 +952,15 @@ class ConsultingBillingRepository {
     );
   }
 
-  /// Earned, invoiced, collected and outstanding for [clientId] in
-  /// [currency], side by side (doc 16 §9).
-  Future<BillingPosition> position(int clientId, String currency) async {
+  /// Earned, invoiced, cash received, withholding, charges, outstanding,
+  /// written off and realised FX for [clientId] in [currency], side by
+  /// side (doc 16 §9), as at the end of [asOf]: work and events dated
+  /// after it are left out, so a later event never changes the report.
+  Future<BillingPosition> position(
+    int clientId,
+    String currency, {
+    required CalendarDate asOf,
+  }) async {
     final entries =
         await (_db.select(_db.hourEntries)..where(
               (h) =>
@@ -954,7 +968,8 @@ class ConsultingBillingRepository {
                   h.billable.equals(true) &
                   // A running timer has no minutes yet.
                   h.timerStartedAt.isNull() &
-                  h.minutes.isBiggerThanValue(0),
+                  h.minutes.isBiggerThanValue(0) &
+                  h.day.isSmallerThanValue(asOf.addDays(1).startInstant),
             ))
             .get();
     // Priced per rate line, rounded once per line as on an invoice.
@@ -987,14 +1002,15 @@ class ConsultingBillingRepository {
     var writtenOff = 0;
     var fx = 0;
     for (final i in invoices) {
+      if (CalendarDate.local(i.issuedOn).isAfter(asOf)) continue;
       final a = await account(i.id);
       invoiced += a.totalMinor;
-      cash += a.cashReceivedMinor;
-      withheld += a.withheldTaxMinor;
-      charges += a.bankChargesMinor;
-      outstanding += a.outstandingMinor;
-      writtenOff += a.badDebtMinor;
-      fx += await realisedFx(i.id);
+      cash += a.appliedOfOn(AllocationKind.payment, asOf);
+      withheld += a.appliedOfOn(AllocationKind.withheldTax, asOf);
+      charges += a.appliedOfOn(AllocationKind.bankCharge, asOf);
+      outstanding += a.outstandingMinorOn(asOf);
+      writtenOff += a.badDebtMinorOn(asOf);
+      fx += await realisedFx(i.id, asOf: asOf);
     }
     return BillingPosition(
       currency: currency,

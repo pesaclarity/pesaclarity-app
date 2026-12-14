@@ -120,7 +120,11 @@ void main() {
     expect((await repo.account(id)).statusOn(issueDay), InvoiceStatus.draft);
     expect(await repo.journal(id), isEmpty);
     // Earned before invoiced.
-    final p = await repo.position(client, 'EUR');
+    final p = await repo.position(
+      client,
+      'EUR',
+      asOf: CalendarDate(2027, 12, 31),
+    );
     expect(p.earnedMinor, cents(1320));
     expect(p.invoicedMinor, 0);
   });
@@ -184,7 +188,11 @@ void main() {
     await repo.allocate(id, on: day, amountMinor: cents(1000), at: at);
     expect((await repo.account(id)).statusOn(day), InvoiceStatus.partPaid);
     expect(await repo.entryStatus(entryIds.last), EntryPaymentStatus.partPaid);
-    var p = await repo.position(client, 'EUR');
+    var p = await repo.position(
+      client,
+      'EUR',
+      asOf: CalendarDate(2027, 12, 31),
+    );
     expect(
       (p.earnedMinor, p.invoicedMinor, p.cashReceivedMinor, p.outstandingMinor),
       (cents(1320), cents(1569, 39), cents(1000), cents(569, 39)),
@@ -200,7 +208,7 @@ void main() {
     );
     expect((await repo.account(id)).statusOn(day), InvoiceStatus.paid);
     expect(await repo.entryStatus(entryIds.first), EntryPaymentStatus.paid);
-    p = await repo.position(client, 'EUR');
+    p = await repo.position(client, 'EUR', asOf: CalendarDate(2027, 12, 31));
     expect(p.outstandingMinor, 0);
     // Cash received excludes the EUR 66.00 withheld (5% of fees).
     expect(p.cashReceivedMinor, cents(1503, 39));
@@ -248,7 +256,14 @@ void main() {
     expect(balances(journal)[BillingAccount.receivable], 0);
     // Revenue earned and invoiced unchanged.
     expect(balances(journal)[BillingAccount.professionalFees], -cents(1320));
-    expect((await repo.position(client, 'EUR')).invoicedMinor, cents(1569, 39));
+    expect(
+      (await repo.position(
+        client,
+        'EUR',
+        asOf: CalendarDate(2027, 12, 31),
+      )).invoicedMinor,
+      cents(1569, 39),
+    );
 
     await repo.reverseWriteOff(w, on: late, reason: 'Client paid after all');
     account = await repo.account(id);
@@ -325,6 +340,81 @@ void main() {
       throwsStateError,
     );
     expect((await repo.account(id)).badDebtMinor, cents(1569, 39));
+  });
+
+  test('the position as at 30 November ignores later events', () async {
+    final id = await draft();
+    await issue(id);
+    final paid = await repo.allocate(
+      id,
+      on: CalendarDate(2026, 11, 5),
+      amountMinor: cents(1000),
+      at: at,
+    );
+    await repo.allocate(
+      id,
+      on: CalendarDate(2026, 11, 5),
+      amountMinor: cents(66),
+      kind: AllocationKind.withheldTax,
+      at: at,
+    );
+    final nov30 = CalendarDate(2026, 11, 30);
+    (int, int, int, int, int, int, int) figures(BillingPosition p) => (
+      p.earnedMinor,
+      p.invoicedMinor,
+      p.cashReceivedMinor,
+      p.withheldTaxMinor,
+      p.outstandingMinor,
+      p.writtenOffMinor,
+      p.fxDifferenceReferenceMinor,
+    );
+    final before = figures(await repo.position(client, 'EUR', asOf: nov30));
+    expect(before, (
+      cents(1320),
+      cents(1569, 39),
+      cents(1000),
+      cents(66),
+      cents(503, 39),
+      0,
+      0,
+    ));
+    // December: more work, the payment reversed, the rest written off.
+    await repo.logTime(
+      clientId: client,
+      date: CalendarDate(2026, 12, 1),
+      minutes: 480,
+      task: 'December',
+      at: at,
+    );
+    await repo.reverseAllocation(
+      paid,
+      on: CalendarDate(2026, 12, 2),
+      reason: 'Bounced',
+      at: at,
+    );
+    await repo.forfeit(
+      id,
+      on: CalendarDate(2026, 12, 3),
+      reason: 'Client closed',
+      at: at,
+    );
+    expect(figures(await repo.position(client, 'EUR', asOf: nov30)), before);
+    // Before issue nothing was invoiced; work was already earned.
+    final oct15 = await repo.position(
+      client,
+      'EUR',
+      asOf: CalendarDate(2026, 10, 15),
+    );
+    expect((oct15.invoicedMinor, oct15.outstandingMinor), (0, 0));
+    final later = await repo.position(
+      client,
+      'EUR',
+      asOf: CalendarDate(2026, 12, 31),
+    );
+    expect(
+      (later.earnedMinor, later.cashReceivedMinor, later.writtenOffMinor),
+      (cents(1380), 0, cents(1503, 39)),
+    );
   });
 
   test('a later rate change leaves logged and billed work alone', () async {

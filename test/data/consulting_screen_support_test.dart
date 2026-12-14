@@ -81,7 +81,11 @@ void main() {
         task: 'Running',
         at: DateTime(2026, 11, 2, 14),
       );
-      final p = await repo.position(client, 'EUR');
+      final p = await repo.position(
+        client,
+        'EUR',
+        asOf: CalendarDate(2027, 12, 31),
+      );
       expect(p.earnedMinor, 3000);
       final id = await repo.draftForPeriod(
         clientId: client,
