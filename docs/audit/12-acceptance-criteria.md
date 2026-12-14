@@ -10,7 +10,7 @@ These are the owner's 16 criteria. Status is as of 2026-12-14 on branch `feat/fi
 | 4 | Loans, repayments and interest are correctly classified | Golden: income 100,000 with a bank loan; expenses 25,500; debt 10,000 | PF-01, PF-02, PF-03 (PR #612); PF-04, PF-11; N01, N02 (doc 14) | **Partly** (golden assertions pass, doc 13 run 1; historical interest reconciliation approved 2026-12-14 with doc 15 §A, not built yet, N02) |
 | 5 | Spending recommendations respect known liquidity | With no goals and 2,000 on hand, safe-to-spend ≤ 2,000; fees reduce the budget | PF-05, PF-08; PR #610 | **Met** |
 | 6 | Unknown balances are explicitly communicated | With an unknown opening, net worth, on hand and available all show "incomplete", never 0 | PF-06, 08 §3 | **Partly** (On hand yes; net worth no) |
-| 7 | Tax obligations reconcile with payments and credits | Doc 10 §5 fixtures: late payment goes to the right period; old unpaid stays owed; credits carried; WHT receivable | TX-05, TX-06, TX-10, TX-12 | **Not met** |
+| 7 | Tax obligations reconcile with payments and credits | Doc 10 §5 fixtures: late payment goes to the right period; old unpaid stays owed; credits carried; WHT receivable | TX-05, TX-06, TX-10, TX-12; `tax_obligations_test.dart`, `tax_test.dart` (doc 13 run 42) | **Partly** (TOT obligations kept with pack version; explicit oldest-first allocation; old unpaid stays owed; credit carried. Not yet: VAT/instalment/income obligations, WHT receivable against obligations, USD at receipt-day rate) |
 | 8 | Existing user data survives migrations | Tests from start versions 2, 12, 13, 38, 64; pre/post snapshot diff only where allowed; failure leaves the old version | 09 §2, §5, §7; LG-08 | **Partly** (versions 1, 3-11, 14-37, 39-63 covered; no position check) |
 | 9 | Every financial metric is traceable | Each figure maps to one formula (doc 08) and posted entries; reversals carry a reason; past periods reproducible | AR-07, LG-03, LG-05, LG-07 | **Not met** |
 | 10 | Consultants can manage engagements from client workspaces | A client record by id; contracts, jobs, hours and invoices under it; tabs for mixed businesses | CW-01, CW-02, UX-01; `client_workspace_test.dart`, `consulting_clients_test.dart` | **Partly** (client workspace by id with KRA PIN, balance per currency, engagements, invoices, hours, payments and activity; engagement detail; manual merge with 30-day undo. Not yet: contracts list, retainer schedule; "not the same" is now kept, doc 13 run 35) |
@@ -21,7 +21,7 @@ These are the owner's 16 criteria. Status is as of 2026-12-14 on branch `feat/fi
 | 15 | All relevant regression tests pass | Full suite green; money_audit with no finding skips left for shipped fixes | doc 13 run 32: full `tool/check` 4901 passed, 0 failed, 185 skipped (screenshots + Firefly only); accessibility contrast 988/988 | **Met** for this branch so far (re-checked in run 32) |
 | 16 | Remaining limitations are documented | Each open finding has ID, status and roadmap item | docs 00–13; doc 11 | **Met** |
 
-Summary: 4 Met, 10 Partly, 2 Not met.
+Summary: 4 Met, 11 Partly, 1 Not met.
 
 **Schema v81 approved (2026-12-14), verbatim: "Go with recommendations".**
 One step, `_addLedgerControls` (v80 → v81), doc 15 §A.6 items 1–7;

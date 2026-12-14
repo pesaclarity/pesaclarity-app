@@ -768,3 +768,31 @@ Screenshot (light, 1.0x): `docs/audit/screenshots/personal-gap-items.png`.
 
 Screenshots (light, 1.0x): `docs/audit/screenshots/plan-mark-paid-sheet.png`,
 `docs/audit/screenshots/plan-marked-paid.png`.
+
+## Run 42 — Tax obligations, allocation and income class (doc 15 §D.2)
+
+| Command | Result |
+|---|---|
+| `flutter test test/data/tax_obligations_test.dart` | **5 passed**: TOT 2026-09 KES 3,000.00 kept with pack "3"; recording it again with pack "4" and 9,999.99 changes nothing; a KES 9,000.00 payment made 18 Nov is suggested 3,000.00 to September then 4,500.00 to October with 1,500.00 left as a credit; an October-only allocation leaves September owed 3,000.00; over-allocation (more than the obligation, or than the payment has left) refused with nothing kept; income class asked, saved only when answered |
+| `flutter test test/features/tax` | **6 passed** (new widget test: Sales classed by the person; October TOT kept with the pack version; KES 80,000.00 KRA payment allocated oldest first to the TOT and the rest shown as "Credit carried"; "Verify with KRA" on the figures). The settings test's viewport was made taller (900×3600) so its footer stays built below the new section; no expected value changed |
+| `flutter test test/features/tax test/data/tax_obligations_test.dart test/money_audit` | **149 passed** |
+| accessibility on `business_screens_test.dart` `tax` | **10 passed**; contrast 4 of 4 |
+| `tool/check --fast` | **All checks passed** (80 s); layers 13, duplication within 1105 |
+
+- Built: `TaxObligationsRepository` (record once with pack version,
+  never rewritten; explicit allocation, all or nothing; unallocated is a
+  credit, derived from the payment less its allocations, since
+  `tax_payment_allocations.obligation_id` is required); `suggestAllocation`
+  (oldest due first); Tax screen "Obligations" section with the
+  income-class prompt for income categories money came in under, "Keep
+  <month> Turnover Tax as an obligation", payments to KRA with Allocate
+  (suggestion shown, person confirms), credit carried, every line marked
+  "Verify with KRA", and a line saying eTIMS numbers, QR codes and KRA
+  authorisation are never made up (none are generated anywhere).
+- Not yet: VAT, instalment and income-tax obligations (only TOT is kept
+  from the screen); `income_class` is stored but TOT eligibility still
+  uses the business "sells services" setting (TX-01); KES conversion
+  columns of §D.2.4 are not in v81; marking filed has a repository method
+  but no button.
+
+Screenshot (light, 1.0x): `docs/audit/screenshots/tax-obligations.png`.
