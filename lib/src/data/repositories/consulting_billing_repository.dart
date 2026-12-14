@@ -1,0 +1,1098 @@
+import 'package:drift/drift.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/money/money.dart';
+import '../../domain/consulting/billing/billing.dart';
+import '../../domain/consulting/billing/fx_choice.dart';
+import '../../domain/consulting/billing/invoice_status.dart';
+import '../../domain/consulting/billing/ledger.dart';
+import '../../domain/time/calendar.dart';
+import '../database/app_database.dart';
+import '../database/database_providers.dart';
+
+/// A calendar day as kept in the billing tables: `yyyymmdd`.
+int dayKey(CalendarDate d) => d.year * 10000 + d.month * 100 + d.day;
+
+CalendarDate dayOf(int key) =>
+    CalendarDate(key ~/ 10000, key ~/ 100 % 100, key % 100);
+
+/// The currency invoices are referenced in: the space's base currency
+/// (configurable; never assumed). Owner default 4 labels it "reference"
+/// on the client's PDF. No billing or receiving currency is assumed.
+String get referenceCurrency => BaseCurrency.code;
+
+/// Consulting billing on the tables of doc 15 §F: clients, rates, time,
+/// expenses, drafts, atomic issuance, allocations, write-offs and eTIMS
+/// documents. Status is always derived from these rows (doc 16 §9).
+class ConsultingBillingRepository {
+  ConsultingBillingRepository(this._db);
+
+  final AppDatabase _db;
+
+  Future<int> addClient({
+    required String name,
+    required DateTime at,
+    String? kraPin,
+    String? defaultCurrency,
+    int? defaultDueDays,
+    int graceDays = 0,
+  }) => _db
+      .into(_db.clients)
+      .insert(
+        ClientsCompanion.insert(
+          name: name.trim(),
+          kraPin: Value(kraPin?.trim().toUpperCase()),
+          defaultCurrency: Value(defaultCurrency),
+          defaultDueDays: Value(defaultDueDays),
+          graceDays: Value(graceDays),
+          createdAt: at,
+        ),
+      );
+
+  Future<ClientRecord> client(int id) =>
+      (_db.select(_db.clients)..where((c) => c.id.equals(id))).getSingle();
+
+  /// Adds a day rate from [effectiveFrom]. Rates are never edited in place
+  /// once used; a change is a new rate.
+  Future<int> addDayRate({
+    required int clientId,
+    required int amountMinor,
+    required String currency,
+    required CalendarDate effectiveFrom,
+    required DateTime at,
+    int? contractId,
+    int minutesPerDay = 480,
+  }) => _db
+      .into(_db.billingRates)
+      .insert(
+        BillingRatesCompanion.insert(
+          clientId: Value(clientId),
+          contractId: Value(contractId),
+          unit: 'day',
+          amountMinor: amountMinor,
+          currency: currency,
+          minutesPerDay: Value(minutesPerDay),
+          effectiveFrom: dayKey(effectiveFrom),
+          createdAt: at,
+        ),
+      );
+
+  Future<RateSchedule> _schedule(int clientId) async => RateSchedule([
+    for (final r in await (_db.select(
+      _db.billingRates,
+    )..where((r) => r.clientId.equals(clientId) & r.unit.equals('day'))).get())
+      DayRate(
+        amountMinor: r.amountMinor,
+        currency: r.currency,
+        effectiveFrom: dayOf(r.effectiveFrom),
+        minutesPerDay: r.minutesPerDay,
+      ),
+  ]);
+
+  /// Logs [minutes] of [task] on [date], with a snapshot of the rate in
+  /// force that day (StateError when none is).
+  Future<int> logTime({
+    required int clientId,
+    required CalendarDate date,
+    required int minutes,
+    required String task,
+    required DateTime at,
+    bool billable = true,
+    int? contractId,
+  }) => _db.transaction(() async {
+    if (minutes <= 0) throw ArgumentError.value(minutes, 'minutes');
+    final client = await this.client(clientId);
+    final rate = (await _schedule(clientId)).rateOn(date);
+    final rateRow =
+        await (_db.select(_db.billingRates)..where(
+              (r) =>
+                  r.clientId.equals(clientId) &
+                  r.unit.equals('day') &
+                  r.effectiveFrom.equals(dayKey(rate.effectiveFrom)),
+            ))
+            .get();
+    return _db
+        .into(_db.hourEntries)
+        .insert(
+          HourEntriesCompanion.insert(
+            client: client.name,
+            what: task,
+            task: Value(task),
+            day: date.startInstant,
+            minutes: minutes,
+            billable: Value(billable),
+            clientId: Value(clientId),
+            contractId: Value(contractId),
+            rateId: Value(rateRow.lastOrNull?.id),
+            rateSnapshotMinor: Value(rate.amountMinor),
+            rateCurrency: Value(rate.currency),
+            rateUnit: const Value('day'),
+            minutesPerDaySnapshot: Value(rate.minutesPerDay),
+            createdAt: at,
+          ),
+        );
+  });
+
+  /// A supplier cost the client will reimburse, kept in its own currency.
+  Future<int> addExpense({
+    required int clientId,
+    required String supplier,
+    required CalendarDate spentOn,
+    required int amountMinor,
+    required String currency,
+    required DateTime at,
+    int? receiptDocumentId,
+  }) => _db
+      .into(_db.reimbursableExpenses)
+      .insert(
+        ReimbursableExpensesCompanion.insert(
+          clientId: Value(clientId),
+          supplier: supplier,
+          spentOn: dayKey(spentOn),
+          amountMinor: amountMinor,
+          currency: currency,
+          receiptDocumentId: Value(receiptDocumentId),
+          createdAt: at,
+        ),
+      );
+
+  /// Approves an expense for [amountMinor] in [currency], as supplied by
+  /// the person (owner default 2); never converted by the app.
+  Future<void> approveExpense(
+    int id, {
+    required int amountMinor,
+    required String currency,
+  }) => (_db.update(_db.reimbursableExpenses)..where((e) => e.id.equals(id)))
+      .write(
+        ReimbursableExpensesCompanion(
+          status: const Value('approved'),
+          reimbursedMinor: Value(amountMinor),
+          reimbursedCurrency: Value(currency),
+          reimbursedSource: Value(AmountSource.supplied.name),
+        ),
+      );
+
+  /// Keeps [choice] as a rate snapshot for [purpose]; [confirmed] when
+  /// the person approved it.
+  Future<int> _snapshot(
+    RateChoice choice,
+    RatePurpose purpose, {
+    required DateTime at,
+    bool confirmed = true,
+  }) => _db
+      .into(_db.fxSnapshots)
+      .insert(
+        FxSnapshotsCompanion.insert(
+          fromCurrency: choice.from,
+          toCurrency: choice.to,
+          rateMicros: checkRateMicros(choice.rateMicros),
+          onDay: dayKey(choice.effectiveFrom),
+          source: choice.source.name,
+          purpose: Value(purpose.name),
+          enteredRate: Value(choice.enteredText),
+          enteredInverse: Value(choice.enteredInverse),
+          confirmedAt: Value(confirmed ? at : null),
+          createdAt: at,
+        ),
+      );
+
+  /// A preferred rate for a client, or one of its engagements, from
+  /// [effectiveFrom]. Added, never edited; issued invoices keep theirs.
+  Future<int> addPreferredRate({
+    required int clientId,
+    required String from,
+    required String to,
+    required int rateMicros,
+    required CalendarDate effectiveFrom,
+    required DateTime at,
+    int? engagementId,
+  }) => _db
+      .into(_db.preferredFxRates)
+      .insert(
+        PreferredFxRatesCompanion.insert(
+          clientId: Value(clientId),
+          engagementId: Value(engagementId),
+          fromCurrency: from,
+          toCurrency: to,
+          rateMicros: checkRateMicros(rateMicros),
+          effectiveFrom: dayKey(effectiveFrom),
+          createdAt: at,
+        ),
+      );
+
+  /// The suggested rate for draft [invoiceId] on [on]: engagement, then
+  /// client, then the last confirmed for the pair; null for manual entry.
+  /// [online] is passed only when the person asked for one. Offline.
+  Future<RateChoice?> suggestedRate(
+    int invoiceId, {
+    required CalendarDate on,
+    int? engagementId,
+    RateChoice? online,
+  }) async {
+    final inv = await _invoice(invoiceId);
+    final to = inv.referenceCurrency ?? referenceCurrency;
+    final last =
+        await (_db.select(_db.fxSnapshots)
+              ..where(
+                (f) =>
+                    f.fromCurrency.equals(inv.currency) &
+                    f.toCurrency.equals(to) &
+                    f.purpose.equals(RatePurpose.fees.name) &
+                    f.confirmedAt.isNotNull(),
+              )
+              ..orderBy([(f) => OrderingTerm.desc(f.id)])
+              ..limit(1))
+            .getSingleOrNull();
+    return suggestRate(
+      from: inv.currency,
+      to: to,
+      on: on,
+      clientId: inv.clientId,
+      engagementId: engagementId,
+      preferred: [
+        for (final p in await (_db.select(
+          _db.preferredFxRates,
+        )..where((p) => p.clientId.equalsNullable(inv.clientId))).get())
+          PreferredRate(
+            from: p.fromCurrency,
+            to: p.toCurrency,
+            rateMicros: p.rateMicros,
+            effectiveFrom: dayOf(p.effectiveFrom),
+            clientId: p.clientId,
+            engagementId: p.engagementId,
+          ),
+      ],
+      lastUsed: last == null
+          ? null
+          : RateChoice(
+              from: last.fromCurrency,
+              to: last.toCurrency,
+              rateMicros: last.rateMicros,
+              source: RateSource.previous,
+              effectiveFrom: dayOf(last.onDay),
+            ),
+      online: online,
+    );
+  }
+
+  /// Confirms the rate(s) of draft [invoiceId]: [fees], and
+  /// [reimbursement] when it differs (else the fees rate). Required
+  /// before issue; refused once issued.
+  Future<void> confirmRates(
+    int invoiceId, {
+    required RateChoice fees,
+    required DateTime at,
+    RateChoice? reimbursement,
+  }) => _db.transaction(() async {
+    final inv = await _invoice(invoiceId);
+    if (inv.status != 'draft') throw StateError('Rates are frozen at issue');
+    final to = inv.referenceCurrency ?? referenceCurrency;
+    for (final c in [fees, ?reimbursement]) {
+      if (c.from != inv.currency || c.to != to) {
+        throw ArgumentError('Rate is not ${inv.currency}/$to');
+      }
+    }
+    final feesId = await _snapshot(fees, RatePurpose.fees, at: at);
+    final reimbursementId = reimbursement == null
+        ? feesId
+        : await _snapshot(reimbursement, RatePurpose.reimbursement, at: at);
+    await (_db.update(
+      _db.invoices,
+    )..where((i) => i.id.equals(invoiceId))).write(
+      InvoicesCompanion(
+        fxSnapshotId: Value(feesId),
+        reimbursementFxSnapshotId: Value(reimbursementId),
+        fxRateMicros: Value(fees.rateMicros),
+        fxSource: Value(fees.source.name),
+        fxDate: Value(dayKey(fees.effectiveFrom)),
+      ),
+    );
+  });
+
+  Future<FxSnapshotRecord> _fx(int id) =>
+      (_db.select(_db.fxSnapshots)..where((f) => f.id.equals(id))).getSingle();
+
+  /// Fees, reimbursements and total in the reference currency, each at
+  /// its own approved snapshot; originals are kept on the invoice.
+  Future<({int fees, int reimbursed, int total})> referenceAmounts(
+    int invoiceId,
+  ) async {
+    final inv = await _invoice(invoiceId);
+    final f = inv.fxSnapshotId;
+    if (f == null) {
+      throw MissingRateError(
+        inv.currency,
+        inv.referenceCurrency ?? referenceCurrency,
+        CalendarDate.local(inv.issuedOn),
+      );
+    }
+    final fx = await _fx(f);
+    final rx = await _fx(inv.reimbursementFxSnapshotId ?? f);
+    final fees = convertMinor(
+      inv.feesMinor,
+      inv.currency,
+      fx.toCurrency,
+      fx.rateMicros,
+    );
+    final reimbursed = convertMinor(
+      inv.costsMinor,
+      inv.currency,
+      rx.toCurrency,
+      rx.rateMicros,
+    );
+    return (fees: fees, reimbursed: reimbursed, total: fees + reimbursed);
+  }
+
+  /// Realised FX gain (positive) or loss in the reference currency over
+  /// [invoiceId]'s payments with a settlement rate.
+  Future<int> realisedFx(int invoiceId) async {
+    final inv = await _invoice(invoiceId);
+    final booked = await referenceAmounts(invoiceId);
+    final total = inv.feesMinor + inv.costsMinor;
+    final payments = await (_db.select(
+      _db.invoicePayments,
+    )..where((p) => p.invoiceId.equals(invoiceId))).get();
+    final reversed = {
+      for (final p in payments)
+        if (p.reversesId != null) p.reversesId!,
+    };
+    final base = inv.referenceCurrency ?? referenceCurrency;
+    var out = 0;
+    for (final p in payments) {
+      if (p.reversesId != null || reversed.contains(p.id)) continue;
+      // Received in the invoice's own currency: nothing converted, no FX
+      // until that balance is converted (see `ForeignHolding`).
+      if (p.receivedCurrency == inv.currency) continue;
+      final int inBase;
+      if (p.receivedCurrency == base) {
+        inBase = p.receivedMinor;
+      } else {
+        final id = p.statutoryFxSnapshotId;
+        if (id == null) continue;
+        final r = await _fx(id);
+        inBase = convertMinor(
+          p.receivedMinor,
+          r.fromCurrency,
+          base,
+          r.rateMicros,
+        );
+      }
+      // Against the invoice's commercial rate (owner default 2).
+      out += inBase - (p.appliedMinor * booked.total + total ~/ 2) ~/ total;
+    }
+    return out;
+  }
+
+  /// A draft invoice for [clientId]'s unbilled billable time from [from]
+  /// to [to] and its approved, unbilled expenses. The entries and
+  /// expenses are locked to the draft at once, so nothing is billed
+  /// twice. Creating again with [requestId] returns the same draft.
+  Future<int> draftForPeriod({
+    required int clientId,
+    required CalendarDate from,
+    required CalendarDate to,
+    required String requestId,
+    required DateTime at,
+    String? reference,
+  }) => _db.transaction(() async {
+    final existing = await (_db.select(
+      _db.invoices,
+    )..where((i) => i.requestId.equals(requestId))).getSingleOrNull();
+    if (existing != null) return existing.id;
+    final client = await this.client(clientId);
+    final settled = {
+      for (final r in await _db.select(_db.clientReceiptEntries).get())
+        r.hourEntryId,
+    };
+    final rows =
+        await (_db.select(_db.hourEntries)
+              ..where(
+                (h) =>
+                    h.clientId.equals(clientId) &
+                    h.invoiceId.isNull() &
+                    h.billable.equals(true) &
+                    h.day.isBiggerOrEqualValue(from.startInstant) &
+                    h.day.isSmallerThanValue(to.addDays(1).startInstant),
+              )
+              ..orderBy([(h) => OrderingTerm.asc(h.day)]))
+            .get();
+    final entries = [
+      for (final h in rows)
+        if (!settled.contains(h.id)) h,
+    ];
+    final fees = feeLinesFromSnapshots([
+      for (final h in entries)
+        (
+          TimeEntry(
+            id: h.id,
+            date: CalendarDate.local(h.day),
+            minutes: h.minutes,
+            task: h.task ?? h.what,
+          ),
+          _snapshotOf(h),
+        ),
+    ]);
+    final expenses =
+        await (_db.select(_db.reimbursableExpenses)..where(
+              (e) =>
+                  e.clientId.equals(clientId) &
+                  e.status.equals('approved') &
+                  e.eligible.equals(true),
+            ))
+            .get();
+    final allocated = {
+      for (final a in await _db.select(_db.expenseAllocations).get())
+        a.expenseId,
+    };
+    final open = [
+      for (final e in expenses)
+        if (!allocated.contains(e.id) && e.reimbursedMinor != null) e,
+    ];
+    final currencies = {
+      for (final f in fees) f.currency,
+      for (final e in open) e.reimbursedCurrency!,
+    };
+    if (currencies.length > 1) {
+      throw StateError('One invoice has one currency, got $currencies');
+    }
+    final currency =
+        currencies.firstOrNull ??
+        client.defaultCurrency ??
+        reference ??
+        referenceCurrency;
+    final feesMinor = fees.fold(0, (s, f) => s + f.amountMinor);
+    final costsMinor = open.fold(0, (s, e) => s + e.reimbursedMinor!);
+    final id = await _db
+        .into(_db.invoices)
+        .insert(
+          InvoicesCompanion.insert(
+            number: 'Draft',
+            client: client.name,
+            clientId: Value(clientId),
+            issuedOn: to.startInstant,
+            billBy: 'hours',
+            hoursDetail: 'day',
+            timesheet: const Value(true),
+            withholding: 'none',
+            feesMinor: feesMinor,
+            feesShownMinor: feesMinor,
+            costsMinor: Value(costsMinor),
+            currency: Value(currency),
+            status: const Value('draft'),
+            requestId: Value(requestId),
+            serviceFrom: Value(dayKey(from)),
+            serviceTo: Value(dayKey(to)),
+            referenceCurrency: Value(reference ?? referenceCurrency),
+            createdAt: at,
+          ),
+        );
+    for (final f in fees) {
+      await _db
+          .into(_db.invoiceLines)
+          .insert(
+            InvoiceLinesCompanion.insert(
+              invoiceId: id,
+              kind: 'fees',
+              name: 'Professional fees',
+              detail: Value('${f.days} days'),
+              amountMinor: f.amountMinor,
+              minutes: Value(f.minutes),
+              minutesPerDay: Value(f.rate.minutesPerDay),
+              rateMinor: Value(f.rate.amountMinor),
+              rateCurrency: Value(f.rate.currency),
+            ),
+          );
+      await (_db.update(_db.hourEntries)..where((h) => h.id.isIn(f.entryIds)))
+          .write(HourEntriesCompanion(invoiceId: Value(id)));
+    }
+    if (open.isNotEmpty) {
+      final line = await _db
+          .into(_db.invoiceLines)
+          .insert(
+            InvoiceLinesCompanion.insert(
+              invoiceId: id,
+              kind: 'cost',
+              name: 'Reimbursable expenses',
+              amountMinor: costsMinor,
+            ),
+          );
+      for (final e in open) {
+        await _db
+            .into(_db.expenseAllocations)
+            .insert(
+              ExpenseAllocationsCompanion.insert(
+                expenseId: Value(e.id),
+                invoiceLineId: line,
+                amountMinor: e.reimbursedMinor!,
+              ),
+            );
+      }
+    }
+    return id;
+  });
+
+  DayRate _snapshotOf(HourEntryRecord h) {
+    final amount = h.rateSnapshotMinor;
+    final currency = h.rateCurrency;
+    if (amount == null || currency == null) {
+      throw StateError('Entry ${h.id} has no rate snapshot');
+    }
+    return DayRate(
+      amountMinor: amount,
+      currency: currency,
+      effectiveFrom: CalendarDate(1970, 1, 1),
+      minutesPerDay: h.minutesPerDaySnapshot ?? 480,
+    );
+  }
+
+  /// Issues draft [invoiceId] on [on], atomically: the year's next series
+  /// number (`INV-2026-047`), due date, and the reference-currency rate
+  /// snapshot (a missing rate is a [MissingRateError], never substituted).
+  /// Issuing an issued invoice again returns it unchanged.
+  Future<InvoiceRecord> issue(
+    int invoiceId, {
+    required CalendarDate on,
+    int dueDays = 15,
+  }) => _db.transaction(() async {
+    final inv = await _invoice(invoiceId);
+    if (inv.status == 'issued') return inv;
+    if (inv.status != 'draft') throw StateError('Invoice ${inv.status}');
+    FxSnapshotRecord? fx;
+    final reference = inv.referenceCurrency;
+    if (reference != null && reference != inv.currency) {
+      final id = inv.fxSnapshotId;
+      fx = id == null ? null : await _fx(id);
+      // No confirmed rate: a missing rate, never substituted.
+      if (fx == null || fx.confirmedAt == null) {
+        throw MissingRateError(inv.currency, reference, on);
+      }
+    }
+    final year = on.year;
+    await _db.customStatement(
+      'INSERT OR IGNORE INTO invoice_series (year, next_number) VALUES (?, 1)',
+      [year],
+    );
+    final series = await (_db.select(
+      _db.invoiceSeries,
+    )..where((s) => s.year.equals(year))).getSingle();
+    final n = series.nextNumber;
+    await (_db.update(_db.invoiceSeries)..where((s) => s.year.equals(year)))
+        .write(InvoiceSeriesCompanion(nextNumber: Value(n + 1)));
+    await (_db.update(
+      _db.invoices,
+    )..where((i) => i.id.equals(invoiceId))).write(
+      InvoicesCompanion(
+        number: Value(seriesNumber(year, n)),
+        seriesYear: Value(year),
+        seriesNumber: Value(n),
+        status: const Value('issued'),
+        issuedOn: Value(on.startInstant),
+        dueOn: Value(on.addDays(dueDays).startInstant),
+        fxSnapshotId: Value(fx?.id),
+        fxRateMicros: Value(fx?.rateMicros),
+        fxSource: Value(fx?.source),
+        fxDate: Value(fx?.onDay),
+      ),
+    );
+    return _invoice(invoiceId);
+  });
+
+  static String seriesNumber(int year, int n) =>
+      'INV-$year-${n.toString().padLeft(3, '0')}';
+
+  Future<InvoiceRecord> _invoice(int id) =>
+      (_db.select(_db.invoices)..where((i) => i.id.equals(id))).getSingle();
+
+  /// Applies [amountMinor] of [kind] to issued invoice [invoiceId] on
+  /// [on]. Refused past what is outstanding (an overpayment is a separate
+  /// credit).
+  Future<int> allocate(
+    int invoiceId, {
+    required CalendarDate on,
+    required int amountMinor,
+    required DateTime at,
+    AllocationKind kind = AllocationKind.payment,
+    int? transactionId,
+    RateChoice? statutory,
+    RateChoice? receivedToBase,
+    int? receivedMinor,
+    String? receivedCurrency,
+    String? typedSettlementRate,
+  }) => _db.transaction(() async {
+    final account = await this.account(invoiceId);
+    final inv0 = await _invoice(invoiceId);
+    // Owner default 1: the amount received is stored; the settlement
+    // rate is derived from it, and a typed rate is kept beside it.
+    final received = receivedMinor ?? amountMinor;
+    final receivedIn = receivedCurrency ?? inv0.currency;
+    final settlementId = receivedIn == inv0.currency
+        ? null
+        : await _snapshot(
+            RateChoice(
+              from: inv0.currency,
+              to: receivedIn,
+              rateMicros: impliedRateMicros(
+                amountMinor,
+                inv0.currency,
+                received,
+                receivedIn,
+              ),
+              source: RateSource.manual,
+              effectiveFrom: on,
+              enteredText: typedSettlementRate,
+            ),
+            RatePurpose.settlement,
+            at: at,
+          );
+    final statutoryId = statutory == null
+        ? null
+        : await _snapshot(statutory, RatePurpose.statutory, at: at);
+    // Received in a third currency: its base-currency value, for realised
+    // FX, comes from a rate of its own.
+    final base = inv0.referenceCurrency ?? referenceCurrency;
+    int? baseId;
+    if (receivedIn != inv0.currency && receivedIn != base) {
+      if (receivedToBase == null ||
+          receivedToBase.from != receivedIn ||
+          receivedToBase.to != base) {
+        throw MissingRateError(receivedIn, base, on);
+      }
+      baseId = await _snapshot(receivedToBase, RatePurpose.statutory, at: at);
+    }
+    account.pay(Allocation(on: on, amountMinor: amountMinor, kind: kind));
+    return _db
+        .into(_db.invoicePayments)
+        .insert(
+          InvoicePaymentsCompanion.insert(
+            invoiceId: invoiceId,
+            transactionId: Value(transactionId),
+            paidOn: on.startInstant,
+            appliedMinor: amountMinor,
+            invoicedMinor: amountMinor,
+            arrivedMinor: amountMinor,
+            receivedMinor: received,
+            receivedCurrency: receivedIn,
+            bankRateMicros: 1000000,
+            referenceRateMicros: 1000000,
+            bankCharge: Value(kind == AllocationKind.bankCharge),
+            kind: Value(kind.name),
+            fxSnapshotId: Value(settlementId),
+            statutoryFxSnapshotId: Value(statutoryId ?? baseId),
+            createdAt: at,
+          ),
+        );
+  });
+
+  /// Reverses allocation [paymentId] with a new row and a reason; the
+  /// original stays.
+  Future<int> reverseAllocation(
+    int paymentId, {
+    required CalendarDate on,
+    required String reason,
+    required DateTime at,
+  }) => _db.transaction(() async {
+    if (reason.trim().isEmpty) throw ArgumentError.value(reason, 'reason');
+    final p = await (_db.select(
+      _db.invoicePayments,
+    )..where((r) => r.id.equals(paymentId))).getSingle();
+    final already = await (_db.select(
+      _db.invoicePayments,
+    )..where((r) => r.reversesId.equals(paymentId))).get();
+    if (p.reversesId != null || already.isNotEmpty) {
+      throw StateError('Already a reversal or reversed');
+    }
+    return _db
+        .into(_db.invoicePayments)
+        .insert(
+          p
+              .toCompanion(false)
+              .copyWith(
+                id: const Value.absent(),
+                paidOn: Value(on.startInstant),
+                reversesId: Value(paymentId),
+                reason: Value(reason.trim()),
+                createdAt: Value(at),
+              ),
+        );
+  });
+
+  /// Writes off what remains of [invoiceId] (owner default 11).
+  Future<int> forfeit(
+    int invoiceId, {
+    required CalendarDate on,
+    required String reason,
+    required DateTime at,
+  }) => _db.transaction(() async {
+    final w = (await account(invoiceId)).forfeit(on: on, reason: reason);
+    return _db
+        .into(_db.invoiceWriteOffs)
+        .insert(
+          InvoiceWriteOffsCompanion.insert(
+            invoiceId: invoiceId,
+            amountMinor: w.amountMinor,
+            reason: w.reason,
+            onDay: dayKey(on),
+            createdAt: at,
+          ),
+        );
+  });
+
+  /// Reverses write-off [id]: the receivable comes back; the row stays.
+  Future<void> reverseWriteOff(
+    int id, {
+    required CalendarDate on,
+    String? reason,
+  }) => _db.transaction(() async {
+    final w = await (_db.select(
+      _db.invoiceWriteOffs,
+    )..where((r) => r.id.equals(id))).getSingle();
+    if (w.reversedOn != null) throw StateError('Already reversed');
+    await (_db.update(
+      _db.invoiceWriteOffs,
+    )..where((r) => r.id.equals(id))).write(
+      InvoiceWriteOffsCompanion(
+        reversedOn: Value(dayKey(on)),
+        reversalReason: Value(reason),
+      ),
+    );
+  });
+
+  /// Settles unbilled [entryIds] outside an invoice, with a receipt
+  /// against the client; they can never be billed after.
+  Future<int> payOutsideInvoice({
+    required int clientId,
+    required List<int> entryIds,
+    required int amountMinor,
+    required String currency,
+    required CalendarDate on,
+    required DateTime at,
+  }) => _db.transaction(() async {
+    final billed = await (_db.select(
+      _db.hourEntries,
+    )..where((h) => h.id.isIn(entryIds) & h.invoiceId.isNotNull())).get();
+    if (billed.isNotEmpty) {
+      throw StateError('Entry ${billed.first.id} is billed; pay its invoice');
+    }
+    final receipt = await _db
+        .into(_db.clientReceipts)
+        .insert(
+          ClientReceiptsCompanion.insert(
+            clientId: clientId,
+            receivedOn: dayKey(on),
+            amountMinor: amountMinor,
+            currency: currency,
+            createdAt: at,
+          ),
+        );
+    for (final e in entryIds) {
+      await _db
+          .into(_db.clientReceiptEntries)
+          .insert(
+            ClientReceiptEntriesCompanion.insert(
+              receiptId: receipt,
+              hourEntryId: Value(e),
+            ),
+          );
+    }
+    return receipt;
+  });
+
+  /// The invoice's receivable, rebuilt from its rows.
+  Future<InvoiceAccount> account(int invoiceId) async {
+    final inv = await _invoice(invoiceId);
+    final client = inv.clientId == null
+        ? null
+        : await this.client(inv.clientId!);
+    final issued = inv.status == 'issued';
+    final account = InvoiceAccount(
+      totalMinor: inv.feesMinor + inv.costsMinor,
+      issuedOn: issued ? CalendarDate.local(inv.issuedOn) : null,
+      dueOn: issued && inv.dueOn != null
+          ? CalendarDate.local(inv.dueOn!)
+          : null,
+      graceDays: client?.graceDays ?? 0,
+    );
+    final payments = await (_db.select(
+      _db.invoicePayments,
+    )..where((p) => p.invoiceId.equals(invoiceId))).get();
+    final reversed = {
+      for (final p in payments)
+        if (p.reversesId != null) p.reversesId!,
+    };
+    final writeOffs = await (_db.select(
+      _db.invoiceWriteOffs,
+    )..where((w) => w.invoiceId.equals(invoiceId))).get();
+    // Replayed in date order: payments, then write-offs, then reversals
+    // of write-offs on each day.
+    final events = <(int, int, void Function())>[
+      for (final p in payments)
+        if (p.reversesId == null && !reversed.contains(p.id))
+          (
+            dayKey(CalendarDate.local(p.paidOn)),
+            0,
+            () => account.pay(
+              Allocation(
+                on: CalendarDate.local(p.paidOn),
+                amountMinor: p.appliedMinor,
+                kind: _kind(p),
+              ),
+            ),
+          ),
+    ];
+    for (final w in writeOffs) {
+      late WriteOff made;
+      events.add((
+        w.onDay,
+        1,
+        () => made = account.restoreWriteOff(
+          on: dayOf(w.onDay),
+          amountMinor: w.amountMinor,
+          reason: w.reason,
+        ),
+      ));
+      if (w.reversedOn != null) {
+        events.add((
+          w.reversedOn!,
+          2,
+          () => account.reverse(
+            made,
+            on: dayOf(w.reversedOn!),
+            reason: w.reversalReason,
+          ),
+        ));
+      }
+    }
+    events.sort(
+      (a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2),
+    );
+    for (final e in events) {
+      e.$3();
+    }
+    return account;
+  }
+
+  static AllocationKind _kind(InvoicePaymentRecord p) =>
+      AllocationKind.values.where((k) => k.name == p.kind).firstOrNull ??
+      (p.bankCharge ? AllocationKind.bankCharge : AllocationKind.payment);
+
+  /// An entry's status, inherited from its invoice (doc 16 §9).
+  Future<EntryPaymentStatus> entryStatus(int entryId) async {
+    final h = await (_db.select(
+      _db.hourEntries,
+    )..where((r) => r.id.equals(entryId))).getSingle();
+    final settled = await (_db.select(
+      _db.clientReceiptEntries,
+    )..where((r) => r.hourEntryId.equals(entryId))).getSingleOrNull();
+    return entryPaymentStatus(
+      invoice: h.invoiceId == null ? null : await account(h.invoiceId!),
+      paidOutsideInvoice: settled != null,
+    );
+  }
+
+  /// Earned, invoiced, collected and outstanding for [clientId] in
+  /// [currency], side by side (doc 16 §9).
+  Future<BillingPosition> position(int clientId, String currency) async {
+    final entries =
+        await (_db.select(_db.hourEntries)..where(
+              (h) => h.clientId.equals(clientId) & h.billable.equals(true),
+            ))
+            .get();
+    // Priced per rate line, rounded once per line as on an invoice.
+    final earned = feeLinesFromSnapshots([
+      for (final h in entries)
+        if (h.rateCurrency == currency && h.rateSnapshotMinor != null)
+          (
+            TimeEntry(
+              id: h.id,
+              date: CalendarDate.local(h.day),
+              minutes: h.minutes,
+              task: h.what,
+            ),
+            _snapshotOf(h),
+          ),
+    ]).fold(0, (s, f) => s + f.amountMinor);
+    final invoices =
+        await (_db.select(_db.invoices)..where(
+              (i) =>
+                  i.clientId.equals(clientId) &
+                  i.currency.equals(currency) &
+                  i.status.equals('issued'),
+            ))
+            .get();
+    var invoiced = 0;
+    var collected = 0;
+    var outstanding = 0;
+    var writtenOff = 0;
+    for (final i in invoices) {
+      final a = await account(i.id);
+      invoiced += a.totalMinor;
+      collected += a.paidMinor;
+      outstanding += a.outstandingMinor;
+      writtenOff += a.badDebtMinor;
+    }
+    return BillingPosition(
+      currency: currency,
+      earnedMinor: earned,
+      invoicedMinor: invoiced,
+      collectedMinor: collected,
+      outstandingMinor: outstanding,
+      writtenOffMinor: writtenOff,
+    );
+  }
+
+  /// The double entries for [invoiceId] as its rows stand: issue, each
+  /// allocation and reversal, each write-off and reversal. Read-time,
+  /// like the business books (doc 15 §A.1); balanced per currency.
+  Future<List<BillingPosting>> journal(int invoiceId) async {
+    final inv = await _invoice(invoiceId);
+    if (inv.status != 'issued') return const [];
+    final payments = await (_db.select(
+      _db.invoicePayments,
+    )..where((p) => p.invoiceId.equals(invoiceId))).get();
+    final writeOffs = await (_db.select(
+      _db.invoiceWriteOffs,
+    )..where((w) => w.invoiceId.equals(invoiceId))).get();
+    return invoicePostings(
+      currency: inv.currency,
+      issuedOn: CalendarDate.local(inv.issuedOn),
+      feesMinor: inv.feesMinor,
+      reimbursedMinor: inv.costsMinor,
+      allocations: [
+        for (final p in payments)
+          (
+            on: CalendarDate.local(p.paidOn),
+            amountMinor: p.appliedMinor,
+            kind: _kind(p),
+            reversal: p.reversesId != null,
+          ),
+      ],
+      writeOffs: [
+        for (final w in writeOffs)
+          (
+            on: dayOf(w.onDay),
+            amountMinor: w.amountMinor,
+            reversedOn: w.reversedOn == null ? null : dayOf(w.reversedOn!),
+          ),
+      ],
+    );
+  }
+
+  /// Attaches an eTIMS document issued outside the app to [invoiceId] and
+  /// stores which component it matches (owner default 1: a mismatch is
+  /// `none`, a warning, never a block). Never revenue.
+  Future<int> attachEtims(
+    int invoiceId, {
+    required String reference,
+    required CalendarDate on,
+    required int amountMinor,
+    required String currency,
+    required DateTime at,
+    int? documentId,
+  }) async {
+    final figures = await figuresOf(invoiceId);
+    final doc = EtimsDocument(
+      reference: reference.trim(),
+      date: on,
+      amountMinor: amountMinor,
+      currency: currency,
+    );
+    final match = figures.reference == null
+        ? EtimsMatch.none
+        : doc.reconcile(figures);
+    return _db
+        .into(_db.etimsDocuments)
+        .insert(
+          EtimsDocumentsCompanion.insert(
+            invoiceId: Value(invoiceId),
+            reference: doc.reference,
+            onDay: dayKey(on),
+            amountMinor: amountMinor,
+            currency: currency,
+            documentId: Value(documentId),
+            matchedComponent: Value(match.name),
+            createdAt: at,
+          ),
+        );
+  }
+
+  /// The invoice's figures from its stored lines and frozen snapshot.
+  Future<InvoiceFigures> figuresOf(int invoiceId) async {
+    final inv = await _invoice(invoiceId);
+    final lines = await (_db.select(
+      _db.invoiceLines,
+    )..where((l) => l.invoiceId.equals(invoiceId))).get();
+    final fees = [
+      for (final l in lines)
+        if (l.kind == 'fees' && l.minutes != null)
+          ...feeLinesFromSnapshots([
+            (
+              TimeEntry(
+                id: l.id,
+                date: CalendarDate(1970, 1, 1),
+                minutes: l.minutes!,
+                task: l.name,
+              ),
+              DayRate(
+                amountMinor: l.rateMinor!,
+                currency: l.rateCurrency!,
+                effectiveFrom: CalendarDate(1970, 1, 1),
+                minutesPerDay: l.minutesPerDay!,
+              ),
+            ),
+          ]),
+    ];
+    final costs = [
+      for (final l in lines)
+        if (l.kind == 'cost')
+          Reimbursement(
+            amountMinor: l.amountMinor,
+            currency: inv.currency,
+            costs: const [],
+          ),
+    ];
+    final rate = inv.fxRateMicros;
+    return InvoiceFigures(
+      fees: fees,
+      reimbursements: costs,
+      reference: rate == null || inv.referenceCurrency == null
+          ? null
+          : FxSnapshot(
+              from: inv.currency,
+              to: inv.referenceCurrency!,
+              rateMicros: rate,
+              date: dayOf(inv.fxDate!),
+              source: inv.fxSource ?? '',
+            ),
+    );
+  }
+}
+
+/// Earned vs invoiced vs collected vs outstanding, in one currency.
+class BillingPosition {
+  const BillingPosition({
+    required this.currency,
+    required this.earnedMinor,
+    required this.invoicedMinor,
+    required this.collectedMinor,
+    required this.outstandingMinor,
+    required this.writtenOffMinor,
+  });
+
+  final String currency;
+
+  /// Billable work priced at its snapshots, billed or not (fees only).
+  final int earnedMinor;
+
+  /// Issued invoices' totals (fees and reimbursements).
+  final int invoicedMinor;
+
+  /// Payments, recorded withholding and bank charges applied.
+  final int collectedMinor;
+  final int outstandingMinor;
+  final int writtenOffMinor;
+}
+
+final consultingBillingRepositoryProvider =
+    Provider<ConsultingBillingRepository>(
+      (ref) => ConsultingBillingRepository(ref.watch(appDatabaseProvider)),
+    );
