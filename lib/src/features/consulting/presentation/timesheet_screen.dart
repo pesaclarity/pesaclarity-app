@@ -82,12 +82,19 @@ class _TimesheetScreenState extends ConsumerState<TimesheetScreen> {
               icon: const Icon(Icons.close),
               onPressed: () => setState(_selected.clear),
             )
-          else
+          else ...[
+            IconButton(
+              key: const Key('timesheet-expenses'),
+              tooltip: 'Expenses',
+              icon: const Icon(Icons.receipt),
+              onPressed: () => context.push(AppRoutes.consultingExpenses),
+            ),
             AddButton(
               key: const Key('timesheet-add'),
               tooltip: 'New entry',
               onPressed: () => showTimeEntrySheet(context, day: _day),
             ),
+          ],
           const SizedBox(width: 8),
         ],
       ),
