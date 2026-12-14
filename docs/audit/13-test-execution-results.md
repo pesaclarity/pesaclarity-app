@@ -239,3 +239,39 @@ Not yet: posting into the space journal (`JournalRepository`) and
 replacing a linked transaction's own income line (doc 18 §7.3); client
 credit postings (the `client_credits` table exists, nothing writes it
 yet); third-currency receipts (reported as a gap).
+
+## Run 15 — Books into the space journal, client credits, third currency
+
+| Command | Result |
+|---|---|
+| `flutter test test/money_audit/consulting_books_journal_test.dart` | **8 passed** |
+| `flutter test test/money_audit test/data/journal_repository_test.dart test/data/journal_sync_test.dart test/data/journal_fixes_test.dart test/domain/books` | **243 passed, 0 failed** |
+| `tool/check --fast` | **All checks passed** (76 s); layers 13, duplication 1105 |
+
+Asserted as stored journal balances per currency and, through
+`JournalRepository.entries(converter:)`, in KES at the rates posted:
+
+- Golden: EUR 1,000.00 at 147.34, KES 150,000.00 linked → Owed to you EUR
+  0.00 / KES 0.00; bank KES 150,000.00; Professional fees EUR 1,000.00 =
+  KES 147,340.00; the transaction's income category 0.00 (was KES
+  150,000.00 before the link: revenue not counted twice); Realised FX gain
+  KES 2,660.00; loss 0.00; Money in transit and Payments to match 0.00 in
+  EUR and KES; no unbalanced entry.
+- Idempotence: `sync` again and a full `rebuild` add no entry; identities
+  are `consulting/<invoice>/<event>:<row>/<currency>`.
+- Same currency KES 100,000.00, categorised as income: revenue once.
+- Reversal of a linked payment: new reversing entries (nothing deleted),
+  receivable back to KES 100,000.00, income back, Payments to match 0.00.
+- Overpayment KES 155,000.00: client credit KES 5,000.00 (liability), no
+  income, FX gain still 2,660.00; refund larger than the credit refused;
+  release without a reason refused; refund 4,000.00 and an approved,
+  reasoned release 1,000.00 → credit 0.00, released KES 1,000.00.
+- Unapplied receipt applied to an invoice: credit 0.00, receivable 0.00;
+  applying more than the credit refused.
+- Third currency: USD 1,020.00 for EUR 1,000.00 at a confirmed USD→KES
+  145.00 → FX gain KES 560.00, transit 0.00 in EUR and USD.
+- Personal space: no consulting entry, no receivable, no fees.
+
+Conversion legs that do not net in one currency close against Currency
+exchange at the functional value posted (each posting row keeps its rate),
+so every stored entry balances in its currency and in KES.
