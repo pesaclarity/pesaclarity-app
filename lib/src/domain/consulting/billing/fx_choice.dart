@@ -148,6 +148,8 @@ class RateChoice {
     required this.effectiveFrom,
     this.enteredText,
     this.enteredInverse = false,
+    this.typedRateMicros,
+    this.enteredDecimal,
   }) : rateMicros = checkRateMicros(rateMicros) {
     checkCurrencyPair(from, to);
   }
@@ -174,6 +176,8 @@ class RateChoice {
       effectiveFrom: effectiveFrom,
       enteredText: text.trim(),
       enteredInverse: inverse,
+      typedRateMicros: typed,
+      enteredDecimal: decimal,
     );
   }
 
@@ -185,21 +189,13 @@ class RateChoice {
   final String? enteredText;
   final bool enteredInverse;
 
-  /// The rate exactly as typed, in millionths, in the direction typed
-  /// (1 [to] in [from] when [enteredInverse]); the canonical rate when
-  /// nothing was typed.
-  int get typedRateMicros {
-    final t = enteredText;
-    if (t == null) return rateMicros;
-    for (final d in RateDecimal.values) {
-      try {
-        return parseRateMicros(t, decimal: d);
-      } on InvalidRateError {
-        continue;
-      }
-    }
-    return rateMicros;
-  }
+  /// The rate exactly as parsed when typed, in millionths, in the
+  /// direction typed (1 [to] in [from] when [enteredInverse]); null when
+  /// the rate was not typed. Kept from the parse, never re-parsed.
+  final int? typedRateMicros;
+
+  /// The decimal mark the rate was typed with; null when not typed.
+  final RateDecimal? enteredDecimal;
 
   /// Pair, direction, rate, source and date, as always shown.
   String get label =>

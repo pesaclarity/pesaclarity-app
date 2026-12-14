@@ -97,6 +97,54 @@ void main() {
       expect((s.rateMicros, s.typedRateMicros), (147340000, 147340000));
     });
 
+    test('1,234 keeps the convention it was typed in, never re-parsed', () {
+      final comma = RateChoice.entered(
+        from: 'EUR',
+        to: 'KES',
+        text: '1,234',
+        decimal: RateDecimal.comma,
+        effectiveFrom: day,
+      );
+      expect((comma.rateMicros, comma.typedRateMicros), (1234000, 1234000));
+      expect(comma.enteredDecimal, RateDecimal.comma);
+      final point = RateChoice.entered(
+        from: 'EUR',
+        to: 'KES',
+        text: '1,234',
+        effectiveFrom: day,
+      );
+      expect(
+        (point.rateMicros, point.typedRateMicros),
+        (1234000000, 1234000000),
+      );
+      expect(point.enteredDecimal, RateDecimal.point);
+      // Typed the other way round in decimal comma: direction and figure
+      // kept exactly.
+      final inverse = RateChoice.entered(
+        from: 'EUR',
+        to: 'KES',
+        text: '0,006787',
+        decimal: RateDecimal.comma,
+        inverse: true,
+        effectiveFrom: day,
+      );
+      expect(
+        (inverse.typedRateMicros, inverse.enteredInverse, inverse.rateMicros),
+        (6787, true, 147340504),
+      );
+    });
+
+    test('a rate not typed has no typed figure', () {
+      final r = RateChoice(
+        from: 'EUR',
+        to: 'KES',
+        rateMicros: 147340000,
+        source: RateSource.client,
+        effectiveFrom: day,
+      );
+      expect((r.typedRateMicros, r.enteredDecimal), (null, null));
+    });
+
     test('an inverse too small to express is refused, not zero', () {
       expect(
         () => RateChoice.entered(
