@@ -709,3 +709,17 @@ repeated, putting duplication at 1129 over the budget of 1105). Fixed in
 the next commit: the posting paths share one helper. `tool/check --fast`
 then passed (181 s) with duplication at 1105, money_audit and the post-forward
 test green.
+
+## Run 39 — Transfer FX from the rate kept on the transaction
+
+| Command | Result |
+|---|---|
+| `flutter test test/domain/ledger/transfer_fx_test.dart` | **3 passed**: USD 100.00 out, KES 13,000.00 in at a kept 128 per dollar is worth USD 101.56 (USD 1.56 gained); the rate kept on the money out works the other way; with no rate kept and no day rate nothing is guessed |
+| `flutter test test/money_audit test/domain/ledger test/domain/books test/data/journal_repository_test.dart test/features/balances` | **571 passed** (no expected value changed) |
+| `tool/check --fast` | **All checks passed** (256 s) |
+
+- An own transfer between currencies now values what arrived with
+  `transactions.fx_rate_micros` / `fx_rate_currency` when either side
+  has one, before the day's rate. The exchange gain or loss posts in the
+  stored journal, so it follows the post-forward rule and carries a
+  reason when it lands in a closed month.

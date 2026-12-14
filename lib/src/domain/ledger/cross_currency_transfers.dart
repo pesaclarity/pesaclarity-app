@@ -615,6 +615,17 @@ double rateGotOf(LedgerEntry out, LedgerEntry into) =>
 /// it. Null when that day has no rate, or only an approximate one: the
 /// cost is then not known.
 int? arrivedInOutCurrency(LedgerEntry out, LedgerEntry into, DayRate rateOn) {
+  // The rate the person got on either side comes first (transfer FX,
+  // doc 15 §A.6): one of its currency bought this much of the side's.
+  final got = _gotRate(out, into);
+  if (got != null) {
+    return convertMinor(
+      _amount(into),
+      from: _currency(into),
+      to: _currency(out),
+      rate: got,
+    );
+  }
   final quote = rateOn(_currency(into), _currency(out), into.occurredAt);
   if (quote == null ||
       quote.approximate ||
@@ -672,4 +683,19 @@ FxBreakdown? conversionBreakdown(
     receivedMinor: _amount(into),
     reference: reference,
   );
+}
+
+/// The rate of one of [into]'s currency in [out]'s, from the rate the
+/// person kept on either side; null when neither kept one between them.
+double? _gotRate(LedgerEntry out, LedgerEntry into) {
+  final o = _currency(out);
+  final i = _currency(into);
+  if (into.gotRateMicros case final r?
+      when r > 0 && into.gotRateCurrency == o) {
+    return 1e6 / r; // 1 out bought r/1e6 into.
+  }
+  if (out.gotRateMicros case final r? when r > 0 && out.gotRateCurrency == i) {
+    return r / 1e6; // 1 into bought r/1e6 out.
+  }
+  return null;
 }

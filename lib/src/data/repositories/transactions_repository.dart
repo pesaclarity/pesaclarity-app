@@ -1466,6 +1466,8 @@ LedgerEntry _toLedgerEntry(
     originalAmountMinor: converted ? record.amountMinor : null,
     originalCurrency: converted ? record.currency : null,
     linkedSpaceId: record.linkedSpaceId,
+    gotRateMicros: record.fxRateMicros,
+    gotRateCurrency: record.fxRateCurrency,
     lentLoanId: record.lentLoanId,
     repaysFamilyLoan:
         repaysFamilyLoan && record.direction == TransactionDirection.outflow,
