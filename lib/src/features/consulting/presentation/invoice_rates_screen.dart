@@ -262,6 +262,17 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
                     rateRow(RatePart.fees, inv.feesMinor, _fees),
                     if (inv.costsMinor > 0)
                       rateRow(RatePart.expenses, inv.costsMinor, _expenses),
+                    // The split shows only when there is a reimbursement.
+                    if (ready && inv.costsMinor > 0) ...[
+                      LabelValueRow(
+                        label: 'Fees',
+                        value: money(at(inv.feesMinor, _fees), ref_),
+                      ),
+                      LabelValueRow(
+                        label: 'Reimbursement',
+                        value: money(at(inv.costsMinor, _expenses), ref_),
+                      ),
+                    ],
                     if (ready)
                       LabelValueRow(
                         label: 'Total in $ref_',
@@ -306,14 +317,21 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
           ],
           if (inv.isDraft) ...[
             const SizedBox(height: 16),
+            const Notice(
+              'Issuing assigns the next number and locks the rate. Time and '
+              'expenses are marked billed. Until then this stays a draft.',
+            ),
+            const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               height: Layout.minTouch,
               child: FilledButton(
                 key: const Key('rates-issue'),
                 onPressed: canIssue ? () => _issue(inv) : null,
-                child: const Text(
-                  'Issue invoice',
+                child: Text(
+                  inv.nextNumber == null
+                      ? 'Issue invoice'
+                      : 'Issue ${inv.nextNumber}',
                   maxLines: 1,
                   textAlign: TextAlign.center,
                 ),

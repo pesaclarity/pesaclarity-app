@@ -360,3 +360,24 @@ so every stored entry balances in its currency and in KES.
 - Not yet: a live A4 preview on the screen (the PDF itself is the
   preview through Package › Export).
 - Screenshot: `docs/audit/screenshots/consulting-template.png`.
+
+## Run 20 — Monthly billing, the rest of mockup 12 C
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/consulting` | **33 passed** |
+| accessibility on `consulting_rates_screens_test.dart`, `consulting_billing_screens_test.dart` | **30 passed** |
+| `tool/check --fast` | **All checks passed** (154 s); layers 13, duplication 1105 |
+
+- The draft's reference card splits fees and reimbursement in KES when
+  there is a reimbursement, above the total (October fixture: KES
+  194,488.80 + 36,745.12 = 231,233.92 at 147.34, from the existing
+  figures, unchanged).
+- The issue button names the number it will give ("Issue
+  INV-2026-001"), read from the series without reserving it, with the
+  note that issuing assigns the number, locks the rate and marks time and
+  expenses billed. A draft is saved as it is built (no separate Save
+  draft step).
+- 12 A (client, period, found) and 12 B (fees by project, reimbursement
+  line with supplier originals) were built earlier (run 11).
+- Not yet: a tax line ("export of service · 0%") on the draft.

@@ -271,4 +271,13 @@ void main() {
     expect(find.textContaining('· Issued'), findsOneWidget);
     expect(find.byKey(const Key('rates-error')), findsNothing);
   });
+
+  testAppWidgets('the issue button names the number it will give', (
+    tester,
+  ) async {
+    final (_, id) = await drafted(tester);
+    await pump(tester, id);
+    expect(find.text('Issue INV-2026-001'), findsOneWidget);
+    expect(find.textContaining('assigns the next number'), findsOneWidget);
+  });
 }

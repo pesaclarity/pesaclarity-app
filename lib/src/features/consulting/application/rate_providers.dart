@@ -23,7 +23,11 @@ class InvoiceRatesView {
     required this.costsMinor,
     required this.feesRate,
     required this.reimbursementRate,
+    this.nextNumber,
   });
+
+  /// On a draft, the number issuing today would give.
+  final String? nextNumber;
 
   final int id;
 
@@ -89,6 +93,9 @@ final invoiceRatesProvider = FutureProvider.family<InvoiceRatesView, int>((
     costsMinor: inv.costsMinor,
     feesRate: feesRate,
     reimbursementRate: _choice(reimbursement) ?? feesRate,
+    nextNumber: inv.status == 'draft'
+        ? await repo.nextNumber(CalendarDate.local(ref.watch(clockProvider)()))
+        : null,
   );
 });
 

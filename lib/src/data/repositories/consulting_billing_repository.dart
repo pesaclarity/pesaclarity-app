@@ -625,6 +625,14 @@ class ConsultingBillingRepository {
   /// number (`INV-2026-047`), due date, and the reference-currency rate
   /// snapshot (a missing rate is a [MissingRateError], never substituted).
   /// Issuing an issued invoice again returns it unchanged.
+  /// The number issuing on [on] would give next; nothing is reserved.
+  Future<String> nextNumber(CalendarDate on) async {
+    final series = await (_db.select(
+      _db.invoiceSeries,
+    )..where((s) => s.year.equals(on.year))).getSingleOrNull();
+    return seriesNumber(on.year, series?.nextNumber ?? 1);
+  }
+
   Future<InvoiceRecord> issue(
     int invoiceId, {
     required CalendarDate on,
