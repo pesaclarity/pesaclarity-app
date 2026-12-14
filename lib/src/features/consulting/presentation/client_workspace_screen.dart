@@ -27,7 +27,6 @@ class ClientWorkspaceScreen extends ConsumerStatefulWidget {
 
 class _ClientWorkspaceScreenState extends ConsumerState<ClientWorkspaceScreen> {
   String? _filter;
-  final _dismissed = <int>{};
 
   @override
   Widget build(BuildContext context) {
@@ -53,46 +52,46 @@ class _ClientWorkspaceScreenState extends ConsumerState<ClientWorkspaceScreen> {
                 const SizedBox(height: 8),
                 _KraPin(clientId: v.client.id, pin: v.client.kraPin),
                 for (final s in v.duplicates)
-                  if (!_dismissed.contains(_other(s).id))
-                    Card(
-                      key: Key('client-duplicate-${_other(s).id}'),
-                      child: Padding(
-                        padding: const EdgeInsets.all(Layout.cardPadding),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Possible duplicate: "${_other(s).name}" '
-                              'looks like this client '
-                              '(${s.reasons.join(', ')}).',
-                            ),
-                            const SizedBox(height: 8),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                OutlinedButton(
-                                  key: Key('client-review-${_other(s).id}'),
-                                  onPressed: () => context.push(
-                                    AppRoutes.consultingMerge(
-                                      s.keep.id,
-                                      s.merge.id,
-                                    ),
+                  Card(
+                    key: Key('client-duplicate-${_other(s).id}'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(Layout.cardPadding),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Possible duplicate: "${_other(s).name}" '
+                            'looks like this client '
+                            '(${s.reasons.join(', ')}).',
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              OutlinedButton(
+                                key: Key('client-review-${_other(s).id}'),
+                                onPressed: () => context.push(
+                                  AppRoutes.consultingMerge(
+                                    s.keep.id,
+                                    s.merge.id,
                                   ),
-                                  child: const Text('Review'),
                                 ),
-                                OutlinedButton(
-                                  onPressed: () => setState(
-                                    () => _dismissed.add(_other(s).id),
-                                  ),
-                                  child: const Text('Not the same'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                                child: const Text('Review'),
+                              ),
+                              OutlinedButton(
+                                key: Key('client-apart-${_other(s).id}'),
+                                onPressed: () => ref
+                                    .read(clientActionsProvider)
+                                    .keepApart(s.keep.id, s.merge.id),
+                                child: const Text('Not the same'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
+                  ),
                 const SectionTitle('Balance'),
                 Card(
                   child: Column(
@@ -343,7 +342,12 @@ class MergeReviewScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton(
-                  onPressed: () => context.pop(),
+                  onPressed: () async {
+                    await ref
+                        .read(clientActionsProvider)
+                        .keepApart(keptId, mergedId);
+                    if (context.mounted) context.pop();
+                  },
                   child: const Text('Not the same client'),
                 ),
               ],

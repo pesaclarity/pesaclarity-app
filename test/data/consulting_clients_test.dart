@@ -67,6 +67,14 @@ void main() {
     expect(await repo.clients(), hasLength(2));
   });
 
+  test('"Not the same" is remembered; nothing is merged or moved', () async {
+    await clients.keepApart(other, kept, at);
+    await clients.keepApart(kept, other, at); // Said twice: one row.
+    expect(await clients.suggestions(), isEmpty);
+    expect(await db.select(db.clientMergeDismissals).get(), hasLength(1));
+    expect(await repo.clients(), hasLength(2));
+  });
+
   test('merge moves rows, undo restores exactly those rows', () async {
     final moved = await repo.logTime(
       clientId: other,

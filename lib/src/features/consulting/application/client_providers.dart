@@ -295,6 +295,12 @@ class ClientActions {
     _ref.invalidate(toBillProvider);
   }
 
+  /// "Not the same" (mockup 05), kept so the pair is not suggested again.
+  Future<void> keepApart(int a, int b) async {
+    await _clients.keepApart(a, b, _now);
+    _done();
+  }
+
   Future<void> setKraPin(int clientId, String? pin) async {
     await _clients.setKraPin(clientId, pin);
     _done();

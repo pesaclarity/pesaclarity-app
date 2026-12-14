@@ -112,6 +112,19 @@ class ConsultingClientsRepository {
             ..orderBy([(h) => OrderingTerm.asc(h.day)]))
           .get();
 
+  /// Remembers that [a] and [b] are not the same client, so they are
+  /// never suggested as duplicates again. Safe to say twice.
+  Future<void> keepApart(int a, int b, DateTime at) => _db
+      .into(_db.clientMergeDismissals)
+      .insert(
+        ClientMergeDismissalsCompanion.insert(
+          clientA: a < b ? a : b,
+          clientB: a < b ? b : a,
+          dismissedAt: at,
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
+
   /// Possible duplicates among live clients, never merged here: the same
   /// name once case, punctuation and "Ltd"/"Limited" are set aside, the
   /// same email domain, or the same phone. The client with a PIN, then
@@ -120,6 +133,10 @@ class ConsultingClientsRepository {
     final live = await (_db.select(
       _db.clients,
     )..where((c) => c.archivedAt.isNull())).get();
+    final apart = {
+      for (final d in await _db.select(_db.clientMergeDismissals).get())
+        (d.clientA, d.clientB),
+    };
     final out = <MergeSuggestion>[];
     for (var i = 0; i < live.length; i++) {
       for (var j = i + 1; j < live.length; j++) {
@@ -133,6 +150,10 @@ class ConsultingClientsRepository {
             'same phone',
         ];
         if (reasons.isEmpty) continue;
+        // The person said these are not the same (mockup 05).
+        if (apart.contains(a.id < b.id ? (a.id, b.id) : (b.id, a.id))) {
+          continue;
+        }
         if (a.kraPin != null && b.kraPin != null && a.kraPin != b.kraPin) {
           continue; // Two different PINs are two taxpayers.
         }

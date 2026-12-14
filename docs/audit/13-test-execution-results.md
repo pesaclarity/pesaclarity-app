@@ -657,3 +657,12 @@ outside the accessibility flag) and the Firefly III live test, as in run 26.
   through `postingDay` (it still reposts at the original date); the
   journal `reason` column is not yet written; transfer FX on own
   cross-currency transfers is not yet posted under these controls.
+
+## Run 35 — Remembered "Not the same" for clients (mockup 05)
+
+| Command | Result |
+|---|---|
+| `flutter test test/data/consulting_clients_test.dart test/features/consulting` | **54 passed** (new: "Not the same" kept in `client_merge_dismissals`, said twice keeps one row, nothing merged) |
+| `flutter test test/domain/ledger/period_close_test.dart` | **4 passed** (post-forward posting day and correction reason) |
+| accessibility on `consulting_client_screens_test.dart` | **50 passed**; contrast 20 of 20 |
+| `tool/check --fast` | **All checks passed**; layers 13, duplication within 1105 |
