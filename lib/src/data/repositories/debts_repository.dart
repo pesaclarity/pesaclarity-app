@@ -672,3 +672,9 @@ PayeeIdentifier? _counterparty(TransactionRecord? record) {
 final debtsRepositoryProvider = Provider<DebtsRepository>(
   (ref) => DriftDebtsRepository(ref.watch(appDatabaseProvider)),
 );
+
+/// The Drift repository itself, for the loan check (schema 81), which the
+/// interface leaves out so its fakes stay as they are.
+final driftDebtsRepositoryProvider = Provider<DriftDebtsRepository>(
+  (ref) => DriftDebtsRepository(ref.watch(appDatabaseProvider)),
+);

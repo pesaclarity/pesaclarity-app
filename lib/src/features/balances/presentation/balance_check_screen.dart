@@ -31,6 +31,7 @@ import '../application/balances_providers.dart';
 import 'add_missing_sheet.dart';
 import 'balance_text.dart';
 import 'balances_screen.dart';
+import 'ledger_controls.dart';
 
 /// Walks every account's reported balances, lists the gaps with their
 /// likely causes, and fixes what one tap can fix safely.
@@ -253,7 +254,7 @@ class _Body extends ConsumerWidget {
           ),
         ],
         _DataHealth(gaps: [for (final (_, g) in gaps) g]),
-        const _NotYetAvailable(),
+        const LedgerControls(),
       ],
     );
   }
@@ -513,6 +514,7 @@ class GapSheet extends ConsumerWidget {
           onPressed: () => act(() => correctGap(ref, gap, currency)),
           child: const Text(BalanceText.justACorrection),
         ),
+        GapChoices(gap, currency: currency),
       ],
     );
   }
@@ -835,59 +837,6 @@ class _DataHealth extends StatelessWidget {
                 subtitle: Text('None: every transaction belongs to one'),
               ),
             ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// What mockup 03 shows that needs the next data update (doc 15 §A.6):
-/// said plainly, with nothing pretending to be saved.
-class _NotYetAvailable extends StatelessWidget {
-  const _NotYetAvailable();
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PesaColors.of(context);
-    final muted = Theme.of(context).textTheme.bodyMedium!
-        .copyWith(color: colors.textMuted);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SectionLabel('NOT AVAILABLE YET'),
-        Card(
-          key: const Key('balance-check-not-yet'),
-          child: Padding(
-            padding: const EdgeInsets.all(Layout.cardPadding),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Loan check against the lender',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  "Entering the lender's balance and saving one dated "
-                  'interest adjustment comes with the next data update. '
-                  'Nothing here changes your loans.',
-                  style: muted,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Ignore, still waiting and closing a period',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Each item above is listed on its own, but marking one '
-                  'ignored or still waiting, or closing a month, is not '
-                  'kept yet.',
-                  style: muted,
-                ),
-              ],
-            ),
           ),
         ),
       ],

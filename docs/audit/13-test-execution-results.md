@@ -636,3 +636,24 @@ outside the accessibility flag) and the Firefly III live test, as in run 26.
 - Schema-version expectations changed from 80 to 81 only.
 - Held back and reported: the partial unique index on live journal
   sources (doc 15 §A.6 "As built"); `reverses` already links reversals.
+
+## Run 34 — Ledger §A on the balance check (mockup 03)
+
+| Command | Result |
+|---|---|
+| `flutter test test/data/loan_check_test.dart` | **3 passed**: app balance KES 198,900.00, lender KES 212,400.00, one adjustment of KES 13,500.00 with a reason brings the debt to exactly KES 212,400.00; repayments unchanged; books post Dr loan interest 13,500.00 / Cr Borrowed 13,500.00; a lower lender balance is refused as interest; a later confirmed balance holds the adjustment |
+| `flutter test test/features/balances/data_health_test.dart` | **4 passed**: "Not available yet" gone; still waiting kept per gap with a reason (gap = actual − expected, not netted); loan check saves only with a reason; closing last month keeps a snapshot |
+| `flutter test test/features/balances test/features/books test/widget/narrow_phone_text_test.dart test/data/loan_check_test.dart` | **74 passed** |
+| accessibility on `personal_review_screens_test.dart` | **20 passed**; contrast 88 of 88 |
+| `tool/check --fast` | **All checks passed** (84 s); layers 13, duplication within 1105 |
+
+- Built: loan check (03 C), Still waiting / Ignore per gap (03 B, kept in
+  `reconciliation_exceptions`, never netted), Close a month with a
+  journal snapshot (`period_closes`), `ClosedPeriods.postingDay` (the
+  post-forward rule: a change dated in a closed month posts today, or on
+  the first day of the next open month, with a reference to the
+  original).
+- Not yet: the journal does not yet route reposts of a closed month
+  through `postingDay` (it still reposts at the original date); the
+  journal `reason` column is not yet written; transfer FX on own
+  cross-currency transfers is not yet posted under these controls.

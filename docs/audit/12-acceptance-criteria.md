@@ -35,7 +35,7 @@ doc 13 run 33; the unique live-entry index is held back (doc 15 §A.6).
 |---|---|---|
 | 01 Personal home | "Needs you" first on Home: money in not sorted (Sort), "Is this your salary?" for a candidate payday with Yes (files it as Salary) or No (asks what it was; nothing filed), book balance off (Check); "All sorted" otherwise (`needs_you_test.dart`). Safe to spend and Due soon were already on Home | "No" is not remembered (no `income_candidates` status table) |
 | 02 Account review | Each account on Balances shows "N to sort" (entries with no category, counted as Activity's "no category" filter counts them) and "Old balance" when its balance was last seen over 30 days ago; the account sheet opens Activity on those entries (`data_health_test.dart`). Categorising, splits and payee rules use the existing Activity, Split and Payees screens | Inline category chips and personal/business/split per row (B, C), "make a rule" from the row, ranking accounts by open items (kept to the existing order: no navigation or list redesign) |
-| 03 Reconciliation centre | Already there: Balance check lists each gap per account on its own with its likely cause and a fix (never one net gap) and accounts that match. Added: Data health (duplicate records and one-sided transfers counted from the gaps; no transaction without an account, enforced by the schema) and a "Not available yet" card (`data_health_test.dart`) | Loan check against the lender with one dated interest adjustment, ignore / still waiting kept per item, period close (v81: `debt_interest_adjustments`, `reconciliation_exceptions`, `period_closes`) |
+| 03 Reconciliation centre | Already there: Balance check lists each gap per account on its own with its likely cause and a fix (never one net gap) and accounts that match. Added: Data health (duplicate records and one-sided transfers counted from the gaps; no transaction without an account, enforced by the schema) and a "Not available yet" card (`data_health_test.dart`) | Built on v81 (doc 13 run 34): loan check with one dated interest adjustment and a required reason, Still waiting / Ignore kept per gap, close a month with a snapshot. Still open: post-forward routing of journal reposts into closed months, journal reason, transfer FX controls |
 
 ## Supporting criteria
 
@@ -44,7 +44,7 @@ doc 13 run 33; the unique live-entry index is held back (doc 15 §A.6).
 | Δ net worth = net income for the golden month (74,500) | PF-02, PF-14 | Met (golden test passes, doc 13 run 1) |
 | One live journal entry per source; reversal reason stored | LG-04, LG-07 | Not met |
 | Business book history stored and reversible | LG-05, LG-06 | Not met |
-| Reconciliation gaps listed as items, never netted | LG-02 | Not met |
+| Reconciliation gaps listed as items, never netted | LG-02 | Partly (each gap kept on its own with Still waiting / Ignore, doc 13 run 34) |
 | Closed periods reproducible | LG-03, TX-11 | Not met |
 | Tax regime correct for Kenyan fixtures (TOT eligibility, VAT, KES) | TX-01, TX-02, TX-03, TX-08 | Not met |
 | Invoice creation atomic; numbers unique | CW-03, CW-06 | Not met |
