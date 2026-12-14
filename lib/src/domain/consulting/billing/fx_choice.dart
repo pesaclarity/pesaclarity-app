@@ -237,11 +237,25 @@ class PreferredRate {
   final int? clientId;
 }
 
-/// The suggested rate for [from]→[to] on [on]: engagement rate, then
-/// client rate, then the last used for the pair; null means manual entry.
-/// [online] is offered only when the person asked for it and nothing
-/// else is known; it never blocks anything.
-RateChoice? suggestRate({
+/// The rates on offer for one pair on one day, each apart: engagement,
+/// client and last used come from the phone (offline); [online] is
+/// there only when the person asked for one, and is never applied by
+/// itself.
+class RateOptions {
+  const RateOptions({this.engagement, this.client, this.lastUsed, this.online});
+
+  final RateChoice? engagement;
+  final RateChoice? client;
+  final RateChoice? lastUsed;
+  final RateChoice? online;
+
+  /// Engagement, then client, then last used, then online; null means
+  /// manual entry.
+  RateChoice? get suggested => engagement ?? client ?? lastUsed ?? online;
+}
+
+/// The options for [from]→[to] on [on] (see [RateOptions]).
+RateOptions rateOptions({
   required String from,
   required String to,
   required CalendarDate on,
@@ -263,26 +277,58 @@ RateChoice? suggestRate({
     return found;
   }
 
-  RateChoice of(PreferredRate p, RateSource s) => RateChoice(
-    from: from,
-    to: to,
-    rateMicros: p.rateMicros,
-    source: s,
-    effectiveFrom: p.effectiveFrom,
+  RateChoice? of(PreferredRate? p, RateSource s) => p == null
+      ? null
+      : RateChoice(
+          from: from,
+          to: to,
+          rateMicros: p.rateMicros,
+          source: s,
+          effectiveFrom: p.effectiveFrom,
+        );
+  return RateOptions(
+    engagement: engagementId == null
+        ? null
+        : of(
+            best((p) => p.engagementId == engagementId),
+            RateSource.engagement,
+          ),
+    client: clientId == null
+        ? null
+        : of(
+            best((p) => p.clientId == clientId && p.engagementId == null),
+            RateSource.client,
+          ),
+    lastUsed: lastUsed != null && lastUsed.from == from && lastUsed.to == to
+        ? lastUsed
+        : null,
+    online: online,
   );
-  final e = engagementId == null
-      ? null
-      : best((p) => p.engagementId == engagementId);
-  if (e != null) return of(e, RateSource.engagement);
-  final c = clientId == null
-      ? null
-      : best((p) => p.clientId == clientId && p.engagementId == null);
-  if (c != null) return of(c, RateSource.client);
-  if (lastUsed != null && lastUsed.from == from && lastUsed.to == to) {
-    return lastUsed;
-  }
-  return online;
 }
+
+/// The suggested rate for [from]→[to] on [on]: engagement rate, then
+/// client rate, then the last used for the pair; null means manual entry.
+/// [online] is offered only when the person asked for it and nothing
+/// else is known; it never blocks anything.
+RateChoice? suggestRate({
+  required String from,
+  required String to,
+  required CalendarDate on,
+  required Iterable<PreferredRate> preferred,
+  int? engagementId,
+  int? clientId,
+  RateChoice? lastUsed,
+  RateChoice? online,
+}) => rateOptions(
+  from: from,
+  to: to,
+  on: on,
+  preferred: preferred,
+  engagementId: engagementId,
+  clientId: clientId,
+  lastUsed: lastUsed,
+  online: online,
+).suggested;
 
 /// The settlement rate implied by [receivedMinor] of [to] arriving for
 /// [appliedMinor] of [from] (owner default 1), to six decimals.

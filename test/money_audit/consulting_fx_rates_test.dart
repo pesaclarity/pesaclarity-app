@@ -137,6 +137,47 @@ void main() {
     );
   });
 
+  test(
+    '8: every offline option is offered apart, online only on request',
+    () async {
+      final (client, id) = await drafted('EUR', 6000);
+      var options = await repo.rateOptions(id, on: day);
+      expect(
+        (options.engagement, options.client, options.lastUsed),
+        (null, null, null),
+      );
+      await repo.addPreferredRate(
+        clientId: client,
+        from: 'EUR',
+        to: 'KES',
+        rateMicros: 147340000,
+        effectiveFrom: CalendarDate(2026, 10, 1),
+        at: at,
+      );
+      await repo.addPreferredRate(
+        clientId: client,
+        engagementId: 7,
+        from: 'EUR',
+        to: 'KES',
+        rateMicros: 146000000,
+        effectiveFrom: CalendarDate(2026, 10, 1),
+        at: at,
+      );
+      options = await repo.rateOptions(id, on: day, engagementId: 7);
+      expect(
+        (options.client!.rateMicros, options.client!.source),
+        (147340000, RateSource.client),
+      );
+      expect(
+        (options.engagement!.rateMicros, options.engagement!.source),
+        (146000000, RateSource.engagement),
+      );
+      // Nothing online unless asked; the suggestion follows the same order.
+      expect(options.online, isNull);
+      expect(options.suggested!.source, RateSource.engagement);
+    },
+  );
+
   test('4: a suggestion is overridden freely, only validity checked', () {
     for (final bad in ['', '0', '-1', 'NaN', '1e3', 'abc', '1.1234567']) {
       expect(() => manual('USD', 'KES', bad), throwsArgumentError, reason: bad);

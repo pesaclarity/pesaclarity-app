@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/money/money.dart';
 import '../../domain/consulting/billing/billing.dart';
 import '../../domain/consulting/billing/fx_choice.dart';
+import '../../domain/consulting/billing/fx_choice.dart' as fx;
 import '../../domain/consulting/billing/invoice_package.dart';
 import '../../domain/consulting/billing/invoice_status.dart';
 import '../../domain/consulting/billing/ledger.dart';
@@ -269,6 +270,21 @@ class ConsultingBillingRepository {
     required CalendarDate on,
     int? engagementId,
     RateChoice? online,
+  }) async => (await rateOptions(
+    invoiceId,
+    on: on,
+    engagementId: engagementId,
+    online: online,
+  )).suggested;
+
+  /// Every rate on offer for draft [invoiceId]'s fees on [on], apart:
+  /// engagement, client and last used, all from the phone (offline).
+  /// [online] is passed only when the person asked for one.
+  Future<RateOptions> rateOptions(
+    int invoiceId, {
+    required CalendarDate on,
+    int? engagementId,
+    RateChoice? online,
   }) async {
     final inv = await _invoice(invoiceId);
     final to = inv.referenceCurrency ?? referenceCurrency;
@@ -284,7 +300,7 @@ class ConsultingBillingRepository {
               ..orderBy([(f) => OrderingTerm.desc(f.id)])
               ..limit(1))
             .getSingleOrNull();
-    return suggestRate(
+    return fx.rateOptions(
       from: inv.currency,
       to: to,
       on: on,
