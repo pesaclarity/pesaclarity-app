@@ -1,8 +1,8 @@
 # 00 — Executive summary (financial audit)
 
-Branch `claude/financial-audit` (from `dev`), 2026-12-11. Synthetic data only. Detail: 01 (AR), 02 (PF), 03 (LG), 04 (TX), 05 (CW), 06 (UX); formulas 08; migrations 09; test runs 13.
+First audit: branch `claude/financial-audit`, 2026-12-11. Updated 2026-12-14 on `feat/financial-and-consulting-rehabilitation` (see `AGENTS.md`; second-round findings in doc 14, phase plan and proposals in doc 15). Synthetic data only. Detail: 01 (AR), 02 (PF), 03 (LG), 04 (TX), 05 (CW), 06 (UX); formulas 08; migrations 09; test runs 13.
 
-**Verdict.** Day-to-day cash figures (account balances, cash, income on clean data, own transfers, dedup, Fuliza fee, reversals) are right and tested (`test/money_audit/`, 25 pass). Wrong figures cluster in four places: loans (interest, proceeds, net worth), two classification paths, a journal with no integrity controls (balance, gaps, period close, business entries not stored), and a tax screen that is an estimator rather than a fiscal model. Baseline `dev` suite is green (4491 pass, 149 skip).
+**Verdict.** Day-to-day cash figures (account balances, cash, income on clean data, own transfers, dedup, Fuliza fee, reversals) are right and tested (`test/money_audit/`: 37 passed, 0 skipped, doc 13 run 1). Wrong figures cluster in four places: loans (interest, proceeds, net worth), two classification paths, a journal with no integrity controls (balance, gaps, period close, business entries not stored), and a tax screen that is an estimator rather than a fiscal model. Loan interest, bank-credited loans and P2P income were fixed in PR #612. Current suite on this branch: 4559 passed, 0 failed, 141 skipped (doc 13 run 1).
 
 ## Findings by area
 
@@ -45,7 +45,7 @@ Close behind: CW-03 (non-atomic invoice), CW-04 (USD invoices outside AR), TX-12
 | Delivered: journal balance enforced on write | LG-01, AR-04 |
 | Delivered: cross-screen month test | AR-02, PF-10 (partial) |
 
-Golden test (doc 13): 7 pass, 8 skipped-and-failing, all tagged PF-01 / PF-02 / PF-14.
+Golden test: all assertions pass on this branch (doc 13 run 1); no finding-tagged skips remain.
 
 **Phase 2 (`claude/phase2-money`):** decisions 1-3 implemented (PF-01, PF-02, PF-03, PF-09/LG-11 for P2P, PF-14); all golden assertions pass. Interest entry UI awaits a mockup.
 
@@ -60,3 +60,15 @@ Golden test (doc 13): 7 pass, 8 skipped-and-failing, all tagged PF-01 / PF-02 / 
 7. Tax: income-class per category/invoice and a prompt for existing services spaces (TX-01); scope of the fiscal model (doc 04 §4).
 8. Client entity + merge UI (CW-01), credit notes (CW-08), consulting nav for mixed businesses (CW-02/UX-01), personal nav (doc 06).
 9. "Your books were corrected" copy and which schema versions are supported for upgrade (09 §6, §8).
+
+## Status on `feat/financial-and-consulting-rehabilitation` (2026-12-14)
+
+| Item | Status | Doc |
+|---|---|---|
+| N01 inferred payday candidates | Fixed (domain + provider); UI prompt pending | 14 |
+| N02 historical loan reconciliation | Domain done; storage needs approval (new table) | 14, 15 §A.2.4 |
+| N03 v66 migration verification, income explanation, review queue | Verified; domain + provider done; UI pending | 14 |
+| N04 savings estimates (WHT, compounding, day count, copy) | Fixed; KRA validation pending | 14 |
+| Ledger, clients, invoices, tax schema | Proposals only, awaiting approval | 15 |
+
+Owner design decisions D1–D8 (with the approved mockups) are recorded in doc 15.
