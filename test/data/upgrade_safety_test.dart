@@ -10,6 +10,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/connection.dart';
 import 'package:pesaclarity/src/data/database/pre_upgrade_copy.dart';
 import 'package:pesaclarity/src/data/database/upgrade_guard.dart';
+import 'package:pesaclarity/src/features/backup/data/raw_file_data_store.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 const _key = '00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
@@ -174,5 +175,26 @@ void main() {
       expect(opened, isTrue);
       expect(await db.select(db.invoicePackageItems).get(), isEmpty);
     });
+  });
+
+  test('a backup of the file as it lies keeps its old version', () {
+    final file = encryptedAt(70);
+    const other =
+        'ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100';
+    final out = '${dir.path}/snapshot.sqlite';
+    expect(
+      exportRawDatabase(
+        from: file.path,
+        keyHex: _key,
+        to: out,
+        toKeyHex: other,
+      ),
+      70,
+    );
+    final db = sqlite3.open(out);
+    applyCipherKey(db, other);
+    expect(db.select('SELECT n FROM rows').single['n'], 42);
+    expect(db.select('PRAGMA user_version').single.values.first, 70);
+    db.close();
   });
 }
