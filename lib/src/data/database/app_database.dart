@@ -16,6 +16,7 @@ import '../repositories/journal_repository.dart';
 import '../repositories/sacco_links.dart';
 import '../repositories/share_triggers.dart';
 import 'tables.dart';
+import 'upgrade_guard.dart';
 
 export '../../domain/enums.dart';
 export '../../domain/people/reminder_text.dart' show SendWith;
@@ -126,10 +127,25 @@ part 'app_database.g.dart';
   ],
 )
 class AppDatabase extends _$AppDatabase {
-  AppDatabase(super.executor);
+  AppDatabase(super.executor, {this.upgradeGuard});
+
+  /// The code's schema version, before any database is open.
+  static const latestSchemaVersion = 79;
+
+  /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
+  /// null in tests that do not need it.
+  final UpgradeGuard? upgradeGuard;
+
+  /// The upgrade step under way: the version it brings the file to.
+  int _upgradeStep = 0;
+
+  bool _at(int step) {
+    _upgradeStep = step;
+    return true;
+  }
 
   @override
-  int get schemaVersion => 79;
+  int get schemaVersion => latestSchemaVersion;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -143,603 +159,684 @@ class AppDatabase extends _$AppDatabase {
       await createBillingTriggers(this);
     },
     onUpgrade: (m, from, to) async {
-      // Earlier steps read payees with every column, so this one goes first.
-      if (from < 16 && await _exists('table', payees.actualTableName)) {
-        await _addColumnIfMissing(m, payees, payees.askPurpose);
-      }
-      if (from < 2) {
-        await m.addColumn(transactions, transactions.kind);
-        await m.addColumn(transactions, transactions.feeMinor);
-      }
-      if (from < 3) {
-        await m.alterTable(TableMigration(budgetSnapshots));
-      }
-      if (from < 4) {
-        await m.addColumn(categories, categories.key);
-        await m.create(categoriesKey);
-        await m.alterTable(
-          TableMigration(
-            payees,
-            columnTransformer: {
-              payees.leakType: const CustomExpression<String>(
-                "COALESCE(leak_type, 'none')",
+      // All or nothing: drift does not wrap the steps in a transaction, so
+      // a step that fails would leave the file half upgraded. Here it rolls
+      // back whole and the version stays as it was.
+      await upgradeGuard?.beforeUpgrade(this, from, to);
+      _upgradeStep = from;
+      try {
+        await transaction(() async {
+          // Earlier steps read payees with every column, so this one goes first.
+          if (from < 16 &&
+              _at(16) &&
+              await _exists('table', payees.actualTableName)) {
+            await _addColumnIfMissing(m, payees, payees.askPurpose);
+          }
+          if (from < 2 && _at(2)) {
+            await m.addColumn(transactions, transactions.kind);
+            await m.addColumn(transactions, transactions.feeMinor);
+          }
+          if (from < 3 && _at(3)) {
+            await m.alterTable(TableMigration(budgetSnapshots));
+          }
+          if (from < 4 && _at(4)) {
+            await m.addColumn(categories, categories.key);
+            await m.create(categoriesKey);
+            await m.alterTable(
+              TableMigration(
+                payees,
+                columnTransformer: {
+                  payees.leakType: const CustomExpression<String>(
+                    "COALESCE(leak_type, 'none')",
+                  ),
+                },
               ),
-            },
-          ),
-        );
-        await m.addColumn(transactions, transactions.counterpartyKind);
-        await m.addColumn(transactions, transactions.counterpartyValue);
-        await m.create(transactionsCounterparty);
-        await seedDefaultCategories();
-      }
-      if (from < 5) {
-        await m.createTable(selectedInstitutions);
-        await m.createTable(appSettings);
-      }
-      if (from < 6) await _addDebtPlanner(m);
-      // Checks before each change, like the debt planner step, so it is
-      // safe to run more than once.
-      if (from < 7) {
-        await _addColumnIfMissing(m, accounts, accounts.institutionId);
-        await _createIndexIfMissing(m, accountsInstitution);
-        await _addColumnIfMissing(
-          m,
-          transactions,
-          transactions.counterpartyName,
-        );
-        await _addColumnIfMissing(m, transactions, transactions.dedupeKey);
-        await _addColumnIfMissing(
-          m,
-          transactions,
-          transactions.balanceAfterMinor,
-        );
-        await _createIndexIfMissing(m, transactionsDedupe);
-        if (!await _exists('table', reviewItems.actualTableName)) {
-          await m.createTable(reviewItems);
-        }
-      }
-      if (from < 8) {
-        for (final column in [
-          imports.institutionId,
-          imports.openingBalanceMinor,
-          imports.transactionCount,
-          imports.addedCount,
-          imports.duplicateCount,
-          imports.unreadCount,
-          imports.result,
-        ]) {
-          await _addColumnIfMissing(m, imports, column);
-        }
-      }
-      if (from < 9) await _addGoalsAndLending(m);
-      if (from < 10) {
-        for (final TableInfo<Table, Object?> table in [
-          categoryCorrections,
-          categoryConfirmations,
-        ]) {
-          if (!await _exists('table', table.actualTableName)) {
-            await m.createTable(table);
+            );
+            await m.addColumn(transactions, transactions.counterpartyKind);
+            await m.addColumn(transactions, transactions.counterpartyValue);
+            await m.create(transactionsCounterparty);
+            await seedDefaultCategories();
           }
-        }
-      }
-      if (from < 11) {
-        if (!await _exists('table', subscriptions.actualTableName)) {
-          await m.createTable(subscriptions);
-        }
-        await _createIndexIfMissing(m, subscriptionsPayee);
-      }
-      if (from < 12) await _splitLoansAndSnacks();
-      if (from < 13) {
-        await _addColumnIfMissing(m, transactions, transactions.autoCategoryId);
-        await _addColumnIfMissing(
-          m,
-          transactions,
-          transactions.autoCategorySource,
-        );
-        await _addColumnIfMissing(
-          m,
-          transactions,
-          transactions.autoCategoryConfidence,
-        );
-      }
-      if (from < 14 &&
-          !await _exists('table', readerTemplates.actualTableName)) {
-        await m.createTable(readerTemplates);
-      }
-      // Categories version 3: support, allowance and gifts as income.
-      if (from < 15) await seedDefaultCategories();
-      if (from < 18 &&
-          !await _exists('table', movedTransactions.actualTableName)) {
-        await m.createTable(movedTransactions);
-      }
-      if (from < 19 && !await _exists('table', sales.actualTableName)) {
-        await m.createTable(sales);
-        await m.createTable(salePayments);
-        await m.create(salePaymentsTransaction);
-      }
-      if (from < 20 && !await _exists('table', quickRecords.actualTableName)) {
-        await m.createTable(quickRecords);
-        await m.create(quickRecordsTransaction);
-      }
-      if (from < 21 && !await _exists('table', items.actualTableName)) {
-        await _addColumnIfMissing(m, quickRecords, quickRecords.itemId);
-        await m.createTable(items);
-        await m.createTable(stockMoves);
-        await m.createTable(saleLines);
-      }
-      if (from < 22 && !await _exists('table', contacts.actualTableName)) {
-        await m.createTable(contacts);
-      }
-      if (from < 23 && !await _exists('table', dayCloses.actualTableName)) {
-        await m.createTable(dayCloses);
-      }
-      if (from < 24 && !await _exists('table', withheldTaxes.actualTableName)) {
-        await m.createTable(withheldTaxes);
-      }
-      if (from < 25) {
-        await _addColumnIfMissing(m, sales, sales.receiptNo);
-        if (!await _exists('table', documentFiles.actualTableName)) {
-          await m.createTable(documentFiles);
-        }
-      }
-      if (from < 26 && !await _exists('table', hourEntries.actualTableName)) {
-        await m.createTable(hourEntries);
-      }
-      if (from < 27) {
-        await _addColumnIfMissing(m, documentFiles, documentFiles.invoiceId);
-        await _addColumnIfMissing(m, documentFiles, documentFiles.position);
-        if (!await _exists('table', invoices.actualTableName)) {
-          await m.createTable(invoices);
-        }
-        if (!await _exists('table', invoiceLines.actualTableName)) {
-          await m.createTable(invoiceLines);
-        }
-      }
-      if (from < 28 && !await _exists('table', etimsCosts.actualTableName)) {
-        await m.createTable(etimsCosts);
-      }
-      if (from < 29) {
-        await _addColumnIfMissing(m, transactions, transactions.fxRateCurrency);
-        if (!await _exists('table', rateSnapshots.actualTableName)) {
-          await m.createTable(rateSnapshots);
-        }
-      }
-      // Accounts at the same institution, told apart by account number.
-      if (from < 30) {
-        await _addColumnIfMissing(m, accounts, accounts.reference);
-        await customStatement('DROP INDEX IF EXISTS accounts_institution');
-        await m.createIndex(accountsInstitution);
-      }
-      if (from < 31) {
-        await m.createTable(itemMeasures);
-        await _addColumnIfMissing(m, saleLines, saleLines.measureId);
-      }
-      if (from < 32) {
-        await m.createTable(tabs);
-        await m.createTable(tabLines);
-      }
-      // Own transfers waiting for their other side, and pairs unmatched.
-      if (from < 33) {
-        await _addColumnIfMissing(
-          m,
-          transactions,
-          transactions.transferAccountId,
-        );
-        if (!await _exists('table', declinedTransfers.actualTableName)) {
-          await m.createTable(declinedTransfers);
-        }
-        // Balances saved from "Check this message" were the reader's guess
-        // or typed by hand: they become claims, not checkpoints.
-        await _addColumnIfMissing(
-          m,
-          transactions,
-          transactions.claimedBalanceMinor,
-        );
-        await _addColumnIfMissing(m, transactions, transactions.owedAfterMinor);
-        await _addColumnIfMissing(m, transactions, transactions.owedDueAt);
-        await customStatement(
-          'UPDATE transactions SET claimed_balance_minor = '
-          'balance_after_minor, balance_after_minor = NULL '
-          'WHERE balance_after_minor IS NOT NULL AND message_hash IN '
-          '(SELECT message_hash FROM review_items)',
-        );
-      }
-      // The double-entry journal (decision 0018), built from the records.
-      if (from < 34) {
-        for (final TableInfo<Table, Object?> table in [
-          journalEntries,
-          postings,
-        ]) {
-          if (!await _exists('table', table.actualTableName)) {
-            await m.createTable(table);
+          if (from < 5 && _at(5)) {
+            await m.createTable(selectedInstitutions);
+            await m.createTable(appSettings);
           }
-        }
-        for (final index in [
-          journalEntriesSource,
-          journalEntriesReverses,
-          postingsEntry,
-          postingsAccount,
-        ]) {
-          await _createIndexIfMissing(m, index);
-        }
-      }
-      // The journal syncs one account at a time (decision 0018, stage 2).
-      if (from < 35) {
-        await _addColumnIfMissing(m, journalEntries, journalEntries.accountId);
-        await _createIndexIfMissing(m, journalEntriesAccount);
-        if (!await _exists('table', journalDirty.actualTableName)) {
-          await m.createTable(journalDirty);
-        }
-        await createJournalTriggers(this);
-        if (from == 34) await JournalRepository.tagAccounts(this);
-      }
-      // Ask's conversations and shortcuts, kept on this phone only.
-      if (from < 36) await _addAsk(m);
-      // Reading messages again: which readers read each transaction, and
-      // the messages the person set aside.
-      if (from < 37) {
-        await _addColumnIfMissing(m, transactions, transactions.readBy);
-        await _createIndexIfMissing(m, transactionsMessage);
-        if (!await _exists('table', setAsideMessages.actualTableName)) {
-          await m.createTable(setAsideMessages);
-        }
-      }
-      // Transactions by date, which most screens read them by.
-      if (from < 38) {
-        await _createIndexIfMissing(m, transactionsOccurredAt);
-      }
-      // Two messages about the same money kept as one transaction.
-      if (from < 39) {
-        await _addColumnIfMissing(
-          m,
-          transactions,
-          transactions.twinMessageHash,
-        );
-      }
-      // When a loan's next instalment is due, and where that came from.
-      if (from < 40) {
-        await _addColumnIfMissing(m, debts, debts.nextDueDay);
-        await _addColumnIfMissing(m, debts, debts.nextDueSetAt);
-        await _addColumnIfMissing(m, debts, debts.nextDueTransactionId);
-      }
-      // Savings accounts the app keeps from the payments into them.
-      if (from < 41) await _addSavingsAccounts(m);
-      // Sending to the person's own Firefly III (decision 0029).
-      if (from < 42) await _addFirefly(m);
-      // Money on one account that belongs to another space (decision 0027).
-      if (from < 43) await addMoneyBetweenSpaces(m);
-      // The other side's code a message prints, which pairs two sides of
-      // one own transfer (decision 0030).
-      if (from < 44) {
-        await _addColumnIfMissing(
-          m,
-          transactions,
-          transactions.linkedReceiptNo,
-        );
-      }
-      // The M-Pesa family of accounts (decision 0026): a member's wallet,
-      // M-Shwari's balance as M-Pesa's message prints it, and balances
-      // from messages.
-      if (from < 45) {
-        await _addColumnIfMissing(m, accounts, accounts.familyOf);
-        await _addColumnIfMissing(
-          m,
-          transactions,
-          transactions.otherBalanceMinor,
-        );
-        await _addColumnIfMissing(
-          m,
-          savingsReadings,
-          savingsReadings.fromMessage,
-        );
-      }
-      // Money lent from a transaction, and money in that pays it back.
-      if (from < 46) {
-        await _addColumnIfMissing(m, transactions, transactions.lentLoanId);
-      }
-      // Editing accounts, and SACCOs as one account (deposits, shares
-      // and their loan).
-      if (from < 47) {
-        await _addColumnIfMissing(m, accounts, accounts.hidden);
-        await _addColumnIfMissing(m, accounts, accounts.countsOnHand);
-        if (!await _exists('table', saccoDetails.actualTableName)) {
-          await m.createTable(saccoDetails);
-        }
-        await mergeSaccos(this, DateTime.now());
-      }
-      // Sharing a space by file (decision 0031, stage 1): a stable id on
-      // every record that can be shared, who added a transaction, and the
-      // change log. Each step checks first, so it is safe to run twice.
-      if (from < 48) {
-        for (final (table, column)
-            in <(TableInfo<Table, Object?>, GeneratedColumn<Object>)>[
-              (accounts, accounts.shareUid),
-              (categories, categories.shareUid),
-              (budgetItems, budgetItems.shareUid),
-              (transactions, transactions.shareUid),
-              (transactions, transactions.addedBy),
-              (transactions, transactions.recordedBy),
+          if (from < 6 && _at(6)) await _addDebtPlanner(m);
+          // Checks before each change, like the debt planner step, so it is
+          // safe to run more than once.
+          if (from < 7 && _at(7)) {
+            await _addColumnIfMissing(m, accounts, accounts.institutionId);
+            await _createIndexIfMissing(m, accountsInstitution);
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.counterpartyName,
+            );
+            await _addColumnIfMissing(m, transactions, transactions.dedupeKey);
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.balanceAfterMinor,
+            );
+            await _createIndexIfMissing(m, transactionsDedupe);
+            if (!await _exists('table', reviewItems.actualTableName)) {
+              await m.createTable(reviewItems);
+            }
+          }
+          if (from < 8 && _at(8)) {
+            for (final column in [
+              imports.institutionId,
+              imports.openingBalanceMinor,
+              imports.transactionCount,
+              imports.addedCount,
+              imports.duplicateCount,
+              imports.unreadCount,
+              imports.result,
             ]) {
-          await _addColumnIfMissing(m, table, column);
-        }
-        for (final TableInfo<Table, Object?> table in [
-          shareChanges,
-          shareState,
-          sharePeers,
-          shareDirty,
-          shareSeen,
-          shareFiles,
-        ]) {
-          if (!await _exists('table', table.actualTableName)) {
-            await m.createTable(table);
+              await _addColumnIfMissing(m, imports, column);
+            }
           }
-        }
-        await createShareTriggers(this);
-      }
-      // Subcategories: a category can sit under another, such as Uber
-      // under Transport. Every existing category stays top-level.
-      if (from < 49) {
-        await _addColumnIfMissing(m, categories, categories.parentId);
-      }
-      // Version 50 changes no table. An automatic category can now come
-      // from a similar payee the person sorted
-      // (`SuggestionSource.similarPayee`), a word earlier versions cannot
-      // read: the new number keeps a backup with it out of them.
-      // "Same person?": two payees made one and split again, and the
-      // pairs the person said are someone else.
-      if (from < 51) {
-        for (final TableInfo<Table, Object?> table in [
-          payeeMerges,
-          payeeMergeMoves,
-          payeesApart,
-        ]) {
-          if (!await _exists('table', table.actualTableName)) {
-            await m.createTable(table);
+          if (from < 9 && _at(9)) await _addGoalsAndLending(m);
+          if (from < 10 && _at(10)) {
+            for (final TableInfo<Table, Object?> table in [
+              categoryCorrections,
+              categoryConfirmations,
+            ]) {
+              if (!await _exists('table', table.actualTableName)) {
+                await m.createTable(table);
+              }
+            }
           }
-        }
-      }
-      // Rows hidden from totals (decision 0036).
-      if (from < 52) {
-        await _addColumnIfMissing(
-          m,
-          transactions,
-          transactions.hiddenFromTotals,
-        );
-      }
-      // Recently deleted transactions (decision 0036).
-      if (from < 53 &&
-          !await _exists('table', deletedTransactions.actualTableName)) {
-        await m.createTable(deletedTransactions);
-      }
-      if (from < 54 && !await _exists('table', dailyAmounts.actualTableName)) {
-        await m.createTable(dailyAmounts);
-      }
-      if (from < 55 && !await _exists('table', skippedItems.actualTableName)) {
-        await m.createTable(skippedItems);
-      }
-      // Consultant contracts: contracts, their projects, the project hours
-      // are logged on, and the account an invoice is paid into.
-      if (from < 56) {
-        for (final TableInfo<Table, Object?> table in [
-          contracts,
-          contractProjects,
-        ]) {
-          if (!await _exists('table', table.actualTableName)) {
-            await m.createTable(table);
+          if (from < 11 && _at(11)) {
+            if (!await _exists('table', subscriptions.actualTableName)) {
+              await m.createTable(subscriptions);
+            }
+            await _createIndexIfMissing(m, subscriptionsPayee);
           }
-        }
-        await _addColumnIfMissing(m, hourEntries, hourEntries.projectId);
-        await _addColumnIfMissing(m, invoices, invoices.payTo);
-      }
-      // The withholding rate an invoice was made with, such as a contract's.
-      if (from < 57) {
-        await _addColumnIfMissing(m, invoices, invoices.withholdingRate);
-      }
-      // Retainers, and jobs priced as a whole with milestones.
-      if (from < 58) {
-        for (final column in [
-          contracts.feeMinor,
-          contracts.includedMinutes,
-          contracts.rollover,
-          contracts.invoiceDay,
-        ]) {
-          await _addColumnIfMissing(m, contracts, column);
-        }
-        await _addColumnIfMissing(m, invoices, invoices.billsFor);
-        for (final TableInfo<Table, Object?> table in [
-          engagements,
-          milestones,
-          jobChanges,
-        ]) {
-          if (!await _exists('table', table.actualTableName)) {
-            await m.createTable(table);
+          if (from < 12 && _at(12)) await _splitLoansAndSnacks();
+          if (from < 13 && _at(13)) {
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.autoCategoryId,
+            );
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.autoCategorySource,
+            );
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.autoCategoryConfidence,
+            );
           }
-        }
-      }
-      // Invoice payments with what a foreign one cost, the account an
-      // invoice is paid into, and withholding certificates.
-      if (from < 59) {
-        await _addColumnIfMissing(m, invoices, invoices.payToAccountId);
-        await _addColumnIfMissing(m, invoices, invoices.certificateOn);
-        if (!await _exists('table', invoicePayments.actualTableName)) {
-          await m.createTable(invoicePayments);
-        }
-      }
-      // Split payments, remembered splits and bills with parts.
-      if (from < 60) {
-        for (final TableInfo<Table, Object?> table in [
-          transactionParts,
-          splitRules,
-          billParts,
-        ]) {
-          if (!await _exists('table', table.actualTableName)) {
-            await m.createTable(table);
+          if (from < 14 &&
+              _at(14) &&
+              !await _exists('table', readerTemplates.actualTableName)) {
+            await m.createTable(readerTemplates);
           }
-        }
-      }
-      // The journal posts a split payment one line per part: the accounts
-      // of payments already split are posted again at the next sync.
-      if (from < 61) {
-        await customStatement(
-          'INSERT INTO journal_dirty (account_id) SELECT DISTINCT '
-          't.account_id FROM transactions t WHERE t.id IN (SELECT '
-          'transaction_id FROM transaction_parts) AND t.account_id NOT IN '
-          '(SELECT account_id FROM journal_dirty)',
-        );
-      }
-      // An opening balance nobody knows is null, never 0: a bank or other
-      // account opened at 0 that no balance anchors (no message printed
-      // one, and the person set none) becomes unknown. A non-zero opening
-      // was typed. M-Pesa, cash and savings keep their 0: M-Pesa's
-      // messages carry its balance, cash starts from what the person
-      // counts, and savings follow their own records.
-      if (from < 62) {
-        await _addColumnIfMissing(m, accounts, accounts.openingBalanceSource);
-        await _addColumnIfMissing(
-          m,
-          transactions,
-          transactions.availableBalanceMinor,
-        );
-        await _addColumnIfMissing(
-          m,
-          balanceRecords,
-          balanceRecords.availableBalanceMinor,
-        );
-        // Rebuilt so the opening balance may be null.
-        await m.alterTable(TableMigration(accounts));
-        await customStatement(
-          "UPDATE accounts SET opening_balance_source = 'userSet' "
-          'WHERE opening_balance_minor IS NOT NULL '
-          'AND opening_balance_minor <> 0 AND opening_balance_source IS NULL',
-        );
-        await customStatement(
-          'UPDATE accounts SET opening_balance_minor = NULL, '
-          "opening_balance_source = 'unknown' "
-          "WHERE type IN ('bank', 'other') AND opening_balance_minor = 0 "
-          'AND NOT EXISTS (SELECT 1 FROM transactions t WHERE '
-          't.account_id = accounts.id AND t.balance_after_minor IS NOT NULL)',
-        );
-        // Rebuilding the table dropped its index and triggers.
-        await _createIndexIfMissing(m, accountsInstitution);
-        await createShareTriggers(this);
-        await createJournalTriggers(this);
-        await customStatement(
-          'INSERT INTO journal_dirty (account_id) SELECT id FROM accounts '
-          'WHERE id NOT IN (SELECT account_id FROM journal_dirty)',
-        );
-      }
-      // Bills that repay a debt go with it: link them, and remove those
-      // deleted debts left behind. Runs after version 62's bank balances.
-      if (from < 63) {
-        await _addColumnIfMissing(m, recurring, recurring.debtId);
-        await repairDebtOrphans(this);
-      }
-      // A day close is kept at UTC midnight of its day, whatever the time
-      // zone, not at the day's start at the offset of the session that
-      // saved it: each moves to the nearest UTC midnight, which is its day
-      // for any offset within 12 hours, and of two that land on one day
-      // the later close stays.
-      if (from < 64 && await _exists('table', dayCloses.actualTableName)) {
-        await customStatement(
-          'DELETE FROM day_closes WHERE EXISTS (SELECT 1 FROM day_closes o '
-          'WHERE (o.day + 43200) / 86400 = (day_closes.day + 43200) / 86400 '
-          'AND (o.closed_at > day_closes.closed_at OR '
-          '(o.closed_at = day_closes.closed_at AND o.id > day_closes.id)))',
-        );
-        await customStatement(
-          'UPDATE day_closes SET day = ((day + 43200) / 86400) * 86400',
-        );
-      }
-      // Loan interest (audit PF-02/PF-03): a repayment's interest part, and
-      // the Loan received and Loan interest categories. Existing
-      // repayments keep a null interest part, read as all principal, so no
-      // figure changes until the person says what was interest. Only the
-      // two new categories are added: deleted seeded ones stay deleted.
-      if (from < 65) {
-        await transaction(() async {
-          await _addColumnIfMissing(
-            m,
-            transactions,
-            transactions.interestPartMinor,
-          );
-          await _seedMissing(loanSeeds);
+          // Categories version 3: support, allowance and gifts as income.
+          if (from < 15 && _at(15)) await seedDefaultCategories();
+          if (from < 18 &&
+              _at(18) &&
+              !await _exists('table', movedTransactions.actualTableName)) {
+            await m.createTable(movedTransactions);
+          }
+          if (from < 19 &&
+              _at(19) &&
+              !await _exists('table', sales.actualTableName)) {
+            await m.createTable(sales);
+            await m.createTable(salePayments);
+            await m.create(salePaymentsTransaction);
+          }
+          if (from < 20 &&
+              _at(20) &&
+              !await _exists('table', quickRecords.actualTableName)) {
+            await m.createTable(quickRecords);
+            await m.create(quickRecordsTransaction);
+          }
+          if (from < 21 &&
+              _at(21) &&
+              !await _exists('table', items.actualTableName)) {
+            await _addColumnIfMissing(m, quickRecords, quickRecords.itemId);
+            await m.createTable(items);
+            await m.createTable(stockMoves);
+            await m.createTable(saleLines);
+          }
+          if (from < 22 &&
+              _at(22) &&
+              !await _exists('table', contacts.actualTableName)) {
+            await m.createTable(contacts);
+          }
+          if (from < 23 &&
+              _at(23) &&
+              !await _exists('table', dayCloses.actualTableName)) {
+            await m.createTable(dayCloses);
+          }
+          if (from < 24 &&
+              _at(24) &&
+              !await _exists('table', withheldTaxes.actualTableName)) {
+            await m.createTable(withheldTaxes);
+          }
+          if (from < 25 && _at(25)) {
+            await _addColumnIfMissing(m, sales, sales.receiptNo);
+            if (!await _exists('table', documentFiles.actualTableName)) {
+              await m.createTable(documentFiles);
+            }
+          }
+          if (from < 26 &&
+              _at(26) &&
+              !await _exists('table', hourEntries.actualTableName)) {
+            await m.createTable(hourEntries);
+          }
+          if (from < 27 && _at(27)) {
+            await _addColumnIfMissing(
+              m,
+              documentFiles,
+              documentFiles.invoiceId,
+            );
+            await _addColumnIfMissing(m, documentFiles, documentFiles.position);
+            if (!await _exists('table', invoices.actualTableName)) {
+              await m.createTable(invoices);
+            }
+            if (!await _exists('table', invoiceLines.actualTableName)) {
+              await m.createTable(invoiceLines);
+            }
+          }
+          if (from < 28 &&
+              _at(28) &&
+              !await _exists('table', etimsCosts.actualTableName)) {
+            await m.createTable(etimsCosts);
+          }
+          if (from < 29 && _at(29)) {
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.fxRateCurrency,
+            );
+            if (!await _exists('table', rateSnapshots.actualTableName)) {
+              await m.createTable(rateSnapshots);
+            }
+          }
+          // Accounts at the same institution, told apart by account number.
+          if (from < 30 && _at(30)) {
+            await _addColumnIfMissing(m, accounts, accounts.reference);
+            await customStatement('DROP INDEX IF EXISTS accounts_institution');
+            await m.createIndex(accountsInstitution);
+          }
+          if (from < 31 && _at(31)) {
+            await m.createTable(itemMeasures);
+            await _addColumnIfMissing(m, saleLines, saleLines.measureId);
+          }
+          if (from < 32 && _at(32)) {
+            await m.createTable(tabs);
+            await m.createTable(tabLines);
+          }
+          // Own transfers waiting for their other side, and pairs unmatched.
+          if (from < 33 && _at(33)) {
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.transferAccountId,
+            );
+            if (!await _exists('table', declinedTransfers.actualTableName)) {
+              await m.createTable(declinedTransfers);
+            }
+            // Balances saved from "Check this message" were the reader's guess
+            // or typed by hand: they become claims, not checkpoints.
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.claimedBalanceMinor,
+            );
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.owedAfterMinor,
+            );
+            await _addColumnIfMissing(m, transactions, transactions.owedDueAt);
+            await customStatement(
+              'UPDATE transactions SET claimed_balance_minor = '
+              'balance_after_minor, balance_after_minor = NULL '
+              'WHERE balance_after_minor IS NOT NULL AND message_hash IN '
+              '(SELECT message_hash FROM review_items)',
+            );
+          }
+          // The double-entry journal (decision 0018), built from the records.
+          if (from < 34 && _at(34)) {
+            for (final TableInfo<Table, Object?> table in [
+              journalEntries,
+              postings,
+            ]) {
+              if (!await _exists('table', table.actualTableName)) {
+                await m.createTable(table);
+              }
+            }
+            for (final index in [
+              journalEntriesSource,
+              journalEntriesReverses,
+              postingsEntry,
+              postingsAccount,
+            ]) {
+              await _createIndexIfMissing(m, index);
+            }
+          }
+          // The journal syncs one account at a time (decision 0018, stage 2).
+          if (from < 35 && _at(35)) {
+            await _addColumnIfMissing(
+              m,
+              journalEntries,
+              journalEntries.accountId,
+            );
+            await _createIndexIfMissing(m, journalEntriesAccount);
+            if (!await _exists('table', journalDirty.actualTableName)) {
+              await m.createTable(journalDirty);
+            }
+            await createJournalTriggers(this);
+            if (from == 34) await JournalRepository.tagAccounts(this);
+          }
+          // Ask's conversations and shortcuts, kept on this phone only.
+          if (from < 36 && _at(36)) await _addAsk(m);
+          // Reading messages again: which readers read each transaction, and
+          // the messages the person set aside.
+          if (from < 37 && _at(37)) {
+            await _addColumnIfMissing(m, transactions, transactions.readBy);
+            await _createIndexIfMissing(m, transactionsMessage);
+            if (!await _exists('table', setAsideMessages.actualTableName)) {
+              await m.createTable(setAsideMessages);
+            }
+          }
+          // Transactions by date, which most screens read them by.
+          if (from < 38 && _at(38)) {
+            await _createIndexIfMissing(m, transactionsOccurredAt);
+          }
+          // Two messages about the same money kept as one transaction.
+          if (from < 39 && _at(39)) {
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.twinMessageHash,
+            );
+          }
+          // When a loan's next instalment is due, and where that came from.
+          if (from < 40 && _at(40)) {
+            await _addColumnIfMissing(m, debts, debts.nextDueDay);
+            await _addColumnIfMissing(m, debts, debts.nextDueSetAt);
+            await _addColumnIfMissing(m, debts, debts.nextDueTransactionId);
+          }
+          // Savings accounts the app keeps from the payments into them.
+          if (from < 41 && _at(41)) await _addSavingsAccounts(m);
+          // Sending to the person's own Firefly III (decision 0029).
+          if (from < 42 && _at(42)) await _addFirefly(m);
+          // Money on one account that belongs to another space (decision 0027).
+          if (from < 43 && _at(43)) await addMoneyBetweenSpaces(m);
+          // The other side's code a message prints, which pairs two sides of
+          // one own transfer (decision 0030).
+          if (from < 44 && _at(44)) {
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.linkedReceiptNo,
+            );
+          }
+          // The M-Pesa family of accounts (decision 0026): a member's wallet,
+          // M-Shwari's balance as M-Pesa's message prints it, and balances
+          // from messages.
+          if (from < 45 && _at(45)) {
+            await _addColumnIfMissing(m, accounts, accounts.familyOf);
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.otherBalanceMinor,
+            );
+            await _addColumnIfMissing(
+              m,
+              savingsReadings,
+              savingsReadings.fromMessage,
+            );
+          }
+          // Money lent from a transaction, and money in that pays it back.
+          if (from < 46 && _at(46)) {
+            await _addColumnIfMissing(m, transactions, transactions.lentLoanId);
+          }
+          // Editing accounts, and SACCOs as one account (deposits, shares
+          // and their loan).
+          if (from < 47 && _at(47)) {
+            await _addColumnIfMissing(m, accounts, accounts.hidden);
+            await _addColumnIfMissing(m, accounts, accounts.countsOnHand);
+            if (!await _exists('table', saccoDetails.actualTableName)) {
+              await m.createTable(saccoDetails);
+            }
+            await mergeSaccos(this, DateTime.now());
+          }
+          // Sharing a space by file (decision 0031, stage 1): a stable id on
+          // every record that can be shared, who added a transaction, and the
+          // change log. Each step checks first, so it is safe to run twice.
+          if (from < 48 && _at(48)) {
+            for (final (table, column)
+                in <(TableInfo<Table, Object?>, GeneratedColumn<Object>)>[
+                  (accounts, accounts.shareUid),
+                  (categories, categories.shareUid),
+                  (budgetItems, budgetItems.shareUid),
+                  (transactions, transactions.shareUid),
+                  (transactions, transactions.addedBy),
+                  (transactions, transactions.recordedBy),
+                ]) {
+              await _addColumnIfMissing(m, table, column);
+            }
+            for (final TableInfo<Table, Object?> table in [
+              shareChanges,
+              shareState,
+              sharePeers,
+              shareDirty,
+              shareSeen,
+              shareFiles,
+            ]) {
+              if (!await _exists('table', table.actualTableName)) {
+                await m.createTable(table);
+              }
+            }
+            await createShareTriggers(this);
+          }
+          // Subcategories: a category can sit under another, such as Uber
+          // under Transport. Every existing category stays top-level.
+          if (from < 49 && _at(49)) {
+            await _addColumnIfMissing(m, categories, categories.parentId);
+          }
+          // Version 50 changes no table. An automatic category can now come
+          // from a similar payee the person sorted
+          // (`SuggestionSource.similarPayee`), a word earlier versions cannot
+          // read: the new number keeps a backup with it out of them.
+          // "Same person?": two payees made one and split again, and the
+          // pairs the person said are someone else.
+          if (from < 51 && _at(51)) {
+            for (final TableInfo<Table, Object?> table in [
+              payeeMerges,
+              payeeMergeMoves,
+              payeesApart,
+            ]) {
+              if (!await _exists('table', table.actualTableName)) {
+                await m.createTable(table);
+              }
+            }
+          }
+          // Rows hidden from totals (decision 0036).
+          if (from < 52 && _at(52)) {
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.hiddenFromTotals,
+            );
+          }
+          // Recently deleted transactions (decision 0036).
+          if (from < 53 &&
+              _at(53) &&
+              !await _exists('table', deletedTransactions.actualTableName)) {
+            await m.createTable(deletedTransactions);
+          }
+          if (from < 54 &&
+              _at(54) &&
+              !await _exists('table', dailyAmounts.actualTableName)) {
+            await m.createTable(dailyAmounts);
+          }
+          if (from < 55 &&
+              _at(55) &&
+              !await _exists('table', skippedItems.actualTableName)) {
+            await m.createTable(skippedItems);
+          }
+          // Consultant contracts: contracts, their projects, the project hours
+          // are logged on, and the account an invoice is paid into.
+          if (from < 56 && _at(56)) {
+            for (final TableInfo<Table, Object?> table in [
+              contracts,
+              contractProjects,
+            ]) {
+              if (!await _exists('table', table.actualTableName)) {
+                await m.createTable(table);
+              }
+            }
+            await _addColumnIfMissing(m, hourEntries, hourEntries.projectId);
+            await _addColumnIfMissing(m, invoices, invoices.payTo);
+          }
+          // The withholding rate an invoice was made with, such as a contract's.
+          if (from < 57 && _at(57)) {
+            await _addColumnIfMissing(m, invoices, invoices.withholdingRate);
+          }
+          // Retainers, and jobs priced as a whole with milestones.
+          if (from < 58 && _at(58)) {
+            for (final column in [
+              contracts.feeMinor,
+              contracts.includedMinutes,
+              contracts.rollover,
+              contracts.invoiceDay,
+            ]) {
+              await _addColumnIfMissing(m, contracts, column);
+            }
+            await _addColumnIfMissing(m, invoices, invoices.billsFor);
+            for (final TableInfo<Table, Object?> table in [
+              engagements,
+              milestones,
+              jobChanges,
+            ]) {
+              if (!await _exists('table', table.actualTableName)) {
+                await m.createTable(table);
+              }
+            }
+          }
+          // Invoice payments with what a foreign one cost, the account an
+          // invoice is paid into, and withholding certificates.
+          if (from < 59 && _at(59)) {
+            await _addColumnIfMissing(m, invoices, invoices.payToAccountId);
+            await _addColumnIfMissing(m, invoices, invoices.certificateOn);
+            if (!await _exists('table', invoicePayments.actualTableName)) {
+              await m.createTable(invoicePayments);
+            }
+          }
+          // Split payments, remembered splits and bills with parts.
+          if (from < 60 && _at(60)) {
+            for (final TableInfo<Table, Object?> table in [
+              transactionParts,
+              splitRules,
+              billParts,
+            ]) {
+              if (!await _exists('table', table.actualTableName)) {
+                await m.createTable(table);
+              }
+            }
+          }
+          // The journal posts a split payment one line per part: the accounts
+          // of payments already split are posted again at the next sync.
+          if (from < 61 && _at(61)) {
+            await customStatement(
+              'INSERT INTO journal_dirty (account_id) SELECT DISTINCT '
+              't.account_id FROM transactions t WHERE t.id IN (SELECT '
+              'transaction_id FROM transaction_parts) AND t.account_id NOT IN '
+              '(SELECT account_id FROM journal_dirty)',
+            );
+          }
+          // An opening balance nobody knows is null, never 0: a bank or other
+          // account opened at 0 that no balance anchors (no message printed
+          // one, and the person set none) becomes unknown. A non-zero opening
+          // was typed. M-Pesa, cash and savings keep their 0: M-Pesa's
+          // messages carry its balance, cash starts from what the person
+          // counts, and savings follow their own records.
+          if (from < 62 && _at(62)) {
+            await _addColumnIfMissing(
+              m,
+              accounts,
+              accounts.openingBalanceSource,
+            );
+            await _addColumnIfMissing(
+              m,
+              transactions,
+              transactions.availableBalanceMinor,
+            );
+            await _addColumnIfMissing(
+              m,
+              balanceRecords,
+              balanceRecords.availableBalanceMinor,
+            );
+            // Rebuilt so the opening balance may be null.
+            await m.alterTable(TableMigration(accounts));
+            await customStatement(
+              "UPDATE accounts SET opening_balance_source = 'userSet' "
+              'WHERE opening_balance_minor IS NOT NULL '
+              'AND opening_balance_minor <> 0 AND opening_balance_source IS NULL',
+            );
+            await customStatement(
+              'UPDATE accounts SET opening_balance_minor = NULL, '
+              "opening_balance_source = 'unknown' "
+              "WHERE type IN ('bank', 'other') AND opening_balance_minor = 0 "
+              'AND NOT EXISTS (SELECT 1 FROM transactions t WHERE '
+              't.account_id = accounts.id AND t.balance_after_minor IS NOT NULL)',
+            );
+            // Rebuilding the table dropped its index and triggers.
+            await _createIndexIfMissing(m, accountsInstitution);
+            await createShareTriggers(this);
+            await createJournalTriggers(this);
+            await customStatement(
+              'INSERT INTO journal_dirty (account_id) SELECT id FROM accounts '
+              'WHERE id NOT IN (SELECT account_id FROM journal_dirty)',
+            );
+          }
+          // Bills that repay a debt go with it: link them, and remove those
+          // deleted debts left behind. Runs after version 62's bank balances.
+          if (from < 63 && _at(63)) {
+            await _addColumnIfMissing(m, recurring, recurring.debtId);
+            await repairDebtOrphans(this);
+          }
+          // A day close is kept at UTC midnight of its day, whatever the time
+          // zone, not at the day's start at the offset of the session that
+          // saved it: each moves to the nearest UTC midnight, which is its day
+          // for any offset within 12 hours, and of two that land on one day
+          // the later close stays.
+          if (from < 64 &&
+              _at(64) &&
+              await _exists('table', dayCloses.actualTableName)) {
+            await customStatement(
+              'DELETE FROM day_closes WHERE EXISTS (SELECT 1 FROM day_closes o '
+              'WHERE (o.day + 43200) / 86400 = (day_closes.day + 43200) / 86400 '
+              'AND (o.closed_at > day_closes.closed_at OR '
+              '(o.closed_at = day_closes.closed_at AND o.id > day_closes.id)))',
+            );
+            await customStatement(
+              'UPDATE day_closes SET day = ((day + 43200) / 86400) * 86400',
+            );
+          }
+          // Loan interest (audit PF-02/PF-03): a repayment's interest part, and
+          // the Loan received and Loan interest categories. Existing
+          // repayments keep a null interest part, read as all principal, so no
+          // figure changes until the person says what was interest. Only the
+          // two new categories are added: deleted seeded ones stay deleted.
+          if (from < 65 && _at(65)) {
+            await transaction(() async {
+              await _addColumnIfMissing(
+                m,
+                transactions,
+                transactions.interestPartMinor,
+              );
+              await _seedMissing(loanSeeds);
+            });
+          }
+          // Which kind of space each entry belongs to (audit PF-09, LG-11):
+          // every row of a database is its space's, and a database that never
+          // recorded its kind is Personal (spaces made since record theirs in
+          // becomeSpace). Personal's is written down where it was left unset,
+          // nothing else changes, and the journal is posted again, since money
+          // in that nobody named or filed no longer posts as income there.
+          if (from < 66 && _at(66)) {
+            await transaction(() async {
+              await customStatement(
+                'INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)',
+                [spaceKindKey, jsonEncode(SpaceKind.personal.name)],
+              );
+              if (await spaceKind() == SpaceKind.personal) {
+                await JournalRepository.markForRebuild(this);
+              }
+            });
+          }
+          // A payment recorded by hand can carry its interest part too. Null
+          // for every payment kept so far: all principal, as before.
+          if (from < 67 && _at(67)) {
+            await transaction(() async {
+              await _addColumnIfMissing(
+                m,
+                loanPayments,
+                loanPayments.interestPartMinor,
+              );
+            });
+          }
+          // How a loan's rate is charged. Null for every loan kept so far,
+          // read as reducing balance.
+          if (from < 68 && _at(68)) {
+            await transaction(() async {
+              await _addColumnIfMissing(m, debts, debts.interestMethod);
+            });
+          }
+          // Rates on savings, for estimates: a money market fund's yield and a
+          // fixed deposit's terms. A new table, so nothing else changes.
+          if (from < 69 && _at(69)) {
+            await transaction(() async {
+              if (!await _exists('table', accountRates.actualTableName)) {
+                await m.createTable(accountRates);
+              }
+            });
+          }
+          // A shared space sends each account's rate with the account: a rate
+          // set, changed or cleared marks its account changed. Triggers only,
+          // so no row changes; safe to run twice.
+          if (from < 70 && _at(70)) {
+            await transaction(() async {
+              if (await _exists('table', shareDirty.actualTableName)) {
+                await createAccountRateShareTriggers(this);
+              }
+            });
+          }
+          // Consulting billing (doc 15 §B, §C, §F, approved 2026-12-14): one
+          // step per group, each in a transaction, checked before each change
+          // so it is safe to run twice, and nothing existing changed or
+          // dropped.
+          if (from < 71 && _at(71)) {
+            await transaction(() => _addClients(m));
+          }
+          if (from < 72 && _at(72)) {
+            await transaction(() => _addClientProjects(m));
+          }
+          if (from < 73 && _at(73)) {
+            await transaction(() => _addBillingRates(m));
+          }
+          if (from < 74 && _at(74)) {
+            await transaction(() => _addTimesheetColumns(m));
+          }
+          if (from < 75 && _at(75)) {
+            await transaction(() => _addReimbursableExpenses(m));
+          }
+          if (from < 76 && _at(76)) {
+            await transaction(() => _addInvoiceIssuance(m));
+          }
+          if (from < 77 && _at(77)) {
+            await transaction(() => _addPaymentRecords(m));
+          }
+          if (from < 78 && _at(78)) {
+            await transaction(() => _addFxSnapshots(m));
+          }
+          if (from < 79 && _at(79)) {
+            await transaction(() => _addEtimsAndPackages(m));
+          }
+          // Plain English names: the seeded giving category, unless renamed.
+          if (from < 17 && _at(17)) {
+            await customStatement(
+              "UPDATE categories SET name = 'Church, giving and fundraisers' "
+              "WHERE key = 'giving' AND name = 'Church, giving and harambee' "
+              'AND NOT EXISTS (SELECT 1 FROM categories '
+              "WHERE name = 'Church, giving and fundraisers')",
+            );
+          }
         });
-      }
-      // Which kind of space each entry belongs to (audit PF-09, LG-11):
-      // every row of a database is its space's, and a database that never
-      // recorded its kind is Personal (spaces made since record theirs in
-      // becomeSpace). Personal's is written down where it was left unset,
-      // nothing else changes, and the journal is posted again, since money
-      // in that nobody named or filed no longer posts as income there.
-      if (from < 66) {
-        await transaction(() async {
-          await customStatement(
-            'INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)',
-            [spaceKindKey, jsonEncode(SpaceKind.personal.name)],
-          );
-          if (await spaceKind() == SpaceKind.personal) {
-            await JournalRepository.markForRebuild(this);
-          }
-        });
-      }
-      // A payment recorded by hand can carry its interest part too. Null
-      // for every payment kept so far: all principal, as before.
-      if (from < 67) {
-        await transaction(() async {
-          await _addColumnIfMissing(
-            m,
-            loanPayments,
-            loanPayments.interestPartMinor,
-          );
-        });
-      }
-      // How a loan's rate is charged. Null for every loan kept so far,
-      // read as reducing balance.
-      if (from < 68) {
-        await transaction(() async {
-          await _addColumnIfMissing(m, debts, debts.interestMethod);
-        });
-      }
-      // Rates on savings, for estimates: a money market fund's yield and a
-      // fixed deposit's terms. A new table, so nothing else changes.
-      if (from < 69) {
-        await transaction(() async {
-          if (!await _exists('table', accountRates.actualTableName)) {
-            await m.createTable(accountRates);
-          }
-        });
-      }
-      // A shared space sends each account's rate with the account: a rate
-      // set, changed or cleared marks its account changed. Triggers only,
-      // so no row changes; safe to run twice.
-      if (from < 70) {
-        await transaction(() async {
-          if (await _exists('table', shareDirty.actualTableName)) {
-            await createAccountRateShareTriggers(this);
-          }
-        });
-      }
-      // Consulting billing (doc 15 §B, §C, §F, approved 2026-12-14): one
-      // step per group, each in a transaction, checked before each change
-      // so it is safe to run twice, and nothing existing changed or
-      // dropped.
-      if (from < 71) await transaction(() => _addClients(m));
-      if (from < 72) await transaction(() => _addClientProjects(m));
-      if (from < 73) await transaction(() => _addBillingRates(m));
-      if (from < 74) await transaction(() => _addTimesheetColumns(m));
-      if (from < 75) await transaction(() => _addReimbursableExpenses(m));
-      if (from < 76) await transaction(() => _addInvoiceIssuance(m));
-      if (from < 77) await transaction(() => _addPaymentRecords(m));
-      if (from < 78) await transaction(() => _addFxSnapshots(m));
-      if (from < 79) await transaction(() => _addEtimsAndPackages(m));
-      // Plain English names: the seeded giving category, unless renamed.
-      if (from < 17) {
-        await customStatement(
-          "UPDATE categories SET name = 'Church, giving and fundraisers' "
-          "WHERE key = 'giving' AND name = 'Church, giving and harambee' "
-          'AND NOT EXISTS (SELECT 1 FROM categories '
-          "WHERE name = 'Church, giving and fundraisers')",
-        );
+      } on Object catch (e) {
+        upgradeGuard?.failed(from: from, to: to, step: _upgradeStep, error: e);
+        rethrow;
       }
     },
     beforeOpen: (details) async {
@@ -751,6 +848,7 @@ class AppDatabase extends _$AppDatabase {
       if (details.hadUpgrade && (details.versionBefore ?? 0) < 35) {
         await JournalRepository.backfill(this);
       }
+      await upgradeGuard?.opened(this, details);
     },
   );
 
