@@ -425,6 +425,16 @@ class _Lines extends ConsumerWidget {
                     value: money(c.amountMinor, c.currency),
                   ),
               ],
+              const SizedBox(height: 8),
+              // Mockup 12 B: the tax line. No tax is added to these
+              // invoices; the treatment (such as export of services) is
+              // the consultant's to confirm.
+              LabelValueRow(
+                key: const Key('invoice-tax'),
+                label: 'Tax · 0%',
+                detail: 'No VAT charged. Verify the treatment with KRA',
+                value: money(0, currency),
+              ),
             ],
           ),
         ),

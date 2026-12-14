@@ -112,6 +112,8 @@ void main() {
     expect(find.text('Lakeside Cloud Ltd · 3 Oct'), findsOneWidget);
     expect(find.text('USD 116.00'), findsOneWidget);
     expect(find.text('EUR 1,569.39'), findsOneWidget); // total
+    expect(find.text('Tax · 0%'), findsOneWidget); // Nothing added.
+    expect(find.text('EUR 0.00'), findsOneWidget);
   });
 
   testAppWidgets('nothing to bill once it is all on a draft', (tester) async {
