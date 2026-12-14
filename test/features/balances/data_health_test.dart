@@ -44,4 +44,21 @@ void main() {
     expect(find.textContaining('comes with the next data update'), findsOne);
     expect(find.text('Save adjustment'), findsNothing);
   });
+
+  testAppWidgets('each account shows what waits for a category (02 A)', (
+    tester,
+  ) async {
+    final ids = await tester.runAsync(() => seedScenario(db));
+    await pumpBalances(tester, db, AppRoutes.balances);
+    final tag = find.byKey(Key('to-sort-${ids!.mpesa}'));
+    expect(tag, findsOneWidget);
+    expect(
+      find.descendant(of: tag, matching: find.textContaining('to sort')),
+      findsOneWidget,
+    );
+    expect(find.byKey(Key('to-sort-${ids.cash}')), findsNothing);
+    await tester.tap(find.byKey(Key('balance-account-${ids.mpesa}')));
+    await settleFrames(tester);
+    expect(find.byKey(const Key('account-to-sort')), findsOneWidget);
+  });
 }

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/time/clock.dart';
 import '../../../domain/enums.dart' show AccountType;
+import '../../../domain/ledger/activity_feed.dart' show ActivityFilter;
 import '../../../domain/ledger/balance_check.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/time/calendar.dart';
@@ -254,6 +255,12 @@ class _AccountRow extends ConsumerWidget {
     final check = balance.check;
     final reported = check.lastReported;
     final counted = balance.lastCorrection?.occurredAt ?? check.lastCounted;
+    // Mockup 02 A: what waits for a category here, as Activity's "no
+    // category" filter counts it, and a balance not seen for 30 days.
+    final overview = ref.watch(balancesOverviewProvider).value;
+    final toSort = toSortCount(overview?.entries ?? const [], account.id);
+    final seen = reported?.date;
+    final old = seen != null && seen.daysUntil(today) > 30;
     final detail = [
       if (balance.unknown)
         BalanceText.notInMessages
@@ -296,6 +303,25 @@ class _AccountRow extends ConsumerWidget {
                       color: colors.textMuted,
                     ),
                   ),
+                  if (toSort > 0 || old)
+                    Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (toSort > 0)
+                          Tag(
+                            '$toSort to sort',
+                            key: Key('to-sort-${account.id}'),
+                            tone: Tone.warning,
+                          ),
+                        if (old)
+                          Tag(
+                            'Old balance',
+                            key: Key('balance-old-${account.id}'),
+                            tone: Tone.warning,
+                          ),
+                      ],
+                    ),
                   // Never what its entries add up to from zero. Under the
                   // name, so the row keeps its width at twice the text size.
                   if (balance.unknown)
@@ -384,6 +410,12 @@ class _AccountRow extends ConsumerWidget {
   }
 }
 
+/// How many of [accountId]'s [entries] wait for a category, as
+/// Activity's "no category" filter counts them (mockup 02 A).
+int toSortCount(List<LedgerEntry> entries, int accountId) => entries
+    .where(ActivityFilter(accountId: accountId, uncategorised: true).matches)
+    .length;
+
 /// One account: its worth, and the ways to set it right.
 Future<void> showAccountBalanceSheet(
   BuildContext context,
@@ -404,6 +436,9 @@ class _AccountSheet extends ConsumerWidget {
     String money(int minor) =>
         shownMoney(context, minor, currency: currency, withCurrency: true);
     final last = balance.lastCorrection;
+    final entries =
+        ref.watch(balancesOverviewProvider).value?.entries ?? const [];
+    final toSort = toSortCount(entries, balance.account.id);
     return SheetBody(
       title: balance.account.name,
       subtitle: balance.unknown
@@ -460,6 +495,24 @@ class _AccountSheet extends ConsumerWidget {
               context.push(AppRoutes.balanceCheck);
             },
             child: const Text(BalanceText.seeTheGap),
+          ),
+        ],
+        if (toSort > 0) ...[
+          const SizedBox(height: 8),
+          OutlinedButton(
+            key: const Key('account-to-sort'),
+            onPressed: () {
+              Navigator.pop(context);
+              context.go(
+                AppRoutes.activityWith(
+                  ActivityFilter(
+                    accountId: balance.account.id,
+                    uncategorised: true,
+                  ),
+                ),
+              );
+            },
+            child: Text('Sort $toSort with no category'),
           ),
         ],
         if (last != null) ...[

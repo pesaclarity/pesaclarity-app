@@ -593,3 +593,26 @@ Skips are the marketing screenshots and the Firefly III live test (needs
   per item, and period close. The screen says so; nothing is offered
   that would not be kept.
 - Screenshot: `docs/audit/screenshots/personal-balance-check.png`.
+
+## Run 31 — Accounts with open items (mockup 02 A)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/balances test/widget/narrow_phone_text_test.dart` | **60 passed** (a first version with a button inside the row took the row's tap in 2 existing tests; replaced by a tag in the row and a button in the account sheet; tests unchanged) |
+| `flutter test test/features/balances/data_health_test.dart` | **2 passed** |
+| accessibility on `personal_review_screens_test.dart`, `bank_balances_screens_test.dart`, `money_between_spaces_screens_test.dart` | **190 passed**; contrast 80 of 80 |
+| `tool/check --fast` | **All checks passed** (82 s); layers 13, duplication within 1105 |
+
+- Balances rows: "N to sort" and "Old balance" tags; the account sheet
+  has "Sort N with no category", which opens Activity on that account's
+  uncategorised entries. Same predicate as Activity's filter.
+- Pre-existing finding (not from this change): on the balances test
+  scenario at 1.3x and 1.5x text the Balances row cuts "Said KES 50 ·
+  Yesterday" (it fails with the new tags switched off too). The new
+  `personal-accounts-to-sort` screenshot is therefore kept out of the
+  accessibility sweep; Balances stays covered by its existing screens.
+- Not built: inline category chips, personal/business split and "make a
+  rule" per row (02 B/C) and re-ordering accounts by open items; these
+  are new interactions on a new list and the existing Activity, Split
+  and Payees screens already do them.
+- Screenshot: `docs/audit/screenshots/personal-accounts-to-sort.png`.
