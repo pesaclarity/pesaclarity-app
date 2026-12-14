@@ -679,3 +679,6 @@ outside the accessibility flag) and the Firefly III live test, as in run 26.
   column too narrow for its longest word. The row now uses
   `BesideOrUnder`: the amount moves under the name when the words would
   not fit whole.
+
+Screenshots refreshed (light, 1.0x): `docs/audit/screenshots/personal-balance-check.png`
+(loan and close-month sections), `docs/audit/screenshots/personal-accounts-to-sort.png`.

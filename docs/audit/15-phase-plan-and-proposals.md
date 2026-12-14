@@ -310,6 +310,12 @@ to the owner:
   finer key (for example source, id, currency and identity memo) in a
   later step.
 
+**Salary "No" on Home (reported, not built):** no v81 table holds a
+per-transaction answer to "Is this your salary?" (`plan_payments`,
+`reconciliation_exceptions` and the others are about other things), so
+remembering a "No" needs a column or table outside §A.6. Nothing was
+added; it waits for the owner.
+
 The original proposal follows.
 
 The rehabilitation run was told to stop any item that needs schema beyond
