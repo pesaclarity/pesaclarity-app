@@ -1300,6 +1300,21 @@ class WithheldTaxes extends Table {
 
   /// The withholding certificate's number, once the client sends it.
   TextColumn get certificate => text().nullable()();
+
+  /// The client (doc 15 §B); the text above is kept as it was written.
+  IntColumn get clientId => integer().nullable().references(
+    Clients,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+
+  /// The invoice payment it was withheld from (§C.3); null for older
+  /// credits.
+  IntColumn get invoicePaymentId => integer().nullable().references(
+    InvoicePayments,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
 }
 
 /// A picture or document kept with the business for its receipts and
@@ -1348,6 +1363,42 @@ class HourEntries extends Table {
   /// hours logged freely.
   IntColumn get projectId => integer().nullable()();
   DateTimeColumn get createdAt => dateTime()();
+
+  /// The client (doc 15 §B); the text above is kept as it was written.
+  IntColumn get clientId => integer().nullable().references(
+    Clients,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  IntColumn get contractId => integer().nullable().references(
+    Contracts,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  IntColumn get engagementId => integer().nullable().references(
+    Engagements,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+
+  /// The task; null for older entries, which keep it in [what].
+  TextColumn get task => text().nullable()();
+
+  /// When a running timer started; null when none runs.
+  DateTimeColumn get timerStartedAt => dateTime().nullable()();
+  DateTimeColumn get approvedAt => dateTime().nullable()();
+
+  /// The rate it was priced with, as a snapshot: later rate changes never
+  /// alter it.
+  IntColumn get rateId => integer().nullable().references(
+    BillingRates,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  IntColumn get rateSnapshotMinor => integer().nullable()();
+  TextColumn get rateCurrency => text().nullable()();
+  TextColumn get rateUnit => text().nullable()();
+  IntColumn get minutesPerDaySnapshot => integer().nullable()();
 }
 
 /// What a client agreed to pay for time (`Contract`): a rate by the day or
@@ -1388,6 +1439,13 @@ class Contracts extends Table {
   /// The day of the month a retainer's invoice is made.
   IntColumn get invoiceDay => integer().withDefault(const Constant(1))();
   DateTimeColumn get createdAt => dateTime()();
+
+  /// The client (doc 15 §B); the text above is kept as it was written.
+  IntColumn get clientId => integer().nullable().references(
+    Clients,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
 }
 
 /// A job priced as a whole (`Engagement`): a quote, changes and the
@@ -1409,6 +1467,13 @@ class Engagements extends Table {
   /// The invoice for what was held back; null until made.
   IntColumn get retentionInvoiceId => integer().nullable()();
   DateTimeColumn get createdAt => dateTime()();
+
+  /// The client (doc 15 §B); the text above is kept as it was written.
+  IntColumn get clientId => integer().nullable().references(
+    Clients,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
 }
 
 /// One milestone of an [Engagements] job, in order.
@@ -1445,11 +1510,30 @@ class ContractProjects extends Table {
   TextColumn get name => text()();
   IntColumn get rateMinor => integer().nullable()();
   TextColumn get currency => text().nullable()();
+
+  /// The client (doc 15 §B); the text above is kept as it was written.
+  IntColumn get clientId => integer().nullable().references(
+    Clients,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
 }
 
 /// An invoice made on the phone. What it bills is in [InvoiceLines]; what
 /// the client owes is a credit sale, so payments and the books follow it.
 @DataClassName('InvoiceRecord')
+@TableIndex.sql(
+  'CREATE UNIQUE INDEX IF NOT EXISTS invoices_request ON invoices '
+  '(request_id) WHERE request_id IS NOT NULL',
+)
+@TableIndex.sql(
+  'CREATE UNIQUE INDEX IF NOT EXISTS invoices_series ON invoices '
+  '(series_year, series_number) WHERE series_year IS NOT NULL',
+)
+@TableIndex.sql(
+  'CREATE UNIQUE INDEX IF NOT EXISTS invoices_series_number ON invoices '
+  '(number) WHERE series_year IS NOT NULL',
+)
 class Invoices extends Table {
   IntColumn get id => integer().autoIncrement()();
 
@@ -1493,6 +1577,47 @@ class Invoices extends Table {
 
   /// When the client's withholding certificate came; null while waiting.
   DateTimeColumn get certificateOn => dateTime().nullable()();
+
+  /// The client (doc 15 §B); the text above is kept as it was written.
+  IntColumn get clientId => integer().nullable().references(
+    Clients,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+
+  /// `draft`, `issued` or `void`; paid, part paid, overdue and forfeited
+  /// are derived. Every invoice made before drafts is issued.
+  // Drift reads the column in its own check.
+  TextColumn get status => text()
+      .withDefault(const Constant('issued'))
+      // ignore: recursive_getters
+      .check(status.isIn(const ['draft', 'issued', 'void']))();
+
+  /// The caller's key: creating again with it returns this invoice.
+  TextColumn get requestId => text().nullable()();
+
+  /// The service period, `yyyymmdd`.
+  IntColumn get serviceFrom => integer().nullable()();
+  IntColumn get serviceTo => integer().nullable()();
+
+  /// The statutory reference currency and its rate snapshot at issue.
+  TextColumn get referenceCurrency => text().nullable()();
+  IntColumn get fxRateMicros => integer().nullable()();
+  TextColumn get fxSource => text().nullable()();
+  IntColumn get fxDate => integer().nullable()();
+  IntColumn get fxSnapshotId => integer().nullable().references(
+    FxSnapshots,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+
+  /// The confirmed rate for reimbursements, kept apart from fees'.
+  IntColumn get reimbursementFxSnapshotId => integer().nullable()();
+
+  /// Its place in the year's series (`INV-2026-047`); null for numbers
+  /// made before the series, which are kept as issued.
+  IntColumn get seriesYear => integer().nullable()();
+  IntColumn get seriesNumber => integer().nullable()();
 }
 
 /// A payment on an invoice: how much of it is paid, and, for one in a
@@ -1529,6 +1654,25 @@ class InvoicePayments extends Table {
   /// The person counts the bank costs as a bank charge for tax.
   BoolColumn get bankCharge => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime()();
+
+  /// `payment`, `withheldTax` or `bankCharge`; null for older rows, read
+  /// as a payment.
+  TextColumn get kind => text().nullable()();
+
+  /// The payment this row reverses (an explicit reversal; nothing is
+  /// deleted), with its reason.
+  IntColumn get reversesId =>
+      integer().nullable().references(InvoicePayments, #id)();
+  TextColumn get reason => text().nullable()();
+
+  /// The settlement rate, and the statutory rate (CBK on receipt),
+  /// traced apart.
+  IntColumn get fxSnapshotId => integer().nullable().references(
+    FxSnapshots,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  IntColumn get statutoryFxSnapshotId => integer().nullable()();
 }
 
 /// One line of an invoice: fees (hours or items) or a cost passed on.
@@ -1543,6 +1687,13 @@ class InvoiceLines extends Table {
   IntColumn get amountMinor => integer()();
   IntColumn get quantityMilli => integer().nullable()();
   IntColumn get unitMinor => integer().nullable()();
+
+  /// The rate snapshot of a fee line: exact minutes over a day of
+  /// [minutesPerDay] at [rateMinor] in [rateCurrency].
+  IntColumn get minutes => integer().nullable()();
+  IntColumn get minutesPerDay => integer().nullable()();
+  IntColumn get rateMinor => integer().nullable()();
+  TextColumn get rateCurrency => text().nullable()();
 }
 
 /// A business cost the owner has an eTIMS invoice for.
@@ -1897,4 +2048,395 @@ class AccountRates extends Table {
 
   @override
   Set<Column<Object>> get primaryKey => {accountId};
+}
+
+// ---------------------------------------------------------------------------
+// Consulting billing (doc 15 §B, §C, §F; approved 2026-12-14). Calendar days
+// in these tables are integers `yyyymmdd`, free of time zones.
+
+/// A client with a stable id. Free-text client names stay on the older
+/// rows (history, PDFs); `client_id` links them here.
+@DataClassName('ClientRecord')
+@TableIndex.sql(
+  'CREATE UNIQUE INDEX IF NOT EXISTS clients_kra_pin ON clients (kra_pin) '
+  'WHERE kra_pin IS NOT NULL',
+)
+@TableIndex(name: 'clients_name', columns: {#name})
+class Clients extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text().withLength(min: 1, max: 120)();
+
+  /// KRA PIN, such as `A123456789B` (format to verify with KRA).
+  TextColumn get kraPin => text().nullable()();
+  TextColumn get email => text().nullable()();
+  TextColumn get phone => text().nullable()();
+  TextColumn get address => text().nullable()();
+  TextColumn get defaultCurrency =>
+      text().withLength(min: 3, max: 3).nullable()();
+  IntColumn get defaultDueDays => integer().nullable()();
+
+  /// In basis points; null when the client withholds nothing.
+  IntColumn get withholdingRate => integer().nullable()();
+
+  /// Days after the due date before an invoice is overdue (owner
+  /// default 10: none).
+  IntColumn get graceDays => integer().withDefault(const Constant(0))();
+  TextColumn get notes => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get archivedAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (kra_pin IS NULL OR kra_pin GLOB '[AP][0-9][0-9][0-9][0-9][0-9]"
+        "[0-9][0-9][0-9][0-9][A-Z]')",
+    'CHECK (grace_days >= 0)',
+  ];
+}
+
+/// A manual merge of [mergedClientId] into [keptClientId] (D4). Undone by
+/// setting [undoneAt] within 30 days; never deleted.
+@DataClassName('ClientMergeRecord')
+class ClientMerges extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get keptClientId => integer().references(Clients, #id)();
+  IntColumn get mergedClientId => integer().references(Clients, #id)();
+  DateTimeColumn get mergedAt => dateTime()();
+  DateTimeColumn get undoneAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (kept_client_id <> merged_client_id)',
+  ];
+}
+
+/// One row a merge moved, so an undo restores exactly those rows.
+@DataClassName('ClientMergeMoveRecord')
+class ClientMergeMoves extends Table {
+  IntColumn get mergeId =>
+      integer().references(ClientMerges, #id, onDelete: KeyAction.cascade)();
+  TextColumn get movedTable => text()();
+  IntColumn get rowId => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {mergeId, movedTable, rowId};
+}
+
+/// An effective-dated rate. Rows are added, never edited once an entry
+/// uses them (a trigger refuses it).
+@DataClassName('BillingRateRecord')
+@TableIndex(name: 'billing_rates_client', columns: {#clientId})
+class BillingRates extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get clientId => integer().nullable().references(
+    Clients,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  IntColumn get engagementId => integer().nullable().references(
+    Engagements,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  IntColumn get contractId => integer().nullable().references(
+    Contracts,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  IntColumn get projectId => integer().nullable().references(
+    ContractProjects,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+
+  /// `day`, `hour`, `retainer` or `fixed`.
+  TextColumn get unit => text()();
+  IntColumn get amountMinor => integer()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+  IntColumn get minutesPerDay => integer().withDefault(const Constant(480))();
+
+  /// `yyyymmdd`.
+  IntColumn get effectiveFrom => integer()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (unit IN ('day', 'hour', 'retainer', 'fixed'))",
+    'CHECK (amount_minor >= 0)',
+    'CHECK (minutes_per_day > 0)',
+  ];
+}
+
+/// An expense the client will reimburse, kept in its original currency.
+/// Recoveries are not revenue.
+@DataClassName('ReimbursableExpenseRecord')
+@TableIndex(name: 'reimbursable_expenses_client', columns: {#clientId})
+class ReimbursableExpenses extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get clientId => integer().nullable().references(
+    Clients,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  IntColumn get contractId => integer().nullable()();
+  IntColumn get engagementId => integer().nullable()();
+  TextColumn get supplier => text()();
+  TextColumn get supplierReference => text().nullable()();
+
+  /// `yyyymmdd` on the supplier's document.
+  IntColumn get spentOn => integer()();
+  IntColumn get amountMinor => integer()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+  IntColumn get taxMinor => integer().withDefault(const Constant(0))();
+  IntColumn get discountMinor => integer().withDefault(const Constant(0))();
+
+  /// The supplier's receipt or invoice, kept as it came.
+  IntColumn get receiptDocumentId => integer().nullable().references(
+    DocumentFiles,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+
+  /// `paid` or `unpaid` (to the supplier).
+  TextColumn get paymentStatus => text().withDefault(const Constant('paid'))();
+  BoolColumn get eligible => boolean().withDefault(const Constant(true))();
+
+  /// What the client reimburses, in [reimbursedCurrency]; supplied by the
+  /// person, never converted by the app.
+  IntColumn get reimbursedMinor => integer().nullable()();
+  TextColumn get reimbursedCurrency => text().nullable()();
+
+  /// `supplied` (the only source so far).
+  TextColumn get reimbursedSource => text().nullable()();
+
+  /// `open`, `approved`, `rejected`; billed and reimbursed are derived.
+  TextColumn get status => text().withDefault(const Constant('open'))();
+  TextColumn get note => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor >= 0)',
+    "CHECK (status IN ('open', 'approved', 'rejected'))",
+    "CHECK (payment_status IN ('paid', 'unpaid'))",
+  ];
+}
+
+/// The invoice line an expense is billed on: at most one per expense.
+@DataClassName('ExpenseAllocationRecord')
+@TableIndex(name: 'expense_allocations_line', columns: {#invoiceLineId})
+class ExpenseAllocations extends Table {
+  IntColumn get expenseId => integer().references(
+    ReimbursableExpenses,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+  IntColumn get invoiceLineId =>
+      integer().references(InvoiceLines, #id, onDelete: KeyAction.cascade)();
+
+  /// Its part of the line, in the invoice's currency.
+  IntColumn get amountMinor => integer()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {expenseId};
+}
+
+/// The next number of each year's invoice series (`INV-2026-047`).
+@DataClassName('InvoiceSeriesRecord')
+class InvoiceSeries extends Table {
+  IntColumn get year => integer()();
+  IntColumn get nextNumber => integer().withDefault(const Constant(1))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {year};
+}
+
+/// An exchange rate as taken: 1 [fromCurrency] = [rateMicros] / 1e6
+/// [toCurrency], from [source], on [onDay]. Frozen once referenced.
+@DataClassName('FxSnapshotRecord')
+class FxSnapshots extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get fromCurrency => text().withLength(min: 3, max: 3)();
+  TextColumn get toCurrency => text().withLength(min: 3, max: 3)();
+  IntColumn get rateMicros => integer()();
+  IntColumn get onDay => integer()();
+
+  /// `RateSource` name: manual, engagement, client, previous, online,
+  /// statutory.
+  TextColumn get source => text()();
+
+  /// `RatePurpose` name: fees, reimbursement, settlement, statutory.
+  TextColumn get purpose => text().withDefault(const Constant('fees'))();
+
+  /// The figure as typed and whether it was typed the other way round
+  /// (1 [toCurrency] = x [fromCurrency]); [rateMicros] is canonical.
+  TextColumn get enteredRate => text().nullable()();
+  BoolColumn get enteredInverse =>
+      boolean().withDefault(const Constant(false))();
+
+  /// When the person confirmed it (required before issue).
+  DateTimeColumn get confirmedAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => ['CHECK (rate_micros > 0)'];
+}
+
+/// A consultant's preferred rate for a client or an engagement, from a
+/// date (doc 16 §5.1). Added, never edited: a change is a new row.
+@DataClassName('PreferredFxRateRecord')
+class PreferredFxRates extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get clientId => integer().nullable().references(
+    Clients,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+  IntColumn get engagementId => integer().nullable()();
+  TextColumn get fromCurrency => text().withLength(min: 3, max: 3)();
+  TextColumn get toCurrency => text().withLength(min: 3, max: 3)();
+  IntColumn get rateMicros => integer()();
+  IntColumn get effectiveFrom => integer()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => ['CHECK (rate_micros > 0)'];
+}
+
+/// A write-off of what remains on an invoice (bad debt), with a reason.
+/// Reversed by dating [reversedOn]; never deleted.
+@DataClassName('InvoiceWriteOffRecord')
+class InvoiceWriteOffs extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get invoiceId => integer().references(Invoices, #id)();
+  IntColumn get amountMinor => integer()();
+  TextColumn get reason => text()();
+  IntColumn get onDay => integer()();
+  IntColumn get reversedOn => integer().nullable()();
+  TextColumn get reversalReason => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor > 0)',
+    'CHECK (length(trim(reason)) > 0)',
+  ];
+}
+
+/// A credit note against an invoice.
+@DataClassName('CreditNoteRecord')
+@TableIndex(name: 'credit_notes_request', columns: {#requestId}, unique: true)
+class CreditNotes extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get invoiceId => integer().references(Invoices, #id)();
+  TextColumn get number => text().unique()();
+  IntColumn get issuedOn => integer()();
+  TextColumn get reason => text()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+  IntColumn get amountMinor => integer()();
+  TextColumn get requestId => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => ['CHECK (amount_minor > 0)'];
+}
+
+@DataClassName('CreditNoteLineRecord')
+class CreditNoteLines extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get creditNoteId =>
+      integer().references(CreditNotes, #id, onDelete: KeyAction.cascade)();
+  TextColumn get name => text()();
+
+  /// `fees` or `reimbursement`.
+  TextColumn get component => text()();
+  IntColumn get amountMinor => integer()();
+}
+
+/// Money a client paid outside an invoice ("paid outside an invoice").
+@DataClassName('ClientReceiptRecord')
+class ClientReceipts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get clientId => integer().references(Clients, #id)();
+  IntColumn get receivedOn => integer()();
+  IntColumn get amountMinor => integer()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+  IntColumn get transactionId => integer().nullable()();
+  TextColumn get note => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+}
+
+/// The time entries a receipt settled; an entry is settled at most once
+/// and can then never be billed.
+@DataClassName('ClientReceiptEntryRecord')
+class ClientReceiptEntries extends Table {
+  IntColumn get receiptId =>
+      integer().references(ClientReceipts, #id, onDelete: KeyAction.cascade)();
+  IntColumn get hourEntryId => integer().references(HourEntries, #id)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {hourEntryId};
+}
+
+/// An eTIMS invoice issued outside the app, attached as evidence. Never
+/// revenue. Its reference is typed by the person, never generated.
+@DataClassName('EtimsDocumentRecord')
+class EtimsDocuments extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get invoiceId => integer().nullable().references(
+    Invoices,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+  TextColumn get reference => text()();
+  IntColumn get onDay => integer()();
+  IntColumn get amountMinor => integer()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+  IntColumn get documentId => integer().nullable().references(
+    DocumentFiles,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+
+  /// `professionalFees`, `reimbursements`, `total` or `none`.
+  TextColumn get matchedComponent => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+}
+
+/// One document of an invoice's package, in [position] order: a kept
+/// document (originals untouched) or a generated one.
+@DataClassName('InvoicePackageItemRecord')
+@TableIndex(name: 'invoice_package_items_invoice', columns: {#invoiceId})
+class InvoicePackageItems extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get invoiceId =>
+      integer().references(Invoices, #id, onDelete: KeyAction.cascade)();
+  IntColumn get documentId => integer().nullable().references(
+    DocumentFiles,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+
+  /// `invoice` or `timesheet` for generated pages.
+  TextColumn get generatedKind => text().nullable()();
+  IntColumn get position => integer()();
+  BoolColumn get included => boolean().withDefault(const Constant(true))();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK ((document_id IS NULL) <> (generated_kind IS NULL))',
+  ];
+}
+
+/// A client's default package order (owner default 6), by item kind:
+/// `invoice`, `timesheet`, `receipts`, `etims`.
+@DataClassName('ClientPackageDefaultRecord')
+class ClientPackageDefaults extends Table {
+  IntColumn get clientId =>
+      integer().references(Clients, #id, onDelete: KeyAction.cascade)();
+  TextColumn get itemKind => text()();
+  IntColumn get position => integer()();
+  BoolColumn get included => boolean().withDefault(const Constant(true))();
+
+  @override
+  Set<Column<Object>> get primaryKey => {clientId, itemKind};
 }

@@ -9,6 +9,7 @@ import '../../domain/enums.dart';
 import '../../domain/people/reminder_text.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
+import '../repositories/billing_triggers.dart';
 import '../repositories/debt_cascade.dart';
 import '../repositories/firefly_triggers.dart';
 import '../repositories/journal_repository.dart';
@@ -105,13 +106,30 @@ part 'app_database.g.dart';
     SplitRules,
     BillParts,
     AccountRates,
+    Clients,
+    ClientMerges,
+    ClientMergeMoves,
+    BillingRates,
+    ReimbursableExpenses,
+    ExpenseAllocations,
+    InvoiceSeries,
+    FxSnapshots,
+    PreferredFxRates,
+    InvoiceWriteOffs,
+    CreditNotes,
+    CreditNoteLines,
+    ClientReceipts,
+    ClientReceiptEntries,
+    EtimsDocuments,
+    InvoicePackageItems,
+    ClientPackageDefaults,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor);
 
   @override
-  int get schemaVersion => 70;
+  int get schemaVersion => 79;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -122,6 +140,7 @@ class AppDatabase extends _$AppDatabase {
       await seedDefaultCategories();
       await createShareTriggers(this);
       await createAccountRateShareTriggers(this);
+      await createBillingTriggers(this);
     },
     onUpgrade: (m, from, to) async {
       // Earlier steps read payees with every column, so this one goes first.
@@ -700,6 +719,19 @@ class AppDatabase extends _$AppDatabase {
           }
         });
       }
+      // Consulting billing (doc 15 §B, §C, §F, approved 2026-12-14): one
+      // step per group, each in a transaction, checked before each change
+      // so it is safe to run twice, and nothing existing changed or
+      // dropped.
+      if (from < 71) await transaction(() => _addClients(m));
+      if (from < 72) await transaction(() => _addClientProjects(m));
+      if (from < 73) await transaction(() => _addBillingRates(m));
+      if (from < 74) await transaction(() => _addTimesheetColumns(m));
+      if (from < 75) await transaction(() => _addReimbursableExpenses(m));
+      if (from < 76) await transaction(() => _addInvoiceIssuance(m));
+      if (from < 77) await transaction(() => _addPaymentRecords(m));
+      if (from < 78) await transaction(() => _addFxSnapshots(m));
+      if (from < 79) await transaction(() => _addEtimsAndPackages(m));
       // Plain English names: the seeded giving category, unless renamed.
       if (from < 17) {
         await customStatement(
@@ -808,6 +840,179 @@ class AppDatabase extends _$AppDatabase {
       }
     }
     await createFireflyTriggers(this);
+  }
+
+  Future<void> _createTablesIfMissing(
+    Migrator m,
+    List<TableInfo<Table, Object?>> tables,
+  ) async {
+    for (final table in tables) {
+      if (!await _exists('table', table.actualTableName)) {
+        await m.createTable(table);
+      }
+    }
+  }
+
+  /// Version 71: clients with stable ids, their merges, and `client_id`
+  /// on every row that names a client. One client per exact trimmed name
+  /// (case kept): similar names are never merged here, only suggested to
+  /// the person (D4). Rows that already have a client keep it; a client of
+  /// the same exact name is reused. Withheld tax credits get the column
+  /// but no backfill (whether `person` joins is open, doc 15 §B.6).
+  Future<void> _addClients(Migrator m) async {
+    await _createTablesIfMissing(m, [clients, clientMerges, clientMergeMoves]);
+    await _createIndexIfMissing(m, clientsKraPin);
+    await _createIndexIfMissing(m, clientsName);
+    await _addColumnIfMissing(m, contracts, contracts.clientId);
+    await _addColumnIfMissing(m, engagements, engagements.clientId);
+    await _addColumnIfMissing(m, hourEntries, hourEntries.clientId);
+    await _addColumnIfMissing(m, invoices, invoices.clientId);
+    await _addColumnIfMissing(m, withheldTaxes, withheldTaxes.clientId);
+    const named = ['contracts', 'engagements', 'hour_entries', 'invoices'];
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    for (final table in named) {
+      await customStatement(
+        'INSERT INTO clients (name, grace_days, created_at) '
+        'SELECT DISTINCT trim(t.client), 0, ? FROM $table t '
+        "WHERE trim(t.client) <> '' AND length(trim(t.client)) <= 120 "
+        'AND NOT EXISTS (SELECT 1 FROM clients c '
+        'WHERE c.name = trim(t.client)) ORDER BY trim(t.client)',
+        [now],
+      );
+      await customStatement(
+        'UPDATE $table SET client_id = (SELECT min(c.id) FROM clients c '
+        'WHERE c.name = trim($table.client)) '
+        "WHERE client_id IS NULL AND trim(client) <> ''",
+      );
+    }
+  }
+
+  /// Version 72: projects per client. A contract's projects carry its
+  /// client.
+  Future<void> _addClientProjects(Migrator m) async {
+    await _addColumnIfMissing(m, contractProjects, contractProjects.clientId);
+    await customStatement(
+      'UPDATE contract_projects SET client_id = (SELECT c.client_id FROM '
+      'contracts c WHERE c.id = contract_projects.contract_id) '
+      'WHERE client_id IS NULL',
+    );
+  }
+
+  /// Version 73: effective-dated rates. Existing contracts keep their rate
+  /// on the contract; nothing is copied or guessed.
+  Future<void> _addBillingRates(Migrator m) async {
+    await _createTablesIfMissing(m, [billingRates]);
+    await _createIndexIfMissing(m, billingRatesClient);
+  }
+
+  /// Version 74: timesheet entries with task, links, timer, approval and
+  /// a rate snapshot. Older entries keep their rate in `rate_minor`.
+  Future<void> _addTimesheetColumns(Migrator m) async {
+    for (final column in [
+      hourEntries.contractId,
+      hourEntries.engagementId,
+      hourEntries.task,
+      hourEntries.timerStartedAt,
+      hourEntries.approvedAt,
+      hourEntries.rateId,
+      hourEntries.rateSnapshotMinor,
+      hourEntries.rateCurrency,
+      hourEntries.rateUnit,
+      hourEntries.minutesPerDaySnapshot,
+    ]) {
+      await _addColumnIfMissing(m, hourEntries, column);
+    }
+    await createBillingTriggers(this);
+  }
+
+  /// Version 75: reimbursable expenses and the invoice line each is
+  /// billed on (at most one).
+  Future<void> _addReimbursableExpenses(Migrator m) async {
+    await _createTablesIfMissing(m, [reimbursableExpenses, expenseAllocations]);
+    await _createIndexIfMissing(m, reimbursableExpensesClient);
+    await _createIndexIfMissing(m, expenseAllocationsLine);
+  }
+
+  /// Version 76: drafts, idempotent creation, the yearly series and rate
+  /// snapshots on lines. Every invoice kept so far is issued and keeps
+  /// its number as issued; only series numbers are held unique (older
+  /// numbers were never checked and may repeat).
+  Future<void> _addInvoiceIssuance(Migrator m) async {
+    await _createTablesIfMissing(m, [invoiceSeries]);
+    for (final column in [
+      invoices.status,
+      invoices.requestId,
+      invoices.serviceFrom,
+      invoices.serviceTo,
+      invoices.referenceCurrency,
+      invoices.fxRateMicros,
+      invoices.fxSource,
+      invoices.fxDate,
+      invoices.seriesYear,
+      invoices.seriesNumber,
+    ]) {
+      await _addColumnIfMissing(m, invoices, column);
+    }
+    for (final column in [
+      invoiceLines.minutes,
+      invoiceLines.minutesPerDay,
+      invoiceLines.rateMinor,
+      invoiceLines.rateCurrency,
+    ]) {
+      await _addColumnIfMissing(m, invoiceLines, column);
+    }
+    await _createIndexIfMissing(m, invoicesRequest);
+    await _createIndexIfMissing(m, invoicesSeries);
+    await _createIndexIfMissing(m, invoicesSeriesNumber);
+  }
+
+  /// Version 77: payment kinds and explicit reversals, write-offs, credit
+  /// notes, receipts outside an invoice, and the payment a withholding
+  /// came from.
+  Future<void> _addPaymentRecords(Migrator m) async {
+    for (final column in [
+      invoicePayments.kind,
+      invoicePayments.reversesId,
+      invoicePayments.reason,
+    ]) {
+      await _addColumnIfMissing(m, invoicePayments, column);
+    }
+    await _addColumnIfMissing(m, withheldTaxes, withheldTaxes.invoicePaymentId);
+    await _createTablesIfMissing(m, [
+      invoiceWriteOffs,
+      creditNotes,
+      creditNoteLines,
+      clientReceipts,
+      clientReceiptEntries,
+    ]);
+    await _createIndexIfMissing(m, creditNotesRequest);
+    await createBillingTriggers(this);
+  }
+
+  /// Version 78: consultant-controlled rates (doc 16 §5.1): snapshots by
+  /// purpose and source, preferred rates per client and engagement, and
+  /// separate fee, reimbursement, settlement and statutory references.
+  Future<void> _addFxSnapshots(Migrator m) async {
+    await _createTablesIfMissing(m, [fxSnapshots, preferredFxRates]);
+    await _addColumnIfMissing(m, invoices, invoices.fxSnapshotId);
+    await _addColumnIfMissing(m, invoices, invoices.reimbursementFxSnapshotId);
+    await _addColumnIfMissing(m, invoicePayments, invoicePayments.fxSnapshotId);
+    await _addColumnIfMissing(
+      m,
+      invoicePayments,
+      invoicePayments.statutoryFxSnapshotId,
+    );
+  }
+
+  /// Version 79: eTIMS documents and invoice packages. Attachments kept so
+  /// far stay where they are.
+  Future<void> _addEtimsAndPackages(Migrator m) async {
+    await _createTablesIfMissing(m, [
+      etimsDocuments,
+      invoicePackageItems,
+      clientPackageDefaults,
+    ]);
+    await _createIndexIfMissing(m, invoicePackageItemsInvoice);
   }
 
   /// Tables only Ask uses. They stay on this phone: backups leave them
