@@ -68,3 +68,14 @@ Branch working tree before commit, 2026-12-14, same environment.
 | `flutter test test/money_audit test/features/invoices test/features/documents` | **111 passed, 0 failed** (new: `consulting_package_test.dart`, 4) |
 | `tool/check --fast` | **All checks passed** (72 s); layers 13, duplication 1105 (budget) |
 | `tool/accessibility.sh` | Not run: no screen changed |
+
+## Run 5 — upgrade safety
+
+| Command | Result |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test test/data/` | **533 passed, 0 failed** (upgrade inside one transaction) |
+| `flutter test test/data/upgrade_safety_test.dart test/features/app_status/` | **16 passed, 0 failed** (copy rules, rollback, retry, raw export, post-upgrade checks, failure screen) |
+| `flutter test test/data/upgrade_every_version_test.dart` | **78 passed, 0 failed** (every shipped version 1–78 upgrades to 79 with balances, counts and journal unchanged) |
+| `tool/check --fast` | **All checks passed** (147 s); layers 13, duplication 1105 (budget) |
+| `tool/accessibility.sh` | **2051 passed; text contrast 884 of 884 screens pass** (includes the new upgrade-failed screen) |
