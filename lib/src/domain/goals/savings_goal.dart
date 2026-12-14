@@ -1,5 +1,6 @@
 import '../../core/money/money.dart';
 import '../enums.dart';
+import '../money/amount_checks.dart';
 import '../time/calendar.dart';
 
 /// Where a goal's money is kept: one pocket of a savings account the app
@@ -33,15 +34,15 @@ class SavingsGoal {
   SavingsGoal({
     required this.id,
     required this.name,
-    required this.targetMinor,
-    this.savedMinor = 0,
+    required int targetMinor,
+    int savedMinor = 0,
     this.targetDate,
     String? currency,
     this.status = GoalStatus.active,
     this.backing,
   }) : currency = currency ?? BaseCurrency.code,
-       assert(targetMinor > 0, 'targets are positive'),
-       assert(savedMinor >= 0, 'savings are never negative');
+       targetMinor = positive(targetMinor, 'targetMinor'),
+       savedMinor = notNegative(savedMinor, 'savedMinor');
 
   final int id;
   final String name;

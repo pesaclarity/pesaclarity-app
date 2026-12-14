@@ -1,5 +1,6 @@
 import '../../core/money/money.dart';
 import '../enums.dart';
+import '../money/amount_checks.dart';
 import '../time/calendar.dart';
 
 /// Where the ids of hand payment interest entries start, below zero, so
@@ -16,11 +17,11 @@ class LedgerEntry {
     required this.id,
     required this.accountId,
     required this.occurredAt,
-    required this.amountMinor,
+    required int amountMinor,
     required this.direction,
     required this.kind,
     String? currency,
-    this.feeMinor = 0,
+    int feeMinor = 0,
     this.payeeId,
     this.categoryId,
     this.subcategoryId,
@@ -62,8 +63,8 @@ class LedgerEntry {
     this.awayHeldForAccountId,
     this.splitParts,
   }) : currency = currency ?? BaseCurrency.code,
-       assert(amountMinor >= 0, 'amountMinor is always positive'),
-       assert(feeMinor >= 0, 'feeMinor is always positive');
+       amountMinor = notNegative(amountMinor, 'amountMinor'),
+       feeMinor = notNegative(feeMinor, 'feeMinor');
 
   final int id;
   final int accountId;

@@ -1,3 +1,4 @@
+import '../money/amount_checks.dart';
 import '../time/calendar.dart';
 
 // Every figure here is an ESTIMATE shown to help plan. None of it is ever
@@ -109,15 +110,17 @@ enum DayCount {
 /// A fixed deposit's terms and what it pays: simple interest at a fixed
 /// yearly rate for whole months.
 class FixedDepositTerms {
-  const FixedDepositTerms({
-    required this.amountMinor,
-    required this.basisPoints,
+  FixedDepositTerms({
+    required int amountMinor,
+    required int basisPoints,
     required this.start,
-    required this.termMonths,
+    required int termMonths,
     this.paidMonthly = false,
     this.dayCount = DayCount.monthsOver12,
     this.withholdingBasisPoints = SavingsWithholding.residentInterest,
-  }) : assert(termMonths > 0, 'a term is at least a month');
+  }) : amountMinor = notNegative(amountMinor, 'amountMinor'),
+       basisPoints = notNegative(basisPoints, 'basisPoints'),
+       termMonths = positive(termMonths, 'termMonths');
 
   final int amountMinor;
   final int basisPoints;

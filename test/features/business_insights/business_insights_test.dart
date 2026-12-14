@@ -118,7 +118,7 @@ void main() {
     );
     final sales = c.read(salesControllerProvider);
     await sales.sell(
-      [const SalePart(SalePaymentMethod.cash, 600000)],
+      [SalePart(SalePaymentMethod.cash, 600000)],
       lines: [
         SaleLine(
           itemId: sukuma,
@@ -129,7 +129,7 @@ void main() {
       ],
     );
     await sales.sell([
-      const SalePart(SalePaymentMethod.credit, 120000),
+      SalePart(SalePaymentMethod.credit, 120000),
     ], credit: const CreditTerms(customer: 'Otieno'));
     final rent = await (db.select(
       db.categories,

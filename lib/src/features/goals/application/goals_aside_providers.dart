@@ -33,7 +33,7 @@ class KeptAsideController extends AsyncNotifier<KeptAsideSettings> {
   /// The person typed a new saved amount: whatever was left out after a
   /// dip no longer applies.
   Future<void> savedChanged(int goalId) =>
-      _save((s) => s.withGoal(goalId, (k) => const KeptAside()));
+      _save((s) => s.withGoal(goalId, (k) => KeptAside()));
 
   /// "Top it up from the next money in": the goal keeps all it holds aside,
   /// so the next money in fills it first. Home stops asking about this dip.

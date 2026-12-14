@@ -200,7 +200,7 @@ void main() {
     final account = await mpesa();
     final controller = c.read(salesControllerProvider);
     await controller.sell([
-      const SalePart(SalePaymentMethod.credit, 120000),
+      SalePart(SalePaymentMethod.credit, 120000),
     ], credit: const CreditTerms(customer: 'Otieno'));
     await controller.gotPaid(
       customer: 'Otieno',
@@ -332,7 +332,7 @@ void main() {
     testAppWidgets('Got paid lists who owes, with the amount', (tester) async {
       await tester.runAsync(
         () => container().read(salesControllerProvider).sell([
-          const SalePart(SalePaymentMethod.credit, 120000),
+          SalePart(SalePaymentMethod.credit, 120000),
         ], credit: const CreditTerms(customer: 'Otieno')),
       );
       await pump(tester, showGotPaidSheet);

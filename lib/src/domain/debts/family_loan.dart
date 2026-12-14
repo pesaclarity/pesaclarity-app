@@ -1,10 +1,11 @@
+import '../money/amount_checks.dart';
 import '../time/calendar.dart';
 import 'debt.dart';
 
 /// A part payment made on a family or friend loan.
 class LoanPayment {
-  const LoanPayment({required this.date, required this.amountMinor})
-    : assert(amountMinor > 0, 'payments are positive');
+  LoanPayment({required this.date, required int amountMinor})
+    : amountMinor = positive(amountMinor, 'amountMinor');
 
   final CalendarDate date;
   final int amountMinor;

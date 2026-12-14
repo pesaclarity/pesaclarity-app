@@ -1,3 +1,4 @@
+import '../../money/amount_checks.dart';
 import '../../time/calendar.dart';
 
 /// An invoice's payment status. Derived from the invoice's dates,
@@ -23,11 +24,11 @@ enum AllocationKind {
 /// recorded withholding or bank charge therefore leaves nothing
 /// outstanding and counts as Paid (owner default 9).
 class Allocation {
-  const Allocation({
+  Allocation({
     required this.on,
-    required this.amountMinor,
+    required int amountMinor,
     this.kind = AllocationKind.payment,
-  }) : assert(amountMinor > 0, 'an allocation is positive');
+  }) : amountMinor = positive(amountMinor, 'amountMinor');
 
   final CalendarDate on;
   final int amountMinor;
@@ -54,11 +55,12 @@ class WriteOff {
 /// written off. Revenue is never changed by payment or write-off.
 class InvoiceAccount {
   InvoiceAccount({
-    required this.totalMinor,
+    required int totalMinor,
     this.issuedOn,
     this.dueOn,
-    this.graceDays = 0,
-  }) : assert(totalMinor >= 0, 'a total is not negative');
+    int graceDays = 0,
+  }) : totalMinor = notNegative(totalMinor, 'totalMinor'),
+       graceDays = notNegative(graceDays, 'graceDays');
 
   final int totalMinor;
   final CalendarDate? issuedOn;

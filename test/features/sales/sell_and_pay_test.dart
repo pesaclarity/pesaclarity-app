@@ -74,7 +74,7 @@ void main() {
     test('cash goes into the drawer as a sale', () async {
       final c = container();
       await c.read(salesControllerProvider).sell([
-        const SalePart(SalePaymentMethod.cash, 35000),
+        SalePart(SalePaymentMethod.cash, 35000),
       ]);
       final cash = await (db.select(
         db.accounts,
@@ -91,7 +91,7 @@ void main() {
       final c = container();
       final account = await mpesa();
       final outcome = await c.read(salesControllerProvider).sell([
-        const SalePart(SalePaymentMethod.mpesa, 18000),
+        SalePart(SalePaymentMethod.mpesa, 18000),
       ]);
       expect(outcome.matched, isEmpty);
       expect(await c.read(salesControllerProvider).waiting(), hasLength(1));
@@ -113,7 +113,7 @@ void main() {
       final account = await mpesa();
       await received(account, 18000, now.subtract(const Duration(minutes: 2)));
       final outcome = await c.read(salesControllerProvider).sell([
-        const SalePart(SalePaymentMethod.mpesa, 18000),
+        SalePart(SalePaymentMethod.mpesa, 18000),
       ]);
       expect(outcome.matched.single.counterpartyName, 'Grace W.');
     });
@@ -122,8 +122,8 @@ void main() {
       final c = container();
       await c.read(salesControllerProvider).sell(
         [
-          const SalePart(SalePaymentMethod.cash, 10000),
-          const SalePart(SalePaymentMethod.credit, 8000),
+          SalePart(SalePaymentMethod.cash, 10000),
+          SalePart(SalePaymentMethod.credit, 8000),
         ],
         credit: CreditTerms(
           customer: 'Otieno',
@@ -149,8 +149,8 @@ void main() {
       final c = container();
       await mpesa();
       final controller = c.read(salesControllerProvider);
-      await controller.sell([const SalePart(SalePaymentMethod.mpesa, 18000)]);
-      await controller.sell([const SalePart(SalePaymentMethod.bank, 5000)]);
+      await controller.sell([SalePart(SalePaymentMethod.mpesa, 18000)]);
+      await controller.sell([SalePart(SalePaymentMethod.bank, 5000)]);
       final [first, second] = await controller.waiting();
 
       await controller.paidInCash(first);

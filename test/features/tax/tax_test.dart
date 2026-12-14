@@ -104,7 +104,7 @@ void main() {
   test('a client who kept back 5% pays the sale in full, as tax', () async {
     final c = container();
     final sale = await c.read(salesControllerProvider).sell([
-      const SalePart(SalePaymentMethod.mpesa, 4000000),
+      SalePart(SalePaymentMethod.mpesa, 4000000),
     ]);
     await message(3800000);
     final controller = c.read(salesControllerProvider);
@@ -236,7 +236,7 @@ void main() {
     final c = container();
     final w = await tester.runAsync(() async {
       final sale = await c.read(salesControllerProvider).sell([
-        const SalePart(SalePaymentMethod.mpesa, 4000000),
+        SalePart(SalePaymentMethod.mpesa, 4000000),
       ]);
       await message(3800000);
       return sale.waiting.single;

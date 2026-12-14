@@ -1,3 +1,4 @@
+import '../../money/amount_checks.dart';
 import '../../time/calendar.dart';
 import 'fx_choice.dart';
 
@@ -46,13 +47,13 @@ class Fraction {
 /// One piece of logged work. [minutes] is exact; nothing is rounded to
 /// days until a line is priced.
 class TimeEntry {
-  const TimeEntry({
+  TimeEntry({
     required this.id,
     required this.date,
-    required this.minutes,
+    required int minutes,
     required this.task,
     this.billable = true,
-  }) : assert(minutes > 0, 'an entry is at least a minute');
+  }) : minutes = positive(minutes, 'minutes');
 
   final int id;
   final CalendarDate date;
@@ -64,12 +65,13 @@ class TimeEntry {
 /// A day rate from [effectiveFrom]: [amountMinor] in [currency] for a
 /// standard day of [minutesPerDay] (8 h = 480 by default).
 class DayRate {
-  const DayRate({
-    required this.amountMinor,
+  DayRate({
+    required int amountMinor,
     required this.currency,
     required this.effectiveFrom,
-    this.minutesPerDay = 480,
-  }) : assert(minutesPerDay > 0, 'a day has minutes');
+    int minutesPerDay = 480,
+  }) : amountMinor = notNegative(amountMinor, 'amountMinor'),
+       minutesPerDay = positive(minutesPerDay, 'minutesPerDay');
 
   final int amountMinor;
   final String currency;

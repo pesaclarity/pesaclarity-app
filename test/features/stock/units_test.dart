@@ -88,7 +88,7 @@ void main() {
     final controller = c.read(salesControllerProvider);
     for (var i = 0; i < 30; i++) {
       await controller.sell(
-        [const SalePart(SalePaymentMethod.cash, 15000)],
+        [SalePart(SalePaymentMethod.cash, 15000)],
         lines: [
           SaleLine(
             itemId: w.item,
@@ -115,7 +115,7 @@ void main() {
     await c
         .read(salesControllerProvider)
         .sell(
-          [const SalePart(SalePaymentMethod.cash, 15000)],
+          [SalePart(SalePaymentMethod.cash, 15000)],
           lines: [
             SaleLine(
               itemId: w.item,

@@ -157,9 +157,7 @@ void main() {
         entries: [...entries, entries.first],
         schedule: RateSchedule([rate]),
       ),
-      throwsA(
-        isA<DuplicateEntryError>().having((e) => e.entryIds, 'ids', [1]),
-      ),
+      throwsA(isA<DuplicateEntryError>().having((e) => e.entryIds, 'ids', [1])),
     );
     // Nothing was recorded: the same entries bill cleanly after.
     expect(register.invoiceOf(1), isNull);

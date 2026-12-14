@@ -314,8 +314,8 @@ void main() {
     );
     final parts = {
       1: [
-        const TransactionPart(amountMinor: 60, categoryId: 1),
-        const TransactionPart(amountMinor: 40, categoryId: 2, spaceId: 's'),
+        TransactionPart(amountMinor: 60, categoryId: 1),
+        TransactionPart(amountMinor: 40, categoryId: 2, spaceId: 's'),
       ],
     };
     expect(splitIntoParts([e], parts, cat).map(roleOf), [

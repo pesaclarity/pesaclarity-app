@@ -303,7 +303,7 @@ void main() {
       final sales = DriftSalesRepository(db);
       await sales.record(
         at: eat(2026, 11, 19, 10),
-        parts: const [SalePart(SalePaymentMethod.cash, 45000)],
+        parts: [SalePart(SalePaymentMethod.cash, 45000)],
         salesCategoryId: salesCategory,
         cashAccountId: cash,
       );

@@ -718,7 +718,7 @@ void main() {
     final id = await setup
         .read(engagementActionsProvider)
         .save(
-          const Engagement(
+          Engagement(
             client: 'Wanjiru Crafts',
             name: 'Shop website',
             currency: 'KES',
