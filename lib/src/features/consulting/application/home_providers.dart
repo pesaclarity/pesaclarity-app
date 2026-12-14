@@ -87,3 +87,20 @@ final consultingHomeProvider = FutureProvider<ConsultingHomeView>((ref) async {
     reported: recon.reported.length,
   );
 });
+
+/// Withholding on consulting invoices, waiting for or with its
+/// certificate (mockup 04 A, C).
+final whtCertificatesProvider = FutureProvider<List<WhtCertificateRow>>((
+  ref,
+) async {
+  ref.watch(ledgerChangesProvider);
+  return ref.watch(consultingBillingRepositoryProvider).withholdings();
+});
+
+/// Records the certificate number of a withholding.
+Future<void> setWhtCertificate(WidgetRef ref, int id, String? number) async {
+  await ref
+      .read(consultingBillingRepositoryProvider)
+      .setWhtCertificate(id, number);
+  ref.invalidate(whtCertificatesProvider);
+}

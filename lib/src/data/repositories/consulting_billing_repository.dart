@@ -21,6 +21,18 @@ int dayKey(CalendarDate d) => d.year * 10000 + d.month * 100 + d.day;
 CalendarDate dayOf(int key) =>
     CalendarDate(key ~/ 10000, key ~/ 100 % 100, key % 100);
 
+/// Withholding on a consulting invoice and its certificate number.
+typedef WhtCertificateRow = ({
+  int id,
+  int invoiceId,
+  String number,
+  String client,
+  int amountMinor,
+  String currency,
+  CalendarDate on,
+  String? certificate,
+});
+
 /// The currency invoices are referenced in: the space's base currency
 /// (configurable; never assumed). Owner default 4 labels it "reference"
 /// on the client's PDF. No billing or receiving currency is assumed.
@@ -875,6 +887,7 @@ class ConsultingBillingRepository {
     String? receivedCurrency,
     String? requestId,
     int overpaidMinor = 0,
+    String? certificate,
   }) => _db.transaction(() async {
     notNegative(withheldMinor, 'withheldMinor');
     notNegative(overpaidMinor, 'overpaidMinor');
@@ -934,13 +947,30 @@ class ConsultingBillingRepository {
       );
     }
     if (withheldMinor > 0) {
-      await allocate(
+      final wht = await allocate(
         invoiceId,
         on: on,
         amountMinor: withheldMinor,
         at: at,
         kind: AllocationKind.withheldTax,
       );
+      // The credit waiting for its certificate (mockup 08 B), linked to
+      // the allocation (doc 15 §C.3). Kept out of the older tax screen's
+      // credits until the tax work (§D) counts it per currency.
+      final inv = await _invoice(invoiceId);
+      await _db
+          .into(_db.withheldTaxes)
+          .insert(
+            WithheldTaxesCompanion.insert(
+              person: inv.client,
+              amountMinor: withheldMinor,
+              currency: Value(inv.currency),
+              at: on.startInstant,
+              certificate: Value(_certificate(certificate)),
+              clientId: Value(inv.clientId),
+              invoicePaymentId: Value(wht),
+            ),
+          );
     }
     if (bankChargeMinor > 0) {
       await allocate(
@@ -952,6 +982,51 @@ class ConsultingBillingRepository {
       );
     }
   });
+
+  static String? _certificate(String? n) {
+    final t = n?.trim();
+    return t == null || t.isEmpty ? null : t;
+  }
+
+  /// Withholding recorded on consulting invoices and not reversed, with
+  /// its certificate number when it came (mockups 04 and 08).
+  Future<List<WhtCertificateRow>> withholdings() async {
+    final reversed = {
+      for (final p in await _db.select(_db.invoicePayments).get())
+        if (p.reversesId != null) p.reversesId,
+    };
+    final rows =
+        await (_db.select(_db.withheldTaxes)
+              ..where((w) => w.invoicePaymentId.isNotNull())
+              ..orderBy([(w) => OrderingTerm.desc(w.at)]))
+            .get();
+    final out = <WhtCertificateRow>[];
+    for (final w in rows) {
+      if (reversed.contains(w.invoicePaymentId)) continue;
+      final p = await (_db.select(
+        _db.invoicePayments,
+      )..where((r) => r.id.equals(w.invoicePaymentId!))).getSingle();
+      final inv = await _invoice(p.invoiceId);
+      out.add((
+        id: w.id,
+        invoiceId: inv.id,
+        number: inv.number,
+        client: inv.client,
+        amountMinor: w.amountMinor,
+        currency: w.currency,
+        on: CalendarDate.local(w.at),
+        certificate: w.certificate,
+      ));
+    }
+    return out;
+  }
+
+  /// Records or clears the certificate number of withholding [id].
+  Future<void> setWhtCertificate(int id, String? number) async {
+    await (_db.update(_db.withheldTaxes)..where((w) => w.id.equals(id))).write(
+      WithheldTaxesCompanion(certificate: Value(_certificate(number))),
+    );
+  }
 
   /// Notes that the client says [invoiceId] was paid on [on] (doc 18
   /// §7.1). Unverified: it is not a payment, settles nothing and posts

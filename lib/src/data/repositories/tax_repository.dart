@@ -64,9 +64,13 @@ class DriftTaxRepository implements TaxRepository {
 
   @override
   Future<List<Withheld>> withheld() async => [
-    for (final r in await (_db.select(
-      _db.withheldTaxes,
-    )..orderBy([(w) => OrderingTerm.asc(w.at)])).get())
+    // Consulting withholding (linked to an invoice payment) is in its
+    // invoice's currency; it joins the tax figures with doc 15 §D.
+    for (final r
+        in await (_db.select(_db.withheldTaxes)
+              ..where((w) => w.invoicePaymentId.isNull())
+              ..orderBy([(w) => OrderingTerm.asc(w.at)]))
+            .get())
       Withheld(
         id: r.id,
         person: r.person,

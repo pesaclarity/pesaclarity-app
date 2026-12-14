@@ -296,10 +296,18 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet>
   final _charge = TextEditingController();
   final _received = TextEditingController();
   final _receivedIn = TextEditingController();
+  final _certificate = TextEditingController();
 
   @override
   void dispose() {
-    for (final c in [_amount, _wht, _charge, _received, _receivedIn]) {
+    for (final c in [
+      _amount,
+      _wht,
+      _charge,
+      _received,
+      _receivedIn,
+      _certificate,
+    ]) {
       c.dispose();
     }
     super.dispose();
@@ -340,6 +348,17 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet>
       _received.text = amount;
     }
   });
+
+  /// The rest after a part payment when it is exactly 5% of the invoice
+  /// (mockup 08 A), offered as withholding; null otherwise.
+  int? _fivePercent(int? paid) {
+    final inv = widget.invoice;
+    if (_full || paid == null || paid <= 0 || _wht.text.trim().isNotEmpty) {
+      return null;
+    }
+    final five = (inv.totalMinor * 5 + 50) ~/ 100;
+    return five > 0 && inv.outstandingMinor - paid == five ? five : null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -409,6 +428,23 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet>
             onChanged: (_) => setState(() {}),
           ),
         ],
+        if (_fivePercent(paid) case final five?) ...[
+          const SizedBox(height: 8),
+          Text('Difference ${_money(five, code)} = exactly 5% of the invoice'),
+          const SizedBox(height: 4),
+          ActionChip(
+            key: const Key('pay-wht-5'),
+            label: const Text('Tax withheld (WHT 5%)'),
+            onPressed: () => setState(
+              () => _wht.text = formatMoney(
+                Money(five, currency: code),
+                alwaysShowMinorUnits: true,
+                withCurrency: false,
+              ),
+            ),
+          ),
+          const Text('5% for resident professional fees: verify with KRA.'),
+        ],
         const SizedBox(height: 12),
         TextField(
           key: const Key('pay-wht'),
@@ -420,6 +456,22 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet>
           ),
           onChanged: (_) => setState(() {}),
         ),
+        if (wht > 0) ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('pay-certificate'),
+            controller: _certificate,
+            decoration: const InputDecoration(
+              labelText: 'Certificate number (optional now)',
+              hintText: 'Add later',
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'The tax withheld is a tax credit, not lost income. It counts '
+            'against your income tax once the certificate arrives.',
+          ),
+        ],
         const SizedBox(height: 12),
         TextField(
           key: const Key('pay-charge'),
@@ -528,6 +580,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet>
                         receivedMinor: received,
                         receivedCurrency: other.isEmpty ? null : other,
                         requestId: _requestId,
+                        certificate: wht > 0 ? _certificate.text : null,
                       ),
                 ),
         ),

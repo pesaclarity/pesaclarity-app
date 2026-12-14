@@ -38,6 +38,7 @@ class ConsultingHomeScreen extends ConsumerWidget {
     final v = loaded.value;
     final clients = ref.watch(consultingClientsProvider).value;
     final merges = ref.watch(undoableMergesProvider).value;
+    final wht = ref.watch(whtCertificatesProvider).value;
     return Scaffold(
       appBar: AppBar(title: const Text('Consulting')),
       body: v == null
@@ -113,6 +114,35 @@ class ConsultingHomeScreen extends ConsumerWidget {
                   'Each currency is shown on its own. Nothing is converted '
                   'into one total.',
                 ),
+                const SectionTitle('WHT certificates'),
+                if (wht == null || wht.isEmpty)
+                  const EmptyNote('No tax withheld on your invoices.')
+                else ...[
+                  Text(
+                    '${wht.where((w) => w.certificate == null).length} '
+                    'missing · '
+                    '${wht.where((w) => w.certificate != null).length} '
+                    'received',
+                    key: const Key('home-wht-summary'),
+                  ),
+                  for (final w in wht)
+                    ListTile(
+                      key: Key('home-wht-${w.id}'),
+                      title: Text('${w.number} · ${w.client}'),
+                      subtitle: Text(
+                        '${_money(w.amountMinor, w.currency)} · '
+                        '${w.certificate == null ? 'certificate missing' : 'certificate ${w.certificate}'}',
+                      ),
+                      trailing: w.certificate != null
+                          ? null
+                          : TextButton(
+                              key: Key('home-wht-add-${w.id}'),
+                              onPressed: () =>
+                                  _addCertificate(context, ref, w.id),
+                              child: const Text('Add number'),
+                            ),
+                    ),
+                ],
                 const SectionTitle('Clients'),
                 for (final c in clients ?? const <ClientView>[])
                   ListTile(
@@ -145,6 +175,40 @@ class ConsultingHomeScreen extends ConsumerWidget {
             ),
     );
   }
+}
+
+Future<void> _addCertificate(
+  BuildContext context,
+  WidgetRef ref,
+  int id,
+) async {
+  final text = TextEditingController();
+  final number = await showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Certificate number'),
+      content: TextField(
+        key: const Key('home-wht-field'),
+        controller: text,
+        decoration: const InputDecoration(
+          labelText: "As on the client's certificate",
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('home-wht-save'),
+          onPressed: () => Navigator.of(context).pop(text.text),
+          child: const Text('Save'),
+        ),
+      ],
+    ),
+  );
+  if (number == null) return;
+  await setWhtCertificate(ref, id, number);
 }
 
 class _Todo extends StatelessWidget {

@@ -427,3 +427,24 @@ so every stored entry balances in its currency and in KES.
   and issues atomically.
 - Not yet: "Not the same" kept beyond the screen, the retainer schedule
   (06 C) and "at current pace" — each needs a table beyond v80.
+
+## Run 23 — WHT chip and certificate (mockup 08 A/B), certificate rows (mockup 04 A/C)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/consulting test/data/consulting_clients_test.dart test/data/consulting_screen_support_test.dart test/money_audit` | **198 passed** |
+| `flutter test test/features/tax test/data/*tax*` | **5 passed** |
+| accessibility on `consulting_home_screens_test.dart`, `consulting_invoices_screens_test.dart` | **40 passed**; contrast 0 failures |
+| `tool/check --fast` | **All checks passed** (153 s); layers 13, duplication 1105 |
+
+- Record payment: when the part payment leaves exactly 5% of the invoice
+  total, "Tax withheld (WHT 5%)" fills the withholding; the rate is
+  labelled "verify with KRA". With withholding, an optional certificate
+  number is asked for ("Add later").
+- Withholding now also writes a `withheld_taxes` row linked to its
+  allocation (`invoice_payment_id`, existing v79 column) in the invoice's
+  currency, with the certificate when given. The older tax screen's
+  credits skip these rows until the tax work (doc 15 §D) counts them per
+  currency, so tax totals are unchanged by this commit.
+- Consulting Home lists withholding with its certificate or "Add
+  number"; reversed withholding is not listed.

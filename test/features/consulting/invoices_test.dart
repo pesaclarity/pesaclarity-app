@@ -139,6 +139,44 @@ void main() {
     expect(a.outstandingMinor, 25400);
   });
 
+  testAppWidgets('exactly 5% short is offered as WHT with a certificate', (
+    tester,
+  ) async {
+    final (_, oct) = await sampleInvoices(tester, db, now);
+    await pump(tester);
+    await tester.tap(find.byKey(Key('invoice-$oct')));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('invoice-pay')));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('pay-partial')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('pay-amount')), '1254');
+    await tester.pump();
+    expect(
+      find.text('Difference EUR 66.00 = exactly 5% of the invoice'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('pay-wht-5')));
+    await tester.pump();
+    expect(find.byKey(const Key('pay-wht-5')), findsNothing);
+    await tester.enterText(
+      find.byKey(const Key('pay-certificate')),
+      'WHT-SAMPLE-001',
+    );
+    await tester.pump();
+    expect(find.text('Save'), findsOneWidget); // Nothing left.
+    await tester.ensureVisible(find.byKey(const Key('pay-save')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('pay-save')));
+    await settleFrames(tester);
+    final rows = await tester.runAsync(
+      () => ConsultingBillingRepository(db).withholdings(),
+    );
+    expect(rows!.single.amountMinor, 6600);
+    expect(rows.single.certificate, 'WHT-SAMPLE-001');
+    expect(rows.single.currency, 'EUR');
+  });
+
   testAppWidgets('more than is owed cannot be saved', (tester) async {
     final (_, oct) = await sampleInvoices(tester, db, now);
     await pump(tester);

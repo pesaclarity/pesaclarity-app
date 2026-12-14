@@ -110,7 +110,7 @@ final clientWorkspaceProvider = FutureProvider.family<ClientWorkspaceView, int>(
         activity.add(
           ActivityItem(
             kind: 'payment',
-            title: p.kind == 'withholding'
+            title: p.kind == 'withheldTax'
                 ? 'Withholding on ${r.number}'
                 : 'Payment on ${r.number}',
             detail: p.kind ?? 'cash',
