@@ -88,3 +88,30 @@ crash reports and upgrade-failure reports in between.
   ship a fixed build with a new version code.
 - The workflow never raises, halts or completes a rollout by itself and
   nothing here triggers a release.
+
+## 6. Storage (Profile › Storage, mockup 19)
+
+Approved 2026-12-14 with these defaults:
+
+1. Shared and exported PDFs count as re-creatable; "Also clear exports
+   older than 30 days" is an option in the clear-cache sheet.
+2. The pre-update copy can be removed with its own button; when a check
+   after the upgrade flagged a difference, the confirmation says so first.
+3. Ask models: one row per model file actually in `ask-models/`; a
+   half-fetched `.part` counts as cache.
+4. **"Keep only in backup" is left out.** Receipts and documents are kept
+   inside each space's database (`document_files.bytes`) and a backup
+   restores a whole database, never a single file, so an original cannot
+   be removed from the phone and fetched back on its own. The screen shows
+   their size and says clearing never touches them.
+5. Under 1 GB free the screen warns; under 500 MB the automatic backup
+   (`BackupController.catchUp`) and Ask model downloads wait.
+6. One row per space database (`pesaclarity.sqlite`,
+   `pesaclarity-space-<id>.sqlite`).
+
+Clearing (`clearPlan`, `StorageScanner.clear`) only ever removes cache
+items and, when asked, exports older than 30 days, and refuses anything
+outside the app's cache folder: money data, documents (including those of
+unissued invoices), backups, the pre-update copy and Ask models are never
+in it. "Clear cache automatically" (default on) clears the cache once a
+start when it passes 200 MB.

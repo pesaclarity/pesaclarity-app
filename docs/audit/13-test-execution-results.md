@@ -79,3 +79,13 @@ Branch working tree before commit, 2026-12-14, same environment.
 | `flutter test test/data/upgrade_every_version_test.dart` | **78 passed, 0 failed** (every shipped version 1–78 upgrades to 79 with balances, counts and journal unchanged) |
 | `tool/check --fast` | **All checks passed** (147 s); layers 13, duplication 1105 (budget) |
 | `tool/accessibility.sh` | **2051 passed; text contrast 884 of 884 screens pass** (includes the new upgrade-failed screen) |
+
+## Run 6 — Profile › Storage
+
+| Command | Result |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test test/domain/storage test/features/storage test/features/profile test/routing test/features/ask` | **341 passed, 0 failed** |
+| `flutter test test/features/backup` | **64 passed, 0 failed** (free-space lookup that fails never blocks a backup) |
+| `tool/check --fast` | **All checks passed** (91 s); layers 13, duplication 1105 (budget) |
+| `tool/accessibility.sh` | **2061 passed; text contrast 892 of 892 screens pass** (includes storage, clear sheet) |
