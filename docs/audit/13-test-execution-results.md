@@ -110,3 +110,22 @@ apart; settled still EUR 1,569.39); and a write-off reversal dated
 CI note: `.github/workflows/check.yml` skips the Check job on draft PRs
 (`if: github.event.pull_request.draft != true`), so PR #618 runs no
 Check; the same checks run locally as recorded here.
+
+## Run 8 — second owner review (findings 1–7) and screen-support repository, at a7dd82e
+
+| Command | Result |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test` (full suite) | **4787 passed, 141 skipped, 0 failed** |
+| `flutter test test/data test/domain test/features/invoices test/money_audit` | **2360 passed, 0 failed** |
+| `tool/check --fast` | **All checks passed** (221 s); layers 13, duplication 1105 (budget) |
+| `tool/accessibility.sh` | Not run: no screen changed |
+
+New tests: `test/data/consulting_screen_support_test.dart` (timer, entry
+edits, copy last week, rate on a day, expenses, invoice reads, discard
+draft, input checks), back-dated events and position as at a date in
+`consulting_as_at_test.dart` and `consulting_october_repository_test.dart`,
+the `1,234` typed-rate regression and overflow cases in
+`consulting_fx_precision_test.dart`, and money-input checks in
+`test/domain/money/amount_checks_test.dart`. No expected value changed;
+existing `position()` calls now pass an as-of date after every event.

@@ -46,6 +46,12 @@ Summary: 4 Met, 9 Partly, 3 Not met.
 | Status and balances as at a date: later payments, reversals and write-offs never change an earlier report | `consulting_as_at_test.dart`, `consulting_october_repository_test.dart` | Met (domain/repository); UI pending |
 | Cash received excludes WHT, bank charges and write-offs (October with 5% WHT: EUR 1,503.39 cash, EUR 66.00 WHT) | `consulting_october_repository_test.dart` | Met (repository); UI pending |
 | One entry named twice in one bill refused up front | `consulting_october_fixture_test.dart` | Met (domain) |
+| Paying outside an invoice is all or nothing (repeated, billed or already-paid entries refused before anything is recorded) | `consulting_october_fixture_test.dart`, `test/data/consulting_screen_support_test.dart` | Met (domain/repository) |
+| A write-off takes what was outstanding on its own date; back-dated payments and write-offs are checked against every later day; nothing dated before issue; no reversal before its write-off | `consulting_as_at_test.dart`, `consulting_october_repository_test.dart` | Met (domain/repository); UI pending |
+| Billing position (earned, invoiced, cash, WHT, charges, outstanding, written off, realised FX) as at a date; later events excluded | `consulting_october_repository_test.dart` | Met (repository); UI pending |
+| A typed rate keeps its exact parsed figure, decimal mark and direction; never re-parsed (`1,234` regression) | `consulting_fx_precision_test.dart` | Met (domain); rate picker UI pending |
+| No native multiplication before the exact BigInt step (currency digit shifts, fee lines) | `consulting_fx_precision_test.dart` | Met (domain) |
+| Supplier costs, reimbursements, currencies, rate snapshots and repository money inputs validated at run time | `test/domain/money/amount_checks_test.dart`, `test/data/consulting_screen_support_test.dart` | Met (domain/repository) |
 | Money values checked at run time in every build (no assert-only validation) | `test/domain/money/amount_checks_test.dart` | Met (domain) |
 | Typed rates: decimal point or comma explicit, ambiguous commas refused; FX exact past 64 bits; pairs are two known ISO codes; inverse typed rate kept exactly | `consulting_rate_parsing_test.dart`, `consulting_fx_precision_test.dart` | Met (domain); rate picker UI pending (mockup 18) |
 | Persisted end to end (time entry → issue → payment) on real repositories | `consulting_october_repository_test.dart` | Met (repository); UI pending |

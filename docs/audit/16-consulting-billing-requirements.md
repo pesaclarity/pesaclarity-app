@@ -198,3 +198,11 @@ Screens are not built yet. Status of the independent review of PR #618
 item 8 (rate picker UI) comes with the screens; items 9 (realistic
 multi-project fixture; a real redacted owner invoice is still wanted)
 and 10 (posting the new path once into the Books) are pending.
+Second owner review (2026-12-14, at 4857b15): exact typed rates,
+write-offs as at their date with later-history checks, write-off date
+order, overflow-safe arithmetic throughout, atomic payment outside an
+invoice, repository position as at a date and run-time validation of
+the remaining money inputs are done at domain/repository level (doc 12).
+A typed rate's decimal mark is kept on `RateChoice`; the snapshot row
+stores the text as typed and the canonical rate, and nothing re-parses
+it. Storing the mark itself would need a new column (not proposed yet).
