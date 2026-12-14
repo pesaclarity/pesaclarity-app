@@ -1032,10 +1032,10 @@ packages:
     dependency: "direct main"
     description:
       name: pdfrx_engine
-      sha256: "5ddceeebc1bc77a5c7f4723aae83ba87837b1a4080dfe73f4a684227bb60624c"
+      sha256: "1a03fb2d61263ede11a4335027e72afa7ed30127e6f1e684ad69d043b11f471d"
       url: "https://pub.dev"
     source: hosted
-    version: "0.9.6"
+    version: "0.10.7"
   petitparser:
     dependency: transitive
     description:
