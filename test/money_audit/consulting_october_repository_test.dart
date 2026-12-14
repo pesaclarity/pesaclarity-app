@@ -269,6 +269,44 @@ void main() {
     );
   });
 
+  test('a report as at 30 November ignores a December reversal', () async {
+    final id = await draft();
+    await issue(id);
+    final paid = await repo.allocate(
+      id,
+      on: CalendarDate(2026, 11, 5),
+      amountMinor: cents(1569, 39),
+      at: at,
+    );
+    final nov30 = CalendarDate(2026, 11, 30);
+    var account = await repo.account(id);
+    final before = (
+      account.paidMinorOn(nov30),
+      account.outstandingMinorOn(nov30),
+      account.statusOn(nov30),
+    );
+    expect(before, (cents(1569, 39), 0, InvoiceStatus.paid));
+    await repo.reverseAllocation(
+      paid,
+      on: CalendarDate(2026, 12, 3),
+      reason: 'Bounced',
+      at: at,
+    );
+    account = await repo.account(id);
+    expect((
+      account.paidMinorOn(nov30),
+      account.outstandingMinorOn(nov30),
+      account.statusOn(nov30),
+    ), before);
+    expect(account.outstandingMinor, cents(1569, 39));
+    // Back-dated to a day it was already settled: refused, so no day
+    // ever shows more paid than invoiced.
+    await expectLater(
+      repo.allocate(id, on: nov30, amountMinor: cents(1), at: at),
+      throwsStateError,
+    );
+  });
+
   test('a later rate change leaves logged and billed work alone', () async {
     final id = await draft();
     await issue(id);

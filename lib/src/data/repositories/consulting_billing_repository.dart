@@ -708,6 +708,9 @@ class ConsultingBillingRepository {
     if (p.reversesId != null || already.isNotEmpty) {
       throw StateError('Already a reversal or reversed');
     }
+    if (dayKey(on) < dayKey(CalendarDate.local(p.paidOn))) {
+      throw StateError('A reversal cannot come before its payment');
+    }
     return _db
         .into(_db.invoicePayments)
         .insert(
@@ -822,30 +825,37 @@ class ConsultingBillingRepository {
     final payments = await (_db.select(
       _db.invoicePayments,
     )..where((p) => p.invoiceId.equals(invoiceId))).get();
-    final reversed = {
-      for (final p in payments)
-        if (p.reversesId != null) p.reversesId!,
-    };
     final writeOffs = await (_db.select(
       _db.invoiceWriteOffs,
     )..where((w) => w.invoiceId.equals(invoiceId))).get();
     // Replayed in date order: payments, then write-offs, then reversals
-    // of write-offs on each day.
-    final events = <(int, int, void Function())>[
-      for (final p in payments)
-        if (p.reversesId == null && !reversed.contains(p.id))
-          (
-            dayKey(CalendarDate.local(p.paidOn)),
-            0,
-            () => account.pay(
-              Allocation(
-                on: CalendarDate.local(p.paidOn),
-                amountMinor: p.appliedMinor,
-                kind: _kind(p),
-              ),
+    // on each day. A reversed payment is kept with its reversal date, so
+    // a report as at an earlier day still counts it.
+    final made = <int, Allocation>{};
+    final events = <(int, int, void Function())>[];
+    for (final p in payments) {
+      final day = CalendarDate.local(p.paidOn);
+      final reverses = p.reversesId;
+      if (reverses == null) {
+        events.add((
+          dayKey(day),
+          0,
+          () => account.pay(
+            made[p.id] = Allocation(
+              on: day,
+              amountMinor: p.appliedMinor,
+              kind: _kind(p),
             ),
           ),
-    ];
+        ));
+      } else {
+        events.add((
+          dayKey(day),
+          2,
+          () => account.reverseAllocation(made[reverses]!, on: day),
+        ));
+      }
+    }
     for (final w in writeOffs) {
       late WriteOff made;
       events.add((

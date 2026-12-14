@@ -33,6 +33,15 @@ class Allocation {
   final CalendarDate on;
   final int amountMinor;
   final AllocationKind kind;
+
+  /// When it was reversed; null while it stands. The row stays.
+  CalendarDate? reversedOn;
+
+  bool get isActive => reversedOn == null;
+
+  /// Whether it counted on [day]: made by then, not yet reversed.
+  bool countsOn(CalendarDate day) =>
+      !on.isAfter(day) && (reversedOn == null || reversedOn!.isAfter(day));
 }
 
 /// A write-off of what the client will not pay: bad debt expense, with a
@@ -49,6 +58,10 @@ class WriteOff {
   String? reversalReason;
 
   bool get isActive => reversedOn == null;
+
+  /// Whether it counted on [day]: made by then, not yet reversed.
+  bool countsOn(CalendarDate day) =>
+      !on.isAfter(day) && (reversedOn == null || reversedOn!.isAfter(day));
 }
 
 /// One invoice's receivable: what was invoiced, what was paid and what was
@@ -75,14 +88,41 @@ class InvoiceAccount {
   List<Allocation> get allocations => List.unmodifiable(_allocations);
   List<WriteOff> get writeOffs => List.unmodifiable(_writeOffs);
 
-  /// Everything applied: cash, recorded withholding and bank charges.
-  /// This settles the receivable; it is not the cash collected.
-  int get paidMinor => _allocations.fold(0, (s, a) => s + a.amountMinor);
-
-  /// What was applied of [kind].
-  int appliedOf(AllocationKind kind) => _allocations
-      .where((a) => a.kind == kind)
+  /// Everything applied and not reversed: cash, recorded withholding and
+  /// bank charges. This settles the receivable; it is not the cash
+  /// collected.
+  int get paidMinor => _allocations
+      .where((a) => a.isActive)
       .fold(0, (s, a) => s + a.amountMinor);
+
+  /// What was applied of [kind] and not reversed.
+  int appliedOf(AllocationKind kind) => _allocations
+      .where((a) => a.isActive && a.kind == kind)
+      .fold(0, (s, a) => s + a.amountMinor);
+
+  /// Applied as at the end of [day]: later payments and reversals do not
+  /// change it.
+  int paidMinorOn(CalendarDate day) => _allocations
+      .where((a) => a.countsOn(day))
+      .fold(0, (s, a) => s + a.amountMinor);
+
+  /// What was applied of [kind] as at the end of [day].
+  int appliedOfOn(AllocationKind kind, CalendarDate day) => _allocations
+      .where((a) => a.kind == kind && a.countsOn(day))
+      .fold(0, (s, a) => s + a.amountMinor);
+
+  /// Bad debt standing at the end of [day].
+  int badDebtMinorOn(CalendarDate day) => _writeOffs
+      .where((w) => w.countsOn(day))
+      .fold(0, (s, w) => s + w.amountMinor);
+
+  /// The receivable left at the end of [day]: nothing before issue.
+  int outstandingMinorOn(CalendarDate day) {
+    final issued = issuedOn;
+    if (issued == null || issued.isAfter(day)) return 0;
+    final left = totalMinor - paidMinorOn(day) - badDebtMinorOn(day);
+    return left < 0 ? 0 : left;
+  }
 
   /// Money the client actually paid: excludes withholding, bank charges
   /// and write-offs.
@@ -108,7 +148,8 @@ class InvoiceAccount {
   /// (an overpayment is a separate credit), or while forfeited.
   void pay(Allocation allocation) {
     if (issuedOn == null) throw StateError('A draft cannot be paid');
-    if (allocation.amountMinor > outstandingMinor) {
+    if (allocation.amountMinor > outstandingMinor ||
+        allocation.amountMinor > outstandingMinorOn(allocation.on)) {
       throw StateError('More than is outstanding');
     }
     _allocations.add(allocation);
@@ -142,6 +183,18 @@ class InvoiceAccount {
     return w;
   }
 
+  /// Reverses [allocation] on [on]: it stops counting from that day; the
+  /// record stays, and reports before [on] are unchanged.
+  void reverseAllocation(Allocation allocation, {required CalendarDate on}) {
+    if (!_allocations.contains(allocation) || !allocation.isActive) {
+      throw StateError('Not an active allocation of this invoice');
+    }
+    if (on.isBefore(allocation.on)) {
+      throw StateError('A reversal cannot come before its allocation');
+    }
+    allocation.reversedOn = on;
+  }
+
   /// Reverses [writeOff]: the receivable comes back; the record stays.
   void reverse(WriteOff writeOff, {required CalendarDate on, String? reason}) {
     if (!_writeOffs.contains(writeOff) || !writeOff.isActive) {
@@ -152,18 +205,24 @@ class InvoiceAccount {
       ..reversalReason = reason;
   }
 
-  /// The status on [today]. Overdue is derived from [dueOn]; overdue
-  /// reminders stop once forfeited.
+  /// The status as at the end of [today], from events dated by then
+  /// only. Overdue is derived from [dueOn]; overdue reminders stop once
+  /// forfeited.
   InvoiceStatus statusOn(CalendarDate today) {
-    if (issuedOn == null) return InvoiceStatus.draft;
-    if (outstandingMinor == 0) {
-      return badDebtMinor > 0 ? InvoiceStatus.forfeited : InvoiceStatus.paid;
+    final issued = issuedOn;
+    if (issued == null || issued.isAfter(today)) return InvoiceStatus.draft;
+    if (outstandingMinorOn(today) == 0) {
+      return badDebtMinorOn(today) > 0
+          ? InvoiceStatus.forfeited
+          : InvoiceStatus.paid;
     }
     final due = dueOn;
     if (due != null && today.isAfter(due.addDays(graceDays))) {
       return InvoiceStatus.overdue;
     }
-    return paidMinor > 0 ? InvoiceStatus.partPaid : InvoiceStatus.issued;
+    return paidMinorOn(today) > 0
+        ? InvoiceStatus.partPaid
+        : InvoiceStatus.issued;
   }
 
   /// Whether to remind the client on [today].

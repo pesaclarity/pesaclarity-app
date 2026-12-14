@@ -280,7 +280,13 @@ void main() {
       expect(account.writeOffs, hasLength(1), reason: 'nothing deleted');
       expect(account.badDebtMinor, 0);
       expect(account.outstandingMinor, cents(569, 39));
-      expect(account.statusOn(late), InvoiceStatus.overdue);
+      // From the reversal on it is overdue again; as at 10 January it
+      // stays forfeited, because a later event never rewrites the past.
+      expect(
+        account.statusOn(CalendarDate(2027, 1, 12)),
+        InvoiceStatus.overdue,
+      );
+      expect(account.statusOn(late), InvoiceStatus.forfeited);
       expect(account.entryStatus(), EntryPaymentStatus.partPaid);
     });
 
