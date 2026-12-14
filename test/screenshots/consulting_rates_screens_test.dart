@@ -27,7 +27,18 @@ void main() {
       ),
     );
     await snap(tester);
-    await tester.tap(find.byKey(const Key('rates-change-fees')));
+    // At large text the rates card sits below the first screen.
+    final change = find.byKey(const Key('rates-change-fees'));
+    await tester.scrollUntilVisible(
+      change,
+      200,
+      scrollable: find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .first,
+    );
+    await tester.tap(change);
     await snap(tester, variant: 'consulting-rate-picker');
   });
 }

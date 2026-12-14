@@ -35,7 +35,15 @@ void main() {
       await settleFrames(tester);
       if (screen != 'list') {
         final key = Key(screen == 'pay' ? 'invoice-pay' : 'invoice-forfeit');
-        await tester.ensureVisible(find.byKey(key));
+        await tester.scrollUntilVisible(
+          find.byKey(key),
+          200,
+          scrollable: find
+              .byWidgetPredicate(
+                (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+              )
+              .first,
+        );
         await tester.tap(find.byKey(key));
       }
       await snap(tester);

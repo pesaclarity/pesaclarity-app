@@ -164,3 +164,13 @@ Invoices by status with derived overdue (12 and 43 days late on the
 fixture), partial payment with withholding (EUR 1,000.00 cash + EUR 66.00
 WHT leaves EUR 254.00), over-payment refused in the sheet, forfeit with a
 reason. Full `tool/accessibility.sh` last run at 7fa9bde (run 9).
+
+## Run 11 — monthly billing draft (mockup 12 A/B), at 2d9ae94 and after
+
+| Command | Result |
+|---|---|
+| `tool/accessibility.sh` (full) | **6 failed**: `consulting-rates`, `consulting-invoices-pay` and `consulting-invoices-forfeit` at 2.0× text (light, dark). The draft lines added at 2d9ae94 pushed the tapped buttons below the first screen, so the finders missed them. Fixed in the tests by scrolling to the button first; no expected value changed |
+| Accessibility mode: `consulting_{rates,invoices,billing}_screens_test.dart` after the fix | **60 passed** |
+| `flutter test test/features/consulting test/routing test/data/consulting_screen_support_test.dart test/money_audit` | **286 passed, 0 failed** |
+| `tool/check --fast` | **All checks passed** (68 s); layers 13, duplication 1105 (budget) |
+| Full `flutter test` | stopped before it finished (run interrupted); last complete full run is run 8 |
