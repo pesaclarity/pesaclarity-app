@@ -9,6 +9,7 @@ import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/payday_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
+import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/plan/month_snapshot.dart';
 import '../../../domain/plan/payday.dart';
@@ -202,9 +203,20 @@ class PaydayProposal {
 
   bool get isComplete => checklist.isComplete(ticked);
 
-  /// Whether to offer the checklist on Plan and Home.
+  /// Whether the payday rests only on inferred money in (audit N01): the
+  /// person must confirm it is salary before the checklist is offered.
+  bool get needsConfirmation => payday.needsConfirmation;
+
+  /// Inflows that look like salary but were not filed as such.
+  List<LedgerEntry> get candidates => payday.candidates;
+
+  /// Whether to offer the checklist on Plan and Home. Never on an inferred
+  /// payday: a loan or a large transfer must not start a payday cycle.
   bool get shouldOffer =>
-      !isDismissed && !isComplete && checklist.tasks.isNotEmpty;
+      !needsConfirmation &&
+      !isDismissed &&
+      !isComplete &&
+      checklist.tasks.isNotEmpty;
 }
 
 /// The payday autopilot: null outside the days after this month's payday.
