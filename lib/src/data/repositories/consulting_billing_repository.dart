@@ -461,31 +461,69 @@ class ConsultingBillingRepository {
       for (final p in payments)
         if (p.reversesId != null) p.reversesId!,
     };
-    final base = inv.referenceCurrency ?? referenceCurrency;
     var out = 0;
     for (final p in payments) {
       if (p.reversesId != null || reversed.contains(p.id)) continue;
-      // Received in the invoice's own currency: nothing converted, no FX
-      // until that balance is converted (see `ForeignHolding`).
-      if (p.receivedCurrency == inv.currency) continue;
-      final int inBase;
-      if (p.receivedCurrency == base) {
-        inBase = p.receivedMinor;
-      } else {
-        final id = p.statutoryFxSnapshotId;
-        if (id == null) continue;
-        final r = await _fx(id);
-        inBase = convertMinor(
-          p.receivedMinor,
-          r.fromCurrency,
-          base,
-          r.rateMicros,
-        );
-      }
-      // Against the invoice's commercial rate (owner default 2).
-      out += inBase - mulDivRound(p.appliedMinor, booked.total, total);
+      final s = await _settled(inv, booked.total, total, p);
+      out += s?.gainMinor ?? 0;
     }
     return out;
+  }
+
+  /// How payment [paymentId] of an invoice settled in another currency
+  /// (mockup 18 C), read from what was recorded: null when it landed in
+  /// the invoice's own currency. Nothing is stored or recomputed here
+  /// beyond what [realisedFx] counts.
+  Future<Settlement?> settlementOf(int paymentId) async {
+    final p = await (_db.select(
+      _db.invoicePayments,
+    )..where((r) => r.id.equals(paymentId))).getSingle();
+    final inv = await _invoice(p.invoiceId);
+    final booked = await referenceAmounts(inv.id);
+    return _settled(inv, booked.total, inv.feesMinor + inv.costsMinor, p);
+  }
+
+  Future<Settlement?> _settled(
+    InvoiceRecord inv,
+    int bookedTotal,
+    int total,
+    InvoicePaymentRecord p,
+  ) async {
+    // Received in the invoice's own currency: nothing converted, no FX
+    // until that balance is converted (see `ForeignHolding`).
+    if (p.receivedCurrency == inv.currency) return null;
+    final base = inv.referenceCurrency ?? referenceCurrency;
+    final settlement = p.fxSnapshotId == null
+        ? null
+        : await _fx(p.fxSnapshotId!);
+    final second = p.statutoryFxSnapshotId == null
+        ? null
+        : await _fx(p.statutoryFxSnapshotId!);
+    int? inBase;
+    if (p.receivedCurrency == base) {
+      inBase = p.receivedMinor;
+    } else if (second != null) {
+      inBase = convertMinor(
+        p.receivedMinor,
+        second.fromCurrency,
+        base,
+        second.rateMicros,
+      );
+    }
+    // Against the invoice's commercial rate (owner default 2).
+    final atInvoice = mulDivRound(p.appliedMinor, bookedTotal, total);
+    return Settlement(
+      appliedMinor: p.appliedMinor,
+      invoiceCurrency: inv.currency,
+      receivedMinor: p.receivedMinor,
+      receivedCurrency: p.receivedCurrency,
+      baseCurrency: base,
+      settlementRate: settlement,
+      atInvoiceRateMinor: atInvoice,
+      inBaseMinor: inBase,
+      statutoryRate: p.receivedCurrency == base ? second : null,
+      receivedToBaseRate: p.receivedCurrency == base ? null : second,
+    );
   }
 
   /// A draft invoice for [clientId]'s unbilled billable time from [from]
@@ -2514,4 +2552,46 @@ class AllocationExceedsTransaction implements Exception {
   String toString() =>
       'Transaction $transactionId brought $amountMinor; allocations would '
       'take $wantedMinor';
+}
+
+/// A payment that landed in another currency, as recorded (mockup 18 C).
+class Settlement {
+  const Settlement({
+    required this.appliedMinor,
+    required this.invoiceCurrency,
+    required this.receivedMinor,
+    required this.receivedCurrency,
+    required this.baseCurrency,
+    required this.settlementRate,
+    required this.atInvoiceRateMinor,
+    required this.inBaseMinor,
+    required this.statutoryRate,
+    required this.receivedToBaseRate,
+  });
+
+  /// What it settles, in the invoice's currency.
+  final int appliedMinor;
+  final String invoiceCurrency;
+  final int receivedMinor;
+  final String receivedCurrency;
+  final String baseCurrency;
+
+  /// Derived from the amounts, with the figure the person typed if any.
+  final FxSnapshotRecord? settlementRate;
+
+  /// [appliedMinor] in [baseCurrency] at the invoice's saved rates.
+  final int atInvoiceRateMinor;
+
+  /// What arrived, in [baseCurrency]; null without a rate to get there.
+  final int? inBaseMinor;
+
+  /// The statutory (tax) rate recorded beside it, kept apart.
+  final FxSnapshotRecord? statutoryRate;
+
+  /// For a third currency: the rate that values it in [baseCurrency].
+  final FxSnapshotRecord? receivedToBaseRate;
+
+  /// Realised FX gain (positive) or loss in [baseCurrency].
+  int? get gainMinor =>
+      inBaseMinor == null ? null : inBaseMinor! - atInvoiceRateMinor;
 }

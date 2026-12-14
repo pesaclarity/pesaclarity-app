@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../core/time/clock.dart';
+import '../../../domain/consulting/billing/fx_choice.dart'
+    show formatRateMicros;
 import '../../../domain/consulting/billing/invoice_status.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_formats.dart';
@@ -835,6 +837,9 @@ class InvoicePaymentActions extends ConsumerWidget {
                       ),
                     ),
             ),
+          for (final p in history.payments)
+            if (p.receivedCurrency != null && !p.reversed)
+              SettlementPanel(p.cashId, on: p.on),
           for (final w in history.writeOffs)
             _HistoryCard(
               key: Key('writeoff-${w.id}'),
@@ -916,6 +921,108 @@ class _HistoryCard extends StatelessWidget {
                   child: const Text('Reverse'),
                 ),
               ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Payment settlement (mockup 18 C): what landed, the settlement rate
+/// derived from it, the invoice's saved rate and the realised FX, with the
+/// statutory rate kept apart. Read from what was recorded; nothing here
+/// changes the invoice.
+class SettlementPanel extends ConsumerWidget {
+  const SettlementPanel(this.paymentId, {required this.on, super.key});
+  final int paymentId;
+  final CalendarDate on;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(settlementProvider(paymentId)).value;
+    if (s == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
+    final base = s.baseCurrency;
+    final rate = s.settlementRate;
+    final gain = s.gainMinor;
+    final statutory = s.statutoryRate;
+    String plain(int v, String c) => formatMoney(
+      Money(v, currency: c),
+      withCurrency: false,
+      alwaysShowMinorUnits: true,
+    );
+    return Card(
+      key: Key('settlement-$paymentId'),
+      margin: const EdgeInsets.only(top: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(Layout.cardPadding),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'SETTLEMENT · ${shortDate(on).toUpperCase()}',
+              style: theme.textTheme.labelMedium,
+            ),
+            const SizedBox(height: 8),
+            LabelValueRow(
+              label: 'Invoice amount',
+              value: _money(s.appliedMinor, s.invoiceCurrency),
+            ),
+            LabelValueRow(
+              label: 'Received',
+              value: _money(s.receivedMinor, s.receivedCurrency),
+            ),
+            if (rate != null)
+              LabelValueRow(
+                label: rate.enteredRate == null
+                    ? 'Settlement rate'
+                    : 'Settlement rate, yours',
+                value:
+                    '1 ${rate.fromCurrency} = '
+                    '${rate.enteredRate ?? formatRateMicros(rate.rateMicros)} '
+                    '${rate.toCurrency}',
+              ),
+            LabelValueRow(
+              label: '$base at invoice rate · saved when issued',
+              value: plain(s.atInvoiceRateMinor, base),
+            ),
+            if (s.inBaseMinor case final v?)
+              LabelValueRow(label: '$base received', value: plain(v, base)),
+            if (gain == null)
+              const Text(
+                'No rate to value this in your home currency yet, so no '
+                'FX gain or loss is counted.',
+              )
+            else
+              LabelValueRow(
+                key: const Key('settlement-gain'),
+                label: gain >= 0 ? 'Realised FX gain' : 'Realised FX loss',
+                value: '${gain >= 0 ? '+ ' : '− '}${_money(gain.abs(), base)}',
+                strong: true,
+              ),
+            const Divider(height: 24),
+            Text('STATUTORY RATE (TAX)', style: theme.textTheme.labelMedium),
+            const SizedBox(height: 4),
+            BesideOrUnder(
+              gap: 8,
+              lead: Text(
+                statutory == null
+                    ? 'Not recorded for this payment'
+                    : '1 ${statutory.fromCurrency} = '
+                          '${statutory.enteredRate ?? formatRateMicros(statutory.rateMicros)} '
+                          '${statutory.toCurrency}',
+              ),
+              end: const Tag('Verify with KRA', tone: Tone.warning),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Used for tax figures only. It does not change the invoice or '
+              'the FX gain above.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.textMuted,
+              ),
+            ),
           ],
         ),
       ),

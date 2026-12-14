@@ -533,3 +533,24 @@ Skips are the marketing screenshots and the Firefly III live test (needs
   "to classify" in the Books, as before.
 - Screenshots: `docs/audit/screenshots/consulting-expenses.png`,
   `consulting-expense-approve.png`.
+
+## Run 28 — Settlement panel (mockup 18 C)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/consulting/settlement_test.dart` | **2 passed** |
+| `flutter test test/money_audit test/features/consulting test/data/expense_basis_test.dart test/features/books` | **196 passed** |
+| accessibility on `consulting_settlement_screens_test.dart`, `consulting_invoices_screens_test.dart` | **40 passed**; contrast 16 of 16 |
+| `tool/check --fast` | **All checks passed** (68 s); layers 13, duplication within 1105 |
+
+- Each payment that landed in another currency (not reversed) shows a
+  Settlement card on the invoice: invoice amount, received, the settlement
+  rate (derived from the amounts; "yours" when typed), the value at the
+  invoice's saved rate, the home-currency amount received and the
+  realised FX gain or loss. With no rate to value a third currency, it
+  says no FX is counted.
+- `realisedFx` now sums the same per-payment `Settlement` the panel reads
+  (refactor; all money_audit figures unchanged).
+- Statutory rate shown apart, "Verify with KRA", or "Not recorded for this
+  payment"; it never changes the gain. Read-only: nothing stored.
+- Screenshot: `docs/audit/screenshots/consulting-settlement.png`.

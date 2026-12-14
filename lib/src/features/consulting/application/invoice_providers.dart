@@ -198,6 +198,7 @@ class ReceiptView {
 class PaymentView {
   const PaymentView({
     required this.partIds,
+    required this.cashId,
     required this.on,
     required this.cashMinor,
     required this.withheldMinor,
@@ -211,6 +212,9 @@ class PaymentView {
   });
 
   final List<int> partIds;
+
+  /// The cash part, which carries what landed and its settlement rate.
+  final int cashId;
   final CalendarDate on;
   final int cashMinor;
   final int withheldMinor;
@@ -288,6 +292,7 @@ final invoiceHistoryProvider = FutureProvider.family<InvoiceHistoryView, int>((
           final foreign = cash.receivedCurrency != currency;
           return PaymentView(
             partIds: [for (final r in g) r.id],
+            cashId: cash.id,
             on: CalendarDate.local(g.first.paidOn),
             cashMinor: sum(g, 'payment'),
             withheldMinor: sum(g, 'withheldTax'),
@@ -312,6 +317,16 @@ final invoiceHistoryProvider = FutureProvider.family<InvoiceHistoryView, int>((
         ),
     ],
   );
+});
+
+/// How payment part [paymentId] settled in another currency (18 C); null
+/// when it landed in the invoice's own currency.
+final settlementProvider = FutureProvider.family<Settlement?, int>((
+  ref,
+  paymentId,
+) {
+  ref.watch(invoiceRowsProvider(null));
+  return ref.watch(consultingBillingRepositoryProvider).settlementOf(paymentId);
 });
 
 final invoicePaymentsProvider = Provider<InvoicePayments>(InvoicePayments.new);
