@@ -21,20 +21,52 @@ enum RateSource {
 /// What a rate is used for; each is kept and traced apart.
 enum RatePurpose { fees, reimbursement, settlement, statutory }
 
-/// An invalid rate: missing, zero, negative, not a number or too fine.
+/// An invalid rate: missing, zero, negative, not a number, too fine, or
+/// typed with a separator that could mean two things.
 class InvalidRateError extends ArgumentError {
-  InvalidRateError(Object? value) : super.value(value, 'rate', 'invalid');
+  InvalidRateError(Object? value, [String reason = 'invalid'])
+    : super.value(value, 'rate', reason);
 }
 
-/// Parses a decimal rate such as `147.34` exactly into millionths.
-/// Rejects empty, zero, negative, NaN, exponents and more than six
-/// decimals: never a float.
-int parseRateMicros(String text) {
-  final t = text.trim().replaceAll(',', '');
-  final m = RegExp(r'^(\d{1,9})(?:\.(\d{1,6}))?$').firstMatch(t);
-  if (m == null) throw InvalidRateError(text);
-  final micros =
-      int.parse(m[1]!) * 1000000 + int.parse((m[2] ?? '').padRight(6, '0'));
+/// Which mark separates the decimals in a typed rate. The other mark (and
+/// a space) may only group thousands, in threes.
+enum RateDecimal {
+  /// `1,234.56`
+  point,
+
+  /// `1.234,56`
+  comma,
+}
+
+/// Parses a decimal rate such as `147.34` exactly into millionths, with
+/// [decimal] saying which mark is the decimal one. A grouping mark is
+/// accepted only in groups of three (`1,234.5`), so `147,34` with a
+/// decimal point, or `1,47.34`, is refused instead of silently becoming
+/// 14,734 or 147.34. Rejects empty, zero, negative, NaN, exponents and
+/// more than six decimals: never a float.
+int parseRateMicros(String text, {RateDecimal decimal = RateDecimal.point}) {
+  final dot = decimal == RateDecimal.point ? '.' : ',';
+  final group = decimal == RateDecimal.point ? ',' : '.';
+  final t = text.trim().replaceAll(RegExp(r'[ \u00a0\u202f]'), ' ');
+  final parts = t.split(dot);
+  if (t.isEmpty || parts.length > 2) throw InvalidRateError(text);
+  final whole = parts.first;
+  final frac = parts.length == 2 ? parts[1] : '';
+  if (parts.length == 2 && !RegExp(r'^\d{1,6}$').hasMatch(frac)) {
+    throw InvalidRateError(text, 'at most six decimals after "$dot"');
+  }
+  final grouped = whole.contains(group) || whole.contains(' ');
+  final groups = RegExp('^\\d{1,3}(?:[${RegExp.escape(group)} ]\\d{3})+\$');
+  if (grouped && !groups.hasMatch(whole)) {
+    final mark = group == ',' ? 'comma' : 'dot';
+    throw InvalidRateError(
+      text,
+      'a $mark only groups thousands here; the decimal mark is "$dot"',
+    );
+  }
+  final digits = whole.replaceAll(RegExp('[${RegExp.escape(group)} ]'), '');
+  if (!RegExp(r'^\d{1,9}$').hasMatch(digits)) throw InvalidRateError(text);
+  final micros = int.parse(digits) * 1000000 + int.parse(frac.padRight(6, '0'));
   if (micros <= 0) throw InvalidRateError(text);
   return micros;
 }
@@ -92,8 +124,9 @@ class RateChoice {
     required CalendarDate effectiveFrom,
     bool inverse = false,
     RateSource source = RateSource.manual,
+    RateDecimal decimal = RateDecimal.point,
   }) {
-    final typed = parseRateMicros(text);
+    final typed = parseRateMicros(text, decimal: decimal);
     final micros = inverse ? (1000000000000 + typed ~/ 2) ~/ typed : typed;
     return RateChoice(
       from: from,
