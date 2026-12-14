@@ -1,3 +1,4 @@
+import '../../../core/money/currency_data.dart';
 import '../../../core/money/money.dart';
 import '../../time/calendar.dart';
 
@@ -85,21 +86,56 @@ String formatRateMicros(int micros) {
   return frac.isEmpty ? '$whole' : '$whole.$frac';
 }
 
+/// `a × b ÷ c`, exact past 64 bits, rounded half away from zero once.
+/// Throws when [c] is zero or the result does not fit in 64 bits.
+int mulDivRound(int a, int b, int c) {
+  if (c == 0) throw ArgumentError.value(c, 'c', 'division by zero');
+  final n = BigInt.from(a) * BigInt.from(b);
+  final d = BigInt.from(c);
+  final negative = n.isNegative != d.isNegative && n != BigInt.zero;
+  final q = (n.abs() + d.abs() ~/ BigInt.two) ~/ d.abs();
+  final out = negative ? -q : q;
+  if (!out.isValidInt) throw ArgumentError.value(out, 'result', 'too large');
+  return out.toInt();
+}
+
+int _pow10(int n) {
+  var out = 1;
+  for (var i = 0; i < n; i++) {
+    out *= 10;
+  }
+  return out;
+}
+
 /// [amountMinor] of [from] in minor units of [to] at 1 [from] =
 /// [rateMicros] / 1e6 [to], minding each currency's minor digits (JPY 0,
-/// KWD 3), rounded half up once.
+/// KWD 3), rounded half away from zero once, without overflow.
 int convertMinor(int amountMinor, String from, String to, int rateMicros) {
-  var num = amountMinor * checkRateMicros(rateMicros);
-  var den = 1000000;
   final shift = minorUnitDigits(to) - minorUnitDigits(from);
-  for (var i = 0; i < shift; i++) {
-    num *= 10;
+  return mulDivRound(
+    amountMinor * (shift > 0 ? _pow10(shift) : 1),
+    checkRateMicros(rateMicros),
+    1000000 * (shift < 0 ? _pow10(-shift) : 1),
+  );
+}
+
+/// A currency code that is not a known ISO 4217 code, or a pair whose two
+/// sides are the same currency.
+class InvalidCurrencyError extends ArgumentError {
+  InvalidCurrencyError(Object? value, String reason)
+    : super.value(value, 'currency', reason);
+}
+
+/// Checks a rate's pair: two different, known ISO 4217 codes.
+void checkCurrencyPair(String from, String to) {
+  for (final c in [from, to]) {
+    if (!currencyCatalogue.containsKey(c)) {
+      throw InvalidCurrencyError(c, 'not a known ISO 4217 code');
+    }
   }
-  for (var i = 0; i < -shift; i++) {
-    den *= 10;
+  if (from == to) {
+    throw InvalidCurrencyError('$from/$to', 'a rate needs two currencies');
   }
-  final sign = num < 0 ? -1 : 1;
-  return sign * ((num.abs() + den ~/ 2) ~/ den);
 }
 
 /// A rate offered or chosen: 1 [from] = rate [to].
@@ -112,7 +148,9 @@ class RateChoice {
     required this.effectiveFrom,
     this.enteredText,
     this.enteredInverse = false,
-  }) : rateMicros = checkRateMicros(rateMicros);
+  }) : rateMicros = checkRateMicros(rateMicros) {
+    checkCurrencyPair(from, to);
+  }
 
   /// A rate as the person typed it. Typed the other way round (1 [to] =
   /// [text] [from], owner default 4), it is kept canonically as 1 [from]
@@ -127,7 +165,7 @@ class RateChoice {
     RateDecimal decimal = RateDecimal.point,
   }) {
     final typed = parseRateMicros(text, decimal: decimal);
-    final micros = inverse ? (1000000000000 + typed ~/ 2) ~/ typed : typed;
+    final micros = inverse ? mulDivRound(1000000, 1000000, typed) : typed;
     return RateChoice(
       from: from,
       to: to,
@@ -146,6 +184,22 @@ class RateChoice {
   final CalendarDate effectiveFrom;
   final String? enteredText;
   final bool enteredInverse;
+
+  /// The rate exactly as typed, in millionths, in the direction typed
+  /// (1 [to] in [from] when [enteredInverse]); the canonical rate when
+  /// nothing was typed.
+  int get typedRateMicros {
+    final t = enteredText;
+    if (t == null) return rateMicros;
+    for (final d in RateDecimal.values) {
+      try {
+        return parseRateMicros(t, decimal: d);
+      } on InvalidRateError {
+        continue;
+      }
+    }
+    return rateMicros;
+  }
 
   /// Pair, direction, rate, source and date, as always shown.
   String get label =>
@@ -230,16 +284,12 @@ int impliedRateMicros(
   if (appliedMinor <= 0 || receivedMinor <= 0) {
     throw InvalidRateError(receivedMinor);
   }
-  var num = receivedMinor * 1000000;
-  var den = appliedMinor;
   final shift = minorUnitDigits(from) - minorUnitDigits(to);
-  for (var i = 0; i < shift; i++) {
-    num *= 10;
-  }
-  for (var i = 0; i < -shift; i++) {
-    den *= 10;
-  }
-  return (num + den ~/ 2) ~/ den;
+  return mulDivRound(
+    receivedMinor * (shift > 0 ? _pow10(shift) : 1),
+    1000000,
+    appliedMinor * (shift < 0 ? _pow10(-shift) : 1),
+  );
 }
 
 /// A foreign-currency balance carried at its base-currency cost, by
@@ -274,7 +324,7 @@ class ForeignHolding {
     }
     final cost = amountMinor == _amountMinor
         ? _costMinor
-        : (_costMinor * amountMinor + _amountMinor ~/ 2) ~/ _amountMinor;
+        : mulDivRound(_costMinor, amountMinor, _amountMinor);
     _amountMinor -= amountMinor;
     _costMinor -= cost;
     return receivedBaseMinor - cost;

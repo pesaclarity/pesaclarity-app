@@ -385,7 +385,7 @@ class ConsultingBillingRepository {
         );
       }
       // Against the invoice's commercial rate (owner default 2).
-      out += inBase - (p.appliedMinor * booked.total + total ~/ 2) ~/ total;
+      out += inBase - mulDivRound(p.appliedMinor, booked.total, total);
     }
     return out;
   }
