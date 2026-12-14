@@ -129,3 +129,23 @@ the `1,234` typed-rate regression and overflow cases in
 `consulting_fx_precision_test.dart`, and money-input checks in
 `test/domain/money/amount_checks_test.dart`. No expected value changed;
 existing `position()` calls now pass an as-of date after every event.
+
+## Run 9 — item 8 rate picker, timesheet and expenses screens, at bdb23fe
+
+| Command | Result |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test test/features/consulting test/data/consulting_screen_support_test.dart test/money_audit test/routing` | **278 passed, 0 failed** |
+| `tool/check --fast` | **All checks passed** (77 s); layers 13, duplication 1105 (budget) |
+| `tool/accessibility.sh` (at 7fa9bde) | **2071 passed**; text contrast **900 of 900** screens |
+| `flutter test test/screenshots/consulting_expenses_screens_test.dart` in accessibility mode | **10 passed**; contrast 8 of 8 |
+
+New screens: invoice rates and rate picker (mockup 18 A/B), timesheet
+week/month with timer, bulk edit, copy last week and "Bill <month>"
+(mockup 10), new time entry with the read-only dated rate (mockup 11),
+reimbursable expenses with approval and duplicate warning (mockup 13).
+Widget tests: `test/features/consulting/{invoice_rates,timesheet,expenses}_test.dart`.
+The online rate is fetched only on "Check an online rate" (tests assert
+zero fetches otherwise). Screenshots: `docs/audit/screenshots/consulting-*.png`.
+No expected value changed. Full `flutter test` not rerun for this
+checkpoint; the last full run is run 8.
