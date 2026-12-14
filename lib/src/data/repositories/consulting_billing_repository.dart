@@ -854,8 +854,10 @@ class ConsultingBillingRepository {
     int? receivedMinor,
     String? receivedCurrency,
     String? requestId,
+    int overpaidMinor = 0,
   }) => _db.transaction(() async {
     notNegative(withheldMinor, 'withheldMinor');
+    notNegative(overpaidMinor, 'overpaidMinor');
     notNegative(bankChargeMinor, 'bankChargeMinor');
     if (requestId != null &&
         await (_db.select(
@@ -885,6 +887,24 @@ class ConsultingBillingRepository {
     if (requestId != null) {
       await (_db.update(_db.invoicePayments)..where((p) => p.id.equals(cash)))
           .write(InvoicePaymentsCompanion(requestId: Value(requestId)));
+    }
+    if (overpaidMinor > 0) {
+      // More arrived than the invoice needed (doc 18 §6.7): the rest is
+      // the client's credit, in the currency that arrived, never income.
+      final inv = await _invoice(invoiceId);
+      final clientId = inv.clientId;
+      if (clientId == null) throw StateError('The invoice has no client');
+      await _credit(
+        clientId,
+        kind: 'overpayment',
+        amountMinor: overpaidMinor,
+        currency: receivedCurrency ?? inv.currency,
+        on: on,
+        at: at,
+        invoiceId: invoiceId,
+        paymentId: cash,
+        transactionId: transactionId,
+      );
     }
     if (withheldMinor > 0) {
       await allocate(
@@ -1810,6 +1830,14 @@ class ConsultingBillingRepository {
         if (value != 0) costs.add(PostableCost(value, key));
       }
     }
+    final fromCredit = {
+      for (final c
+          in await (_db.select(_db.clientCredits)..where(
+                (c) => c.invoiceId.equals(invoiceId) & c.kind.equals('applied'),
+              ))
+              .get())
+        c.paymentId,
+    };
     return postInvoice(
       PostableInvoice(
         id: inv.id,
@@ -1824,6 +1852,9 @@ class ConsultingBillingRepository {
       allocations: [
         for (final p in await _paymentRows(invoiceId))
           PostableAllocation(
+            receivedBaseMinor: await _thirdCurrencyValue(p, base),
+            fromCredit:
+                fromCredit.contains(p.id) || fromCredit.contains(p.reversesId),
             id: p.id,
             day: dayKey(CalendarDate.local(p.paidOn)),
             kind: p.kind ?? 'payment',
@@ -1844,6 +1875,222 @@ class ConsultingBillingRepository {
           ),
       ],
     );
+  }
+
+  /// What [p], received in a third currency, was worth in [base] at the
+  /// rate confirmed with it; null otherwise or when no rate was given.
+  Future<int?> _thirdCurrencyValue(InvoicePaymentRecord p, String base) async {
+    final inv = await _invoice(p.invoiceId);
+    final x = p.receivedCurrency;
+    if (x == inv.currency || x == base) return null;
+    final id = p.statutoryFxSnapshotId;
+    if (id == null) return null;
+    final snap = await _fx(id);
+    if (snap.fromCurrency != x || snap.toCurrency != base) return null;
+    return ratioRound([p.receivedMinor, snap.rateMicros], [1000000]);
+  }
+
+  /// Every credit movement of [clientId] (all clients when null), oldest
+  /// first: append-only, the balance is the sum.
+  Future<List<ClientCreditRecord>> creditsOf({int? clientId}) {
+    final q = _db.select(_db.clientCredits);
+    if (clientId != null) q.where((c) => c.clientId.equals(clientId));
+    q.orderBy([(c) => OrderingTerm(expression: c.id)]);
+    return q.get();
+  }
+
+  /// What [clientId] has in credit in [currency].
+  Future<int> creditBalance(int clientId, String currency) async => [
+    for (final c in await creditsOf(clientId: clientId))
+      if (c.currency == currency) c.amountMinor,
+  ].fold<int>(0, (s, v) => s + v);
+
+  Future<int> _credit(
+    int clientId, {
+    required String kind,
+    required int amountMinor,
+    required String currency,
+    required CalendarDate on,
+    required DateTime at,
+    int? invoiceId,
+    int? paymentId,
+    int? transactionId,
+    String? reason,
+    DateTime? approvedAt,
+    String? requestId,
+  }) => _db
+      .into(_db.clientCredits)
+      .insert(
+        ClientCreditsCompanion.insert(
+          clientId: clientId,
+          currency: currencyCode(currency, 'currency'),
+          amountMinor: amountMinor,
+          kind: kind,
+          invoiceId: Value(invoiceId),
+          paymentId: Value(paymentId),
+          transactionId: Value(transactionId),
+          onDay: dayKey(on),
+          reason: Value(reason?.trim()),
+          approvedAt: Value(approvedAt),
+          requestId: Value(requestId),
+          createdAt: at,
+        ),
+      );
+
+  /// Records a receipt from [clientId] matched to no invoice (doc 18
+  /// §6.7): wholly a client credit, a liability, never income.
+  Future<int> recordUnappliedReceipt(
+    int clientId, {
+    required int amountMinor,
+    required String currency,
+    required CalendarDate on,
+    required DateTime at,
+    int? transactionId,
+    String? requestId,
+  }) => _db.transaction(() async {
+    positive(amountMinor, 'amountMinor');
+    if (requestId != null) {
+      final done = await (_db.select(
+        _db.clientCredits,
+      )..where((c) => c.requestId.equals(requestId))).getSingleOrNull();
+      if (done != null) return done.id;
+    }
+    return _credit(
+      clientId,
+      kind: 'unapplied',
+      amountMinor: amountMinor,
+      currency: currency,
+      on: on,
+      at: at,
+      transactionId: transactionId,
+      requestId: requestId,
+    );
+  });
+
+  /// Applies [amountMinor] of [clientId]'s credit to issued invoice
+  /// [invoiceId], in the invoice's currency: an allocation paid from the
+  /// credit, and a matching use of the credit. Refused past the credit or
+  /// what is outstanding.
+  Future<int> applyClientCredit(
+    int invoiceId, {
+    required int amountMinor,
+    required CalendarDate on,
+    required DateTime at,
+  }) => _db.transaction(() async {
+    positive(amountMinor, 'amountMinor');
+    final inv = await _invoice(invoiceId);
+    final clientId = inv.clientId;
+    if (clientId == null) throw StateError('The invoice has no client');
+    if (await creditBalance(clientId, inv.currency) < amountMinor) {
+      throw StateError('More than the client has in credit');
+    }
+    final paid = await allocate(
+      invoiceId,
+      on: on,
+      amountMinor: amountMinor,
+      at: at,
+    );
+    await _credit(
+      clientId,
+      kind: 'applied',
+      amountMinor: -amountMinor,
+      currency: inv.currency,
+      on: on,
+      at: at,
+      invoiceId: invoiceId,
+      paymentId: paid,
+    );
+    return paid;
+  });
+
+  /// Refunds [amountMinor] of [clientId]'s credit (doc 18 §6.8). A refund
+  /// larger than the credit is refused.
+  Future<int> refundClientCredit(
+    int clientId, {
+    required int amountMinor,
+    required String currency,
+    required CalendarDate on,
+    required DateTime at,
+    int? transactionId,
+  }) => _db.transaction(() async {
+    positive(amountMinor, 'amountMinor');
+    if (await creditBalance(clientId, currency) < amountMinor) {
+      throw StateError('A refund cannot be more than the credit');
+    }
+    return _credit(
+      clientId,
+      kind: 'refund',
+      amountMinor: -amountMinor,
+      currency: currency,
+      on: on,
+      at: at,
+      transactionId: transactionId,
+    );
+  });
+
+  /// Releases [amountMinor] of [clientId]'s credit to income: exceptional
+  /// (policy 4), only with a documented [reason] and the person's explicit
+  /// approval at [approvedAt]. Never automatic.
+  Future<int> releaseClientCredit(
+    int clientId, {
+    required int amountMinor,
+    required String currency,
+    required CalendarDate on,
+    required DateTime at,
+    required String reason,
+    required DateTime approvedAt,
+  }) => _db.transaction(() async {
+    positive(amountMinor, 'amountMinor');
+    if (reason.trim().isEmpty) throw ArgumentError.value(reason, 'reason');
+    if (await creditBalance(clientId, currency) < amountMinor) {
+      throw StateError('More than the client has in credit');
+    }
+    return _credit(
+      clientId,
+      kind: 'release',
+      amountMinor: -amountMinor,
+      currency: currency,
+      on: on,
+      at: at,
+      reason: reason,
+      approvedAt: approvedAt,
+    );
+  });
+
+  /// The Books for every client credit movement except credit applied to
+  /// an invoice, which posts with that invoice (doc 18 §6.7, §6.8).
+  Future<InvoiceBooks> creditBooks({int? clientId}) async {
+    final base = referenceCurrency;
+    final credits = <PostableCredit>[];
+    for (final c in await creditsOf(clientId: clientId)) {
+      if (c.kind == 'applied') continue;
+      int? functional;
+      if (c.currency != base && c.paymentId != null) {
+        // An overpayment in another currency: at its payment's settlement.
+        final p = await (_db.select(
+          _db.invoicePayments,
+        )..where((r) => r.id.equals(c.paymentId!))).getSingle();
+        final v = p.receivedCurrency == c.currency
+            ? await _thirdCurrencyValue(p, base)
+            : null;
+        if (v != null) {
+          functional = ratioRound([c.amountMinor, v], [p.receivedMinor]);
+        }
+      }
+      credits.add(
+        PostableCredit(
+          id: c.id,
+          day: c.onDay,
+          kind: c.kind,
+          amountMinor: c.amountMinor,
+          currency: c.currency,
+          linked: c.transactionId != null,
+          functionalMinor: functional,
+          reversesId: c.reversesId,
+        ),
+      );
+    }
+    return postClientCredits(credits, functionalCurrency: base);
   }
 
   /// Payments and their reversals on [invoiceId], oldest first.

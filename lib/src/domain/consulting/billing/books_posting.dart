@@ -133,6 +133,8 @@ class PostableAllocation {
     required this.receivedCurrency,
     required this.linked,
     this.reversesId,
+    this.receivedBaseMinor,
+    this.fromCredit = false,
   });
 
   final int id;
@@ -148,6 +150,48 @@ class PostableAllocation {
 
   /// Linked to a bank or M-Pesa transaction.
   final bool linked;
+  final int? reversesId;
+
+  /// For a receipt in a third currency (neither the invoice's nor the
+  /// functional one): what it was worth in the functional currency, at
+  /// the rate the consultant confirmed for it. Null when not given.
+  final int? receivedBaseMinor;
+
+  /// Paid out of the client's credit (an earlier overpayment), not new
+  /// money: it debits Client credit, never Bank or Payments to match.
+  final bool fromCredit;
+}
+
+/// One movement of a client's credit (doc 18 §6.7, §6.8; policy 4), in
+/// [currency]: an overpayment or unapplied receipt (positive), a refund or
+/// an approved release (negative). Credit applied to an invoice posts with
+/// that invoice's allocation instead ([PostableAllocation.fromCredit]).
+class PostableCredit {
+  const PostableCredit({
+    required this.id,
+    required this.day,
+    required this.kind,
+    required this.amountMinor,
+    required this.currency,
+    required this.linked,
+    this.functionalMinor,
+    this.reversesId,
+  });
+
+  final int id;
+  final int day;
+
+  /// `overpayment`, `unapplied`, `refund` or `release`.
+  final String kind;
+  final int amountMinor;
+  final String currency;
+
+  /// Tied to a bank or M-Pesa transaction.
+  final bool linked;
+
+  /// Its value in the functional currency; null when [currency] is not the
+  /// functional one and no rate was confirmed.
+  final int? functionalMinor;
   final int? reversesId;
 }
 
@@ -289,9 +333,14 @@ InvoiceBooks postInvoice(
           return;
         }
         final x = a.receivedCurrency;
-        if (x != code && x != base) {
+        final third = x != code && x != base;
+        if (third && a.receivedBaseMinor == null) {
           gaps.add(
-            PostingGap(source, 'received in $x, a third currency: not posted'),
+            PostingGap(
+              source,
+              'received in $x, a third currency, with no confirmed rate to '
+              '$base: not posted',
+            ),
           );
           return;
         }
@@ -300,10 +349,36 @@ InvoiceBooks postInvoice(
         final to = switch (a.kind) {
           'withheldTax' => ConsultingBook.withholdingTaxCredit,
           'bankCharge' => ConsultingBook.bankCharges,
+          _ when a.fromCredit => ConsultingBook.clientCredit,
           _ => a.linked ? ConsultingBook.bank : ConsultingBook.paymentsToMatch,
         };
         final lines = <BookLine>[];
-        if (x == code) {
+        if (third) {
+          // Three currencies: the cash leg in [x] at its confirmed
+          // functional value, the receivable leg at carrying value, and
+          // the conversion through the bridge; the functional difference
+          // is realised FX in the functional currency.
+          final r = a.receivedMinor;
+          final rb = a.receivedBaseMinor!;
+          final diff = rb - c;
+          lines.addAll([
+            BookLine(to, x, r, rb),
+            BookLine(ConsultingBook.moneyInTransit, x, -r, -rb),
+            BookLine(ConsultingBook.moneyInTransit, code, a.appliedMinor, c),
+            BookLine(ConsultingBook.owedToYou, code, -a.appliedMinor, -c),
+            BookLine(ConsultingBook.moneyInTransit, x, r, rb),
+            BookLine(ConsultingBook.moneyInTransit, code, -a.appliedMinor, -c),
+            if (diff != 0)
+              BookLine(
+                diff > 0
+                    ? ConsultingBook.realisedFxGain
+                    : ConsultingBook.realisedFxLoss,
+                base,
+                -diff,
+                -diff,
+              ),
+          ]);
+        } else if (x == code) {
           // Same currency: no bridge, no FX.
           lines
             ..add(BookLine(to, code, a.appliedMinor, c))
@@ -399,6 +474,65 @@ InvoiceBooks postInvoice(
   });
   for (final e in events) {
     e.$4();
+  }
+  return InvoiceBooks(postings, gaps);
+}
+
+/// The Books for a client's credit movements (doc 18 §6.7, §6.8): an
+/// overpayment or unapplied receipt credits Client credit, a liability,
+/// never income; a refund pays it out; an approved release (policy 4) is
+/// the only way it reaches income. A reversal posts the exact opposite on
+/// its own day. Credit applied to an invoice posts with that invoice.
+InvoiceBooks postClientCredits(
+  List<PostableCredit> credits, {
+  required String functionalCurrency,
+}) {
+  final postings = <BookPosting>[];
+  final gaps = <PostingGap>[];
+  final made = <int, List<BookLine>>{};
+  final sorted = [...credits]
+    ..sort((a, b) {
+      final d = a.day.compareTo(b.day);
+      return d != 0 ? d : a.id.compareTo(b.id);
+    });
+  for (final c in sorted) {
+    if (c.reversesId case final r?) {
+      final original = made[r];
+      if (original == null) continue;
+      postings.add(
+        BookPosting(c.day, 'credit-reversal:${c.id}', [
+          for (final l in original) l.opposite,
+        ]),
+      );
+      continue;
+    }
+    final f =
+        c.functionalMinor ??
+        (c.currency == functionalCurrency ? c.amountMinor : null);
+    if (f == null) {
+      gaps.add(
+        PostingGap(
+          'credit:${c.id}',
+          'credit in ${c.currency} has no confirmed value in '
+              '$functionalCurrency: not posted',
+        ),
+      );
+      continue;
+    }
+    final cash = c.linked
+        ? ConsultingBook.bank
+        : ConsultingBook.paymentsToMatch;
+    // Positive amounts add credit; negative use it.
+    final other = switch (c.kind) {
+      'release' => ConsultingBook.clientCreditReleased,
+      _ => cash,
+    };
+    final lines = [
+      BookLine(other, c.currency, c.amountMinor, f),
+      BookLine(ConsultingBook.clientCredit, c.currency, -c.amountMinor, -f),
+    ];
+    made[c.id] = lines;
+    postings.add(BookPosting(c.day, 'credit:${c.id}', lines));
   }
   return InvoiceBooks(postings, gaps);
 }
