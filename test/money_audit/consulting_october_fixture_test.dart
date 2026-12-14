@@ -261,6 +261,45 @@ void main() {
       expect(account.entryStatus(), EntryPaymentStatus.partPaid);
     });
 
+    test('short only by recorded WHT and a bank charge is Paid', () {
+      final account = issued();
+      final day = CalendarDate(2026, 11, 20);
+      account
+        ..pay(Allocation(on: day, amountMinor: cents(1490, 39)))
+        ..pay(
+          Allocation(
+            on: day,
+            amountMinor: cents(75),
+            kind: AllocationKind.withheldTax,
+          ),
+        )
+        ..pay(
+          Allocation(
+            on: day,
+            amountMinor: cents(4),
+            kind: AllocationKind.bankCharge,
+          ),
+        );
+      expect(account.statusOn(day), InvoiceStatus.paid);
+    });
+
+    test('a per-client grace period delays overdue', () {
+      final account = InvoiceAccount(
+        totalMinor: 100,
+        issuedOn: CalendarDate(2026, 11, 1),
+        dueOn: CalendarDate(2026, 11, 15),
+        graceDays: 5,
+      );
+      expect(
+        account.statusOn(CalendarDate(2026, 11, 20)),
+        InvoiceStatus.issued,
+      );
+      expect(
+        account.statusOn(CalendarDate(2026, 11, 21)),
+        InvoiceStatus.overdue,
+      );
+    });
+
     test('entries inherit their invoice status', () {
       expect(entryPaymentStatus(), EntryPaymentStatus.unbilled);
       expect(entryPaymentStatus(invoice: issued()), EntryPaymentStatus.billed);

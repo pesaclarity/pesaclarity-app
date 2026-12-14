@@ -7,13 +7,31 @@ enum InvoiceStatus { draft, issued, partPaid, paid, overdue, forfeited }
 /// A time entry's payment status, inherited from its invoice.
 enum EntryPaymentStatus { unbilled, billed, partPaid, paid, forfeited }
 
-/// Money applied to an invoice on a day.
+/// What settles part of an invoice.
+enum AllocationKind {
+  /// Money the client paid.
+  payment,
+
+  /// Tax the client withheld and recorded (a credit, not a shortfall).
+  withheldTax,
+
+  /// A bank charge taken on the way, recorded as such.
+  bankCharge,
+}
+
+/// An amount applied to an invoice on a day. A payment short only by a
+/// recorded withholding or bank charge therefore leaves nothing
+/// outstanding and counts as Paid (owner default 9).
 class Allocation {
-  const Allocation({required this.on, required this.amountMinor})
-    : assert(amountMinor > 0, 'an allocation is positive');
+  const Allocation({
+    required this.on,
+    required this.amountMinor,
+    this.kind = AllocationKind.payment,
+  }) : assert(amountMinor > 0, 'an allocation is positive');
 
   final CalendarDate on;
   final int amountMinor;
+  final AllocationKind kind;
 }
 
 /// A write-off of what the client will not pay: bad debt expense, with a
@@ -35,12 +53,20 @@ class WriteOff {
 /// One invoice's receivable: what was invoiced, what was paid and what was
 /// written off. Revenue is never changed by payment or write-off.
 class InvoiceAccount {
-  InvoiceAccount({required this.totalMinor, this.issuedOn, this.dueOn})
-    : assert(totalMinor >= 0, 'a total is not negative');
+  InvoiceAccount({
+    required this.totalMinor,
+    this.issuedOn,
+    this.dueOn,
+    this.graceDays = 0,
+  }) : assert(totalMinor >= 0, 'a total is not negative');
 
   final int totalMinor;
   final CalendarDate? issuedOn;
   final CalendarDate? dueOn;
+
+  /// Days after [dueOn] before it is overdue: none by default, set per
+  /// client (owner default 10).
+  final int graceDays;
   final List<Allocation> _allocations = [];
   final List<WriteOff> _writeOffs = [];
 
@@ -69,19 +95,14 @@ class InvoiceAccount {
     _allocations.add(allocation);
   }
 
-  /// Writes off what is still outstanding, or [amountMinor] of it, with a
-  /// reason. The receivable is cleared; revenue stays as invoiced.
-  WriteOff forfeit({
-    required CalendarDate on,
-    required String reason,
-    int? amountMinor,
-  }) {
+  /// Writes off the whole remaining balance (owner default 11: a partial
+  /// forfeit is only ever of what remains), with a reason. The receivable
+  /// is cleared; revenue stays as invoiced.
+  WriteOff forfeit({required CalendarDate on, required String reason}) {
     final clean = reason.trim();
     if (clean.isEmpty) throw ArgumentError.value(reason, 'reason');
-    final amount = amountMinor ?? outstandingMinor;
-    if (amount <= 0 || amount > outstandingMinor) {
-      throw StateError('Nothing, or more than is outstanding, to write off');
-    }
+    final amount = outstandingMinor;
+    if (amount <= 0) throw StateError('Nothing outstanding to write off');
     final w = WriteOff._(on, amount, clean);
     _writeOffs.add(w);
     return w;
@@ -105,14 +126,17 @@ class InvoiceAccount {
       return badDebtMinor > 0 ? InvoiceStatus.forfeited : InvoiceStatus.paid;
     }
     final due = dueOn;
-    if (due != null && today.isAfter(due)) return InvoiceStatus.overdue;
+    if (due != null && today.isAfter(due.addDays(graceDays))) {
+      return InvoiceStatus.overdue;
+    }
     return paidMinor > 0 ? InvoiceStatus.partPaid : InvoiceStatus.issued;
   }
 
   /// Whether to remind the client on [today].
   bool remindOn(CalendarDate today) => statusOn(today) == InvoiceStatus.overdue;
 
-  /// The status an entry billed on this invoice inherits.
+  /// The status an entry billed on this invoice inherits: every day on a
+  /// part-paid invoice is Part paid (owner default 8; no per-day split).
   EntryPaymentStatus entryStatus() {
     if (outstandingMinor == 0 && issuedOn != null) {
       return badDebtMinor > 0
