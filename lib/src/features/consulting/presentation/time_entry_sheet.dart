@@ -71,15 +71,10 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
       title: 'New entry',
       subtitle: '${weekdayName(widget.day)} ${shortDate(widget.day)}',
       children: [
-        DropdownButtonFormField<int>(
+        ClientPicker(
           key: const Key('entry-client'),
-          initialValue: client,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Client'),
-          items: [
-            for (final c in clients)
-              DropdownMenuItem(value: c.id, child: Text(c.name)),
-          ],
+          clients: clients,
+          value: client,
           onChanged: (v) => setState(() => _client = v),
         ),
         const SizedBox(height: 12),
@@ -189,4 +184,30 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
       ],
     );
   }
+}
+
+/// The client a sheet's entry or expense is for.
+class ClientPicker extends StatelessWidget {
+  const ClientPicker({
+    required this.clients,
+    required this.value,
+    required this.onChanged,
+    super.key,
+  });
+
+  final List<ClientView> clients;
+  final int? value;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) => DropdownButtonFormField<int>(
+    initialValue: value,
+    isExpanded: true,
+    decoration: const InputDecoration(labelText: 'Client'),
+    items: [
+      for (final c in clients)
+        DropdownMenuItem(value: c.id, child: Text(c.name)),
+    ],
+    onChanged: onChanged,
+  );
 }

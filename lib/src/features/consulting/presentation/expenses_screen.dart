@@ -16,6 +16,7 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/expense_providers.dart';
 import '../application/timesheet_providers.dart';
+import 'time_entry_sheet.dart' show ClientPicker;
 
 String _money(int minor, String code) =>
     formatMoney(Money(minor, currency: code), alwaysShowMinorUnits: true);
@@ -247,15 +248,10 @@ class _ExpenseSheetState extends ConsumerState<ExpenseSheet> {
           ),
           const SizedBox(height: 16),
         ],
-        DropdownButtonFormField<int>(
+        ClientPicker(
           key: const Key('expense-client'),
-          initialValue: _client ?? clients.firstOrNull?.id,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Client'),
-          items: [
-            for (final c in clients)
-              DropdownMenuItem(value: c.id, child: Text(c.name)),
-          ],
+          clients: clients,
+          value: _client ?? clients.firstOrNull?.id,
           onChanged: (v) => setState(() => _client = v),
         ),
         const SizedBox(height: 12),
