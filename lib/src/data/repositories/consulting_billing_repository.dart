@@ -796,6 +796,9 @@ class ConsultingBillingRepository {
       _db.invoiceWriteOffs,
     )..where((r) => r.id.equals(id))).getSingle();
     if (w.reversedOn != null) throw StateError('Already reversed');
+    if (dayKey(on) < w.onDay) {
+      throw StateError('A reversal cannot come before its write-off');
+    }
     await (_db.update(
       _db.invoiceWriteOffs,
     )..where((r) => r.id.equals(id))).write(

@@ -170,9 +170,9 @@ class InvoiceAccount {
   /// Applies a payment. Refused on a draft, past the outstanding amount
   /// (an overpayment is a separate credit), or while forfeited.
   void pay(Allocation allocation) {
-    if (issuedOn == null) throw StateError('A draft cannot be paid');
+    _checkDated(allocation.on);
     if (allocation.amountMinor > outstandingMinor ||
-        allocation.amountMinor > outstandingMinorOn(allocation.on)) {
+        !_fitsFrom(allocation.on, allocation.amountMinor)) {
       throw StateError('More than is outstanding');
     }
     _allocations.add(allocation);
@@ -184,8 +184,14 @@ class InvoiceAccount {
   WriteOff forfeit({required CalendarDate on, required String reason}) {
     final clean = reason.trim();
     if (clean.isEmpty) throw ArgumentError.value(reason, 'reason');
-    final amount = outstandingMinor;
+    _checkDated(on);
+    // What was outstanding on the write-off's own day, and it must still
+    // fit on every later day with an event.
+    final amount = outstandingMinorOn(on);
     if (amount <= 0) throw StateError('Nothing outstanding to write off');
+    if (amount > outstandingMinor || !_fitsFrom(on, amount)) {
+      throw StateError('Later payments leave less to write off');
+    }
     final w = WriteOff._(on, amount, clean);
     _writeOffs.add(w);
     return w;
@@ -198,12 +204,46 @@ class InvoiceAccount {
     required int amountMinor,
     required String reason,
   }) {
-    if (amountMinor <= 0 || amountMinor > outstandingMinor) {
+    _checkDated(on);
+    if (amountMinor <= 0 ||
+        amountMinor > outstandingMinor ||
+        !_fitsFrom(on, amountMinor)) {
       throw StateError('Write-off does not fit the balance');
     }
     final w = WriteOff._(on, amountMinor, reason);
     _writeOffs.add(w);
     return w;
+  }
+
+  /// Refuses an event on a draft or dated before the invoice was issued.
+  void _checkDated(CalendarDate on) {
+    final issued = issuedOn;
+    if (issued == null) throw StateError('A draft cannot be settled');
+    if (on.isBefore(issued)) {
+      throw StateError('Dated before the invoice was issued');
+    }
+  }
+
+  /// Whether [amountMinor] more settled from [from] on keeps every later
+  /// day within the invoice total: a back-dated event is checked against
+  /// all the receivable history after it.
+  bool _fitsFrom(CalendarDate from, int amountMinor) {
+    final days = <CalendarDate>{from};
+    for (final a in _allocations) {
+      days.add(a.on);
+      if (a.reversedOn != null) days.add(a.reversedOn!);
+    }
+    for (final w in _writeOffs) {
+      days.add(w.on);
+      if (w.reversedOn != null) days.add(w.reversedOn!);
+    }
+    for (final d in days) {
+      if (d.isBefore(from)) continue;
+      if (totalMinor - paidMinorOn(d) - badDebtMinorOn(d) < amountMinor) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /// Reverses [allocation] on [on]: it stops counting from that day; the
@@ -222,6 +262,9 @@ class InvoiceAccount {
   void reverse(WriteOff writeOff, {required CalendarDate on, String? reason}) {
     if (!_writeOffs.contains(writeOff) || !writeOff.isActive) {
       throw StateError('Not an active write-off of this invoice');
+    }
+    if (on.isBefore(writeOff.on)) {
+      throw StateError('A reversal cannot come before its write-off');
     }
     writeOff
       ..reversedOn = on

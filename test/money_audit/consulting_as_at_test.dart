@@ -8,6 +8,7 @@ int cents(int whole, [int fraction = 0]) => whole * 100 + fraction;
 
 void main() {
   group('payment status and overdue apart', paymentAndOverdue);
+  group('back-dated events', backdated);
   final oct31 = CalendarDate(2026, 10, 31);
   InvoiceAccount issued() => InvoiceAccount(
     totalMinor: cents(1569, 39),
@@ -121,5 +122,67 @@ void paymentAndOverdue() {
       (draft.paymentStatusOn(late), draft.overdueOn(late)),
       (PaymentStatus.draft, null),
     );
+  });
+}
+
+void backdated() {
+  InvoiceAccount issued() => InvoiceAccount(
+    totalMinor: 10000,
+    issuedOn: CalendarDate(2026, 10, 1),
+    dueOn: CalendarDate(2026, 10, 15),
+  );
+  final refused = throwsStateError;
+
+  test('a write-off takes what was outstanding on its own date', () {
+    final a = issued()
+      ..pay(Allocation(on: CalendarDate(2026, 11, 1), amountMinor: 3000));
+    final w = a.forfeit(on: CalendarDate(2026, 11, 10), reason: 'Closed');
+    expect(w.amountMinor, 7000);
+  });
+
+  test('a back-dated write-off must fit every later day', () {
+    // On 20 October all 100.00 was owed, but 30.00 was paid on 1 November:
+    // writing off 100.00 from 20 October would settle 130.00.
+    final a = issued()
+      ..pay(Allocation(on: CalendarDate(2026, 11, 1), amountMinor: 3000));
+    expect(
+      () => a.forfeit(on: CalendarDate(2026, 10, 20), reason: 'Closed'),
+      refused,
+    );
+    expect(a.writeOffs, isEmpty);
+  });
+
+  test('a back-dated payment must fit every later day', () {
+    final paid = Allocation(on: CalendarDate(2026, 11, 5), amountMinor: 10000);
+    final a = issued()..pay(paid);
+    a.reverseAllocation(paid, on: CalendarDate(2026, 12, 1));
+    // Owed in full now, but from 5 November to 1 December it was settled.
+    expect(
+      () =>
+          a.pay(Allocation(on: CalendarDate(2026, 10, 20), amountMinor: 5000)),
+      refused,
+    );
+    a.pay(Allocation(on: CalendarDate(2026, 12, 2), amountMinor: 5000));
+    expect(a.outstandingMinor, 5000);
+  });
+
+  test('nothing is paid or written off before the invoice was issued', () {
+    final a = issued();
+    expect(
+      () => a.pay(Allocation(on: CalendarDate(2026, 9, 30), amountMinor: 1)),
+      refused,
+    );
+    expect(
+      () => a.forfeit(on: CalendarDate(2026, 9, 30), reason: 'Closed'),
+      refused,
+    );
+  });
+
+  test('a write-off is not reversed before it was made', () {
+    final a = issued();
+    final w = a.forfeit(on: CalendarDate(2026, 11, 20), reason: 'Closed');
+    expect(() => a.reverse(w, on: CalendarDate(2026, 11, 19)), refused);
+    a.reverse(w, on: CalendarDate(2026, 11, 20));
+    expect(a.badDebtMinor, 0);
   });
 }

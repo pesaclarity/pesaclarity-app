@@ -307,6 +307,26 @@ void main() {
     );
   });
 
+  test('write-off dates: not before issue, reversal not before it', () async {
+    final id = await draft();
+    await issue(id);
+    await expectLater(
+      repo.forfeit(id, on: CalendarDate(2026, 10, 30), reason: 'X', at: at),
+      throwsStateError,
+    );
+    final w = await repo.forfeit(
+      id,
+      on: CalendarDate(2026, 12, 1),
+      reason: 'Client closed',
+      at: at,
+    );
+    await expectLater(
+      repo.reverseWriteOff(w, on: CalendarDate(2026, 11, 30)),
+      throwsStateError,
+    );
+    expect((await repo.account(id)).badDebtMinor, cents(1569, 39));
+  });
+
   test('a later rate change leaves logged and billed work alone', () async {
     final id = await draft();
     await issue(id);
