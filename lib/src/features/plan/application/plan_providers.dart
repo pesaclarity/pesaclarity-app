@@ -7,6 +7,7 @@ import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/payday_repository.dart';
+import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/ledger/ledger_entry.dart';
@@ -89,7 +90,16 @@ class PlanView {
     required this.debtShareBasisPoints,
     required this.hasDebt,
     this.snapshot,
+    this.markedPaid = const [],
+    this.possibleDuplicates = const {},
   });
+
+  /// Bills marked paid without a transaction, due this month (mockup 17).
+  final List<PlanPayment> markedPaid;
+
+  /// Final marked payments whose transaction turned up anyway: payment id
+  /// to transaction id. The transaction counts; the mark does not.
+  final Map<int, int> possibleDuplicates;
 
   final MonthReview review;
   final List<PlanGroupTotal> groups;
@@ -163,7 +173,17 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
   final entries = await ref
       .watch(transactionsRepositoryProvider)
       .categoryEntries(from: month.startInstant, to: month.endInstant);
-  final review = MonthReview.of(plan, entries, journal: await readJournal(ref));
+  // Bills marked paid: matched first, so a payment whose message has come
+  // counts once, as that transaction.
+  final payments = ref.watch(planPaymentsRepositoryProvider);
+  final duplicates = await payments.matchWaiting();
+  final marked = await payments.inMonth(month);
+  final review = MonthReview.of(
+    plan,
+    entries,
+    journal: await readJournal(ref),
+    markedPaidMinor: markedPaidByCategory(plan, marked, duplicates),
+  );
   final debts = await ref.watch(debtsRepositoryProvider).debts(today: today);
   final hasDebt =
       debts.any((d) => d.balanceMinor > 0) ||
@@ -182,8 +202,33 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
     debtShareBasisPoints: share,
     hasDebt: hasDebt,
     snapshot: await repository.snapshot(month),
+    markedPaid: marked,
+    possibleDuplicates: duplicates,
   );
 });
+
+/// What [marked] adds to each category of [plan]: payments neither
+/// matched to a transaction nor found again as [duplicates].
+Map<int?, int> markedPaidByCategory(
+  MonthPlan plan,
+  Iterable<PlanPayment> marked,
+  Map<int, int> duplicates,
+) {
+  final out = <int?, int>{};
+  for (final p in marked) {
+    if (p.status == 'matched' || duplicates.containsKey(p.id)) continue;
+    final line = plan.lines
+        .where(
+          (l) =>
+              l.source == PlanLineSource.recurring &&
+              l.sourceId == p.recurringId,
+        )
+        .firstOrNull;
+    if (line == null) continue;
+    out[line.categoryId] = (out[line.categoryId] ?? 0) + p.amountMinor;
+  }
+  return out;
+}
 
 /// This month's payday and its proposed checklist, with what is ticked.
 class PaydayProposal {
