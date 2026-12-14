@@ -740,3 +740,31 @@ test green.
   re-read of the same message could bring it back (noted, not changed).
 
 Screenshot (light, 1.0x): `docs/audit/screenshots/personal-gap-items.png`.
+
+## Run 41 — Mark a plan item paid without a transaction (mockup 17)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/plan/mark_paid_test.dart` | **7 passed**: rent KES 32,000 due 1 Dec marked paid from an account not in the app counts 32,000.00 in Plan with no transaction made; the bank message on 2 Dec is matched (status `matched`, its id kept) and the rent category still reads 32,000.00, not 64,000.00; a payment 4 days away is not matched, the one carrying the reference is; a second mark for the same due date is refused; Undo keeps the row with `undone_at` and the category reads 0, and the bill can be marked again (two rows); "Confirm as final" then a message: reported as a possible duplicate, counted once; a pasted confirmation fills KES 32,000.00, 1 Dec 2026 and TLA4XZ91QK |
+| `flutter test test/features/plan/plan_screen_test.dart` (new widget test) | Mark paid sheet → pasted message → saved: one `plan_payments` row (32,000.00, reference read from the message, no account), "Manual, waiting for a message", "marked by you · proof attached"; Undo brings "Mark paid" back and keeps the row |
+| `flutter test test/features/plan test/features/home test/features/reminders test/money_audit test/data/ledger_controls_migration_test.dart` | **229 passed** (no expected value changed) |
+| accessibility on `personal_review_screens_test.dart` (new screens `plan-mark-paid-sheet`, `plan-marked-paid`) | **60 passed**; contrast 24 of 24 |
+| `tool/check --fast` | **All checks passed** (78 s); layers 13, duplication within 1105 |
+
+- What is built: `PlanPaymentsRepository` (mark, undo as `undone_at`,
+  confirm final, match by amount within ±3 days on the chosen account or
+  by reference = receipt number, never one transaction to two marks);
+  Plan adds unmatched marks to their bill's category
+  (`MonthReview.of(markedPaidMinor:)`). A pasted confirmation is kept as
+  a `document_files` row (`planProof`, text) linked by
+  `proof_document_id`. No file or photo picker yet.
+- Deviation from the mockup, reported: marking paid from an account in
+  the app does **not** create a transaction or lower that balance now;
+  the balance moves when the message or statement line arrives and is
+  matched. Creating a manual transaction would need a link column
+  `plan_payments` does not have (schema beyond v81). Month close and
+  carried arrears still read Plan without the marks, so an unmatched
+  mark does not yet stop an arrear being carried; open.
+
+Screenshots (light, 1.0x): `docs/audit/screenshots/plan-mark-paid-sheet.png`,
+`docs/audit/screenshots/plan-marked-paid.png`.

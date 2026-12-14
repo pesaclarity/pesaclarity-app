@@ -105,3 +105,7 @@ Tested in `test/money_audit/consulting_fx_rates_test.dart`:
    against its weighted-average carrying cost; a non-KES base currency
    works the same. USD, GBP, JPY (0 digits), KWD (3 digits) and UGX
    covered; no currency is assumed.
+
+## Mockup 17 (mark a plan item paid), this branch
+
+Built on v81 (doc 13 run 41): Mark paid sheet (amount, date, paid from incl. "An account not in the app", payee from plan, reference, pasted confirmation as proof, note, "What this does"), status waiting / matched / final, Match now, Confirm as final, Undo as a reversal (`undone_at`, row kept). A later message is matched and counts instead of the mark (tested, no double count). Not yet: a transaction on an in-app account at mark time (needs a link column beyond v81), file/photo proof, arrears carry-forward reading marks.
