@@ -1,7 +1,8 @@
 # 15 — Phase plan and schema proposals (sections 3, 4, 5 of the brief)
 
-Branch `feat/financial-and-consulting-rehabilitation`. Nothing in this
-document's schema is implemented yet.
+Branch `feat/financial-and-consulting-rehabilitation`. §B, §C and §F are
+built (schema 71–79, repository tested; screens pending). §A and §D are
+approved and not built yet.
 
 **Approval record.** On **2026-12-14** the owner approved the consulting
 database changes in §B, §C and §F (canonical clients with stable ids and

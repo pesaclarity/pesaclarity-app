@@ -117,7 +117,12 @@ Owner requirements, December 2026. Schema for them is in doc 15 §B, §C,
 - Atomic issuance creating the receivable; partial and full payments,
   WHT, reimbursement settlement, bank charges, FX differences,
   overpayments, credit notes, reversals.
-- Earned vs invoiced vs collected vs outstanding, side by side.
+- Earned vs invoiced vs cash received vs outstanding, side by side, with
+  WHT credited, bank charges, written off and realised FX reported apart
+  (cash received never includes them; `BillingPosition`).
+- Payment status (draft, unpaid, part paid, paid, forfeited) is kept
+  apart from overdue (with days late), and both are read as at a date:
+  later events never change an earlier report.
 - **Invoice status is derived**, never a manual flag: Draft, Issued,
   Part paid, Paid, Overdue (from the due date), Forfeited (write-off).
 - **Forfeit** records a reversible write-off / bad-debt entry with a
@@ -188,4 +193,8 @@ invoice and, on request, per client by kind (default 6,
 `vatExportPlaceholder` ("confirm with tax adviser") and is shown only
 when passed (default 7); nothing about eTIMS or KRA is generated.
 `InvoiceSender.packageFile/sharePackage` export and share in the app.
-Screens are not built yet.
+Screens are not built yet. Status of the independent review of PR #618
+(2026-12-14): items 1–7 done at domain/repository level (see doc 12);
+item 8 (rate picker UI) comes with the screens; items 9 (realistic
+multi-project fixture; a real redacted owner invoice is still wanted)
+and 10 (posting the new path once into the Books) are pending.

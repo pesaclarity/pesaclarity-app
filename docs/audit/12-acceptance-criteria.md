@@ -41,9 +41,17 @@ Summary: 4 Met, 9 Partly, 3 Not met.
 |---|---|---|
 | October fixture: 22 days, EUR 1,569.39, KES 231,233.92, eTIMS = fees, no extra revenue | `test/money_audit/consulting_october_fixture_test.dart` | Met (domain) |
 | Rate snapshot unaffected by later rate; no double billing; ½ day exact; missing FX rate is an error | same | Met (domain) |
-| Invoice status derived (draft, issued, part paid, paid, overdue, forfeited); reversible forfeit; entry status inherited | same | Met (domain) |
-| Persisted end to end (time entry → issue → payment) on real repositories | doc 15 §F | Not met (schema approved, not built) |
-| Monthly package in < 2 minutes after setup | doc 16 §10 | Not met (screens not built) |
+| Invoice status derived (draft, issued, part paid, paid, overdue, forfeited); reversible forfeit; entry status inherited | same | Met (domain/repository); UI pending |
+| Payment status kept apart from overdue (part paid and overdue at once, days late) | `consulting_as_at_test.dart` | Met (domain); UI pending |
+| Status and balances as at a date: later payments, reversals and write-offs never change an earlier report | `consulting_as_at_test.dart`, `consulting_october_repository_test.dart` | Met (domain/repository); UI pending |
+| Cash received excludes WHT, bank charges and write-offs (October with 5% WHT: EUR 1,503.39 cash, EUR 66.00 WHT) | `consulting_october_repository_test.dart` | Met (repository); UI pending |
+| One entry named twice in one bill refused up front | `consulting_october_fixture_test.dart` | Met (domain) |
+| Money values checked at run time in every build (no assert-only validation) | `test/domain/money/amount_checks_test.dart` | Met (domain) |
+| Typed rates: decimal point or comma explicit, ambiguous commas refused; FX exact past 64 bits; pairs are two known ISO codes; inverse typed rate kept exactly | `consulting_rate_parsing_test.dart`, `consulting_fx_precision_test.dart` | Met (domain); rate picker UI pending (mockup 18) |
+| Persisted end to end (time entry → issue → payment) on real repositories | `consulting_october_repository_test.dart` | Met (repository); UI pending |
+| New-path invoices, payments, WHT, charges, FX and write-offs post once to the Books (no duplicate revenue, receivable or payment) | review item 10 | Not met: consulting postings are a read-time journal per invoice, not yet in the Books |
+| Realistic multi-project fixture (several projects and rates, mid-period rate change, partial days, non-billable time, multi-currency expenses, WHT, part payment, overdue) | review item 9 | Not met; a real redacted invoice from the owner is still wanted |
+| Monthly package in < 2 minutes after setup | doc 16 §10 | Not met (screens not built; PDF/package done at repository level) |
 
 ## Exchange rates and receiving currencies (doc 16 §5.1)
 

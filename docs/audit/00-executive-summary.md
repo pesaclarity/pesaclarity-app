@@ -69,8 +69,9 @@ Golden test: all assertions pass on this branch (doc 13 run 1); no finding-tagge
 | N02 historical loan reconciliation | Domain done; storage approved 2026-12-14 with §A, not built yet | 14, 15 §A.2.4 |
 | N03 v66 migration verification, income explanation, review queue | Verified; domain + provider done; UI pending | 14 |
 | N04 savings estimates (WHT, compounding, day count, copy) | Fixed; KRA validation pending | 14 |
-| Consulting billing core + October fixture + payment status | Done (pure domain, tests pass) | 16 |
-| Consulting schema (clients, rates, timesheets, expenses, invoices, payments, FX, eTIMS) | Approved 2026-12-14; not built yet | 15 §B, §C, §F |
+| Consulting billing core + October fixture + payment status | Domain/repository done (payment status apart from overdue, as-at reports, cash vs WHT/charges, runtime validation, exact FX); UI pending | 16, 12 |
+| Consulting schema (clients, rates, timesheets, expenses, invoices, payments, FX, eTIMS) | Built (schema 71–79) and repository tested; screens pending; Books posting pending | 15 §B, §C, §F |
+| Upgrade safety and Profile › Storage | Done (screens, tests, accessibility) | 17 |
 | Ledger controls (§A) and tax engine (§D) | Approved by owner 2026-12-14; queued after consulting screens | 15 |
 
 Owner design decisions D1–D8 are in doc 15; billing defaults 1–11 in doc 16. Mockups 01–16 approved (`docs/audit/mockups/`).

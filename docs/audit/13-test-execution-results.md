@@ -89,3 +89,24 @@ Branch working tree before commit, 2026-12-14, same environment.
 | `flutter test test/features/backup` | **64 passed, 0 failed** (free-space lookup that fails never blocks a backup) |
 | `tool/check --fast` | **All checks passed** (91 s); layers 13, duplication 1105 (budget) |
 | `tool/accessibility.sh` | **2061 passed; text contrast 892 of 892 screens pass** (includes storage, clear sheet) |
+
+## Run 7 — independent review fixes (items 1–7) at 4857b15
+
+| Command | Result |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test` (full suite) | **4761 passed, 141 skipped, 0 failed**. The previous full run (before 2dbd8dc) had 5 failures in app-lock / setup-after-unlock / look tests: the automatic cache clear opened the database before unlock; fixed in 2dbd8dc |
+| `flutter test test/money_audit` | **102 passed, 0 failed** (new: `consulting_as_at_test.dart` 8, `consulting_rate_parsing_test.dart`, `consulting_fx_precision_test.dart`) |
+| `flutter test test/domain/money` | **3 passed** (run-time money checks) |
+| `tool/check --fast` | **All checks passed** (86 s); layers 13, duplication 1105 (budget; one new repeat removed in 4857b15) |
+| `tool/accessibility.sh` | Not run: no screen changed |
+
+Expected values changed, both authorised by the review: "collected"
+EUR 1,569.39 → cash received EUR 1,503.39 (WHT EUR 66.00 reported
+apart; settled still EUR 1,569.39); and a write-off reversal dated
+12 January no longer rewrites the 10 January status (forfeited on
+10 January, overdue from 12 January). No fixture input changed.
+
+CI note: `.github/workflows/check.yml` skips the Check job on draft PRs
+(`if: github.event.pull_request.draft != true`), so PR #618 runs no
+Check; the same checks run locally as recorded here.
