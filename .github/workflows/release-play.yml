@@ -18,7 +18,10 @@ name: Release to Google Play
 # PLAY_UPLOAD_KEY_ALIAS, PLAY_UPLOAD_KEY_PASSWORD, PLAY_SERVICE_ACCOUNT_JSON.
 # Shorebird opt-in: SHOREBIRD_ENABLED=true and SHOREBIRD_TOKEN.
 # Variables (required): PLAY_PACKAGE_NAME, PLAY_VERSION_CODE_OFFSET, and for
-# tags PLAY_TAG_TRACK and PLAY_TAG_STATUS.
+# tags PLAY_TAG_TRACK. PLAY_TAG_STATUS is optional: releases go out as a
+# staged rollout (inProgress) to PLAY_USER_FRACTION of users (0.05 when
+# unset) unless it says otherwise. Raising or halting a staged rollout:
+# docs/audit/17-upgrade-safety.md.
 # Secrets or variables (optional; a secret wins): PESACLARITY_API_URL,
 # PESACLARITY_VAULT_URL (defaults to the API address).
 # Variables (optional):
@@ -33,9 +36,14 @@ on:
         type: choice
         options: [internal, alpha, beta, production]
       status:
-        description: Release status (use draft until the app's first release is reviewed)
+        description: Release status (inProgress is a staged rollout; use draft until the app's first release is reviewed)
         type: choice
-        options: [completed, draft]
+        default: inProgress
+        options: [inProgress, completed, draft]
+      user_fraction:
+        description: Share of users for a staged rollout, such as 0.05, 0.2 or 0.5
+        type: string
+        default: "0.05"
   push:
     tags: ["v*"]
   # Called by release-please.yml when it tags a release (a tag pushed with the
@@ -46,6 +54,9 @@ on:
         type: string
         required: false
       status:
+        type: string
+        required: false
+      user_fraction:
         type: string
         required: false
 
@@ -100,7 +111,8 @@ jobs:
       PACKAGE_NAME: ${{ vars.PLAY_PACKAGE_NAME }}
       VERSION_CODE_OFFSET: ${{ vars.PLAY_VERSION_CODE_OFFSET }}
       TRACK: ${{ inputs.track || vars.PLAY_TAG_TRACK }}
-      STATUS: ${{ inputs.status || vars.PLAY_TAG_STATUS }}
+      STATUS: ${{ inputs.status || vars.PLAY_TAG_STATUS || 'inProgress' }}
+      USER_FRACTION: ${{ inputs.user_fraction || vars.PLAY_USER_FRACTION || '0.05' }}
       HOTFIX: ${{ github.ref_type == 'tag' && contains(github.ref_name, '-hotfix') }}
       SHOREBIRD_ENABLED: ${{ vars.SHOREBIRD_ENABLED }}
     steps:
@@ -182,6 +194,23 @@ jobs:
             echo "::error::Missing Play release secrets or variables for:$missing (see README, Releasing)."
             exit 1
           fi
+
+      # A staged rollout needs a share of users above 0 and below 1; a full
+      # release is status completed.
+      - name: Check the rollout
+        if: github.event_name != 'pull_request' && env.HOTFIX != 'true'
+        run: |
+          set -euo pipefail
+          case "$STATUS" in
+            inProgress)
+              if ! [[ "$USER_FRACTION" =~ ^0\.[0-9]*[1-9][0-9]*$ ]]; then
+                echo "::error::user_fraction must be above 0 and below 1, such as 0.05; use status completed for everyone."
+                exit 1
+              fi
+              echo "Staged rollout to $USER_FRACTION of users on $TRACK." >> "$GITHUB_STEP_SUMMARY" ;;
+            completed | draft) echo "Release status: $STATUS on $TRACK." >> "$GITHUB_STEP_SUMMARY" ;;
+            *) echo "::error::Unknown release status $STATUS."; exit 1 ;;
+          esac
 
       - uses: actions/setup-java@v6
         with:
@@ -346,6 +375,7 @@ jobs:
           releaseFiles: build/app/outputs/bundle/playRelease/app-play-release.aab
           track: ${{ env.TRACK }}
           status: ${{ env.STATUS }}
+          userFraction: ${{ env.STATUS == 'inProgress' && env.USER_FRACTION || '' }}
           mappingFile: build/app/outputs/mapping/playRelease/mapping.txt
           whatsNewDirectory: distribution/whatsnew
 
