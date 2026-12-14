@@ -174,3 +174,20 @@ reason. Full `tool/accessibility.sh` last run at 7fa9bde (run 9).
 | `flutter test test/features/consulting test/routing test/data/consulting_screen_support_test.dart test/money_audit` | **286 passed, 0 failed** |
 | `tool/check --fast` | **All checks passed** (68 s); layers 13, duplication 1105 (budget) |
 | Full `flutter test` | stopped before it finished (run interrupted); last complete full run is run 8 |
+
+## Run 12 — consulting UI corrections (owner review at f92c20a, item 2)
+
+| Command | Result |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test test/features/consulting test/data/consulting_screen_support_test.dart test/money_audit test/routing` | **292 passed, 0 failed** |
+| Accessibility mode: `consulting_{invoices,rates}_screens_test.dart` | **40 passed**; contrast 0 failures |
+| `tool/check --fast` | **All checks passed** (84 s); layers 13, duplication 1105 (budget) |
+
+New tests: payment linked to its transaction takes that day and shows
+"Matched"; the same receipt saved twice is recorded once and leaves the
+candidate list; a payment (cash + withholding) is reversed on a chosen day
+with a reason and the full amount is owed again; a write-off is reversed
+and bad debt returns to zero; a failed online rate check is treated as
+offline; a failed issue shows why, unticks the confirmation, and issuing
+works after confirming again. Existing expected values unchanged.

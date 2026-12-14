@@ -817,6 +817,24 @@ class ConsultingBillingRepository {
         );
   });
 
+  /// Reverses every part of one recorded payment (cash, withholding,
+  /// charge) on [on] with [reason], all or none. Parts already reversed
+  /// are skipped, so a retry is harmless.
+  Future<void> reversePayment(
+    List<int> paymentIds, {
+    required CalendarDate on,
+    required String reason,
+    required DateTime at,
+  }) => _db.transaction(() async {
+    for (final id in paymentIds) {
+      final done = await (_db.select(
+        _db.invoicePayments,
+      )..where((r) => r.reversesId.equals(id))).get();
+      if (done.isNotEmpty) continue;
+      await reverseAllocation(id, on: on, reason: reason, at: at);
+    }
+  });
+
   /// Records one payment on [invoiceId] on [on], atomically: the cash
   /// [paidMinor], and any tax the client withheld and bank charge, each
   /// in the invoice currency. For money that landed in another currency,
@@ -834,6 +852,15 @@ class ConsultingBillingRepository {
   }) => _db.transaction(() async {
     notNegative(withheldMinor, 'withheldMinor');
     notNegative(bankChargeMinor, 'bankChargeMinor');
+    if (transactionId != null) {
+      // Idempotent per transaction: a second save of the same receipt
+      // (a double tap, a retry after an error) changes nothing.
+      final linked = await _linkedPayment(transactionId);
+      if (linked != null) {
+        if (linked.invoiceId == invoiceId) return;
+        throw StateError('That transaction already pays another invoice');
+      }
+    }
     await allocate(
       invoiceId,
       on: on,
@@ -893,7 +920,8 @@ class ConsultingBillingRepository {
     final w = await (_db.select(
       _db.invoiceWriteOffs,
     )..where((r) => r.id.equals(id))).getSingle();
-    if (w.reversedOn != null) throw StateError('Already reversed');
+    // A retry of the same reversal changes nothing.
+    if (w.reversedOn != null) return;
     if (dayKey(on) < w.onDay) {
       throw StateError('A reversal cannot come before its write-off');
     }
@@ -1655,6 +1683,64 @@ class ConsultingBillingRepository {
         .get();
   }
 
+  /// The unreversed payment [transactionId] is linked to, if any.
+  Future<InvoicePaymentRecord?> _linkedPayment(int transactionId) async {
+    final rows = await (_db.select(
+      _db.invoicePayments,
+    )..where((p) => p.transactionId.equals(transactionId))).get();
+    final reversed = {
+      for (final r in await (_db.select(
+        _db.invoicePayments,
+      )..where((p) => p.reversesId.isNotNull())).get())
+        r.reversesId,
+    };
+    for (final r in rows) {
+      if (r.reversesId == null && !reversed.contains(r.id)) return r;
+    }
+    return null;
+  }
+
+  /// Money in that could be [invoiceId]'s payment: inflows within
+  /// [days] of [around] not yet linked to any invoice payment, nearest
+  /// first. Matching is the person's choice; nothing is linked here.
+  Future<List<ReceiptCandidate>> receiptCandidates(
+    int invoiceId, {
+    required CalendarDate around,
+    int days = 45,
+  }) async {
+    final from = around.addDays(-days).startInstant;
+    final to = around.addDays(days + 1).startInstant;
+    final q =
+        _db.select(_db.transactions).join([
+          innerJoin(
+            _db.accounts,
+            _db.accounts.id.equalsExp(_db.transactions.accountId),
+          ),
+        ])..where(
+          _db.transactions.direction.equals(TransactionDirection.inflow.name) &
+              _db.transactions.occurredAt.isBetweenValues(from, to),
+        );
+    final out = <ReceiptCandidate>[];
+    for (final r in await q.get()) {
+      final t = r.readTable(_db.transactions);
+      if (await _linkedPayment(t.id) != null) continue;
+      out.add(
+        ReceiptCandidate(
+          transactionId: t.id,
+          on: CalendarDate.local(t.occurredAt),
+          amountMinor: t.amountMinor,
+          currency: t.currency,
+          account: r.readTable(_db.accounts).name,
+          from: t.counterpartyName,
+        ),
+      );
+    }
+    int gap(ReceiptCandidate c) =>
+        c.on.startInstant.difference(around.startInstant).inHours.abs();
+    out.sort((a, b) => gap(a).compareTo(gap(b)));
+    return out;
+  }
+
   /// Payments and their reversals on [invoiceId], oldest first.
   Future<List<InvoicePaymentRecord>> paymentsOf(int invoiceId) =>
       (_db.select(_db.invoicePayments)
@@ -1735,3 +1821,22 @@ final consultingBillingRepositoryProvider =
     Provider<ConsultingBillingRepository>(
       (ref) => ConsultingBillingRepository(ref.watch(appDatabaseProvider)),
     );
+
+/// An inflow that may be an invoice's payment.
+class ReceiptCandidate {
+  const ReceiptCandidate({
+    required this.transactionId,
+    required this.on,
+    required this.amountMinor,
+    required this.currency,
+    required this.account,
+    this.from,
+  });
+
+  final int transactionId;
+  final CalendarDate on;
+  final int amountMinor;
+  final String currency;
+  final String account;
+  final String? from;
+}

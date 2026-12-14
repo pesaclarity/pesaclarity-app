@@ -17,10 +17,12 @@ import '../../helpers/test_app.dart';
 class _Rates implements RatesClient {
   double? kes;
   int fetches = 0;
+  bool fail = false;
 
   @override
   Future<ExchangeRates?> fetch(String base) async {
     fetches++;
+    if (fail) throw StateError('service down');
     final k = kes;
     if (k == null) return null;
     return ExchangeRates.fromJson({
@@ -225,5 +227,48 @@ void main() {
     );
     expect(options!.client!.rateMicros, 148500000);
     expect(client, isPositive);
+  });
+
+  testAppWidgets('a failed online check is the same as offline', (
+    tester,
+  ) async {
+    final (_, id) = await drafted(tester, agreed: false);
+    rates.fail = true;
+    await pump(tester, id);
+    await tester.tap(find.byKey(const Key('rates-change-fees')));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('rate-online')));
+    await settleFrames(tester);
+    expect(find.text('Offline — enter a rate'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testAppWidgets('a failed issue says why and can be tried again', (
+    tester,
+  ) async {
+    final (_, id) = await drafted(tester);
+    await pump(tester, id);
+    await tester.tap(find.byKey(const Key('rates-confirm')));
+    await settleFrames(tester);
+    // The confirmed rate goes missing behind the screen's back.
+    await tester.runAsync(
+      () => db.customStatement(
+        'UPDATE invoices SET fx_snapshot_id = NULL WHERE id = ?',
+        [id],
+      ),
+    );
+    await tester.tap(find.byKey(const Key('rates-issue')));
+    await settleFrames(tester);
+    expect(find.byKey(const Key('rates-error')), findsOneWidget);
+    expect(find.textContaining('· Issued'), findsNothing);
+    expect(button(tester, 'rates-issue').onPressed, isNull);
+
+    // Confirming again restores the rate; issuing then works.
+    await tester.tap(find.byKey(const Key('rates-confirm')));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('rates-issue')));
+    await settleFrames(tester);
+    expect(find.textContaining('· Issued'), findsOneWidget);
+    expect(find.byKey(const Key('rates-error')), findsNothing);
   });
 }

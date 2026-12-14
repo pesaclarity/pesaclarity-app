@@ -116,9 +116,15 @@ class _RatePickerSheetState extends ConsumerState<RatePickerSheet> {
 
   Future<void> _checkOnline() async {
     setState(() => _checking = true);
-    final rate = await ref
-        .read(invoiceRatesActionsProvider)
-        .checkOnline(_from, _to);
+    RateChoice? rate;
+    try {
+      rate = await ref
+          .read(invoiceRatesActionsProvider)
+          .checkOnline(_from, _to);
+    } on Object {
+      // Offline or the service failed: same as no rate; enter one instead.
+      rate = null;
+    }
     if (!mounted) return;
     setState(() {
       _checking = false;

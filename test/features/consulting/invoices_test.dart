@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -172,5 +173,173 @@ void main() {
     await settleFrames(tester);
     expect(find.text('Forfeited'), findsOneWidget);
     expect(find.byKey(const Key('invoice-pay')), findsNothing);
+  });
+
+  /// A synthetic EUR account with EUR 1,320.00 in on 20 November.
+  Future<int> receipt(WidgetTester tester) async {
+    late int id;
+    await tester.runAsync(() async {
+      final account = await db
+          .into(db.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'EUR account',
+              type: AccountType.bank,
+              currency: const Value('EUR'),
+              openingDate: DateTime.utc(2026),
+            ),
+          );
+      id = await db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: account,
+              occurredAt: DateTime.utc(2026, 11, 20, 9),
+              amountMinor: 132000,
+              currency: const Value('EUR'),
+              direction: TransactionDirection.inflow,
+              source: TransactionSource.manual,
+              counterpartyName: const Value('Northwind Sample'),
+            ),
+          );
+    });
+    return id;
+  }
+
+  Future<void> openPay(WidgetTester tester, int invoice) async {
+    await tester.tap(find.byKey(Key('invoice-$invoice')));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('invoice-pay')));
+    await settleFrames(tester);
+  }
+
+  testAppWidgets('a payment links to its transaction and takes its day', (
+    tester,
+  ) async {
+    final (_, oct) = await sampleInvoices(tester, db, now);
+    final tx = await receipt(tester);
+    await pump(tester);
+    await openPay(tester, oct);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await settleFrames(tester);
+    await tester.ensureVisible(find.byKey(Key('pay-tx-$tx')));
+    await tester.tap(find.byKey(Key('pay-tx-$tx')));
+    await tester.pump();
+    // Cash, withholding and charge apart, and what they settle.
+    expect(find.text('Cash received'), findsWidgets);
+    expect(find.text('Settles'), findsOneWidget);
+    expect(find.textContaining('20 Nov'), findsWidgets);
+    await tester.ensureVisible(find.byKey(const Key('pay-save')));
+    await tester.tap(find.byKey(const Key('pay-save')));
+    await settleFrames(tester);
+    final rows = await tester.runAsync(
+      () => ConsultingBillingRepository(db).paymentsOf(oct),
+    );
+    expect(rows!.single.transactionId, tx);
+    expect(dayKey(CalendarDate.local(rows.single.paidOn)), 20261120);
+    expect(find.text('Matched'), findsOneWidget);
+  });
+
+  testAppWidgets('saving the same receipt twice records it once', (
+    tester,
+  ) async {
+    final (_, oct) = await sampleInvoices(tester, db, now);
+    final tx = await receipt(tester);
+    await tester.runAsync(() async {
+      final repo = ConsultingBillingRepository(db);
+      for (var i = 0; i < 2; i++) {
+        await repo.recordPayment(
+          oct,
+          on: CalendarDate(2026, 11, 20),
+          at: now,
+          paidMinor: 132000,
+          transactionId: tx,
+        );
+      }
+      expect(await repo.paymentsOf(oct), hasLength(1));
+      expect(
+        await repo.receiptCandidates(oct, around: CalendarDate(2026, 11, 20)),
+        isEmpty,
+      );
+    });
+  });
+
+  testAppWidgets('a payment is reversed on a chosen day with a reason', (
+    tester,
+  ) async {
+    final (_, oct) = await sampleInvoices(tester, db, now);
+    await tester.runAsync(
+      () => ConsultingBillingRepository(db).recordPayment(
+        oct,
+        on: CalendarDate(2026, 11, 20),
+        at: now,
+        paidMinor: 125400,
+        withheldMinor: 6600,
+      ),
+    );
+    await pump(tester);
+    await tester.tap(find.byKey(Key('invoice-$oct')));
+    await settleFrames(tester);
+    expect(find.text('Awaiting match'), findsOneWidget);
+    expect(find.text('EUR 1,254.00'), findsWidgets);
+    expect(find.text('EUR 66.00'), findsWidgets);
+    final reverse = find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('payment-reverse-'),
+    );
+    await tester.ensureVisible(reverse);
+    await tester.tap(reverse);
+    await settleFrames(tester);
+    await tester.enterText(
+      find.byKey(const Key('reverse-reason')),
+      'Bank returned it',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('reverse-save')));
+    await settleFrames(tester);
+    final a = await tester.runAsync(
+      () => ConsultingBillingRepository(db).account(oct),
+    );
+    expect(a!.outstandingMinor, 132000);
+    expect(find.textContaining('Reversed'), findsOneWidget);
+  });
+
+  testAppWidgets('a write-off is reversed and the amount is owed again', (
+    tester,
+  ) async {
+    final (sep, _) = await sampleInvoices(tester, db, now);
+    await tester.runAsync(
+      () => ConsultingBillingRepository(db).forfeit(
+        sep,
+        on: CalendarDate(2026, 11, 20),
+        reason: 'Client closed',
+        at: now,
+      ),
+    );
+    await pump(tester);
+    await tester.tap(find.byKey(Key('invoice-$sep')));
+    await settleFrames(tester);
+    final reverse = find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith('writeoff-reverse-'),
+    );
+    await tester.ensureVisible(reverse);
+    await tester.tap(reverse);
+    await settleFrames(tester);
+    await tester.enterText(
+      find.byKey(const Key('reverse-reason')),
+      'Client paid after all',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('reverse-save')));
+    await settleFrames(tester);
+    final a = await tester.runAsync(
+      () => ConsultingBillingRepository(db).account(sep),
+    );
+    expect(a!.badDebtMinor, 0);
+    expect(a.outstandingMinor, 144000);
+    expect(find.byKey(const Key('invoice-pay')), findsOneWidget);
   });
 }

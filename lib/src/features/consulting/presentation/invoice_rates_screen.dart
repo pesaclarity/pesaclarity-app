@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
+import '../../../domain/consulting/billing/billing.dart' show MissingRateError;
 import '../../../domain/consulting/billing/fx_choice.dart';
 import '../../../domain/hours/hours.dart';
 import '../../../shared/format/date_labels.dart';
@@ -46,6 +47,7 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
   bool _picked = false;
   bool _confirmed = false;
   bool _busy = false;
+  String? _error;
 
   Future<void> _change(InvoiceRatesView inv, RatePart part) async {
     final picked = await showRatePicker(
@@ -56,11 +58,22 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
     );
     if (picked == null || !mounted) return;
     if (picked.saveForClient && inv.clientId != null) {
-      await ref
-          .read(invoiceRatesActionsProvider)
-          .saveForClient(inv.clientId!, picked.rate);
-      ref.invalidate(rateOptionsProvider(inv.id));
+      try {
+        await ref
+            .read(invoiceRatesActionsProvider)
+            .saveForClient(inv.clientId!, picked.rate);
+        ref.invalidate(rateOptionsProvider(inv.id));
+      } on Object {
+        if (mounted) {
+          setState(
+            () => _error =
+                'The rate is used here but was not saved for the client. '
+                'Try again from Change.',
+          );
+        }
+      }
     }
+    if (!mounted) return;
     setState(() {
       _picked = true;
       _confirmed = false;
@@ -78,28 +91,49 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
       setState(() => _confirmed = false);
       return;
     }
-    setState(() => _busy = true);
-    await ref
-        .read(invoiceRatesActionsProvider)
-        .confirm(
-          inv.id,
-          fees: _fees!,
-          reimbursement: _expenses == null || _expenses == _fees
-              ? null
-              : _expenses,
-        );
-    if (mounted) {
-      setState(() {
-        _busy = false;
-        _confirmed = true;
-      });
-    }
+    await _run(() async {
+      await ref
+          .read(invoiceRatesActionsProvider)
+          .confirm(
+            inv.id,
+            fees: _fees!,
+            reimbursement: _expenses == null || _expenses == _fees
+                ? null
+                : _expenses,
+          );
+      if (mounted) setState(() => _confirmed = true);
+    });
   }
 
-  Future<void> _issue(InvoiceRatesView inv) async {
-    setState(() => _busy = true);
-    await ref.read(invoiceRatesActionsProvider).issue(inv.id);
-    if (mounted) setState(() => _busy = false);
+  /// Issuing twice is harmless: the repository returns the issued
+  /// invoice unchanged, and the button is off while it runs.
+  Future<void> _issue(InvoiceRatesView inv) =>
+      _run(() => ref.read(invoiceRatesActionsProvider).issue(inv.id));
+
+  /// Runs [action] once at a time; a failure leaves everything as it was
+  /// and says so, and the person can try again.
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } on MissingRateError {
+      if (mounted) {
+        setState(() {
+          _confirmed = false;
+          _error =
+              'No confirmed rate on the invoice yet. Confirm the rates, '
+              'then issue.';
+        });
+      }
+    } on Object catch (e) {
+      if (mounted) setState(() => _error = notSaved(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -265,6 +299,10 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
                 ),
               ),
             ],
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            ProblemNote(_error!, key: const Key('rates-error')),
           ],
           if (inv.isDraft) ...[
             const SizedBox(height: 16),

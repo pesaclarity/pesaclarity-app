@@ -11,6 +11,8 @@ import '../../../domain/time/date_formats.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/beside_or_under.dart';
+import '../../../shared/widgets/figures.dart';
+import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
@@ -180,9 +182,81 @@ class _InvoiceTile extends StatelessWidget {
   }
 }
 
-/// Record a payment (mockup 16 B): full or partial, with optional
-/// withholding and bank charge, and, for money that landed in another
-/// currency, what landed. Saves all parts or none.
+/// A friendly reason a save failed, kept short.
+String notSaved(Object e) => switch (e) {
+  StateError(:final message) => 'Not saved: $message.',
+  ArgumentError(:final message) => 'Not saved: $message.',
+  _ => 'Not saved. Nothing was changed; try again.',
+};
+
+/// A full-width save button that shows it is busy and cannot be pressed
+/// twice while a save runs.
+class SaveButton extends StatelessWidget {
+  const SaveButton({
+    required this.label,
+    required this.busy,
+    required this.onPressed,
+    this.outlined = false,
+    this.buttonKey,
+    super.key,
+  });
+
+  /// Kept on the button itself, so finders and semantics reach it.
+  final Key? buttonKey;
+  final String label;
+  final bool busy;
+  final VoidCallback? onPressed;
+  final bool outlined;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = busy
+        ? const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : Text(label, maxLines: 1);
+    final press = busy ? null : onPressed;
+    return SizedBox(
+      width: double.infinity,
+      height: Layout.minTouch,
+      child: Semantics(
+        label: busy ? 'Saving' : null,
+        child: outlined
+            ? OutlinedButton(key: buttonKey, onPressed: press, child: child)
+            : FilledButton(key: buttonKey, onPressed: press, child: child),
+      ),
+    );
+  }
+}
+
+/// Runs [save] once at a time, keeping [busy] and [error] for the sheet.
+mixin _Saving<T extends StatefulWidget> on State<T> {
+  bool busy = false;
+  String? error;
+
+  Future<void> run(Future<void> Function() save) async {
+    if (busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      await save();
+      if (mounted) Navigator.of(context).pop();
+    } on Object catch (e) {
+      if (mounted) setState(() => error = notSaved(e));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+}
+
+/// Record a payment (mockup 16 B): the day it was paid, full or partial,
+/// with optional withholding and bank charge, linked to the bank or
+/// M-Pesa transaction it arrived in, or confirmed on evidence to match
+/// later. Shows what settles the invoice part by part. Saves all parts or
+/// none, and once only.
 class RecordPaymentSheet extends ConsumerStatefulWidget {
   const RecordPaymentSheet(this.invoice, {super.key});
   final InvoiceRowView invoice;
@@ -191,14 +265,18 @@ class RecordPaymentSheet extends ConsumerStatefulWidget {
   ConsumerState<RecordPaymentSheet> createState() => _RecordPaymentSheetState();
 }
 
-class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
+class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet>
+    with _Saving {
   bool _full = true;
+  late CalendarDate _on = CalendarDate.local(ref.read(clockProvider)());
+  int? _tx;
+  Future<List<ReceiptView>>? _receipts;
+  CalendarDate? _receiptsFor;
   final _amount = TextEditingController();
   final _wht = TextEditingController();
   final _charge = TextEditingController();
   final _received = TextEditingController();
   final _receivedIn = TextEditingController();
-  String? _error;
 
   @override
   void dispose() {
@@ -211,10 +289,44 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
   int _opt(TextEditingController c, String code) =>
       c.text.trim().isEmpty ? 0 : parseMoneyMinor(c.text, currency: code) ?? -1;
 
+  Future<List<ReceiptView>> _candidates() {
+    if (_receiptsFor != _on) {
+      _receiptsFor = _on;
+      _receipts = ref
+          .read(invoicePaymentsProvider)
+          .receipts(widget.invoice.id, _on);
+    }
+    return _receipts!;
+  }
+
+  void _pick(ReceiptView? r) => setState(() {
+    _tx = r?.transactionId;
+    if (r == null) return;
+    _on = r.on;
+    final code = widget.invoice.currency;
+    final amount = formatMoney(
+      Money(r.amountMinor, currency: r.currency),
+      alwaysShowMinorUnits: true,
+      withCurrency: false,
+    );
+    if (r.currency == code) {
+      _receivedIn.clear();
+      _received.clear();
+      if (r.amountMinor != widget.invoice.outstandingMinor) {
+        _full = false;
+        _amount.text = amount;
+      }
+    } else {
+      _receivedIn.text = r.currency;
+      _received.text = amount;
+    }
+  });
+
   @override
   Widget build(BuildContext context) {
     final inv = widget.invoice;
     final code = inv.currency;
+    final today = CalendarDate.local(ref.read(clockProvider)());
     final wht = _opt(_wht, code);
     final charge = _opt(_charge, code);
     final paid = _full
@@ -231,12 +343,22 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
         charge >= 0 &&
         paid + wht + charge <= inv.outstandingMinor &&
         (other.isEmpty || received != null);
-    final left = valid ? inv.outstandingMinor - paid - wht - charge : null;
+    final settles = valid ? paid + wht + charge : null;
+    final left = settles == null ? null : inv.outstandingMinor - settles;
     return SheetBody(
       title: 'Record payment',
       subtitle:
           '${inv.number} · ${_money(inv.outstandingMinor, code)} outstanding',
       children: [
+        DateField(
+          key: const Key('pay-on'),
+          label: 'Paid on',
+          value: _on,
+          firstDate: today.addDays(-3650),
+          lastDate: today,
+          onChanged: (d) => setState(() => _on = d ?? _on),
+        ),
+        const SizedBox(height: 12),
         Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -262,7 +384,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
             controller: _amount,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-              labelText: 'Amount received',
+              labelText: 'Cash received',
               suffixText: code,
             ),
             onChanged: (_) => setState(() {}),
@@ -290,83 +412,208 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet> {
           ),
           onChanged: (_) => setState(() {}),
         ),
-        const SizedBox(height: 12),
-        TextField(
-          key: const Key('pay-received'),
-          controller: _received,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(labelText: 'Landed'),
-          onChanged: (_) => setState(() {}),
+        const SizedBox(height: 16),
+        Text('ARRIVED IN', style: Theme.of(context).textTheme.labelMedium),
+        const SizedBox(height: 4),
+        FutureBuilder<List<ReceiptView>>(
+          future: _candidates(),
+          builder: (context, snap) {
+            final list = snap.data ?? const <ReceiptView>[];
+            return RadioGroup<int>(
+              groupValue: _tx ?? -1,
+              onChanged: (v) => _pick(
+                v == null || v < 0
+                    ? null
+                    : list.firstWhere((r) => r.transactionId == v),
+              ),
+              child: Column(
+                children: [
+                  for (final r in list.take(5))
+                    RadioListTile<int>(
+                      key: Key('pay-tx-${r.transactionId}'),
+                      value: r.transactionId,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        '${_money(r.amountMinor, r.currency)} · '
+                        '${shortDate(r.on)}',
+                      ),
+                      subtitle: Text([r.account, ?r.from].join(' · ')),
+                    ),
+                  const RadioListTile<int>(
+                    key: Key('pay-tx-none'),
+                    value: -1,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text('Not in the app yet'),
+                    subtitle: Text(
+                      'I have evidence it was paid; match it later',
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
-        const SizedBox(height: 12),
-        TextField(
-          key: const Key('pay-received-in'),
-          controller: _receivedIn,
-          textCapitalization: TextCapitalization.characters,
-          decoration: const InputDecoration(labelText: 'Landed in'),
-          onChanged: (_) => setState(() {}),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Tax, charge and landed are optional. Paid into an account in '
-          'another currency? Enter what landed and its currency; the app '
-          'shows the FX difference against the invoice rate.',
-        ),
-        if (_error != null) ...[
+        if (_tx == null) ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('pay-received'),
+            controller: _received,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'Landed'),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('pay-received-in'),
+            controller: _receivedIn,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(labelText: 'Landed in'),
+            onChanged: (_) => setState(() {}),
+          ),
           const SizedBox(height: 8),
-          ProblemNote(_error!),
+          const Text(
+            'Kept as received and awaiting a match until you link the '
+            'transaction. A client saying they paid is not a payment. '
+            'Landed in another currency? Enter what landed and its code.',
+          ),
         ],
         const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          height: Layout.minTouch,
-          child: FilledButton(
-            key: const Key('pay-save'),
-            onPressed: !valid
-                ? null
-                : () async {
-                    try {
-                      await ref
-                          .read(invoicePaymentsProvider)
-                          .record(
-                            inv.id,
-                            on: CalendarDate.local(ref.read(clockProvider)()),
-                            paidMinor: paid,
-                            withheldMinor: wht,
-                            bankChargeMinor: charge,
-                            receivedMinor: received,
-                            receivedCurrency: other.isEmpty ? null : other,
-                          );
-                      if (context.mounted) Navigator.of(context).pop();
-                    } on Object catch (e) {
-                      setState(() => _error = 'Not saved: $e');
-                    }
-                  },
-            child: Text(
-              left == null || left == 0
-                  ? 'Save'
-                  : 'Save · ${_money(left, code)} left',
-              maxLines: 1,
-            ),
-          ),
+        _Settlement(
+          code: code,
+          cash: paid != null && paid > 0 ? paid : null,
+          withheld: wht > 0 ? wht : 0,
+          charge: charge > 0 ? charge : 0,
+          settles: settles,
+          left: left,
+        ),
+        if (error != null) ...[const SizedBox(height: 8), ProblemNote(error!)],
+        const SizedBox(height: 16),
+        SaveButton(
+          buttonKey: const Key('pay-save'),
+          busy: busy,
+          label: left == null || left == 0
+              ? 'Save'
+              : 'Save · ${_money(left, code)} left',
+          onPressed: !valid
+              ? null
+              : () => run(
+                  () => ref
+                      .read(invoicePaymentsProvider)
+                      .record(
+                        inv.id,
+                        on: _on,
+                        paidMinor: paid,
+                        withheldMinor: wht,
+                        bankChargeMinor: charge,
+                        transactionId: _tx,
+                        receivedMinor: received,
+                        receivedCurrency: other.isEmpty ? null : other,
+                      ),
+                ),
         ),
       ],
     );
   }
 }
 
+/// Cash, withholding and charge shown apart, and what they settle.
+class _Settlement extends StatelessWidget {
+  const _Settlement({
+    required this.code,
+    required this.cash,
+    required this.withheld,
+    required this.charge,
+    required this.settles,
+    required this.left,
+  });
+
+  final String code;
+  final int? cash;
+  final int withheld;
+  final int charge;
+  final int? settles;
+  final int? left;
+
+  @override
+  Widget build(BuildContext context) {
+    String m(int? v) => v == null ? '—' : _money(v, code);
+    return Column(
+      key: const Key('pay-settlement'),
+      children: [
+        LabelValueRow(label: 'Cash received', value: m(cash)),
+        LabelValueRow(label: 'Tax withheld', value: m(withheld)),
+        LabelValueRow(label: 'Bank charge', value: m(charge)),
+        LabelValueRow(label: 'Settles', value: m(settles), strong: true),
+        if (left != null && left! > 0)
+          LabelValueRow(label: 'Still owed', value: m(left)),
+      ],
+    );
+  }
+}
+
 /// Mark as forfeited (mockup 16 B, later): a reversible write-off of what
-/// remains, with a reason. Nothing is deleted.
-class ForfeitSheet extends ConsumerStatefulWidget {
+/// remains, on a day you choose, with a reason. Nothing is deleted.
+class ForfeitSheet extends ConsumerWidget {
   const ForfeitSheet(this.invoice, {super.key});
   final InvoiceRowView invoice;
 
   @override
-  ConsumerState<ForfeitSheet> createState() => _ForfeitSheetState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final inv = invoice;
+    return DatedReasonSheet(
+      keyPrefix: 'forfeit',
+      title: 'Mark as forfeited',
+      subtitle:
+          'Remaining ${_money(inv.outstandingMinor, inv.currency)} on '
+          '${inv.number}',
+      dateLabel: 'Written off on',
+      note:
+          'Recorded as a write-off (bad debt). Overdue reminders stop. You '
+          'can reverse it; nothing is deleted.',
+      button: 'Forfeit',
+      outlined: true,
+      onSave: (on, reason) => ref
+          .read(invoicePaymentsProvider)
+          .forfeit(inv.id, on: on, reason: reason),
+    );
+  }
 }
 
-class _ForfeitSheetState extends ConsumerState<ForfeitSheet> {
+/// A dated action with a required reason: a write-off, or the reversal
+/// of a payment or write-off (no earlier than [earliest]). Saves once;
+/// a failure says so and can be tried again.
+class DatedReasonSheet extends ConsumerStatefulWidget {
+  const DatedReasonSheet({
+    required this.keyPrefix,
+    required this.title,
+    required this.subtitle,
+    required this.onSave,
+    this.dateLabel = 'Reversed on',
+    this.note = 'A reversal is added beside the original; nothing is deleted.',
+    this.button = 'Reverse',
+    this.outlined = false,
+    this.earliest,
+    super.key,
+  });
+
+  final String keyPrefix;
+  final String title;
+  final String subtitle;
+  final String dateLabel;
+  final String note;
+  final String button;
+  final bool outlined;
+  final CalendarDate? earliest;
+  final Future<void> Function(CalendarDate on, String reason) onSave;
+
+  @override
+  ConsumerState<DatedReasonSheet> createState() => _DatedReasonSheetState();
+}
+
+class _DatedReasonSheetState extends ConsumerState<DatedReasonSheet>
+    with _Saving {
   final _reason = TextEditingController();
+  late CalendarDate _on = CalendarDate.local(ref.read(clockProvider)());
 
   @override
   void dispose() {
@@ -376,51 +623,46 @@ class _ForfeitSheetState extends ConsumerState<ForfeitSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final inv = widget.invoice;
+    final today = CalendarDate.local(ref.read(clockProvider)());
+    final k = widget.keyPrefix;
     return SheetBody(
-      title: 'Mark as forfeited',
-      subtitle:
-          'Remaining ${_money(inv.outstandingMinor, inv.currency)} on '
-          '${inv.number}',
+      title: widget.title,
+      subtitle: widget.subtitle,
       children: [
+        DateField(
+          key: Key('$k-on'),
+          label: widget.dateLabel,
+          value: _on,
+          firstDate: widget.earliest ?? today.addDays(-3650),
+          lastDate: today,
+          onChanged: (d) => setState(() => _on = d ?? _on),
+        ),
+        const SizedBox(height: 12),
         TextField(
-          key: const Key('forfeit-reason'),
+          key: Key('$k-reason'),
           controller: _reason,
           decoration: const InputDecoration(labelText: 'Reason'),
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 8),
-        const Text(
-          'Recorded as a write-off (bad debt). Overdue reminders stop. You '
-          'can reverse it; nothing is deleted.',
-        ),
+        Text(widget.note),
+        if (error != null) ...[const SizedBox(height: 8), ProblemNote(error!)],
         const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          height: Layout.minTouch,
-          child: OutlinedButton(
-            key: const Key('forfeit-save'),
-            onPressed: _reason.text.trim().isEmpty
-                ? null
-                : () async {
-                    await ref
-                        .read(invoicePaymentsProvider)
-                        .forfeit(
-                          inv.id,
-                          on: CalendarDate.local(ref.read(clockProvider)()),
-                          reason: _reason.text.trim(),
-                        );
-                    if (context.mounted) Navigator.of(context).pop();
-                  },
-            child: const Text('Forfeit', maxLines: 1),
-          ),
+        SaveButton(
+          buttonKey: Key('$k-save'),
+          outlined: widget.outlined,
+          busy: busy,
+          label: widget.button,
+          onPressed: _reason.text.trim().isEmpty
+              ? null
+              : () => run(() => widget.onSave(_on, _reason.text.trim())),
         ),
       ],
     );
   }
 }
 
-/// The payment actions under an issued invoice.
+/// The payment actions and history under an issued invoice.
 class InvoicePaymentActions extends ConsumerWidget {
   const InvoicePaymentActions(this.invoiceId, {super.key});
   final int invoiceId;
@@ -429,6 +671,9 @@ class InvoicePaymentActions extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final row = ref.watch(invoiceRowProvider(invoiceId)).value;
     if (row == null || row.number == null) return const SizedBox.shrink();
+    final history = ref.watch(invoiceHistoryProvider(invoiceId)).value;
+    final actions = ref.read(invoicePaymentsProvider);
+    final code = row.currency;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -465,7 +710,132 @@ class InvoicePaymentActions extends ConsumerWidget {
             ),
           ),
         ],
+        if (history != null &&
+            (history.payments.isNotEmpty || history.writeOffs.isNotEmpty)) ...[
+          const SizedBox(height: 16),
+          Text('HISTORY', style: Theme.of(context).textTheme.labelMedium),
+          for (final p in history.payments)
+            _HistoryCard(
+              key: Key('payment-${p.partIds.first}'),
+              title: 'Payment · ${shortDate(p.on)}',
+              lines: [
+                ('Cash received', _money(p.cashMinor, code)),
+                if (p.receivedCurrency != null)
+                  ('Landed', _money(p.receivedMinor!, p.receivedCurrency!)),
+                if (p.withheldMinor > 0)
+                  ('Tax withheld', _money(p.withheldMinor, code)),
+                if (p.chargeMinor > 0)
+                  ('Bank charge', _money(p.chargeMinor, code)),
+                ('Settled', _money(p.settledMinor, code)),
+              ],
+              tag: p.reversed
+                  ? 'Reversed ${shortDate(p.reversedOn!)}'
+                  : p.linked
+                  ? 'Matched'
+                  : 'Awaiting match',
+              tone: p.reversed || !p.linked ? Tone.warning : Tone.success,
+              note: p.reason,
+              reverseKey: Key('payment-reverse-${p.partIds.first}'),
+              onReverse: p.reversed
+                  ? null
+                  : () => showAppSheet<void>(
+                      context: context,
+                      builder: (_) => DatedReasonSheet(
+                        keyPrefix: 'reverse',
+                        title: 'Reverse payment',
+                        subtitle:
+                            '${_money(p.settledMinor, code)} on '
+                            '${shortDate(p.on)}',
+                        earliest: p.on,
+                        onSave: (on, reason) =>
+                            actions.reversePayment(p, on: on, reason: reason),
+                      ),
+                    ),
+            ),
+          for (final w in history.writeOffs)
+            _HistoryCard(
+              key: Key('writeoff-${w.id}'),
+              title: 'Write-off · ${shortDate(w.on)}',
+              lines: [('Written off', _money(w.amountMinor, code))],
+              tag: w.reversedOn == null
+                  ? 'Written off'
+                  : 'Reversed ${shortDate(w.reversedOn!)}',
+              tone: Tone.warning,
+              note: w.reason,
+              reverseKey: Key('writeoff-reverse-${w.id}'),
+              onReverse: w.reversedOn != null
+                  ? null
+                  : () => showAppSheet<void>(
+                      context: context,
+                      builder: (_) => DatedReasonSheet(
+                        keyPrefix: 'reverse',
+                        title: 'Reverse write-off',
+                        subtitle:
+                            '${_money(w.amountMinor, code)} comes back as '
+                            'owed',
+                        earliest: w.on,
+                        onSave: (on, reason) => actions.reverseWriteOff(
+                          w.id,
+                          on: on,
+                          reason: reason,
+                        ),
+                      ),
+                    ),
+            ),
+        ],
       ],
+    );
+  }
+}
+
+class _HistoryCard extends StatelessWidget {
+  const _HistoryCard({
+    required this.title,
+    required this.lines,
+    required this.tag,
+    required this.tone,
+    required this.reverseKey,
+    this.note,
+    this.onReverse,
+    super.key,
+  });
+
+  final String title;
+  final List<(String, String)> lines;
+  final String tag;
+  final Tone tone;
+  final String? note;
+  final Key reverseKey;
+  final VoidCallback? onReverse;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.only(top: 8),
+      child: Padding(
+        padding: const EdgeInsets.all(Layout.cardPadding),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            BesideOrUnder(
+              lead: Text(title, style: Theme.of(context).textTheme.titleSmall),
+              end: Tag(tag, tone: tone),
+            ),
+            for (final (label, value) in lines)
+              LabelValueRow(label: label, value: value),
+            if (note != null) Text(note!),
+            if (onReverse != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  key: reverseKey,
+                  onPressed: onReverse,
+                  child: const Text('Reverse'),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
