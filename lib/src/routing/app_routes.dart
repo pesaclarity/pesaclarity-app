@@ -261,6 +261,9 @@ abstract final class AppRoutes {
   /// Hours logged for clients, by week.
   static const hoursWeek = '/stock/hours?view=week';
 
+  /// The consulting timesheet.
+  static const consultingTimesheet = '/stock/consulting/timesheet';
+
   /// A consulting invoice's totals and rates.
   static String consultingInvoice(int id) => '/stock/consulting/invoice/$id';
 

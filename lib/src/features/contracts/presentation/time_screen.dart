@@ -46,6 +46,12 @@ class _TimeScreenState extends ConsumerState<TimeScreen> {
         title: const Text('Time'),
         actions: [
           IconButton(
+            key: const Key('time-consulting'),
+            tooltip: 'Timesheet and invoices',
+            icon: const Icon(Icons.receipt_long),
+            onPressed: () => context.push(AppRoutes.consultingTimesheet),
+          ),
+          IconButton(
             key: const Key('time-hours'),
             tooltip: 'Hours logged',
             icon: const Icon(Icons.list_alt),

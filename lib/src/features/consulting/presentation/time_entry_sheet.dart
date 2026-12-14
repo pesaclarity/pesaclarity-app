@@ -1,0 +1,192 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/money/money.dart';
+import '../../../core/money/money_format.dart';
+import '../../../domain/hours/hours.dart';
+import '../../../domain/time/calendar.dart';
+import '../../../domain/time/date_formats.dart';
+import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/marks.dart';
+import '../../../theme/layout.dart';
+import '../application/timesheet_providers.dart';
+
+/// Opens a new time entry for [day] (mockup 11).
+Future<void> showTimeEntrySheet(
+  BuildContext context, {
+  required CalendarDate day,
+  int? clientId,
+}) => showAppSheet<void>(
+  context: context,
+  builder: (_) => TimeEntrySheet(day: day, clientId: clientId),
+);
+
+/// A new entry: client, task, date and duration. The rate comes from the
+/// client's dated rate set and is shown read-only, with what this entry
+/// bills; or the timer starts instead.
+class TimeEntrySheet extends ConsumerStatefulWidget {
+  const TimeEntrySheet({required this.day, this.clientId, super.key});
+
+  final CalendarDate day;
+  final int? clientId;
+
+  @override
+  ConsumerState<TimeEntrySheet> createState() => _TimeEntrySheetState();
+}
+
+class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
+  late int? _client = widget.clientId;
+  final _task = TextEditingController();
+  final _hours = TextEditingController();
+  bool _billable = true;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _task.dispose();
+    _hours.dispose();
+    super.dispose();
+  }
+
+  int? get _minutes => minutesFrom(_hours.text);
+
+  Future<void> _run(Future<void> Function(Timesheet t) action) async {
+    setState(() => _busy = true);
+    await action(ref.read(timesheetActionsProvider));
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final clients = ref.watch(consultingClientsProvider).value ?? const [];
+    final client = _client ?? clients.firstOrNull?.id;
+    final rate = client == null
+        ? null
+        : ref.watch(dayRateProvider((client: client, day: widget.day))).value;
+    final minutes = _minutes;
+    final hasTask = _task.text.trim().isNotEmpty;
+    final canSave = client != null && hasTask && minutes != null && !_busy;
+    return SheetBody(
+      title: 'New entry',
+      subtitle: '${weekdayName(widget.day)} ${shortDate(widget.day)}',
+      children: [
+        DropdownButtonFormField<int>(
+          key: const Key('entry-client'),
+          initialValue: client,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Client'),
+          items: [
+            for (final c in clients)
+              DropdownMenuItem(value: c.id, child: Text(c.name)),
+          ],
+          onChanged: (v) => setState(() => _client = v),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const Key('entry-task'),
+          controller: _task,
+          decoration: const InputDecoration(labelText: 'Task'),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const Key('entry-hours'),
+          controller: _hours,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            labelText: 'Duration (hours)',
+            errorText: _hours.text.isNotEmpty && minutes == null
+                ? 'Enter hours, like 1.5 or 1:30'
+                : null,
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final h in [2, 4, 8])
+              ChoiceChip(
+                key: Key('entry-${h}h'),
+                label: Text('${h}h'),
+                selected: minutes == h * 60,
+                onSelected: (_) => setState(() => _hours.text = '$h'),
+              ),
+            if (minutes != null)
+              Tag(
+                '= ${daysText(minutes, perDay: rate?.minutesPerDay ?? 480)} '
+                'day',
+                tone: Tone.success,
+              ),
+          ],
+        ),
+        SwitchListTile(
+          key: const Key('entry-billable'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Billable'),
+          value: _billable,
+          onChanged: (v) => setState(() => _billable = v),
+        ),
+        const SizedBox(height: 8),
+        Text('RATE', style: theme.textTheme.labelMedium),
+        const SizedBox(height: 4),
+        if (rate == null)
+          const Text('No day rate set for this client on this date.')
+        else ...[
+          Text(
+            '${formatMoney(Money(rate.amountMinor, currency: rate.currency), alwaysShowMinorUnits: true)} / day',
+            style: theme.textTheme.titleMedium,
+          ),
+          Text(
+            'From rate set ${shortDate(rate.effectiveFrom)} '
+            '${rate.effectiveFrom.year} · '
+            '${hoursText(rate.minutesPerDay)}h day · read-only',
+          ),
+          if (minutes != null && _billable)
+            Text(
+              'This entry: '
+              '${formatMoney(Money(rate.amountFor(minutes), currency: rate.currency), alwaysShowMinorUnits: true)}',
+              key: const Key('entry-amount'),
+              style: theme.textTheme.titleMedium,
+            ),
+        ],
+        const SizedBox(height: 16),
+        SizedBox(
+          width: double.infinity,
+          height: Layout.minTouch,
+          child: FilledButton(
+            key: const Key('entry-save'),
+            onPressed: canSave
+                ? () => _run(
+                    (t) => t.log(
+                      clientId: client,
+                      day: widget.day,
+                      minutes: minutes,
+                      task: _task.text.trim(),
+                      billable: _billable,
+                    ),
+                  )
+                : null,
+            child: const Text('Save', maxLines: 1),
+          ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          height: Layout.minTouch,
+          child: OutlinedButton(
+            key: const Key('entry-timer'),
+            onPressed: client != null && hasTask && !_busy
+                ? () => _run(
+                    (t) => t.start(clientId: client, task: _task.text.trim()),
+                  )
+                : null,
+            child: const Text('Start a timer instead', maxLines: 1),
+          ),
+        ),
+      ],
+    );
+  }
+}
