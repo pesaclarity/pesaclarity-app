@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +11,7 @@ import 'package:pesaclarity/src/domain/consulting/billing/fx_choice.dart';
 import 'package:pesaclarity/src/domain/consulting/billing/invoice_package.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/package_screen.dart';
+import 'package:pesaclarity/src/features/documents/application/document_providers.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../../helpers/test_app.dart';
@@ -23,7 +26,11 @@ void main() {
 
   setUp(() => db = openTestDatabase());
 
-  Future<void> pump(WidgetTester tester, int id) async {
+  Future<void> pump(
+    WidgetTester tester,
+    int id, {
+    DocumentPicker? picker,
+  }) async {
     tester.view.physicalSize = const Size(900, 2600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -32,6 +39,7 @@ void main() {
         overrides: [
           appDatabaseProvider.overrideWithValue(db),
           clockProvider.overrideWithValue(() => now),
+          if (picker != null) documentPickerProvider.overrideWithValue(picker),
         ],
         child: MaterialApp(
           theme: AppTheme.light,
@@ -41,6 +49,35 @@ void main() {
     );
     await settleFrames(tester);
   }
+
+  testAppWidgets('a file and a photo join the end of the package', (
+    tester,
+  ) async {
+    final (_, oct) = await sampleInvoices(tester, db, now);
+    await pump(tester, oct, picker: _Picker());
+    await tester.ensureVisible(find.byKey(const Key('package-add')));
+    await tester.tap(find.byKey(const Key('package-add')));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('package-add-files')));
+    await settleFrames(tester);
+    await tester.ensureVisible(find.byKey(const Key('package-add')));
+    await tester.tap(find.byKey(const Key('package-add')));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('package-add-photo')));
+    await settleFrames(tester);
+    await settleFrames(tester);
+    expect(find.text('Supplier sample.pdf'), findsOneWidget);
+    expect(find.text('Receipt photo.jpg'), findsOneWidget);
+    final saved = (await tester.runAsync(
+      () => ConsultingBillingRepository(db).packageOf(oct),
+    ))!;
+    expect(saved.map((i) => i.kind), [
+      PackageItemKind.invoice,
+      PackageItemKind.timesheet,
+      PackageItemKind.receipt,
+      PackageItemKind.receipt,
+    ]);
+  });
 
   testAppWidgets('reorder, leave out and save the package', (tester) async {
     final (_, oct) = await sampleInvoices(tester, db, now);
@@ -105,4 +142,27 @@ void main() {
     ))!;
     expect(a.outstandingMinor, 132000);
   });
+}
+
+class _Picker implements DocumentPicker {
+  static final _bytes = Uint8List.fromList([1, 2, 3]);
+
+  @override
+  Future<List<PickedDocument>> pickDocuments() async => [
+    PickedDocument(
+      name: 'Supplier sample.pdf',
+      mimeType: 'application/pdf',
+      bytes: _bytes,
+    ),
+  ];
+
+  @override
+  Future<PickedDocument?> takePhoto() async => PickedDocument(
+    name: 'Receipt photo.jpg',
+    mimeType: 'image/jpeg',
+    bytes: _bytes,
+  );
+
+  @override
+  Future<PickedDocument?> pickImage() async => null;
 }

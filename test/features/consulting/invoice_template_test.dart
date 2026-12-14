@@ -5,11 +5,13 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/domain/documents/document_settings.dart';
+import 'package:pesaclarity/src/features/consulting/application/package_providers.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/invoice_template_screen.dart';
 import 'package:pesaclarity/src/features/documents/application/document_providers.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../../helpers/test_app.dart';
+import 'invoices_test.dart' show sampleInvoices;
 
 // Mockup 15: terms, note and timesheet layout saved once for every
 // invoice. Synthetic data.
@@ -75,5 +77,40 @@ void main() {
     expect(s.dueDays, 30);
     expect(s.invoiceNote, 'Export of service');
     expect(s.timesheetSummary, isTrue);
+  });
+
+  testAppWidgets('A4 preview waits for an issued invoice', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          clockProvider.overrideWithValue(() => now),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const TemplatePreviewScreen(),
+        ),
+      ),
+    );
+    await settleFrames(tester);
+    await settleFrames(tester);
+    expect(find.text('Issue an invoice to preview it on A4.'), findsOneWidget);
+  });
+
+  testAppWidgets('A4 preview draws the latest issued invoice', (tester) async {
+    await sampleInvoices(tester, db, now);
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(templatePreviewProvider, (_, _) {});
+    addTearDown(sub.close);
+    final pdf = await tester.runAsync(
+      () => container.read(templatePreviewProvider.future),
+    );
+    expect(String.fromCharCodes(pdf!.take(4)), '%PDF');
   });
 }

@@ -1,11 +1,15 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/time/clock.dart';
 import '../../../data/repositories/consulting_billing_repository.dart';
+import '../../../data/repositories/documents_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/consulting/billing/billing.dart' show MissingRateError;
 import '../../../domain/consulting/billing/invoice_package.dart';
 import '../../../domain/time/calendar.dart';
+import '../../documents/application/document_providers.dart';
 import '../../invoices/application/invoice_providers.dart';
 import '../../invoices/application/invoice_sender.dart';
 
@@ -161,6 +165,29 @@ class PackageActions {
     _ref.invalidate(packageProvider(invoiceId));
   }
 
+  /// Keeps picked files, PDFs or photos with the invoice and adds each
+  /// to the end of its package (mockup 14 C). Returns how many.
+  Future<int> addFiles(int invoiceId, List<PickedDocument> picked) async {
+    if (picked.isEmpty) return 0;
+    final files = _ref.read(documentsRepositoryProvider);
+    final now = _ref.read(clockProvider)();
+    final items = await _repo.packageOf(invoiceId);
+    for (final p in picked) {
+      final id = await files.attach(
+        invoiceId,
+        name: p.name,
+        mimeType: p.mimeType,
+        bytes: p.bytes,
+        at: now,
+      );
+      if (!items.any((i) => i.documentId == id)) {
+        items.add(PackageItem(PackageItemKind.receipt, documentId: id));
+      }
+    }
+    await save(invoiceId, items);
+    return picked.length;
+  }
+
   /// Shares the package as one PDF.
   Future<void> share(int invoiceId) async {
     final views = await _ref.read(invoicesProvider.future);
@@ -170,3 +197,18 @@ class PackageActions {
 }
 
 final packageActionsProvider = Provider<PackageActions>(PackageActions.new);
+
+/// The latest issued consulting invoice drawn with the current template,
+/// as A4 PDF bytes (mockup 15 preview); null when none is issued yet.
+final templatePreviewProvider = FutureProvider.autoDispose<Uint8List?>((
+  ref,
+) async {
+  final views = await ref.watch(invoicesProvider.future);
+  final issued = [
+    for (final v in views)
+      if (v.invoice.number != 'Draft') v,
+  ]..sort((a, b) => b.invoice.issuedOn.compareTo(a.invoice.issuedOn));
+  if (issued.isEmpty) return null;
+  final sender = ref.read(invoiceSenderProvider);
+  return sender.pdf(await sender.docFor(issued.first));
+});

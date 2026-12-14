@@ -12,6 +12,7 @@ import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
+import '../../documents/application/document_providers.dart';
 import '../application/package_providers.dart';
 import 'invoices_screen.dart' show SaveButton;
 
@@ -115,6 +116,15 @@ class _PackageScreenState extends ConsumerState<PackageScreen> {
                           );
                           setState(() => _changed = false);
                         },
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  key: const Key('package-add'),
+                  onPressed: () => showAppSheet<void>(
+                    context: context,
+                    builder: (_) => _AddDocumentSheet(widget.invoiceId),
+                  ),
+                  child: const Text('Add files, photos or receipts'),
                 ),
                 const SectionTitle('eTIMS check'),
                 _Etims(v),
@@ -331,4 +341,48 @@ class _EtimsSheetState extends ConsumerState<_EtimsSheet> {
       ],
     );
   }
+}
+
+/// Add document (mockup 14 C): files or PDFs, or a photo or scan, kept
+/// with the invoice and added to the end of the package. eTIMS invoices
+/// have their own sheet, since their reference and amount are checked.
+class _AddDocumentSheet extends ConsumerWidget {
+  const _AddDocumentSheet(this.invoiceId);
+
+  final int invoiceId;
+
+  Future<void> _add(
+    BuildContext context,
+    WidgetRef ref,
+    Future<List<PickedDocument>> Function(DocumentPicker p) pick,
+  ) async {
+    final nav = Navigator.of(context);
+    final picked = await pick(ref.read(documentPickerProvider));
+    await ref.read(packageActionsProvider).addFiles(invoiceId, picked);
+    if (nav.mounted) nav.pop();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => SheetBody(
+    title: 'Add document',
+    children: [
+      ListTile(
+        key: const Key('package-add-files'),
+        leading: const Icon(Icons.attach_file),
+        title: const Text('Files or PDF'),
+        subtitle: const Text('Receipts, supplier invoices, contracts'),
+        onTap: () => _add(context, ref, (p) => p.pickDocuments()),
+      ),
+      ListTile(
+        key: const Key('package-add-photo'),
+        leading: const Icon(Icons.photo_camera_outlined),
+        title: const Text('Photo or scan'),
+        subtitle: const Text('A paper receipt'),
+        onTap: () => _add(context, ref, (p) async {
+          final one = await p.takePhoto();
+          return one == null ? const [] : [one];
+        }),
+      ),
+    ],
+  );
 }
