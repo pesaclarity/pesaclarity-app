@@ -277,6 +277,40 @@ Approved 2026-12-14 (C.2.1, C.2.3, C.2.4, C.3 FK, realised FX), with §F.
 Unapply depends on A.2.3 (not approved): use an explicit reversal row on
 `invoice_payments` instead until §A is approved.
 
+### A.6 Schema version 81 — proposal (stopped at v80, 2026-12-14)
+
+The rehabilitation run was told to stop any item that needs schema beyond
+v80 and propose it here. Every part of §A does, so **none of §A is built**;
+the approved design above stands, and this is the migration it needs.
+Also included, because they need tables too: mark a plan item paid
+(mockup 17), the tax obligations of §D.2, and two client-workspace gaps.
+
+One step, `_addLedgerControls` (v80 → v81), in one transaction, each part
+`CREATE ... IF NOT EXISTS` / `_addColumnIfMissing` (idempotent, rerun is a
+no-op), no row rewritten, no backfill except none-by-design:
+
+| # | Change | For | Backfill |
+|---|---|---|---|
+| 1 | `debt_interest_adjustments` (A.2.4: `debt_id` FK cascade, `on_date`, `amount_minor` CHECK > 0, `reason` NOT NULL CHECK length > 0, `lender_balance_minor`, `app_balance_minor`, `created_at`) | N02 loan check (mockup 03): one dated interest adjustment with a required reason; repayments untouched; Dr loan interest / Cr loan | none |
+| 2 | `reconciliation_exceptions` (A.2.1, unique `(account_id, period_start, period_end)`) | gaps as individual items, never netted | none; created by the next balance check |
+| 3 | `period_closes` (A.2.2, `period` unique) | period close; **owner choice still open: block vs post-forward** (proposal: post-forward with a reference to the original) | none |
+| 4 | `journal_entries.reason`, `journal_entries.reverses_entry_id`, partial unique index `(source, source_id) WHERE reversed_at IS NULL` | LG-04/LG-07 | none; the index is created only after `unbalanced()` and a duplicate-live check pass, otherwise the step records the duplicates for the report and skips the index (never deletes) |
+| 5 | `plan_payments` (`id`, `recurring_id` FK cascade, `due_on`, `amount_minor` > 0, `paid_on`, `account_id` nullable, `reference`, `proof_document_id` FK set null, `status` `waiting|matched|final`, `matched_transaction_id`, `note`, `created_at`, `undone_at`) | mockup 17 mark paid without a transaction (owner defaults 1–7) | none |
+| 6 | `tax_obligations`, `tax_payment_allocations`, `categories.income_class` (D.2.1–3) | §D obligations and allocation | none; `income_class` prompts, never defaulted |
+| 7 | `client_merge_dismissals` (`client_a`, `client_b`, `dismissed_at`, PK pair) and `retainer_schedules` (`engagement_id`, `period`, `amount_minor`, `currency`, `invoice_id`) | mockup 05 "Not the same" kept; mockup 06 C | none |
+
+Transfer FX (§A, own transfers between currencies) needs no table:
+`transactions.fx_rate_micros` / `fx_rate_currency` exist since before
+v71. It is not built in this run; it belongs with the ledger step so a
+transfer's realised FX is posted with the same controls.
+
+Tests the step must pass before merge: the every-version upgrade test
+(1 … 80 → 81), rerun no-op, a failure mid-step leaves v80, row counts
+and the journal unchanged by the upgrade, and the A.4 test plan.
+
+**Asks the owner:** go-ahead for v81 as one step (or split 1–4 / 5 / 6 /
+7), and the period-close policy (block or post-forward).
+
 ---
 
 ## D. Brief §5 — Fiscal and tax (Phase 3)
