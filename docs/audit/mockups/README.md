@@ -1,0 +1,12 @@
+# Pesa Clarity rehab mockups (synthetic data, no code changes)
+Dashed green outline in each PNG = new. Each page's footer lists the schema it depends on.
+
+- **01-personal-home.png** — "Needs you" (unsorted inflows, salary candidate, book gap) sits above balances so the next action is first. Safe to spend = min(budget left, on hand − bills due before next confirmed payday). Data: accounts.balance, uncategorised inflows, income_candidates(status), bills/debt_schedule, budget.
+- **02-account-review.png** — accounts ranked by open items; inline category chips, personal/business/split, "make a rule". Data: transactions(category_id, scope, split_lines), categoriser suggestions, payee rules, accounts.last_statement_date.
+- **03-reconciliation-centre.png** — per account statement/SMS vs book balance with individual exceptions (never one net gap); loan check: enter lender balance at a date, user allocates gap to interest/fees explicitly, one dated adjustment, history untouched; integrity diagnostics. Data: balance_checkpoints, reconciliation_items, debt_adjustments, existing diagnostics.
+- **04-consulting-home.png** — do-next list, receivables aged per currency (no FX blending), unbilled hours/expenses, missing WHT certificates. Data: invoices, allocations(wht_amount), wht_credits, hours, expenses.
+- **05-client-workspace.png** — one stable client record; balance per currency; duplicate merge only suggested, with reasons, impact preview, explicit confirm and 30-day undo. Data: clients(id, kra_pin, aliases), client_merge_suggestions, merge_log.
+- **06-engagement-detail.png** — budget/billed/collected bar, hours burn, recharge expenses linked to source transaction + receipt, retainer schedule. Data: engagements, hours, expenses(source_txn_id, receipt_doc_id, invoice_id), retainer_schedule.
+- **07-time-to-invoice.png** — select → preview (draft, no number) → issue atomically. Data: invoice_sequences incremented in the same DB transaction; unique (business_id, invoice_no); fx_rates.
+- **08-payment-reconciliation.png** — suggested match, 5% difference offered as WHT credit pending certificate, part payment, undo as reversal (never delete). Data: payments, allocations(status, reversed_at), wht_credits.
+- **09-tax-centre.png** — obligations by period paid vs owed, income tax estimate with PAYE and WHT credits, KES only, assumptions list each marked "Verify" with KRA (TOT excluded for consultancy). Data: tax_obligations, tax_assumptions(verified_at), wht_credits, fx_rates.
