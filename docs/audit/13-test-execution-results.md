@@ -149,3 +149,18 @@ The online rate is fetched only on "Check an online rate" (tests assert
 zero fetches otherwise). Screenshots: `docs/audit/screenshots/consulting-*.png`.
 No expected value changed. Full `flutter test` not rerun for this
 checkpoint; the last full run is run 8.
+
+## Run 10 — payment status screens (mockup 16 A/B), at the commit after ecbc74d
+
+| Command | Result |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test test/features/consulting test/routing` | **151 passed, 0 failed** |
+| `flutter test test/data/consulting_screen_support_test.dart` | **14 passed** (incl. atomic `recordPayment`) |
+| `tool/check --fast` | **All checks passed** (80 s); layers 13, duplication 1105 (budget) |
+| Accessibility mode: `consulting_{invoices,timesheet,rates}_screens_test.dart` | **60 passed**; contrast 12 of 12 for the new screens |
+
+Invoices by status with derived overdue (12 and 43 days late on the
+fixture), partial payment with withholding (EUR 1,000.00 cash + EUR 66.00
+WHT leaves EUR 254.00), over-payment refused in the sheet, forfeit with a
+reason. Full `tool/accessibility.sh` last run at 7fa9bde (run 9).

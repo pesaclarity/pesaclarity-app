@@ -41,8 +41,8 @@ Summary: 4 Met, 9 Partly, 3 Not met.
 |---|---|---|
 | October fixture: 22 days, EUR 1,569.39, KES 231,233.92, eTIMS = fees, no extra revenue | `test/money_audit/consulting_october_fixture_test.dart` | Met (domain) |
 | Rate snapshot unaffected by later rate; no double billing; ½ day exact; missing FX rate is an error | same | Met (domain) |
-| Invoice status derived (draft, issued, part paid, paid, overdue, forfeited); reversible forfeit; entry status inherited | same | Met (domain/repository); UI pending |
-| Payment status kept apart from overdue (part paid and overdue at once, days late) | `consulting_as_at_test.dart` | Met (domain); UI pending |
+| Invoice status derived (draft, issued, part paid, paid, overdue, forfeited); reversible forfeit; entry status inherited | same | Met (domain/repository); UI: invoices by status, record payment and forfeit built (`invoices_test.dart`); days showing their invoice status (16 C) pending |
+| Payment status kept apart from overdue (part paid and overdue at once, days late) | `consulting_as_at_test.dart` | Met (domain and UI: "Overdue · N days late" shown with part paid, `invoices_test.dart`) |
 | Status and balances as at a date: later payments, reversals and write-offs never change an earlier report | `consulting_as_at_test.dart`, `consulting_october_repository_test.dart` | Met (domain/repository); UI pending |
 | Cash received excludes WHT, bank charges and write-offs (October with 5% WHT: EUR 1,503.39 cash, EUR 66.00 WHT) | `consulting_october_repository_test.dart` | Met (repository); UI pending |
 | One entry named twice in one bill refused up front | `consulting_october_fixture_test.dart` | Met (domain) |
