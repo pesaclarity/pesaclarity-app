@@ -7,6 +7,7 @@ import '../../domain/consulting/billing/fx_choice.dart';
 import '../../domain/consulting/billing/invoice_package.dart';
 import '../../domain/consulting/billing/invoice_status.dart';
 import '../../domain/consulting/billing/ledger.dart';
+import '../../domain/money/amount_checks.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
@@ -37,15 +38,19 @@ class ConsultingBillingRepository {
     String? defaultCurrency,
     int? defaultDueDays,
     int graceDays = 0,
-  }) => _db
+  }) async => _db
       .into(_db.clients)
       .insert(
         ClientsCompanion.insert(
-          name: name.trim(),
+          name: notBlank(name, 'name'),
           kraPin: Value(kraPin?.trim().toUpperCase()),
-          defaultCurrency: Value(defaultCurrency),
-          defaultDueDays: Value(defaultDueDays),
-          graceDays: Value(graceDays),
+          defaultCurrency: Value(
+            defaultCurrency == null
+                ? null
+                : currencyCode(defaultCurrency, 'defaultCurrency'),
+          ),
+          defaultDueDays: Value(notNegativeOrNull(defaultDueDays, 'dueDays')),
+          graceDays: Value(notNegative(graceDays, 'graceDays')),
           createdAt: at,
         ),
       );
@@ -63,16 +68,16 @@ class ConsultingBillingRepository {
     required DateTime at,
     int? contractId,
     int minutesPerDay = 480,
-  }) => _db
+  }) async => _db
       .into(_db.billingRates)
       .insert(
         BillingRatesCompanion.insert(
           clientId: Value(clientId),
           contractId: Value(contractId),
           unit: 'day',
-          amountMinor: amountMinor,
-          currency: currency,
-          minutesPerDay: Value(minutesPerDay),
+          amountMinor: positive(amountMinor, 'amountMinor'),
+          currency: currencyCode(currency, 'currency'),
+          minutesPerDay: Value(positive(minutesPerDay, 'minutesPerDay')),
           effectiveFrom: dayKey(effectiveFrom),
           createdAt: at,
         ),
@@ -169,17 +174,17 @@ class ConsultingBillingRepository {
     bool paid = true,
     bool eligible = true,
     String? note,
-  }) => _db
+  }) async => _db
       .into(_db.reimbursableExpenses)
       .insert(
         ReimbursableExpensesCompanion.insert(
           clientId: Value(clientId),
-          supplier: supplier.trim(),
+          supplier: notBlank(supplier, 'supplier'),
           spentOn: dayKey(spentOn),
-          amountMinor: amountMinor,
-          currency: currency,
+          amountMinor: positive(amountMinor, 'amountMinor'),
+          currency: currencyCode(currency, 'currency'),
           receiptDocumentId: Value(receiptDocumentId),
-          taxMinor: Value(taxMinor),
+          taxMinor: Value(_taxWithin(taxMinor, amountMinor)),
           paymentStatus: Value(paid ? 'paid' : 'unpaid'),
           eligible: Value(eligible),
           note: Value(note),
@@ -193,12 +198,14 @@ class ConsultingBillingRepository {
     int id, {
     required int amountMinor,
     required String currency,
-  }) => (_db.update(_db.reimbursableExpenses)..where((e) => e.id.equals(id)))
-      .write(
+  }) async =>
+      (_db.update(
+        _db.reimbursableExpenses,
+      )..where((e) => e.id.equals(id))).write(
         ReimbursableExpensesCompanion(
           status: const Value('approved'),
-          reimbursedMinor: Value(amountMinor),
-          reimbursedCurrency: Value(currency),
+          reimbursedMinor: Value(positive(amountMinor, 'amountMinor')),
+          reimbursedCurrency: Value(currencyCode(currency, 'currency')),
           reimbursedSource: Value(AmountSource.supplied.name),
         ),
       );
@@ -237,19 +244,22 @@ class ConsultingBillingRepository {
     required CalendarDate effectiveFrom,
     required DateTime at,
     int? engagementId,
-  }) => _db
-      .into(_db.preferredFxRates)
-      .insert(
-        PreferredFxRatesCompanion.insert(
-          clientId: Value(clientId),
-          engagementId: Value(engagementId),
-          fromCurrency: from,
-          toCurrency: to,
-          rateMicros: checkRateMicros(rateMicros),
-          effectiveFrom: dayKey(effectiveFrom),
-          createdAt: at,
-        ),
-      );
+  }) async {
+    checkCurrencyPair(from, to);
+    return _db
+        .into(_db.preferredFxRates)
+        .insert(
+          PreferredFxRatesCompanion.insert(
+            clientId: Value(clientId),
+            engagementId: Value(engagementId),
+            fromCurrency: from,
+            toCurrency: to,
+            rateMicros: checkRateMicros(rateMicros),
+            effectiveFrom: dayKey(effectiveFrom),
+            createdAt: at,
+          ),
+        );
+  }
 
   /// The suggested rate for draft [invoiceId] on [on]: engagement, then
   /// client, then the last confirmed for the pair; null for manual entry.
@@ -654,6 +664,17 @@ class ConsultingBillingRepository {
         _db.invoiceWriteOffs,
       )..where((w) => w.invoiceId.equals(invoiceId))).get();
 
+  /// [taxMinor] when it is within the expense's [amountMinor].
+  static int _taxWithin(int taxMinor, int amountMinor) {
+    require(
+      taxMinor >= 0 && taxMinor <= amountMinor,
+      taxMinor,
+      'taxMinor',
+      'must be between zero and the amount',
+    );
+    return taxMinor;
+  }
+
   Future<InvoiceRecord> _invoice(int id) =>
       (_db.select(_db.invoices)..where((i) => i.id.equals(id))).getSingle();
 
@@ -677,8 +698,12 @@ class ConsultingBillingRepository {
     final inv0 = await _invoice(invoiceId);
     // Owner default 1: the amount received is stored; the settlement
     // rate is derived from it, and a typed rate is kept beside it.
-    final received = receivedMinor ?? amountMinor;
-    final receivedIn = receivedCurrency ?? inv0.currency;
+    positive(amountMinor, 'amountMinor');
+    final received = positive(receivedMinor ?? amountMinor, 'receivedMinor');
+    final receivedIn = currencyCode(
+      receivedCurrency ?? inv0.currency,
+      'receivedCurrency',
+    );
     final settlementId = receivedIn == inv0.currency
         ? null
         : await _snapshot(
@@ -827,6 +852,21 @@ class ConsultingBillingRepository {
     required CalendarDate on,
     required DateTime at,
   }) => _db.transaction(() async {
+    positive(amountMinor, 'amountMinor');
+    currencyCode(currency, 'currency');
+    require(entryIds.isNotEmpty, entryIds, 'entryIds', 'names no entry');
+    if (entryIds.toSet().length != entryIds.length) {
+      throw DuplicateEntryError([
+        for (final (i, id) in entryIds.indexed)
+          if (entryIds.indexOf(id) != i) id,
+      ]);
+    }
+    final settled = await (_db.select(
+      _db.clientReceiptEntries,
+    )..where((r) => r.hourEntryId.isIn(entryIds))).get();
+    if (settled.isNotEmpty) {
+      throw StateError('Entry ${settled.first.hourEntryId} is already paid');
+    }
     final billed = await (_db.select(
       _db.hourEntries,
     )..where((h) => h.id.isIn(entryIds) & h.invoiceId.isNotNull())).get();
@@ -1484,6 +1524,10 @@ class ConsultingBillingRepository {
     int? receiptDocumentId,
     String? note,
   }) => _db.transaction(() async {
+    notBlank(supplier, 'supplier');
+    positive(amountMinor, 'amountMinor');
+    currencyCode(currency, 'currency');
+    _taxWithin(taxMinor, amountMinor);
     if (await expenseInvoice(id) != null) {
       throw StateError('Expense $id is billed');
     }

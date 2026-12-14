@@ -6,9 +6,13 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/consulting_billing_repository.dart';
+import 'package:pesaclarity/src/domain/consulting/billing/billing.dart';
+import 'package:pesaclarity/src/domain/consulting/billing/fx_choice.dart';
+import 'package:pesaclarity/src/domain/money/amount_checks.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
 void main() {
+  group('input checks', validation);
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
 
   final at = DateTime.utc(2026, 11, 2, 9);
@@ -300,5 +304,121 @@ void main() {
       expect(again, isNot(id));
       await expectLater(repo.discardDraft(id), throwsStateError);
     });
+  });
+}
+
+void validation() {
+  final at = DateTime.utc(2026, 11, 2, 9);
+  final day = CalendarDate(2026, 11, 2);
+  late AppDatabase db;
+  late ConsultingBillingRepository repo;
+  late int client;
+  final bad = throwsA(isA<InvalidAmountError>());
+
+  setUp(() async {
+    db = AppDatabase(NativeDatabase.memory());
+    repo = ConsultingBillingRepository(db);
+    client = await repo.addClient(name: 'Sample Client Ltd', at: at);
+  });
+  tearDown(() => db.close());
+
+  test('clients, rates and expenses refuse bad money inputs', () async {
+    await expectLater(repo.addClient(name: ' ', at: at), bad);
+    await expectLater(
+      repo.addClient(name: 'X', defaultCurrency: 'eur', at: at),
+      bad,
+    );
+    await expectLater(
+      repo.addDayRate(
+        clientId: client,
+        amountMinor: 0,
+        currency: 'EUR',
+        effectiveFrom: day,
+        at: at,
+      ),
+      bad,
+    );
+    await expectLater(
+      repo.addDayRate(
+        clientId: client,
+        amountMinor: 6000,
+        currency: 'XYZ',
+        effectiveFrom: day,
+        at: at,
+      ),
+      bad,
+    );
+    Future<int> expense({
+      String supplier = 'Supplier A',
+      int amount = 100,
+      String currency = 'USD',
+      int tax = 0,
+    }) => repo.addExpense(
+      clientId: client,
+      supplier: supplier,
+      spentOn: day,
+      amountMinor: amount,
+      currency: currency,
+      taxMinor: tax,
+      at: at,
+    );
+    await expectLater(expense(supplier: ''), bad);
+    await expectLater(expense(amount: -5), bad);
+    await expectLater(expense(currency: 'usd'), bad);
+    await expectLater(expense(tax: 101), bad);
+    final id = await expense(tax: 16);
+    await expectLater(
+      repo.approveExpense(id, amountMinor: 0, currency: 'EUR'),
+      bad,
+    );
+    await expectLater(
+      repo.approveExpense(id, amountMinor: 90, currency: 'EURO'),
+      bad,
+    );
+    await expectLater(
+      repo.addPreferredRate(
+        clientId: client,
+        from: 'EUR',
+        to: 'EUR',
+        rateMicros: 1000000,
+        effectiveFrom: day,
+        at: at,
+      ),
+      throwsA(isA<InvalidCurrencyError>()),
+    );
+    expect(await db.select(db.reimbursableExpenses).get(), hasLength(1));
+  });
+
+  test('paying outside an invoice checks the whole request', () async {
+    await repo.addDayRate(
+      clientId: client,
+      amountMinor: 6000,
+      currency: 'EUR',
+      effectiveFrom: CalendarDate(2026, 1, 1),
+      at: at,
+    );
+    final e = await repo.logTime(
+      clientId: client,
+      date: day,
+      minutes: 60,
+      task: 'T',
+      at: at,
+    );
+    Future<int> pay(List<int> ids, {int amount = 750, String c = 'EUR'}) =>
+        repo.payOutsideInvoice(
+          clientId: client,
+          entryIds: ids,
+          amountMinor: amount,
+          currency: c,
+          on: day,
+          at: at,
+        );
+    await expectLater(pay([e], amount: 0), bad);
+    await expectLater(pay([e], c: 'EURO'), bad);
+    await expectLater(pay([]), bad);
+    await expectLater(pay([e, e]), throwsA(isA<DuplicateEntryError>()));
+    await pay([e]);
+    await expectLater(pay([e]), throwsStateError);
+    expect(await db.select(db.clientReceipts).get(), hasLength(1));
   });
 }

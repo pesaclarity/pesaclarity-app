@@ -2,6 +2,7 @@
 // release build, where asserts are compiled out. Synthetic values only.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/consulting/billing/billing.dart';
+import 'package:pesaclarity/src/domain/consulting/billing/fx_choice.dart';
 import 'package:pesaclarity/src/domain/consulting/billing/invoice_status.dart';
 import 'package:pesaclarity/src/domain/debts/debt.dart';
 import 'package:pesaclarity/src/domain/debts/family_loan.dart';
@@ -47,6 +48,79 @@ void main() {
     expect(() => Allocation(on: day, amountMinor: 0), refused);
     expect(() => InvoiceAccount(totalMinor: -1), refused);
     expect(() => InvoiceAccount(totalMinor: 1, graceDays: -1), refused);
+  });
+
+  test('currency codes are known ISO 4217 codes', () {
+    expect(currencyCode('KES', 'c'), 'KES');
+    for (final bad in ['', 'kes', 'XYZ', 'EURO']) {
+      expect(() => currencyCode(bad, 'c'), refused, reason: bad);
+    }
+  });
+
+  test('supplier costs, reimbursements and eTIMS documents are checked', () {
+    SupplierCost cost({
+      String supplier = 'Supplier A',
+      int amount = 100,
+      String currency = 'USD',
+    }) => SupplierCost(
+      supplier: supplier,
+      date: day,
+      amountMinor: amount,
+      currency: currency,
+    );
+    expect(() => cost(amount: 0), refused);
+    expect(() => cost(supplier: '  '), refused);
+    expect(() => cost(currency: 'usd'), refused);
+    expect(
+      () => Reimbursement(amountMinor: -1, currency: 'EUR', costs: [cost()]),
+      refused,
+    );
+    expect(
+      () => Reimbursement(amountMinor: 100, currency: 'EURO', costs: [cost()]),
+      refused,
+    );
+    expect(
+      () => DayRate(amountMinor: 6000, currency: 'XYZ', effectiveFrom: day),
+      refused,
+    );
+    expect(
+      () => EtimsDocument(
+        reference: 'KRA-1',
+        date: day,
+        amountMinor: 0,
+        currency: 'KES',
+      ),
+      refused,
+    );
+    expect(
+      () => EtimsDocument(
+        reference: ' ',
+        date: day,
+        amountMinor: 1,
+        currency: 'KES',
+      ),
+      refused,
+    );
+    expect(
+      () => FxSnapshot(
+        from: 'EUR',
+        to: 'EUR',
+        rateMicros: 1000000,
+        date: day,
+        source: 'manual',
+      ),
+      throwsA(isA<InvalidCurrencyError>()),
+    );
+    expect(
+      () => FxSnapshot(
+        from: 'EUR',
+        to: 'KES',
+        rateMicros: 0,
+        date: day,
+        source: 'manual',
+      ),
+      throwsA(isA<InvalidRateError>()),
+    );
   });
 
   test('debts, goals, savings, sales and splits refuse bad amounts', () {

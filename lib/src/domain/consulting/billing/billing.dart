@@ -61,10 +61,11 @@ class TimeEntry {
 class DayRate {
   DayRate({
     required int amountMinor,
-    required this.currency,
+    required String currency,
     required this.effectiveFrom,
     int minutesPerDay = 480,
   }) : amountMinor = notNegative(amountMinor, 'amountMinor'),
+       currency = currencyCode(currency, 'currency'),
        minutesPerDay = positive(minutesPerDay, 'minutesPerDay');
 
   final int amountMinor;
@@ -230,12 +231,14 @@ enum AmountSource {
 
 /// A supplier's invoice behind a reimbursement, in its own currency.
 class SupplierCost {
-  const SupplierCost({
-    required this.supplier,
+  SupplierCost({
+    required String supplier,
     required this.date,
-    required this.amountMinor,
-    required this.currency,
-  });
+    required int amountMinor,
+    required String currency,
+  }) : supplier = notBlank(supplier, 'supplier'),
+       amountMinor = positive(amountMinor, 'amountMinor'),
+       currency = currencyCode(currency, 'currency');
 
   final String supplier;
   final CalendarDate date;
@@ -248,11 +251,13 @@ class SupplierCost {
 /// supplied, never converted by the app. Recoveries are not revenue.
 class Reimbursement {
   Reimbursement({
-    required this.amountMinor,
-    required this.currency,
+    required int amountMinor,
+    required String currency,
     required Iterable<SupplierCost> costs,
     this.source = AmountSource.supplied,
-  }) : costs = List.unmodifiable(costs);
+  }) : amountMinor = notNegative(amountMinor, 'amountMinor'),
+       currency = currencyCode(currency, 'currency'),
+       costs = List.unmodifiable(costs);
 
   final int amountMinor;
   final String currency;
@@ -286,13 +291,15 @@ class MissingRateError extends StateError {
 /// An exchange rate snapshot: 1 [from] = [rateMicros] / 1,000,000 [to],
 /// from [source], on [date].
 class FxSnapshot {
-  const FxSnapshot({
+  FxSnapshot({
     required this.from,
     required this.to,
-    required this.rateMicros,
+    required int rateMicros,
     required this.date,
     required this.source,
-  });
+  }) : rateMicros = checkRateMicros(rateMicros) {
+    checkCurrencyPair(from, to);
+  }
 
   final String from;
   final String to;
@@ -371,12 +378,14 @@ enum EtimsMatch { professionalFees, reimbursements, total, none }
 /// An eTIMS invoice issued outside the app and attached as evidence. It
 /// never adds revenue.
 class EtimsDocument {
-  const EtimsDocument({
-    required this.reference,
+  EtimsDocument({
+    required String reference,
     required this.date,
-    required this.amountMinor,
-    required this.currency,
-  });
+    required int amountMinor,
+    required String currency,
+  }) : reference = notBlank(reference, 'reference'),
+       amountMinor = positive(amountMinor, 'amountMinor'),
+       currency = currencyCode(currency, 'currency');
 
   final String reference;
   final CalendarDate date;
