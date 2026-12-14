@@ -723,3 +723,20 @@ test green.
   has one, before the day's rate. The exchange gain or loss posts in the
   stored journal, so it follows the post-forward rule and carries a
   reason when it lands in a closed month.
+
+## Run 40 — Add it / Delete on balance-check items (mockup 03 B)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/balances/gap_delete_test.dart` | **1 passed**: M-Pesa said 200, a KES 60 kiosk payment came by message and was also typed in; M-Pesa then said 290 after 150 in. Delete with no reason does nothing; with "typed in twice" the hand copy goes, `deleted_transactions` keeps it with "Balance check: typed in twice", and the check reads "Everything adds up" (200 − 60 + 150 = 290) |
+| `flutter test test/features/balances test/features/activity test/data/transaction_edits_test.dart` | **87 passed** (one UI text expectation changed: the gap sheet's button now reads "Add it"; it opens the same "Add what's missing" sheet) |
+| accessibility on `personal_review_screens_test.dart` (new screen `personal-gap-items`) | **40 passed**; contrast 32 of 32 |
+| `tool/check --fast` | **All checks passed** (83 s); layers 13, duplication within 1105 |
+
+- Delete is the existing Recently deleted path (`TransactionEdits.delete`)
+  with an optional reason now kept in the snapshot and shown there
+  ("Why: …"). Like every Recently deleted row it goes for good after 30
+  days; a message-read entry that is deleted is not set aside, so a
+  re-read of the same message could bring it back (noted, not changed).
+
+Screenshot (light, 1.0x): `docs/audit/screenshots/personal-gap-items.png`.
