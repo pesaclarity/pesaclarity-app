@@ -815,3 +815,13 @@ Screenshot (light, 1.0x): `docs/audit/screenshots/tax-obligations.png`.
   (`linkInvoice`) — there is no button for that link on screen yet.
 
 Screenshot (light, 1.0x, full length): `docs/audit/screenshots/consulting-engagement-retainer.png`.
+
+## Run 44 — Final pass at f6be8b7 (mockups 03 B, 17, §D.2, 06 C)
+
+| Command | Result |
+|---|---|
+| full `tool/check` (2404 s) | **All checks passed**: format, analyse, layers 13, duplication within 1105, Shorebird guard, tests **4941 passed, 0 failed, 193 skipped** (screenshot goldens run by the accessibility step, and the Firefly live test), accessibility **2321 passed**, text contrast **1008 of 1008**, dependency scan |
+| `flutter test` sharded by directory (each under `timeout 1200`) | android 6 · config 9 · core 147 · data 660 · domain 1610 · features 1548 (1 skipped) · fixtures/helpers none · money_audit **138** · perf 6 · routing 143 · screenshots 1 (192 skipped, run by accessibility) · shared 70 · theme 51 · tool 73 · widget 479: **4941 passed, 0 failed**, same as the full run |
+
+No expected financial value changed in this pass. The journal's unique
+live-entry index stays held back for the owner (doc 15 §A.6).
