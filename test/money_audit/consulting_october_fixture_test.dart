@@ -281,6 +281,11 @@ void main() {
           ),
         );
       expect(account.statusOn(day), InvoiceStatus.paid);
+      // Settled in full, but only the payment is cash.
+      expect(account.cashReceivedMinor, cents(1490, 39));
+      expect(account.withheldTaxMinor, cents(75));
+      expect(account.bankChargesMinor, cents(4));
+      expect(account.paidMinor, cents(1569, 39));
     });
 
     test('a per-client grace period delays overdue', () {

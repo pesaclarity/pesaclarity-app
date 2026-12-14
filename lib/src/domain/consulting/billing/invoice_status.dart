@@ -73,7 +73,24 @@ class InvoiceAccount {
   List<Allocation> get allocations => List.unmodifiable(_allocations);
   List<WriteOff> get writeOffs => List.unmodifiable(_writeOffs);
 
+  /// Everything applied: cash, recorded withholding and bank charges.
+  /// This settles the receivable; it is not the cash collected.
   int get paidMinor => _allocations.fold(0, (s, a) => s + a.amountMinor);
+
+  /// What was applied of [kind].
+  int appliedOf(AllocationKind kind) => _allocations
+      .where((a) => a.kind == kind)
+      .fold(0, (s, a) => s + a.amountMinor);
+
+  /// Money the client actually paid: excludes withholding, bank charges
+  /// and write-offs.
+  int get cashReceivedMinor => appliedOf(AllocationKind.payment);
+
+  /// Withholding tax credited (a tax asset, not cash).
+  int get withheldTaxMinor => appliedOf(AllocationKind.withheldTax);
+
+  /// Bank charges taken on the way (an expense, not cash).
+  int get bankChargesMinor => appliedOf(AllocationKind.bankCharge);
 
   /// Bad debt expense recognised: active write-offs.
   int get badDebtMinor =>

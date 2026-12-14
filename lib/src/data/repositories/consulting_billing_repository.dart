@@ -927,23 +927,32 @@ class ConsultingBillingRepository {
             ))
             .get();
     var invoiced = 0;
-    var collected = 0;
+    var cash = 0;
+    var withheld = 0;
+    var charges = 0;
     var outstanding = 0;
     var writtenOff = 0;
+    var fx = 0;
     for (final i in invoices) {
       final a = await account(i.id);
       invoiced += a.totalMinor;
-      collected += a.paidMinor;
+      cash += a.cashReceivedMinor;
+      withheld += a.withheldTaxMinor;
+      charges += a.bankChargesMinor;
       outstanding += a.outstandingMinor;
       writtenOff += a.badDebtMinor;
+      fx += await realisedFx(i.id);
     }
     return BillingPosition(
       currency: currency,
       earnedMinor: earned,
       invoicedMinor: invoiced,
-      collectedMinor: collected,
+      cashReceivedMinor: cash,
+      withheldTaxMinor: withheld,
+      bankChargesMinor: charges,
       outstandingMinor: outstanding,
       writtenOffMinor: writtenOff,
+      fxDifferenceReferenceMinor: fx,
     );
   }
 
@@ -1193,9 +1202,12 @@ class BillingPosition {
     required this.currency,
     required this.earnedMinor,
     required this.invoicedMinor,
-    required this.collectedMinor,
+    required this.cashReceivedMinor,
+    required this.withheldTaxMinor,
+    required this.bankChargesMinor,
     required this.outstandingMinor,
     required this.writtenOffMinor,
+    this.fxDifferenceReferenceMinor = 0,
   });
 
   final String currency;
@@ -1206,10 +1218,27 @@ class BillingPosition {
   /// Issued invoices' totals (fees and reimbursements).
   final int invoicedMinor;
 
-  /// Payments, recorded withholding and bank charges applied.
-  final int collectedMinor;
+  /// Cash the client paid. Withholding, bank charges and write-offs
+  /// settle the receivable but are not cash, so they are not here.
+  final int cashReceivedMinor;
+
+  /// Withholding tax credited (a tax asset).
+  final int withheldTaxMinor;
+
+  /// Bank charges taken on the way (an expense).
+  final int bankChargesMinor;
   final int outstandingMinor;
+
+  /// Bad debt: active write-offs.
   final int writtenOffMinor;
+
+  /// Realised FX gain (positive) or loss, in the reference currency,
+  /// not in [currency].
+  final int fxDifferenceReferenceMinor;
+
+  /// Cash, withholding and charges: what settled the receivable.
+  int get settledMinor =>
+      cashReceivedMinor + withheldTaxMinor + bankChargesMinor;
 }
 
 final consultingBillingRepositoryProvider =

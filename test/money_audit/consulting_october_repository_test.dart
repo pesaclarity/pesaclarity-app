@@ -186,7 +186,12 @@ void main() {
     expect(await repo.entryStatus(entryIds.last), EntryPaymentStatus.partPaid);
     var p = await repo.position(client, 'EUR');
     expect(
-      (p.earnedMinor, p.invoicedMinor, p.collectedMinor, p.outstandingMinor),
+      (
+        p.earnedMinor,
+        p.invoicedMinor,
+        p.cashReceivedMinor,
+        p.outstandingMinor,
+      ),
       (cents(1320), cents(1569, 39), cents(1000), cents(569, 39)),
     );
     // 5% of the fees withheld, recorded: short only by it counts as paid.
@@ -202,7 +207,12 @@ void main() {
     expect(await repo.entryStatus(entryIds.first), EntryPaymentStatus.paid);
     p = await repo.position(client, 'EUR');
     expect(p.outstandingMinor, 0);
-    expect(p.collectedMinor, cents(1569, 39));
+    // Cash received excludes the EUR 66.00 withheld (5% of fees).
+    expect(p.cashReceivedMinor, cents(1503, 39));
+    expect(p.withheldTaxMinor, cents(66));
+    expect(p.bankChargesMinor, 0);
+    expect(p.writtenOffMinor, 0);
+    expect(p.settledMinor, cents(1569, 39));
     final journal = await repo.journal(id);
     expectBalanced(journal);
     final b = balances(journal);
