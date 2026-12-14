@@ -32,6 +32,18 @@ superseded and no longer quoted as evidence.
 
 No failures.
 
-## Run 2 — end of Phase 1 work
+## Run 2 — end of Phase 1 work and the October fixture
 
-See the section appended at the end of this phase (same commands).
+Commit `53311b25d9e31517ba2dcf6e866b0841fdd85537` (all Phase 1 code and
+docs 14–16), 2026-12-14, same environment as run 1.
+
+| Command | Result |
+|---|---|
+| `flutter analyze` | **No issues found** (exit 0) |
+| `flutter test --reporter json` | Exit 0. **4599 passed, 0 failed, 141 skipped** (+40 new tests; same 141 skips as run 1: 140 screenshot goldens run by the accessibility check, 1 Firefly test needing a live server) |
+| `flutter test test/money_audit/` | **52 passed, 0 failed, 0 skipped** (37 + 15 in `consulting_october_fixture_test.dart`) |
+| `tool/check --fast` | **All checks passed** (80 s): layers "13 old ones left" (unchanged), duplication "1105 duplicated lines of 154188 ... That is the budget." (unchanged), quick tests 156 passed |
+| `tool/accessibility.sh` | **2041 passed, 0 failed**; "Text contrast: 880 of 880 screens pass" |
+
+No failures. Golden expected values in `test/money_audit/` were not
+changed; no existing test expectation was changed.
