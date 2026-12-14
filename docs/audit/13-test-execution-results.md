@@ -666,3 +666,16 @@ outside the accessibility flag) and the Firefly III live test, as in run 26.
 | `flutter test test/domain/ledger/period_close_test.dart` | **4 passed** (post-forward posting day and correction reason) |
 | accessibility on `consulting_client_screens_test.dart` | **50 passed**; contrast 20 of 20 |
 | `tool/check --fast` | **All checks passed**; layers 13, duplication within 1105 |
+
+## Run 36 — Balances row at larger text (fix of the run 31 finding)
+
+| Command | Result |
+|---|---|
+| accessibility on `personal_review_screens_test.dart`, `bank_balances_screens_test.dart`, `money_between_spaces_screens_test.dart`, with `personal-accounts-to-sort` back in the sweep | **200 passed** (before the fix: "Said KES 50 · Yesterday" cut at 1.3x, 81.4 of 82.9 wide) |
+| `flutter test test/features/balances test/widget/narrow_phone_text_test.dart test/features/home` | **97 passed** |
+| `tool/check --fast` | **All checks passed**; layers 13, duplication within 1105 |
+
+- Cause: the amount column took up to 55% of the row beside a name
+  column too narrow for its longest word. The row now uses
+  `BesideOrUnder`: the amount moves under the name when the words would
+  not fit whole.

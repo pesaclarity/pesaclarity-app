@@ -13,6 +13,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/hero_figure_card.dart';
 import '../../../shared/widgets/marks.dart';
@@ -292,117 +293,121 @@ class _AccountRow extends ConsumerWidget {
             AccountLetter(account.name),
             const SizedBox(width: 12),
             Expanded(
-              flex: 3,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(account.name, style: theme.textTheme.titleMedium),
-                  Text(
-                    detail,
-                    style: theme.textTheme.bodySmall!.copyWith(
-                      color: colors.textMuted,
-                    ),
-                  ),
-                  if (toSort > 0 || old)
-                    Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (toSort > 0)
-                          Tag(
-                            '$toSort to sort',
-                            key: Key('to-sort-${account.id}'),
-                            tone: Tone.warning,
-                          ),
-                        if (old)
-                          Tag(
-                            'Old balance',
-                            key: Key('balance-old-${account.id}'),
-                            tone: Tone.warning,
-                          ),
-                      ],
-                    ),
-                  // Never what its entries add up to from zero. Under the
-                  // name, so the row keeps its width at twice the text size.
-                  if (balance.unknown)
-                    Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          BalanceText.unknown,
-                          key: Key('balance-unknown-${account.id}'),
-                          style: AppTypography.rowAmount(colors.textMuted),
-                        ),
-                        TextButton(
-                          key: Key('balance-set-it-${account.id}'),
-                          onPressed: () =>
-                              showSetBalanceSheet(context, balance),
-                          child: const Text(BalanceText.setIt),
-                        ),
-                      ],
-                    ),
-                  // How much of it is another space's (decision 0027).
-                  if (heldLine(
-                        ref
-                                .watch(moneyBetweenSpacesProvider)
-                                .value
-                                ?.heldOn(account.id) ??
-                            const {},
-                        ref.watch(spaceNamesProvider),
-                        (m) => shownMoney(
-                          context,
-                          m,
-                          currency: balance.opening.currency,
-                          withCurrency: true,
-                        ),
-                      )
-                      case final held?)
+              // The amount moves under the name at larger text, so the
+              // lines under the name keep their words whole (doc 13 run 31).
+              child: BesideOrUnder(
+                gap: 8,
+                lead: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(account.name, style: theme.textTheme.titleMedium),
                     Text(
-                      held,
-                      key: Key('balance-held-${account.id}'),
+                      detail,
                       style: theme.textTheme.bodySmall!.copyWith(
                         color: colors.textMuted,
                       ),
                     ),
-                ],
-              ),
-            ),
-            if (!balance.unknown) ...[
-              const SizedBox(width: 8),
-              // The amount takes the width it needs, up to more than half
-              // the row, so a five-figure balance stays whole at twice the
-              // text size; the name and its lines wrap beside it.
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: MediaQuery.sizeOf(context).width * 0.55,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      shownMoney(
-                        context,
-                        balance.shownMinor,
-                        currency: balance.opening.currency,
+                    if (toSort > 0 || old)
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (toSort > 0)
+                            Tag(
+                              '$toSort to sort',
+                              key: Key('to-sort-${account.id}'),
+                              tone: Tone.warning,
+                            ),
+                          if (old)
+                            Tag(
+                              'Old balance',
+                              key: Key('balance-old-${account.id}'),
+                              tone: Tone.warning,
+                            ),
+                        ],
                       ),
-                      style: AppTypography.rowAmount(
-                        theme.colorScheme.onSurface,
+                    // Never what its entries add up to from zero. Under the
+                    // name, so the row keeps its width at twice the text size.
+                    if (balance.unknown)
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            BalanceText.unknown,
+                            key: Key('balance-unknown-${account.id}'),
+                            style: AppTypography.rowAmount(colors.textMuted),
+                          ),
+                          TextButton(
+                            key: Key('balance-set-it-${account.id}'),
+                            onPressed: () =>
+                                showSetBalanceSheet(context, balance),
+                            child: const Text(BalanceText.setIt),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    BalanceBadge(balance),
-                    if (balance.incomplete) ...[
-                      const SizedBox(height: 4),
-                      const Tag(
-                        BalanceText.someHistoryMissing,
-                        key: Key('balance-incomplete'),
+                    // How much of it is another space's (decision 0027).
+                    if (heldLine(
+                          ref
+                                  .watch(moneyBetweenSpacesProvider)
+                                  .value
+                                  ?.heldOn(account.id) ??
+                              const {},
+                          ref.watch(spaceNamesProvider),
+                          (m) => shownMoney(
+                            context,
+                            m,
+                            currency: balance.opening.currency,
+                            withCurrency: true,
+                          ),
+                        )
+                        case final held?)
+                      Text(
+                        held,
+                        key: Key('balance-held-${account.id}'),
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          color: colors.textMuted,
+                        ),
                       ),
-                    ],
                   ],
                 ),
+                end: balance.unknown
+                    ? const SizedBox.shrink()
+                    :
+                      // The amount takes the width it needs, up to more than half
+                      // the row, so a five-figure balance stays whole at twice the
+                      // text size; the name and its lines wrap beside it.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(context).width * 0.55,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              shownMoney(
+                                context,
+                                balance.shownMinor,
+                                currency: balance.opening.currency,
+                              ),
+                              style: AppTypography.rowAmount(
+                                theme.colorScheme.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            BalanceBadge(balance),
+                            if (balance.incomplete) ...[
+                              const SizedBox(height: 4),
+                              const Tag(
+                                BalanceText.someHistoryMissing,
+                                key: Key('balance-incomplete'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
               ),
-            ],
+            ),
           ],
         ),
       ),

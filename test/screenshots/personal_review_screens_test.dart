@@ -52,11 +52,6 @@ void main() {
       await snapFull(tester, variant: 'personal-balance-check');
     }
   });
-  // Docs screenshot only. On this scenario the Balances rows already cut
-  // "Said KES 50 · Yesterday" at 1.3x and 1.5x text without the 02 A tags
-  // (doc 13 run 31); the accessibility sweep keeps Balances through
-  // bank_balances_screens_test.dart until that is fixed.
-  if (checkAccessibility) return;
   screenshot('personal-accounts-to-sort', (tester) async {
     final db = openTestDatabase();
     await tester.runAsync(() => seedScenario(db));
