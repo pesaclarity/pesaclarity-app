@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/money/money.dart';
 import '../../domain/consulting/billing/billing.dart';
 import '../../domain/consulting/billing/fx_choice.dart';
+import '../../domain/consulting/billing/invoice_package.dart';
 import '../../domain/consulting/billing/invoice_status.dart';
 import '../../domain/consulting/billing/ledger.dart';
 import '../../domain/time/calendar.dart';
@@ -308,6 +309,12 @@ class ConsultingBillingRepository {
       ),
     );
   });
+
+  /// The approved fees rate of [invoiceId]; null before confirmation.
+  Future<FxSnapshotRecord?> fxOf(int invoiceId) async {
+    final id = (await _invoice(invoiceId)).fxSnapshotId;
+    return id == null ? null : _fx(id);
+  }
 
   Future<FxSnapshotRecord> _fx(int id) =>
       (_db.select(_db.fxSnapshots)..where((f) => f.id.equals(id))).getSingle();
@@ -1065,6 +1072,119 @@ class ConsultingBillingRepository {
             ),
     );
   }
+
+  /// [invoiceId]'s package: as saved, else invoice, timesheet, its
+  /// expenses' receipts, its attachments and eTIMS documents, ordered by
+  /// the client's saved default (owner default 6).
+  Future<List<PackageItem>> packageOf(int invoiceId) async {
+    final saved =
+        await (_db.select(_db.invoicePackageItems)
+              ..where((p) => p.invoiceId.equals(invoiceId))
+              ..orderBy([(p) => OrderingTerm.asc(p.position)]))
+            .get();
+    final etims = await (_db.select(
+      _db.etimsDocuments,
+    )..where((e) => e.invoiceId.equals(invoiceId))).get();
+    final etimsDocs = {for (final e in etims) ?e.documentId};
+    PackageItemKind kindOf(int doc) => etimsDocs.contains(doc)
+        ? PackageItemKind.etims
+        : PackageItemKind.receipt;
+    if (saved.isNotEmpty) {
+      return [
+        for (final p in saved)
+          PackageItem(
+            p.documentId == null
+                ? PackageItemKind.values.byName(p.generatedKind!)
+                : kindOf(p.documentId!),
+            documentId: p.documentId,
+            included: p.included,
+          ),
+      ];
+    }
+    final receipts = await _db
+        .customSelect(
+          'SELECT DISTINCT e.receipt_document_id AS d FROM '
+          'reimbursable_expenses e JOIN expense_allocations a ON '
+          'a.expense_id = e.id JOIN invoice_lines l ON l.id = '
+          'a.invoice_line_id WHERE l.invoice_id = ? AND '
+          'e.receipt_document_id IS NOT NULL ORDER BY e.spent_on, e.id',
+          variables: [Variable(invoiceId)],
+        )
+        .map((r) => r.read<int>('d'))
+        .get();
+    final attached =
+        await (_db.select(_db.documentFiles)
+              ..where((f) => f.invoiceId.equals(invoiceId))
+              ..orderBy([(f) => OrderingTerm.asc(f.position)]))
+            .map((f) => f.id)
+            .get();
+    final docs = {...receipts, ...attached, ...etimsDocs};
+    final items = [
+      const PackageItem(PackageItemKind.invoice),
+      const PackageItem(PackageItemKind.timesheet),
+      for (final d in docs) PackageItem(kindOf(d), documentId: d),
+    ];
+    final inv = await _invoice(invoiceId);
+    if (inv.clientId == null) return items;
+    final defaults =
+        await (_db.select(_db.clientPackageDefaults)
+              ..where((d) => d.clientId.equals(inv.clientId!))
+              ..orderBy([(d) => OrderingTerm.asc(d.position)]))
+            .get();
+    return orderByKinds(items, [
+      for (final d in defaults)
+        (kind: PackageItemKind.values.byName(d.itemKind), included: d.included),
+    ]);
+  }
+
+  /// A kept document as it was added, never changed.
+  Future<DocumentFileRecord> document(int id) => (_db.select(
+    _db.documentFiles,
+  )..where((f) => f.id.equals(id))).getSingle();
+
+  /// Saves [items] as [invoiceId]'s package and, with [forClient], their
+  /// kind order as the client's default. Kept documents are untouched.
+  Future<void> savePackage(
+    int invoiceId,
+    List<PackageItem> items, {
+    bool forClient = false,
+  }) => _db.transaction(() async {
+    await (_db.delete(
+      _db.invoicePackageItems,
+    )..where((p) => p.invoiceId.equals(invoiceId))).go();
+    for (final (n, item) in items.indexed) {
+      await _db
+          .into(_db.invoicePackageItems)
+          .insert(
+            InvoicePackageItemsCompanion.insert(
+              invoiceId: invoiceId,
+              documentId: Value(item.documentId),
+              generatedKind: Value(
+                item.documentId == null ? item.kind.name : null,
+              ),
+              position: n,
+              included: Value(item.included),
+            ),
+          );
+    }
+    final client = (await _invoice(invoiceId)).clientId;
+    if (!forClient || client == null) return;
+    await (_db.delete(
+      _db.clientPackageDefaults,
+    )..where((d) => d.clientId.equals(client))).go();
+    for (final (n, k) in kindOrder(items).indexed) {
+      await _db
+          .into(_db.clientPackageDefaults)
+          .insert(
+            ClientPackageDefaultsCompanion.insert(
+              clientId: client,
+              itemKind: k.kind.name,
+              position: n,
+              included: Value(k.included),
+            ),
+          );
+    }
+  });
 }
 
 /// Earned vs invoiced vs collected vs outstanding, in one currency.
