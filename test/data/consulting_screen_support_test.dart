@@ -264,6 +264,54 @@ void main() {
     });
   });
 
+  group('record payment', () {
+    Future<int> issued() async {
+      await log(CalendarDate(2026, 11, 3), 480);
+      final id = await repo.draftForPeriod(
+        clientId: client,
+        from: CalendarDate(2026, 11, 1),
+        to: CalendarDate(2026, 11, 30),
+        requestId: 'pay',
+        at: at,
+        reference: 'EUR',
+      );
+      await repo.issue(id, on: CalendarDate(2026, 11, 30));
+      return id;
+    }
+
+    test('cash, withholding and a bank charge go in together', () async {
+      final id = await issued();
+      await repo.recordPayment(
+        id,
+        on: CalendarDate(2026, 12, 5),
+        at: at,
+        paidMinor: 5500,
+        withheldMinor: 300,
+        bankChargeMinor: 100,
+      );
+      final account = await repo.account(id);
+      expect(account.cashReceivedMinor, 5500);
+      expect(account.withheldTaxMinor, 300);
+      expect(account.bankChargesMinor, 100);
+      expect(account.outstandingMinor, 100);
+    });
+
+    test('all or nothing: one refused part records none', () async {
+      final id = await issued();
+      await expectLater(
+        repo.recordPayment(
+          id,
+          on: CalendarDate(2026, 12, 5),
+          at: at,
+          paidMinor: 5500,
+          withheldMinor: 600, // more than is left
+        ),
+        throwsA(anything),
+      );
+      expect(await repo.paymentsOf(id), isEmpty);
+    });
+  });
+
   group('invoices', () {
     test('listed, read, and a draft discarded frees its work', () async {
       final e = await log(CalendarDate(2026, 11, 3), 480);

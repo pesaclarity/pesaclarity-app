@@ -817,6 +817,52 @@ class ConsultingBillingRepository {
         );
   });
 
+  /// Records one payment on [invoiceId] on [on], atomically: the cash
+  /// [paidMinor], and any tax the client withheld and bank charge, each
+  /// in the invoice currency. For money that landed in another currency,
+  /// [receivedMinor] in [receivedCurrency]. All parts are kept, or none.
+  Future<void> recordPayment(
+    int invoiceId, {
+    required CalendarDate on,
+    required DateTime at,
+    required int paidMinor,
+    int withheldMinor = 0,
+    int bankChargeMinor = 0,
+    int? transactionId,
+    int? receivedMinor,
+    String? receivedCurrency,
+  }) => _db.transaction(() async {
+    notNegative(withheldMinor, 'withheldMinor');
+    notNegative(bankChargeMinor, 'bankChargeMinor');
+    await allocate(
+      invoiceId,
+      on: on,
+      amountMinor: paidMinor,
+      at: at,
+      transactionId: transactionId,
+      receivedMinor: receivedMinor,
+      receivedCurrency: receivedCurrency,
+    );
+    if (withheldMinor > 0) {
+      await allocate(
+        invoiceId,
+        on: on,
+        amountMinor: withheldMinor,
+        at: at,
+        kind: AllocationKind.withheldTax,
+      );
+    }
+    if (bankChargeMinor > 0) {
+      await allocate(
+        invoiceId,
+        on: on,
+        amountMinor: bankChargeMinor,
+        at: at,
+        kind: AllocationKind.bankCharge,
+      );
+    }
+  });
+
   /// Writes off what remains of [invoiceId] (owner default 11).
   Future<int> forfeit(
     int invoiceId, {
