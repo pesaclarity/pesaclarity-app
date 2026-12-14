@@ -696,6 +696,16 @@ class InvoicePaymentActions extends ConsumerWidget {
           spacing: 8,
           children: [Tag(statusLabel(row), tone: _tone(row.status))],
         ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: Layout.minTouch,
+          child: OutlinedButton(
+            key: const Key('invoice-package'),
+            onPressed: () =>
+                context.push(AppRoutes.consultingPackage(invoiceId)),
+            child: const Text('Package', maxLines: 1),
+          ),
+        ),
         if (row.outstandingMinor > 0) ...[
           const SizedBox(height: 12),
           SizedBox(

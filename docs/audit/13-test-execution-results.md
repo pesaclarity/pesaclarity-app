@@ -317,3 +317,24 @@ so every stored entry balances in its currency and in KES.
   own day no longer reads as more than outstanding. No expected value
   changed.
 - Screenshot: `docs/audit/screenshots/consulting-reconciliation.png`.
+
+## Run 18 — Invoice package screen (mockup 14)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/consulting` | all passed (package 2 new) |
+| accessibility on `test/screenshots/consulting_package_screens_test.dart` | **10 passed** |
+| `tool/check --fast` | **All checks passed** (161 s); layers 13, duplication 1105 |
+
+- Invoice detail › Package: documents in order with move up/down and
+  include switches; save, optionally as the client's default order.
+- eTIMS check: fees in KES (EUR 1,320.00 × 147.34 = KES 194,488.80); an
+  eTIMS invoice typed as issued (number, date, amount) shows "Matches
+  fees. Same revenue, not counted twice"; the receivable is unchanged
+  (EUR 1,320.00 outstanding). No eTIMS number, QR or KRA authorisation is
+  ever generated.
+- Export and share the package as one PDF through the existing sender.
+- Not yet: attaching the eTIMS PDF file itself and adding files, photos
+  or expense receipts from this screen (mockup 14 C); drag handles
+  (buttons used for accessibility).
+- Screenshot: `docs/audit/screenshots/consulting-package.png`.

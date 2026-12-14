@@ -1414,6 +1414,13 @@ class ConsultingBillingRepository {
     ]);
   }
 
+  /// The eTIMS invoices attached to [invoiceId], oldest first.
+  Future<List<EtimsDocumentRecord>> etimsOf(int invoiceId) =>
+      (_db.select(_db.etimsDocuments)
+            ..where((e) => e.invoiceId.equals(invoiceId))
+            ..orderBy([(e) => OrderingTerm.asc(e.id)]))
+          .get();
+
   /// A kept document as it was added, never changed.
   Future<DocumentFileRecord> document(int id) => (_db.select(
     _db.documentFiles,

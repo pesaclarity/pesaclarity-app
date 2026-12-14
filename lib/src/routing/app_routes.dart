@@ -276,6 +276,10 @@ abstract final class AppRoutes {
   /// Payment reconciliation (mockup 08).
   static const consultingReconciliation = '/stock/consulting/reconciliation';
 
+  /// A consulting invoice's package (mockup 14).
+  static String consultingPackage(int id) =>
+      '/stock/consulting/invoice/$id/package';
+
   /// A consulting invoice's totals and rates.
   static String consultingInvoice(int id) => '/stock/consulting/invoice/$id';
 
