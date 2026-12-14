@@ -23,6 +23,7 @@ import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/tax_providers.dart';
+import 'tax_obligations_section.dart';
 
 /// Tax: what the business may owe, as an estimate from its records and the
 /// tax pack in this app version.
@@ -58,6 +59,7 @@ class TaxScreen extends ConsumerWidget {
                 const SizedBox(height: 12),
                 _Settings(view),
                 const _ConsultingWht(),
+                const TaxObligationsSection(),
                 const _Rules(),
                 const SizedBox(height: 12),
                 Text(

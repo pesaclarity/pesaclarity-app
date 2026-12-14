@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pesaclarity/src/core/money/money.dart';
+import 'package:pesaclarity/src/core/money/money_format.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
@@ -172,7 +174,7 @@ void main() {
   testAppWidgets('the Tax screen shows the estimate and its settings', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.physicalSize = const Size(900, 3600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final c = container();
@@ -230,6 +232,79 @@ void main() {
       () => c.read(taxRepositoryProvider).withheld(),
     );
     expect(w!.single.certificate, 'WHT-77');
+  });
+
+  testAppWidgets('obligations: keep October TOT with its pack, allocate a '
+      'KRA payment oldest first, the rest a credit, and class the income '
+      '(doc 15 §D.2)', (tester) async {
+    tester.view.physicalSize = const Size(900, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final c = container();
+    late int payment;
+    late int salesId;
+    await tester.runAsync(() async {
+      salesId = await ensureCategory(db, salesSeed);
+      // KES 2,000,000.00 of sales in October: Turnover Tax applies.
+      await fees(200000000, eat(2026, 10, 15, 9));
+      final tax = (await (db.select(
+        db.categories,
+      )..where((x) => x.key.equals('tax'))).getSingle()).id;
+      payment = await message(
+        8000000,
+        inflow: false,
+        name: 'KRA',
+        category: tax,
+        at: eat(2026, 11, 18, 9),
+      );
+    });
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(theme: AppTheme.light, home: const TaxScreen()),
+      ),
+    );
+    await settleFrames(tester);
+    final view = (await tester.runAsync(() => c.read(taxViewProvider.future)))!;
+    expect(view.kind, TaxKind.turnover);
+    final tot = view.lastMonth.taxMinor;
+
+    // Income class: asked, never defaulted.
+    expect(find.byKey(Key('income-class-$salesId')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(Key('income-class-$salesId-goods')));
+    await tester.tap(find.byKey(Key('income-class-$salesId-goods')));
+    await settleFrames(tester);
+    expect(find.byKey(Key('income-class-$salesId')), findsNothing);
+
+    await tester.ensureVisible(find.byKey(const Key('tax-keep-tot')));
+    await tester.tap(find.byKey(const Key('tax-keep-tot')));
+    await settleFrames(tester);
+    final kept = (await tester.runAsync(
+      () => db.select(db.taxObligations).get(),
+    ))!.single;
+    expect(kept.period, '2026-10');
+    expect(kept.amountMinor, tot);
+    expect(kept.packVersion, '${view.pack.version}');
+    expect(find.textContaining('Verify with KRA'), findsWidgets);
+
+    await tester.ensureVisible(find.byKey(Key('tax-payment-$payment')));
+    await tester.tap(find.byKey(Key('tax-payment-$payment')));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('tax-allocate-confirm')));
+    await settleFrames(tester);
+    final parts = (await tester.runAsync(
+      () => db.select(db.taxPaymentAllocations).get(),
+    ))!;
+    expect(parts.single.amountMinor, tot);
+    expect(parts.single.transactionId, payment);
+    // 80,000.00 paid, the rest kept as a credit.
+    expect(find.byKey(const Key('tax-credit')), findsOneWidget);
+    expect(
+      find.textContaining(
+        formatMoney(Money(8000000 - tot, currency: 'KES'), withCurrency: false),
+      ),
+      findsWidgets,
+    );
   });
 
   testAppWidgets('paid 5% less: Tax withheld is offered first', (tester) async {

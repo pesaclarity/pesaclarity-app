@@ -1,0 +1,183 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/money/money.dart';
+import '../../../core/time/clock.dart';
+import '../../../data/repositories/tax_obligations_repository.dart';
+import '../../../data/repositories/transactions_repository.dart';
+import '../../../domain/enums.dart';
+import '../../../domain/tax/tax_estimate.dart';
+import '../../../domain/tax/tax_obligations.dart';
+import '../../../domain/time/calendar.dart';
+import 'tax_providers.dart';
+
+/// One kept obligation as the Tax screen lists it. Every figure: verify
+/// with KRA.
+class ObligationRow {
+  const ObligationRow({
+    required this.id,
+    required this.kind,
+    required this.period,
+    required this.dueOn,
+    required this.amountMinor,
+    required this.allocatedMinor,
+    required this.packVersion,
+    required this.filed,
+  });
+
+  final int id;
+  final ObligationKind kind;
+  final String period;
+  final CalendarDate dueOn;
+  final int amountMinor;
+  final int allocatedMinor;
+  final String packVersion;
+  final bool filed;
+
+  int get leftMinor => amountMinor - allocatedMinor;
+}
+
+/// A payment to KRA and how much of it is not allocated yet: a credit
+/// until it is.
+class KraPayment {
+  const KraPayment({
+    required this.transactionId,
+    required this.day,
+    required this.amountMinor,
+    required this.allocatedMinor,
+  });
+
+  final int transactionId;
+  final CalendarDate day;
+  final int amountMinor;
+  final int allocatedMinor;
+
+  int get unallocatedMinor => amountMinor - allocatedMinor;
+}
+
+/// Obligations, KRA payments and income categories still to classify
+/// (doc 15 §D.2).
+class ObligationsView {
+  const ObligationsView({
+    required this.obligations,
+    required this.payments,
+    required this.unclassed,
+    required this.canKeepLastMonth,
+    required this.lastMonth,
+  });
+
+  final List<ObligationRow> obligations;
+  final List<KraPayment> payments;
+  final List<({int id, String name})> unclassed;
+
+  /// Whether last month's Turnover Tax can be kept as an obligation: the
+  /// space pays TOT and it is not kept yet.
+  final bool canKeepLastMonth;
+  final YearMonth lastMonth;
+
+  /// What all payments hold that is not allocated: a credit, carried.
+  int get creditMinor => payments.fold(0, (s, p) => s + p.unallocatedMinor);
+}
+
+final obligationsViewProvider = FutureProvider<ObligationsView>((ref) async {
+  ref.watch(ledgerChangesProvider);
+  final repo = ref.watch(taxObligationsRepositoryProvider);
+  final view = await ref.watch(taxViewProvider.future);
+  final today = CalendarDate.local(ref.watch(clockProvider)());
+  final allocated = await repo.allocatedByObligation();
+  final byPayment = await repo.allocatedByPayment();
+  final kept = await repo.all();
+  final last = today.yearMonth.previous;
+  final entries = await ref
+      .watch(transactionsRepositoryProvider)
+      .categoryEntries(
+        from: today.addDays(-400).startInstant,
+        to: today.addDays(1).startInstant,
+      );
+  return ObligationsView(
+    obligations: [
+      for (final o in kept)
+        ObligationRow(
+          id: o.id,
+          kind: ObligationKind.values.byName(o.kind),
+          period: o.period,
+          dueOn: CalendarDate.local(o.dueOn),
+          amountMinor: o.amountMinor,
+          allocatedMinor: allocated[o.id] ?? 0,
+          packVersion: o.packVersion,
+          filed: o.filedAt != null,
+        ),
+    ],
+    payments: [
+      for (final e in entries)
+        if (e.categoryType == CategoryType.tax &&
+            e.isOutflow &&
+            e.currency == BaseCurrency.code)
+          KraPayment(
+            transactionId: e.id,
+            day: e.date,
+            amountMinor: e.amountMinor,
+            allocatedMinor: byPayment[e.id] ?? 0,
+          ),
+    ]..sort((a, b) => b.day.compareTo(a.day)),
+    // Asked only for income categories that money came in under.
+    unclassed: [
+      for (final c in await repo.unclassedIncome())
+        if (entries.any((e) => e.isInflow && e.categoryId == c.id)) c,
+    ],
+    lastMonth: last,
+    canKeepLastMonth:
+        view.kind == TaxKind.turnover &&
+        !kept.any((o) => o.kind == 'tot' && o.period == '$last'),
+  );
+});
+
+/// Keeping obligations, allocating KRA payments and classing income.
+class ObligationActions {
+  ObligationActions(this._ref);
+
+  final Ref _ref;
+
+  TaxObligationsRepository get _repo =>
+      _ref.read(taxObligationsRepositoryProvider);
+
+  void _refresh() => _ref.invalidate(obligationsViewProvider);
+
+  /// Keeps last month's Turnover Tax, as the estimate computes it with the
+  /// tax pack in this app, with that pack's version.
+  Future<void> keepLastMonthTot() async {
+    final view = await _ref.read(taxViewProvider.future);
+    final last = view.lastMonth;
+    await _repo.record(
+      kind: ObligationKind.tot,
+      period: '${last.month}',
+      dueOn: last.due,
+      amountMinor: last.taxMinor,
+      packVersion: '${view.pack.version}',
+      at: _ref.read(clockProvider)(),
+    );
+    _refresh();
+  }
+
+  /// The oldest-first suggestion for [payment].
+  Future<AllocationSuggestion> suggest(KraPayment payment) async =>
+      suggestAllocation(payment.unallocatedMinor, await _repo.open());
+
+  /// Allocates [payment] as [parts], once the person confirms.
+  Future<void> allocate(KraPayment payment, Map<int, int> parts) async {
+    await _repo.allocate(
+      payment.transactionId,
+      paymentMinor: payment.amountMinor,
+      parts: parts,
+    );
+    _refresh();
+  }
+
+  Future<void> setIncomeClass(int categoryId, IncomeClass c) async {
+    await _repo.setIncomeClass(categoryId, c);
+    _refresh();
+  }
+}
+
+final obligationActionsProvider = Provider<ObligationActions>(
+  ObligationActions.new,
+);
