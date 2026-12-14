@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/accounts_repository.dart';
+import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/quick_records_repository.dart';
 import '../../../data/repositories/sales_repository.dart';
@@ -81,6 +82,7 @@ final booksProvider = FutureProvider<Books>((ref) async {
       from: DateTime.utc(1970),
       to: to,
     ),
+    interestAdjustments: await DriftDebtsRepository(db).interestPostings(),
   );
 });
 

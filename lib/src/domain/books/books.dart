@@ -62,12 +62,26 @@ enum JournalSource {
   /// the books do not keep. [JournalEntry.sourceId] is the payment's id.
   handPayment,
 
+  /// In the books only, never stored in the journal: a loan's dated
+  /// interest adjustment (audit N02, mockup 03 C), Loan interest against
+  /// Borrowed. [JournalEntry.sourceId] is the adjustment's id.
+  interestAdjustment,
+
   /// A consulting invoice's Books (doc 18 §6), or a client credit's:
   /// [JournalEntry.sourceId] is the invoice's id (the credit's for a
   /// credit) and [JournalEntry.memo] the posting's identity, such as
   /// `consulting/47/payment:312/KES` (doc 18 §9).
   consulting,
 }
+
+/// A loan's interest adjustment as the books post it.
+typedef LoanInterestPosting = ({
+  int id,
+  DateTime at,
+  String currency,
+  int amountMinor,
+  String reason,
+});
 
 /// One line of a journal entry. Positive is a debit, negative a credit.
 class JournalLine {
@@ -290,6 +304,7 @@ class Books {
     Set<int> restocks = const {},
     Iterable<WithheldTax> withheld = const [],
     Iterable<LedgerEntry> handInterest = const [],
+    Iterable<LoanInterestPosting> interestAdjustments = const [],
   }) {
     final all = history.toList();
     final out = <JournalEntry>[
@@ -341,6 +356,24 @@ class Books {
         ),
       );
     }
+    // A loan's dated interest adjustment: Dr Loan interest, Cr Borrowed.
+    // Repayments are untouched; only a higher lender balance is interest.
+    for (final a in interestAdjustments) {
+      if (a.amountMinor <= 0) continue;
+      out.add(
+        JournalEntry(
+          source: JournalSource.interestAdjustment,
+          sourceId: a.id,
+          at: a.at,
+          currency: a.currency,
+          memo: a.reason,
+          lines: [
+            JournalLine(_loanInterestAccount(categories), a.amountMinor),
+            JournalLine(BookAccount.borrowed, -a.amountMinor),
+          ],
+        ),
+      );
+    }
     for (final c in credits) {
       out.add(
         JournalEntry(
@@ -372,6 +405,7 @@ class Books {
       JournalSource.balanceRecord ||
       JournalSource.restock ||
       JournalSource.handPayment ||
+      JournalSource.interestAdjustment ||
       JournalSource.consulting => 1,
       JournalSource.balanceDifference => 2,
     };
