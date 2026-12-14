@@ -84,6 +84,12 @@ class _TimesheetScreenState extends ConsumerState<TimesheetScreen> {
             )
           else ...[
             IconButton(
+              key: const Key('timesheet-home'),
+              tooltip: 'Consulting overview',
+              icon: const Icon(Icons.dashboard_outlined),
+              onPressed: () => context.push(AppRoutes.consultingHome),
+            ),
+            IconButton(
               key: const Key('timesheet-invoices'),
               tooltip: 'Invoices',
               icon: const Icon(Icons.description_outlined),

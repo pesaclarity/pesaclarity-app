@@ -277,6 +277,7 @@ abstract final class AppRoutes {
   static const consultingTemplate = '/stock/consulting/template';
 
   /// Payment reconciliation (mockup 08).
+  static const consultingHome = '/stock/consulting/home';
   static const consultingReconciliation = '/stock/consulting/reconciliation';
 
   /// A consulting invoice's package (mockup 14).

@@ -25,6 +25,7 @@ import '../features/business_insights/presentation/full_records_screen.dart';
 import '../features/business_insights/presentation/insights_tab.dart';
 import '../features/business_insights/presentation/make_report_screen.dart';
 import '../features/close/presentation/close_day_screen.dart';
+import '../features/consulting/presentation/consulting_home_screen.dart';
 import '../features/consulting/presentation/expenses_screen.dart';
 import '../features/consulting/presentation/invoice_rates_screen.dart';
 import '../features/consulting/presentation/invoice_template_screen.dart';
@@ -784,6 +785,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   AppRoute(
                     path: 'consulting/template',
                     builder: (context, state) => const InvoiceTemplateScreen(),
+                  ),
+                  AppRoute(
+                    path: 'consulting/home',
+                    builder: (context, state) => const ConsultingHomeScreen(),
                   ),
                   AppRoute(
                     path: 'consulting/reconciliation',

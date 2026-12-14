@@ -88,3 +88,4 @@ Tested in `test/money_audit/consulting_fx_rates_test.dart`:
 | Invoice package (mockup 14): order, include, eTIMS check, export/share | `package_test.dart` | Partly met: adding files/photos/receipts from the sheet (14 C) pending |
 | Invoice template (mockup 15): identity, payment, terms, note, timesheet layout, repeated header, page n of N | `invoice_template_test.dart` | Met; in-screen A4 preview pending |
 | Monthly billing (mockup 12 A–C): client and period, found, draft lines with originals, KES split, issue with the next number | `new_invoice_test.dart`, `invoice_rates_test.dart` | Met except the draft tax line |
+| Consulting Home (mockup 04): do next (unbilled hours, late invoices, money in to match), owed by age per currency with no conversion, expenses to recharge | `consulting_home_test.dart` | Partly met: WHT certificates missing/received (04 A/C) pending |

@@ -381,3 +381,18 @@ so every stored entry balances in its currency and in KES.
 - 12 A (client, period, found) and 12 B (fees by project, reimbursement
   line with supplier originals) were built earlier (run 11).
 - Not yet: a tax line ("export of service · 0%") on the draft.
+
+## Run 21 — Consulting Home (mockup 04)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/consulting/consulting_home_test.dart test/features/consulting/timesheet_test.dart` | **9 passed** |
+| accessibility on `consulting_home_screens_test.dart` | **10 passed** |
+| `tool/check --fast` | **All checks passed** (92 s); layers 13, duplication 1105 |
+
+- Reached from the consulting timesheet's app bar ("Consulting
+  overview"); no navigation redesign. Screenshot
+  `screenshots/consulting-home.png`.
+- Owed is shown per currency in four age buckets (not due, 1–30, 31–60,
+  over 60 days late); currencies are never added together.
+- Not yet: the WHT certificate rows of 04 A and C.
