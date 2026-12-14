@@ -356,9 +356,7 @@ class ConsultingBillingRepository {
     final inv = await _invoice(invoiceId);
     final booked = await referenceAmounts(invoiceId);
     final total = inv.feesMinor + inv.costsMinor;
-    final payments = await (_db.select(
-      _db.invoicePayments,
-    )..where((p) => p.invoiceId.equals(invoiceId))).get();
+    final payments = await _paymentRows(invoiceId);
     final reversed = {
       for (final p in payments)
         if (p.reversesId != null) p.reversesId!,
@@ -607,6 +605,15 @@ class ConsultingBillingRepository {
   static String seriesNumber(int year, int n) =>
       'INV-$year-${n.toString().padLeft(3, '0')}';
 
+  Future<List<InvoicePaymentRecord>> _paymentRows(int invoiceId) => (_db.select(
+    _db.invoicePayments,
+  )..where((p) => p.invoiceId.equals(invoiceId))).get();
+
+  Future<List<InvoiceWriteOffRecord>> _writeOffRows(int invoiceId) =>
+      (_db.select(
+        _db.invoiceWriteOffs,
+      )..where((w) => w.invoiceId.equals(invoiceId))).get();
+
   Future<InvoiceRecord> _invoice(int id) =>
       (_db.select(_db.invoices)..where((i) => i.id.equals(id))).getSingle();
 
@@ -822,12 +829,8 @@ class ConsultingBillingRepository {
           : null,
       graceDays: client?.graceDays ?? 0,
     );
-    final payments = await (_db.select(
-      _db.invoicePayments,
-    )..where((p) => p.invoiceId.equals(invoiceId))).get();
-    final writeOffs = await (_db.select(
-      _db.invoiceWriteOffs,
-    )..where((w) => w.invoiceId.equals(invoiceId))).get();
+    final payments = await _paymentRows(invoiceId);
+    final writeOffs = await _writeOffRows(invoiceId);
     // Replayed in date order: payments, then write-offs, then reversals
     // on each day. A reversed payment is kept with its reversal date, so
     // a report as at an earlier day still counts it.
@@ -972,12 +975,8 @@ class ConsultingBillingRepository {
   Future<List<BillingPosting>> journal(int invoiceId) async {
     final inv = await _invoice(invoiceId);
     if (inv.status != 'issued') return const [];
-    final payments = await (_db.select(
-      _db.invoicePayments,
-    )..where((p) => p.invoiceId.equals(invoiceId))).get();
-    final writeOffs = await (_db.select(
-      _db.invoiceWriteOffs,
-    )..where((w) => w.invoiceId.equals(invoiceId))).get();
+    final payments = await _paymentRows(invoiceId);
+    final writeOffs = await _writeOffRows(invoiceId);
     return invoicePostings(
       currency: inv.currency,
       issuedOn: CalendarDate.local(inv.issuedOn),
