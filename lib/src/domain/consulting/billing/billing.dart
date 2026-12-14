@@ -1,4 +1,5 @@
 import '../../time/calendar.dart';
+import 'fx_choice.dart';
 
 // Consulting billing core (doc 16). Pure domain: money is integer minor
 // units, durations are whole minutes, days are exact fractions, and
@@ -118,6 +119,32 @@ class FeeLine {
   int get amountMinor => _mulDiv(minutes, rate.amountMinor, rate.minutesPerDay);
 
   String get currency => rate.currency;
+}
+
+/// Fee lines for entries priced at their own stored rate snapshots (a
+/// rate changed later never reprices them): one line per distinct rate,
+/// in first-seen order. Non-billable entries are left out.
+List<FeeLine> feeLinesFromSnapshots(Iterable<(TimeEntry, DayRate)> priced) {
+  final groups =
+      <(int, String, int, CalendarDate), (DayRate, List<TimeEntry>)>{};
+  for (final (entry, rate) in priced) {
+    if (!entry.billable) continue;
+    final key = (
+      rate.amountMinor,
+      rate.currency,
+      rate.minutesPerDay,
+      rate.effectiveFrom,
+    );
+    (groups[key] ??= (rate, [])).$2.add(entry);
+  }
+  return [
+    for (final (rate, es) in groups.values)
+      FeeLine._(
+        List.unmodifiable([for (final e in es) e.id]),
+        es.fold(0, (s, e) => s + e.minutes),
+        rate,
+      ),
+  ];
 }
 
 /// Remembers which entries were billed, so none is billed twice, and
@@ -248,7 +275,8 @@ class FxSnapshot {
   final CalendarDate date;
   final String source;
 
-  int convert(int amountMinor) => _mulDiv(amountMinor, rateMicros, 1000000);
+  int convert(int amountMinor) =>
+      convertMinor(amountMinor, from, to, rateMicros);
 }
 
 /// Known rates. [snapshot] throws [MissingRateError] when it has none.

@@ -108,6 +108,21 @@ class InvoiceAccount {
     return w;
   }
 
+  /// A write-off kept earlier, restored with its own amount (at most
+  /// what is outstanding).
+  WriteOff restoreWriteOff({
+    required CalendarDate on,
+    required int amountMinor,
+    required String reason,
+  }) {
+    if (amountMinor <= 0 || amountMinor > outstandingMinor) {
+      throw StateError('Write-off does not fit the balance');
+    }
+    final w = WriteOff._(on, amountMinor, reason);
+    _writeOffs.add(w);
+    return w;
+  }
+
   /// Reverses [writeOff]: the receivable comes back; the record stays.
   void reverse(WriteOff writeOff, {required CalendarDate on, String? reason}) {
     if (!_writeOffs.contains(writeOff) || !writeOff.isActive) {
