@@ -682,3 +682,11 @@ outside the accessibility flag) and the Firefly III live test, as in run 26.
 
 Screenshots refreshed (light, 1.0x): `docs/audit/screenshots/personal-balance-check.png`
 (loan and close-month sections), `docs/audit/screenshots/personal-accounts-to-sort.png`.
+
+## Run 37 — Salary "No" remembered on Home (mockup 01 B)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/home` | **35 passed** (new: "No" keeps the id under `home.notSalary`, files nothing) |
+| accessibility on `personal_review_screens_test.dart` | **30 passed** |
+| `tool/check --fast` | **All checks passed** (73 s); layers 13, duplication within 1105 |

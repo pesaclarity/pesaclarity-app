@@ -44,6 +44,7 @@ class NeedsYouCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sorted = ref.watch(notYetSortedProvider).value;
     final payday = ref.watch(paydayProvider);
+    final notSalary = ref.watch(notSalaryProvider).value ?? const <int>{};
     final overview = ref.watch(balancesOverviewProvider).value;
     if (sorted == null || overview == null || payday.isLoading) {
       return const SizedBox.shrink();
@@ -65,10 +66,12 @@ class NeedsYouCard extends ConsumerWidget {
       );
     }
     final proposal = payday.value;
-    if (proposal != null &&
-        proposal.needsConfirmation &&
-        proposal.candidates.isNotEmpty) {
-      final e = proposal.candidates.last;
+    final asked = [
+      for (final c in proposal?.candidates ?? const <LedgerEntry>[])
+        if (!notSalary.contains(c.id)) c,
+    ];
+    if (proposal != null && proposal.needsConfirmation && asked.isNotEmpty) {
+      final e = asked.last;
       items.add(
         NeedsYouItem(
           key: 'salary',
@@ -224,10 +227,14 @@ class _ConfirmSalaryState extends ConsumerState<ConfirmSalarySheet> {
           height: Layout.minTouch,
           child: OutlinedButton(
             key: const Key('salary-no'),
-            onPressed: () {
-              final nav = Navigator.of(context)..pop();
-              showWhatWasThis(
-                nav.context,
+            onPressed: () async {
+              final nav = Navigator.of(context);
+              await declineSalary(ref, e.id);
+              nav.pop();
+              final under = nav.context;
+              if (!under.mounted) return;
+              await showWhatWasThis(
+                under,
                 transactionId: e.id,
                 payeeName: _from(e),
                 amountMinor: e.amountMinor,

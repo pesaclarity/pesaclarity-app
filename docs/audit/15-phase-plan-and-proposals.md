@@ -310,11 +310,9 @@ to the owner:
   finer key (for example source, id, currency and identity memo) in a
   later step.
 
-**Salary "No" on Home (reported, not built):** no v81 table holds a
-per-transaction answer to "Is this your salary?" (`plan_payments`,
-`reconciliation_exceptions` and the others are about other things), so
-remembering a "No" needs a column or table outside §A.6. Nothing was
-added; it waits for the owner.
+**Salary "No" on Home:** no schema needed (coordinator, 2026-12-14): kept
+in the space's app settings under `home.notSalary` (transaction ids),
+like `ledger.v81.journalSources`. Built in doc 13 run 37.
 
 The original proposal follows.
 

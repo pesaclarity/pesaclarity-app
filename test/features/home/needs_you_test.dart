@@ -7,8 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/features/home/presentation/needs_you_card.dart';
+import 'package:pesaclarity/src/features/plan/application/salary_confirmation.dart';
 import 'package:pesaclarity/src/routing/app_routes.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
@@ -102,5 +104,52 @@ void main() {
       )..where((c) => c.key.equals('salary'))).getSingle(),
     );
     expect(await filed(), salary!.id);
+  });
+
+  testAppWidgets('no is remembered and files nothing', (tester) async {
+    final entry = LedgerEntry(
+      id: 77,
+      accountId: 1,
+      occurredAt: eat(2026, 11, 28, 9),
+      amountMinor: kes(142300),
+      direction: TransactionDirection.inflow,
+      kind: TransactionKind.bank,
+      counterpartyName: 'Example Employer Ltd',
+    );
+    tester.view.physicalSize = const Size(900, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(
+            body: Builder(
+              builder: (c) => TextButton(
+                onPressed: () => showModalBottomSheet<void>(
+                  context: c,
+                  builder: (_) => ConfirmSalarySheet(entry),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('salary-no')));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 200)),
+    );
+    await settleFrames(tester);
+    final kept = await tester.runAsync(
+      () => DriftAppSettingsRepository(db).readJson(notSalaryKey),
+    );
+    expect(kept, {
+      'ids': [77],
+    });
   });
 }
