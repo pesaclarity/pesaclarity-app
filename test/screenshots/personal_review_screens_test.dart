@@ -1,0 +1,33 @@
+// Personal Home's "Needs you" (mockup 01) and the balance check with its
+// data health and loan check (mockup 03), on the synthetic balances
+// scenario, for the accessibility check. Not marketing screenshots.
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pesaclarity/src/core/time/clock.dart';
+import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/domain/reader/rule_reader.dart';
+import 'package:pesaclarity/src/features/home/presentation/home_screen.dart';
+import 'package:pesaclarity/src/features/review/application/review_providers.dart';
+
+import '../features/balances/balances_harness.dart';
+import '../helpers/test_app.dart';
+import 'harness.dart';
+
+void main() {
+  screenshot('personal-needs-you', (tester) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() => seedScenario(db));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          clockProvider.overrideWithValue(() => scenarioNow),
+          messageReaderProvider.overrideWith(
+            (ref) async => const RuleMessageReader(),
+          ),
+        ],
+        child: shotApp(const HomeScreen()),
+      ),
+    );
+    await snap(tester);
+  });
+}

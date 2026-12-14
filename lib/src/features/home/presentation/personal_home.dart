@@ -32,6 +32,7 @@ import '../application/things_to_sort_provider.dart';
 import '../application/upcoming_bills_provider.dart';
 import 'cash_below_zero_card.dart';
 import 'home_cards.dart';
+import 'needs_you_card.dart';
 import 'pattern_cards.dart';
 
 /// Text sizes from which Home's three figures stack, label then amount,
@@ -73,6 +74,8 @@ class PersonalHome extends ConsumerWidget {
           moneyTight: ref.watch(homeMoneyTightProvider),
           thanksOnly: true,
         ),
+        // What needs the person first, above every figure (mockup 01).
+        const NeedsYouCard(),
         const _SafeToday(),
         const WithinDailyAmountCard(),
         const YourWeekCard(),

@@ -23,6 +23,12 @@ These are the owner's 16 criteria. Status is as of 2026-12-14 on branch `feat/fi
 
 Summary: 4 Met, 10 Partly, 2 Not met.
 
+## Personal Space mockups (01–03), this branch
+
+| Mockup | Built (no schema beyond v80) | Not yet (needs v81 or later) |
+|---|---|---|
+| 01 Personal home | "Needs you" first on Home: money in not sorted (Sort), "Is this your salary?" for a candidate payday with Yes (files it as Salary) or No (asks what it was; nothing filed), book balance off (Check); "All sorted" otherwise (`needs_you_test.dart`). Safe to spend and Due soon were already on Home | "No" is not remembered (no `income_candidates` status table) |
+
 ## Supporting criteria
 
 | Check | Findings | Status |

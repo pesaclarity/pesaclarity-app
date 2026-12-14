@@ -554,3 +554,23 @@ Skips are the marketing screenshots and the Firefly III live test (needs
 - Statutory rate shown apart, "Verify with KRA", or "Not recorded for this
   payment"; it never changes the gain. Read-only: nothing stored.
 - Screenshot: `docs/audit/screenshots/consulting-settlement.png`.
+
+## Run 29 — Personal Home "Needs you" (mockup 01)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/home/needs_you_test.dart` | **2 passed** |
+| `flutter test test/features/home test/features/balances test/features/plan test/features/income` | **130 passed** |
+| `flutter test test/widget` | **479 passed** |
+| accessibility on `personal_review_screens_test.dart`, `personal_screens_test.dart`, `currency_screens_test.dart`, `profile_photo_screens_test.dart`, `business_screens_test.dart`, `consulting_home_screens_test.dart` | **280 passed**; contrast 116 of 116 after one fix (the action words first used the brand red, 2.9:1 in dark; now the link colour) |
+| `tool/check --fast` | **All checks passed** (81 s); layers 13, duplication within 1105 |
+
+- Gap check against mockup 01: Home already had safe to spend capped by
+  what is on hand (PF-05) and Due soon; it lacked the "Needs you" card
+  first, the salary question and "All sorted". Built those within Home
+  (no new route or tab).
+- "Is this your salary?" appears only for a `PaydayBasis.candidate`
+  payday (N01). Yes files the transaction under Salary (the existing
+  category override); No opens "What was this?". Nothing is filed until
+  the person answers; a "No" is not remembered (no table for it).
+- Screenshot: `docs/audit/screenshots/personal-needs-you.png`.
