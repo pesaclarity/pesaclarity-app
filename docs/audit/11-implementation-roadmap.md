@@ -84,3 +84,12 @@ Phases follow the owner's brief. Items are PR-sized and ordered within each phas
 | 7.4 | Surface a failed backfill; compare after rebuild | LG-08 | M | — |
 | 7.5 | "Your books were corrected" notes | 09 §6 | M | **Owner** (copy) |
 | 7.6 | Release gate: full suite, money_audit with no PF/LG/TX skips left for shipped fixes, offline FX check | UX-12, doc 10 §7 | L | — |
+
+## Update 2026-12-14 (`feat/financial-and-consulting-rehabilitation`)
+
+The programme now runs as eight phases on one branch (`AGENTS.md`).
+Order: Phase 1 (doc 14) and the consulting billing core (doc 16) → the
+approved consulting schema groups (doc 15 §F: clients, engagements and
+projects, rates, timesheets, expenses, invoices, payments, FX, eTIMS) →
+screens from mockups 04–16. Ledger controls and the tax engine wait for
+approval (doc 15 §A, §D).

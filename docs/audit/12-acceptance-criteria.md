@@ -34,3 +34,13 @@ Summary: 4 Met, 9 Partly, 3 Not met.
 | Closed periods reproducible | LG-03, TX-11 | Not met |
 | Tax regime correct for Kenyan fixtures (TOT eligibility, VAT, KES) | TX-01, TX-02, TX-03, TX-08 | Not met |
 | Invoice creation atomic; numbers unique | CW-03, CW-06 | Not met |
+
+## Consulting billing criteria (doc 16)
+
+| Check | Evidence | Status |
+|---|---|---|
+| October fixture: 22 days, EUR 1,569.39, KES 231,233.92, eTIMS = fees, no extra revenue | `test/money_audit/consulting_october_fixture_test.dart` | Met (domain) |
+| Rate snapshot unaffected by later rate; no double billing; ½ day exact; missing FX rate is an error | same | Met (domain) |
+| Invoice status derived (draft, issued, part paid, paid, overdue, forfeited); reversible forfeit; entry status inherited | same | Met (domain) |
+| Persisted end to end (time entry → issue → payment) on real repositories | doc 15 §F | Not met (schema approved, not built) |
+| Monthly package in < 2 minutes after setup | doc 16 §10 | Not met (screens not built) |
