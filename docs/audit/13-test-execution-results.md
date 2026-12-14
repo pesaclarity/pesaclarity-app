@@ -616,3 +616,12 @@ Skips are the marketing screenshots and the Firefly III live test (needs
   are new interactions on a new list and the existing Activity, Split
   and Payees screens already do them.
 - Screenshot: `docs/audit/screenshots/personal-accounts-to-sort.png`.
+
+## Run 32 — Full check at the end of this session (at aa02fd3)
+
+| Command | Result |
+|---|---|
+| full `tool/check` (2454 s) | **All checks passed**: format, analyse, layers 13 (no new breaks), duplication within 1105, tests **4901 passed, 185 skipped, 0 failed**, accessibility step 2271 passed with **text contrast 988 of 988 screens**, dependency scan ok |
+
+Skips: the marketing screenshots (now including the new docs screenshots
+outside the accessibility flag) and the Firefly III live test, as in run 26.
