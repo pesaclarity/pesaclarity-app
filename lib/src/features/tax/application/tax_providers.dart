@@ -6,11 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/repositories/app_settings_repository.dart';
+import '../../../data/repositories/consulting_billing_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
 import '../../../domain/books/book_account.dart';
 import '../../../domain/books/books.dart';
 import '../../../domain/books/business_report.dart' show bookAccountName;
 import '../../../domain/spaces/business_setup.dart';
+import '../../../domain/tax/kenyan_rules.dart';
 import '../../../domain/tax/tax_estimate.dart';
 import '../../../domain/tax/tax_pack.dart';
 import '../../../domain/tax/withheld.dart';
@@ -339,3 +341,23 @@ final taxViewProvider = FutureProvider<TaxView>((ref) async {
 /// Saves the certificate number for withheld record [id].
 Future<void> saveCertificate(WidgetRef ref, int id, String? number) =>
     ref.read(taxRepositoryProvider).setCertificate(id, number);
+
+/// The statutory rules in force today, each marked "verify with KRA"
+/// (doc 15 §D).
+final taxRulesProvider = FutureProvider<List<StatutoryRule>>((ref) async {
+  final pack = await ref.watch(taxPackProvider.future);
+  return kenyanRules(pack, CalendarDate.local(ref.watch(clockProvider)()));
+});
+
+/// Tax withheld on consulting invoices: KES, and other currencies that
+/// still need a rate (never converted by guess).
+final consultingWhtProvider =
+    FutureProvider<({int kesMinor, Map<String, int> needsRate})>((ref) async {
+      final rows = await ref
+          .watch(consultingBillingRepositoryProvider)
+          .withholdings();
+      return whtCreditsInKes([
+        for (final r in rows)
+          (amountMinor: r.amountMinor, currency: r.currency),
+      ]);
+    });

@@ -470,3 +470,26 @@ so every stored entry balances in its currency and in KES.
   `creditSales` now skips a credit sale whose invoice is a consulting
   invoice or a legacy invoice resolved as voided or merged; "both are
   real" still posts. No row is deleted.
+
+## Run 25 — Tax §D rules (no schema), ledger §A stopped at v80
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/tax test/domain/tax` | **17 passed** |
+| accessibility on `business_screens_test.dart` (includes Tax) | **90 passed**; contrast 0 failures |
+| `tool/check --fast` | **All checks passed** (81 s); layers 13, duplication 1105 |
+
+- `kenyanRules(pack, day)`: TOT (with consultancy and professional
+  income excluded), VAT, WHT 5% on professional fees and its KES 24,000
+  threshold, WHT 15% on interest, 5% on SACCO dividends, instalments,
+  KES rule. Each is named, dated (`effectiveFrom`), versioned, sourced,
+  `verified == false` and shown "Verify with KRA"; a rule never applies
+  before its date. Figures come from the shipped pack and the named
+  savings constants; nothing new is invented. No eTIMS id, QR or KRA
+  authorisation is produced anywhere.
+- Tax screen: "Rules used" and "Withheld on your invoices" (KES counts;
+  other currencies "needs a KES rate; not counted yet").
+- Ledger §A (`debt_interest_adjustments`, reconciliation exceptions,
+  period close, journal reason/uniqueness), mockup 17 plan payments and
+  the §D obligation tables need schema beyond v80: not built; proposal in
+  doc 15 §A.6.

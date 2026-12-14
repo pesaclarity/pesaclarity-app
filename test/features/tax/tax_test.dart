@@ -205,6 +205,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('rules as of'), findsOneWidget);
+    // Doc 15 §D: each rule shown with "Verify with KRA".
+    expect(find.byKey(const Key('tax-rule-wht-professional')), findsOneWidget);
+    expect(find.textContaining('Verify with KRA'), findsWidgets);
 
     await tester.tap(find.byKey(const Key('tax-file-as')));
     await tester.pumpAndSettle();
