@@ -25,6 +25,7 @@ import '../features/business_insights/presentation/full_records_screen.dart';
 import '../features/business_insights/presentation/insights_tab.dart';
 import '../features/business_insights/presentation/make_report_screen.dart';
 import '../features/close/presentation/close_day_screen.dart';
+import '../features/consulting/presentation/invoice_rates_screen.dart';
 import '../features/contracts/presentation/contract_invoice_screen.dart';
 import '../features/contracts/presentation/contract_screen.dart';
 import '../features/contracts/presentation/job_screen.dart';
@@ -758,6 +759,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     path: 'hours',
                     builder: (context, state) => HoursScreen(
                       week: state.uri.queryParameters['view'] == 'week',
+                    ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/invoice/:id',
+                    builder: (context, state) => InvoiceRatesScreen(
+                      invoiceId: int.parse(state.pathParameters['id']!),
                     ),
                   ),
                 ],

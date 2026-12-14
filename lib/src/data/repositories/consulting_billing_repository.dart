@@ -372,6 +372,9 @@ class ConsultingBillingRepository {
     return id == null ? null : _fx(id);
   }
 
+  /// Rate snapshot [id].
+  Future<FxSnapshotRecord> fxById(int id) => _fx(id);
+
   Future<FxSnapshotRecord> _fx(int id) =>
       (_db.select(_db.fxSnapshots)..where((f) => f.id.equals(id))).getSingle();
 
