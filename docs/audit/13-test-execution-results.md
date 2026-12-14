@@ -690,3 +690,15 @@ Screenshots refreshed (light, 1.0x): `docs/audit/screenshots/personal-balance-ch
 | `flutter test test/features/home` | **35 passed** (new: "No" keeps the id under `home.notSalary`, files nothing) |
 | accessibility on `personal_review_screens_test.dart` | **30 passed** |
 | `tool/check --fast` | **All checks passed** (73 s); layers 13, duplication within 1105 |
+
+## Run 38 — Post-forward journal corrections and journal reason
+
+| Command | Result |
+|---|---|
+| `flutter test test/data/period_close_journal_test.dart` | **1 passed**: October closed at bank KES 7,500.00; an October spending changed from 2,500.00 to 3,000.00; October's balances read exactly as closed; today's bank balance 7,000.00; the reversal and the new posting are dated today with reason "Correction to 2026-10 (closed): …" (the reversal names the entry it reverses); a further rebuild adds nothing |
+| `flutter test test/money_audit test/data test/domain/books test/features/books` | **866 passed** (no expected value changed) |
+| `tool/check --fast` | **All checks passed**; layers 13, duplication within 1105 |
+
+- `journal_entries.reason` is written for every forwarded correction; it
+  keeps the original date, so an unchanged entry is compared as it was
+  and not reposted again. Reversals keep linking through `reverses`.

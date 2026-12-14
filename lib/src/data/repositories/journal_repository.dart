@@ -15,7 +15,9 @@ import '../../domain/consulting/billing/books_journal.dart';
 import '../../domain/ledger/balances.dart';
 import '../../domain/ledger/cross_currency_transfers.dart';
 import '../../domain/ledger/ledger_entry.dart';
+import '../../domain/ledger/period_close.dart';
 import '../../domain/split/split_payment.dart';
+import '../../domain/time/calendar.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
@@ -308,7 +310,7 @@ class JournalRepository {
     var posted = 0;
     var reversed = 0;
     final now = _clock();
-    final writes = _JournalWrites();
+    final writes = _JournalWrites(await _closedPeriods(), now);
     for (final w in wanted) {
       final e = w.entry;
       final shape = _ratedShape(e.at, e.memo, [
@@ -345,7 +347,7 @@ class JournalRepository {
       _Stored(
         row,
         lines,
-        _ratedShape(row.occurredAt, row.memo, [
+        _ratedShape(_logicalAt(row), row.memo, [
           for (final p in lines)
             (p.account, p.amountMinor, p.currency, p.rateMicros),
         ]),
@@ -480,7 +482,7 @@ class JournalRepository {
     // Transactions whose entries were posted or reversed.
     final changed = <int>{};
     final now = _clock();
-    final writes = _JournalWrites();
+    final writes = _JournalWrites(await _closedPeriods(), now);
     for (final e in wanted) {
       final shape = _shape(e.at, e.memo, e.accountId, [
         for (final l in e.lines) (l.account.key, l.amountMinor, e.currency),
@@ -527,6 +529,15 @@ class JournalRepository {
     return (JournalSync(posted: posted, reversed: reversed), others);
   }
 
+  /// The months closed (doc 15 §A.2.2): their entries are never written
+  /// into; changes post forward.
+  Future<ClosedPeriods> _closedPeriods() async => ClosedPeriods({
+    for (final c in await (_db.select(
+      _db.periodCloses,
+    )..where((c) => c.reopenedAt.isNull())).get())
+      c.period,
+  });
+
   /// Entries (`j`) that are neither reversed nor reversals.
   static const _liveOnly =
       'j.reverses IS NULL AND j.id NOT IN '
@@ -546,7 +557,7 @@ class JournalRepository {
         _Stored(
           row,
           lines,
-          _shape(row.occurredAt, row.memo, row.accountId, [
+          _shape(_logicalAt(row), row.memo, row.accountId, [
             for (final p in lines) (p.account, p.amountMinor, p.currency),
           ], lines.firstOrNull?.rateMicros),
         ),
@@ -569,7 +580,7 @@ class JournalRepository {
     final rows = await _db
         .customSelect(
           'SELECT j.id, j.occurred_at, j.source_kind, j.source_id, j.memo, '
-          'j.reverses, j.recorded_at, j.account_id, p.id AS posting_id, '
+          'j.reason, j.reverses, j.recorded_at, j.account_id, p.id AS posting_id, '
           'p.account, p.amount_minor, p.currency, p.rate_micros '
           'FROM journal_entries j LEFT JOIN postings p ON p.entry_id = j.id'
           '${where == null ? '' : ' WHERE $where'} ORDER BY j.id, p.id',
@@ -593,6 +604,7 @@ class JournalRepository {
                 .fromSql(kind),
             sourceId: data['source_id']! as int,
             memo: data['memo'] as String?,
+            reason: data['reason'] as String?,
             reverses: data['reverses'] as int?,
             recordedAt: types.read(DriftSqlType.dateTime, data['recorded_at'])!,
             accountId: data['account_id'] as int?,
@@ -953,7 +965,27 @@ Future<void> createJournalTriggers(AppDatabase db) async {
 /// the database runs in its own isolate. Rows go in the order they were
 /// added, with the ids the database would have given them one at a time.
 class _JournalWrites {
+  _JournalWrites(this._closed, this._now);
+
+  final ClosedPeriods _closed;
+  final DateTime _now;
   final _rows = <(JournalEntriesCompanion, List<PostingsCompanion>)>[];
+
+  /// Where an entry dated [at] goes (post-forward, owner policy
+  /// 2026-12-14): [at] itself while its month is open; otherwise a dated
+  /// correction in the open period, with a reason that names the closed
+  /// month, [reference] and the original date.
+  (DateTime, String?) _place(DateTime at, String reference) {
+    final day = CalendarDate.local(at);
+    if (!_closed.isClosed(day)) return (at, null);
+    final today = CalendarDate.local(_now);
+    final to = _closed.postingDay(day, today);
+    return (
+      to == today ? _now : to.startInstant,
+      '${ClosedPeriods.correctionReason(day, reference)} '
+          '[at ${at.toUtc().toIso8601String()}]',
+    );
+  }
 
   /// Adds [e], refusing it ([UnbalancedJournalEntry]) unless it balances:
   /// the whole repost rolls back rather than store half a mistake.
@@ -965,9 +997,11 @@ class _JournalWrites {
   /// Adds [e] with each line's own rate ([rates], in line order).
   void postRated(JournalEntry e, List<int?> rates, DateTime now) {
     e.checkBalanced();
+    final (at, reason) = _place(e.at, '${e.source.name} ${e.sourceId}');
     _rows.add((
       JournalEntriesCompanion.insert(
-        occurredAt: e.at,
+        occurredAt: at,
+        reason: Value(reason),
         sourceKind: e.source,
         sourceId: e.sourceId,
         memo: Value(e.memo),
@@ -981,36 +1015,44 @@ class _JournalWrites {
     ));
   }
 
-  void _add(JournalEntry e, int? rate, DateTime now) => _rows.add((
-    JournalEntriesCompanion.insert(
-      occurredAt: e.at,
-      sourceKind: e.source,
-      sourceId: e.sourceId,
-      memo: Value(e.memo),
-      recordedAt: now,
-      accountId: Value(e.accountId),
-    ),
-    [
-      for (final l in e.lines)
-        _posting(l.account.key, l.amountMinor, e.currency, rate),
-    ],
-  ));
+  void _add(JournalEntry e, int? rate, DateTime now) {
+    final (at, reason) = _place(e.at, '${e.source.name} ${e.sourceId}');
+    _rows.add((
+      JournalEntriesCompanion.insert(
+        occurredAt: at,
+        reason: Value(reason),
+        sourceKind: e.source,
+        sourceId: e.sourceId,
+        memo: Value(e.memo),
+        recordedAt: now,
+        accountId: Value(e.accountId),
+      ),
+      [
+        for (final l in e.lines)
+          _posting(l.account.key, l.amountMinor, e.currency, rate),
+      ],
+    ));
+  }
 
-  void reverse(_Stored s, DateTime now) => _rows.add((
-    JournalEntriesCompanion.insert(
-      occurredAt: s.row.occurredAt,
-      sourceKind: s.row.sourceKind,
-      sourceId: s.row.sourceId,
-      memo: Value(s.row.memo),
-      reverses: Value(s.row.id),
-      recordedAt: now,
-      accountId: Value(s.row.accountId),
-    ),
-    [
-      for (final p in s.postings)
-        _posting(p.account, -p.amountMinor, p.currency, p.rateMicros),
-    ],
-  ));
+  void reverse(_Stored s, DateTime now) {
+    final (at, reason) = _place(s.row.occurredAt, 'reverses entry ${s.row.id}');
+    _rows.add((
+      JournalEntriesCompanion.insert(
+        occurredAt: at,
+        reason: Value(reason),
+        sourceKind: s.row.sourceKind,
+        sourceId: s.row.sourceId,
+        memo: Value(s.row.memo),
+        reverses: Value(s.row.id),
+        recordedAt: now,
+        accountId: Value(s.row.accountId),
+      ),
+      [
+        for (final p in s.postings)
+          _posting(p.account, -p.amountMinor, p.currency, p.rateMicros),
+      ],
+    ));
+  }
 
   static PostingsCompanion _posting(
     String account,
@@ -1050,6 +1092,14 @@ class _JournalWrites {
     });
     _rows.clear();
   }
+}
+
+/// When [row] belongs: the date a forwarded correction stands for (kept in
+/// its reason), else its own date. Shapes compare by it, so an unchanged
+/// entry forwarded once is not reposted again.
+DateTime _logicalAt(JournalEntryRow row) {
+  final m = RegExp(r'\[at ([^\]]+)\]$').firstMatch(row.reason ?? '');
+  return m == null ? row.occurredAt : DateTime.parse(m.group(1)!);
 }
 
 /// A stored live entry, with its postings and their shape for comparing.
