@@ -1,9 +1,9 @@
 # 18 — Proposal: consulting invoices in the Books (review item 10)
 
-Status: **architecture conditionally approved by the owner (2026-12-14);
-this revision adds the amendments he asked for. Nothing here is built.
-Implementation waits for his sign-off on this revision and on the schema
-and policy items in §13.**
+Status: **architecture approved by the owner (2026-12-14); the §13 schema
+and accounting policies approved with corrections (review at f92c20a,
+2026-12-14). This revision records those approvals (§14) and makes the
+corrections. Not built yet; implementation follows this revision.**
 Branch `feat/financial-and-consulting-rehabilitation`. Synthetic figures
 only. All amounts are minor units shown as major for reading.
 
@@ -87,9 +87,9 @@ Four rates are kept apart, each traceable to its own `fx_snapshots` row
 | Rate | Set by | Used for | Stored |
 |---|---|---|---|
 | **Commercial** | the consultant (client agreed, engagement, last used or typed; online only as a suggestion, only on request) | the invoice's figures in the reference currency | `invoices.fx_snapshot_id` (purpose `fees`), `reimbursement_fx_snapshot_id` (purpose `reimbursement`) — exists |
-| **Accounting recognition** | defaults to the commercial rate; the consultant may confirm a different one before issue | the functional amount the receivable and revenue are booked at | proposed: an `fx_snapshots` row with purpose `accounting`; with none, the commercial snapshot is used — **no column change**, policy item in §13 |
+| **Accounting recognition** | defaults to the consultant-approved commercial rate; the consultant may confirm a separate one before issue (policy 1) | the functional amount the receivable and revenue are booked at | an `fx_snapshots` row with purpose `accounting`, linked from **`invoices.accounting_fx_snapshot_id`** (approved, v80+). Set once at issue — to the separate snapshot, or to a copy of the commercial one — and immutable afterwards: a trigger refuses any change once the invoice is issued |
 | **Settlement** | the consultant, from the bank statement or M-Pesa message | the functional value of a payment and realised FX | `invoice_payments.fx_snapshot_id` (purpose `settlement`) — exists |
-| **Statutory** | CBK on the receipt or certificate date, marked "verify with KRA" | tax figures only (withholding, turnover); never the Books or FX | `invoice_payments.statutory_fx_snapshot_id` — exists |
+| **Statutory** | CBK on the receipt or certificate date, marked "verify with KRA" | tax figures only (turnover, the tax estimate). It never values a receivable, revenue or a Books entry. The WHT credit in the Books is the documented, legally recoverable amount on the certificate (§6.5), not a rate conversion | `invoice_payments.statutory_fx_snapshot_id` — exists |
 
 An issued invoice's snapshots are immutable (`confirmRates` refuses after
 issue). A new client rate applies from its date to new drafts only.
@@ -169,6 +169,28 @@ Result:
 A loss is the same with leg d reversed: Dr Realised FX loss / Cr Money in
 transit (KES).
 
+**The exchange bridge, reconciled.** Money in transit is kept as one
+sub-account per currency (Money in transit · EUR, Money in transit · KES).
+Every cross-currency event posts the same four legs:
+
+1. *Cash leg* (received currency): Dr Bank / Cr bridge · KES, received amount.
+2. *Receivable leg* (invoice currency): Dr bridge · EUR / Cr Owed to you, applied amount at carrying value.
+3. *Conversion leg*: Dr bridge · KES (carrying value) / Cr bridge · EUR (applied amount), one posting balanced in functional currency.
+4. *Difference leg* (functional currency): the received amount minus the carrying value, to Realised FX gain (Cr) or loss (Dr), against bridge · KES.
+
+| Check after one settlement | bridge · EUR | bridge · KES | functional total |
+|---|---|---|---|
+| leg 1 | — | −150,000.00 | −150,000.00 |
+| leg 2 | +1,000.00 (+147,340.00) | — | +147,340.00 |
+| leg 3 | −1,000.00 (−147,340.00) | +147,340.00 | 0.00 |
+| leg 4 | — | +2,660.00 | +2,660.00 |
+| **Balance** | **0.00 (0.00)** | **0.00** | **0.00** |
+
+Each currency balances on its own (EUR: legs 2 and 3; KES: legs 1, 3 and
+4), and the functional column balances, so a completed settlement leaves
+no clearing balance. A test asserts both bridge sub-accounts are zero
+after every completed settlement, partial or full.
+
 ### 6.4 Partial payments at different rates
 
 Same invoice. EUR 400.00 arrives as KES 59,200.00 (148.00), later EUR
@@ -199,12 +221,29 @@ KES invoice KES 100,000.00, client withholds 5 %:
 | Dr | Withholding tax credit | KES 5,000.00 |
 | Cr | Owed to you | KES 100,000.00 |
 
-Foreign currency (October fixture: WHT EUR 66.00 on fees EUR 1,320.00):
-the credit is a KES asset at the **statutory** rate on the certificate
-date; the receivable is relieved at carrying value; the difference is
-realised FX. With CBK 146.90: Dr WHT credit KES 9,695.40; Cr Owed to you
-EUR 66.00 (KES 9,724.44); Dr Realised FX loss KES 29.04. (Policy item:
-see §13.)
+Foreign currency (October fixture: WHT EUR 66.00 on fees EUR 1,320.00).
+The credit is booked at the **documented, legally recoverable amount**:
+the KES figure on the withholding certificate (policy 2). Neither the
+statutory rate nor the accounting rate is used to value it. The
+receivable is relieved at its carrying value; the difference is
+reconciled against that carrying value and posted to realised FX, since
+it arises only from the currency in which the tax was settled. Example,
+certificate KES 9,695.40:
+
+| Dr / Cr | Account | Amount |
+|---|---|---|
+| Dr | Withholding tax credit | KES 9,695.40 |
+| Dr | Realised FX loss | KES 29.04 |
+| Cr | Owed to you | EUR 66.00 (KES 9,724.44) |
+
+Per currency: EUR −66.00 on the receivable is matched by the exchange
+bridge as in §6.3 (EUR leg Dr bridge EUR 66.00 / Cr Owed to you; KES leg
+Dr WHT credit 9,695.40, Dr FX loss 29.04 / Cr bridge KES 9,724.44;
+conversion Dr bridge KES 9,724.44 / Cr bridge EUR 66.00), so the bridge
+nets to 0.00 in both currencies. With no certificate yet, nothing posts:
+the amount stays owed. The tax figures in the tax centre may show the
+statutory (CBK) value beside it, marked "verify with KRA"; they never
+change the Books.
 
 ### 6.6 Bank charges
 
@@ -271,10 +310,15 @@ with its own identity (§9). Nothing is deleted or rewritten.
 
 | State | Meaning | Books |
 |---|---|---|
-| **Reported** | the person recorded a payment on the invoice, with no bank or M-Pesa transaction linked | Dr Payments to match / Cr Owed to you (with FX legs if cross-currency) |
-| **Received** | a bank/M-Pesa transaction is linked to the payment | Dr Bank / Cr Money in transit or Owed to you (§6) |
-| **Unmatched** | a transaction categorised as a customer payment with no allocation | Dr Bank / Cr Client credit until allocated |
-| **Reconciled** | every allocation of the payment is linked, amounts agree, and any difference is posted (charges, FX, client credit) | no clearing balance |
+| **Reported (unverified)** | the client says they paid; the consultant has no evidence | **Nothing.** Not an asset; the receivable is not settled and the invoice stays unpaid or overdue. Kept as a dated note on the invoice, shown in the reconciliation list as "client says paid" |
+| **Confirmed, awaiting match** | the consultant has evidence (remittance advice, bank or M-Pesa statement line not yet imported) and confirms the receipt | Dr Payments to match / Cr Owed to you (with the bridge legs if cross-currency). Payments to match is a real asset: money received but not yet tied to its account transaction |
+| **Received (matched)** | a bank/M-Pesa transaction is linked | Dr Bank / Cr Payments to match (or Cr bridge / Owed to you directly when linked at entry) |
+| **Unmatched transaction** | a transaction categorised as a customer payment with no allocation | Dr Bank / Cr Client credit until allocated |
+| **Reconciled** | every allocation of the payment is linked, amounts agree, and any difference is posted (charges, FX, client credit) | Payments to match and the bridge are zero for it |
+
+Only confirmed or received payments are allocations. Recording a payment
+asks which: "I have the money (link a transaction)" or "I have evidence
+it was paid (confirm)". A client's word alone goes in as a note.
 
 ### 7.2 Workflow
 
@@ -311,7 +355,8 @@ client's cost the consultant paid for them.
 |---|---|---|
 | Supplier paid (the expense's linked transaction) | Recoverable from clients | Bank |
 | Invoice issued with the reimbursement line | Owed to you | Recoverable from clients |
-| Difference between the amount recovered and the cost (rate, rounding) | Recoverable from clients or Realised FX loss | Realised FX gain or Recoverable from clients |
+| Genuine foreign-currency settlement difference (the cost was paid in one currency, recovered in another, and the rate moved) | Realised FX loss | Realised FX gain |
+| Any other difference (a markup, an agreed fee, rounding) | — | not FX: left on Recoverable from clients and shown to the person to resolve (policy 3) |
 
 The linked transaction's expense category is replaced by Recoverable from
 clients, so the cost is never an expense **and** a recoverable. No revenue.
@@ -394,8 +439,16 @@ of the accounts named, per currency and in functional currency.
 7. Withholding and bank charges (§6.5, §6.6).
 8. Reimbursement recovery, both bases (§8): no expense counted twice; client
    profitability as expected.
-9. Reported payment → Payments to match → matched → 0.00; an unmatched
-   customer-payment transaction → client credit → allocated.
+9. A client-reported (unverified) payment posts nothing and leaves the
+   invoice unpaid; a confirmed payment → Payments to match → matched →
+   0.00; an unmatched customer-payment transaction → client credit →
+   allocated.
+9a. Exchange bridge: both sub-accounts (EUR, KES) and the functional
+   total are 0.00 after every completed settlement (§6.3 table).
+9b. WHT credit equals the certificate amount; the difference to the
+   carrying value is realised FX; statutory rate absent from the Books.
+9c. The accounting-rate snapshot is linked to its invoice at issue and
+   cannot be changed afterwards.
 10. One transaction across several invoices; an allocation beyond the
     transaction's amount refused.
 11. Back-dated events and reversals: as-at reports before and after each,
@@ -447,3 +500,45 @@ Each is additive (new table or nullable column); together they are a
 6. Statement classification of Realised FX (other income/expense or
    finance items).
 7. Default statutory treatment of recoveries ("included, verify").
+
+## 14. Owner approvals (2026-12-14, review at f92c20a)
+
+**Schema approved (additive, v80+):** client credits and unapplied
+receipts; reimbursement basis, transaction link and statutory treatment;
+legacy invoice linkage and duplicate-resolution records; transaction
+allocation indexes; and an explicit, immutable link from the invoice to
+its accounting-rate snapshot (`invoices.accounting_fx_snapshot_id`).
+
+**Policies:**
+
+1. Separately confirmed accounting recognition rates are allowed,
+   defaulting to the consultant-approved commercial rate where the
+   applicable accounting policy allows (§5).
+2. Withholding tax credits are valued at the documented, legally
+   recoverable amount; differences are reconciled against the
+   receivable's carrying value; statutory requirements are verified
+   independently (§6.5).
+3. Reimbursement FX differences are recognised only where a genuine
+   foreign-currency settlement difference exists; a reimbursement markup
+   is never classified as FX (§8: a markup on an on-behalf cost is a
+   recovery difference shown to the person, not FX).
+4. Client credits remain liabilities; no automatic release to income; an
+   exceptional release needs documented justification and explicit
+   approval (§6.7).
+5. Payments to match, Client credit and Recoverable from clients are
+   approved fixed accounts (§4).
+6. Realised FX gains and losses are classified separately from
+   professional revenue and operating expenses (§4).
+7. Statutory reimbursement treatment defaults to "included, verify";
+   unverified tax calculations are never presented as authoritative (§8).
+
+**Corrections made in this revision:** statutory rates no longer value
+anything in the Books (§5, §6.5); the exchange bridge legs and their
+per-currency and functional reconciliation are explicit (§6.3); unverified
+client-reported payments are kept apart from confirmed receipts awaiting a
+match and post nothing (§7.1); every completed settlement leaves the bridge
+and Payments to match at zero (§6.3, §7.1, tests 9, 9a); the accounting-rate
+snapshot has an explicit immutable link (§5, test 9c).
+
+**Still open:** where an unverified client report is stored (a dated note
+on the invoice is proposed; no new table).
