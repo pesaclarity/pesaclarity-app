@@ -1,9 +1,32 @@
 import '../../money/amount_checks.dart';
 import '../../time/calendar.dart';
 
-/// An invoice's payment status. Derived from the invoice's dates,
-/// allocations and write-offs; never stored as a manual flag (doc 16).
+/// An invoice's status as one label, for a list: overdue wins over part
+/// paid. Use [PaymentStatus] and [Overdue] where both matter. Derived from
+/// the invoice's dates, allocations and write-offs; never stored as a
+/// manual flag (doc 16).
 enum InvoiceStatus { draft, issued, partPaid, paid, overdue, forfeited }
+
+/// How much of an invoice is settled, whatever its due date.
+enum PaymentStatus { draft, unpaid, partPaid, paid, forfeited }
+
+/// An invoice past its due date (and grace) with something still owed.
+class Overdue {
+  const Overdue(this.daysLate);
+
+  /// Days since the due date (grace days included).
+  final int daysLate;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Overdue && other.daysLate == daysLate;
+
+  @override
+  int get hashCode => daysLate.hashCode;
+
+  @override
+  String toString() => 'Overdue($daysLate days)';
+}
 
 /// A time entry's payment status, inherited from its invoice.
 enum EntryPaymentStatus { unbilled, billed, partPaid, paid, forfeited }
@@ -205,28 +228,45 @@ class InvoiceAccount {
       ..reversalReason = reason;
   }
 
-  /// The status as at the end of [today], from events dated by then
-  /// only. Overdue is derived from [dueOn]; overdue reminders stop once
-  /// forfeited.
-  InvoiceStatus statusOn(CalendarDate today) {
+  /// How much is settled as at the end of [day], apart from overdue.
+  PaymentStatus paymentStatusOn(CalendarDate day) {
     final issued = issuedOn;
-    if (issued == null || issued.isAfter(today)) return InvoiceStatus.draft;
-    if (outstandingMinorOn(today) == 0) {
-      return badDebtMinorOn(today) > 0
-          ? InvoiceStatus.forfeited
-          : InvoiceStatus.paid;
+    if (issued == null || issued.isAfter(day)) return PaymentStatus.draft;
+    if (outstandingMinorOn(day) == 0) {
+      return badDebtMinorOn(day) > 0
+          ? PaymentStatus.forfeited
+          : PaymentStatus.paid;
+    }
+    return paidMinorOn(day) > 0 ? PaymentStatus.partPaid : PaymentStatus.unpaid;
+  }
+
+  /// Overdue as at the end of [day], with days late; null when not due
+  /// yet, within grace, settled, written off or a draft. An invoice can be
+  /// part paid and overdue at once.
+  Overdue? overdueOn(CalendarDate day) {
+    final payment = paymentStatusOn(day);
+    if (payment != PaymentStatus.unpaid && payment != PaymentStatus.partPaid) {
+      return null;
     }
     final due = dueOn;
-    if (due != null && today.isAfter(due.addDays(graceDays))) {
-      return InvoiceStatus.overdue;
-    }
-    return paidMinorOn(today) > 0
-        ? InvoiceStatus.partPaid
-        : InvoiceStatus.issued;
+    if (due == null || !day.isAfter(due.addDays(graceDays))) return null;
+    return Overdue(due.daysUntil(day));
+  }
+
+  /// One label for [today], from [paymentStatusOn] and [overdueOn].
+  InvoiceStatus statusOn(CalendarDate today) {
+    if (overdueOn(today) != null) return InvoiceStatus.overdue;
+    return switch (paymentStatusOn(today)) {
+      PaymentStatus.draft => InvoiceStatus.draft,
+      PaymentStatus.unpaid => InvoiceStatus.issued,
+      PaymentStatus.partPaid => InvoiceStatus.partPaid,
+      PaymentStatus.paid => InvoiceStatus.paid,
+      PaymentStatus.forfeited => InvoiceStatus.forfeited,
+    };
   }
 
   /// Whether to remind the client on [today].
-  bool remindOn(CalendarDate today) => statusOn(today) == InvoiceStatus.overdue;
+  bool remindOn(CalendarDate today) => overdueOn(today) != null;
 
   /// The status an entry billed on this invoice inherits: every day on a
   /// part-paid invoice is Part paid (owner default 8; no per-day split).

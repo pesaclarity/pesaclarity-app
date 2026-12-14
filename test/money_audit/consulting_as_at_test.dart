@@ -7,6 +7,7 @@ import 'package:pesaclarity/src/domain/time/calendar.dart';
 int cents(int whole, [int fraction = 0]) => whole * 100 + fraction;
 
 void main() {
+  group('payment status and overdue apart', paymentAndOverdue);
   final oct31 = CalendarDate(2026, 10, 31);
   InvoiceAccount issued() => InvoiceAccount(
     totalMinor: cents(1569, 39),
@@ -66,5 +67,59 @@ void main() {
 
   test('before it was issued an invoice is a draft', () {
     expect(issued().statusOn(CalendarDate(2026, 9, 30)), InvoiceStatus.draft);
+  });
+}
+
+void paymentAndOverdue() {
+  final due = CalendarDate(2026, 10, 15);
+  InvoiceAccount issued({int grace = 0}) => InvoiceAccount(
+    totalMinor: cents(1569, 39),
+    issuedOn: CalendarDate(2026, 10, 1),
+    dueOn: due,
+    graceDays: grace,
+  );
+
+  test('part paid and overdue at once', () {
+    final a = issued()
+      ..pay(
+        Allocation(on: CalendarDate(2026, 10, 10), amountMinor: cents(500)),
+      );
+    final day = CalendarDate(2026, 10, 31);
+    expect(a.paymentStatusOn(day), PaymentStatus.partPaid);
+    expect(a.overdueOn(day)?.daysLate, 16);
+    expect(a.remindOn(day), isTrue);
+  });
+
+  test('unpaid and not yet due; then overdue with days late', () {
+    final a = issued();
+    expect(a.paymentStatusOn(due), PaymentStatus.unpaid);
+    expect(a.overdueOn(due), isNull);
+    expect(a.overdueOn(due.addDays(1))?.daysLate, 1);
+  });
+
+  test('grace delays overdue; days late still count from the due date', () {
+    final a = issued(grace: 5);
+    expect(a.overdueOn(due.addDays(5)), isNull);
+    expect(a.overdueOn(due.addDays(6))?.daysLate, 6);
+  });
+
+  test('paid, forfeited and draft are never overdue', () {
+    final late = CalendarDate(2026, 12, 1);
+    final paid = issued()
+      ..pay(Allocation(on: due, amountMinor: cents(1569, 39)));
+    expect(
+      (paid.paymentStatusOn(late), paid.overdueOn(late)),
+      (PaymentStatus.paid, null),
+    );
+    final gone = issued()..forfeit(on: late, reason: 'Closed');
+    expect(
+      (gone.paymentStatusOn(late), gone.overdueOn(late)),
+      (PaymentStatus.forfeited, null),
+    );
+    final draft = InvoiceAccount(totalMinor: 1);
+    expect(
+      (draft.paymentStatusOn(late), draft.overdueOn(late)),
+      (PaymentStatus.draft, null),
+    );
   });
 }
