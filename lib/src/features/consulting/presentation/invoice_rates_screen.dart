@@ -12,6 +12,7 @@ import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/rate_providers.dart';
+import 'invoices_screen.dart';
 import 'rate_picker_sheet.dart';
 
 /// A consulting invoice's totals and rates (mockup 18 A): each rate can be
@@ -284,7 +285,8 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
                 style: theme.textTheme.bodySmall,
               ),
             ],
-          ] else
+          ] else ...[
+            InvoicePaymentActions(inv.id),
             const Padding(
               padding: EdgeInsets.only(top: 16),
               child: Notice(
@@ -292,6 +294,7 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
                 "rate later won't change this invoice.",
               ),
             ),
+          ],
           const SizedBox(height: 16),
           const Notice(
             'Works offline. Online rates are only a suggestion.',

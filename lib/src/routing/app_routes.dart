@@ -267,6 +267,9 @@ abstract final class AppRoutes {
   /// Reimbursable expenses.
   static const consultingExpenses = '/stock/consulting/expenses';
 
+  /// Consulting invoices by status.
+  static const consultingInvoices = '/stock/consulting/invoices';
+
   /// A consulting invoice's totals and rates.
   static String consultingInvoice(int id) => '/stock/consulting/invoice/$id';
 
