@@ -702,3 +702,10 @@ Screenshots refreshed (light, 1.0x): `docs/audit/screenshots/personal-balance-ch
 - `journal_entries.reason` is written for every forwarded correction; it
   keeps the original date, so an unchanged entry is compared as it was
   and not reposted again. Reversals keep linking through `reverses`.
+
+Note on run 38: commit 47f84f7 was pushed before `tool/check --fast` had
+passed (an analyser info in the new test, and the two posting paths
+repeated, putting duplication at 1129 over the budget of 1105). Fixed in
+the next commit: the posting paths share one helper. `tool/check --fast`
+then passed (181 s) with duplication at 1105, money_audit and the post-forward
+test green.

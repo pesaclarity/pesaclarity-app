@@ -49,7 +49,7 @@ void main() {
           ),
         );
     await journal.rebuild();
-    final endOfOctober = DateTime.utc(2026, 11, 1);
+    final endOfOctober = DateTime.utc(2026, 11);
     final money = BookAccount.money(bank);
     final closedTotals = await journal.balances(at: endOfOctober);
     expect(closedTotals[(money, 'KES')], 750000);

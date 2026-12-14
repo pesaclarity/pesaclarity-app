@@ -997,6 +997,13 @@ class _JournalWrites {
   /// Adds [e] with each line's own rate ([rates], in line order).
   void postRated(JournalEntry e, List<int?> rates, DateTime now) {
     e.checkBalanced();
+    _addWith(e, rates, now);
+  }
+
+  void _add(JournalEntry e, int? rate, DateTime now) =>
+      _addWith(e, List.filled(e.lines.length, rate), now);
+
+  void _addWith(JournalEntry e, List<int?> rates, DateTime now) {
     final (at, reason) = _place(e.at, '${e.source.name} ${e.sourceId}');
     _rows.add((
       JournalEntriesCompanion.insert(
@@ -1011,25 +1018,6 @@ class _JournalWrites {
       [
         for (final (i, l) in e.lines.indexed)
           _posting(l.account.key, l.amountMinor, e.currency, rates[i]),
-      ],
-    ));
-  }
-
-  void _add(JournalEntry e, int? rate, DateTime now) {
-    final (at, reason) = _place(e.at, '${e.source.name} ${e.sourceId}');
-    _rows.add((
-      JournalEntriesCompanion.insert(
-        occurredAt: at,
-        reason: Value(reason),
-        sourceKind: e.source,
-        sourceId: e.sourceId,
-        memo: Value(e.memo),
-        recordedAt: now,
-        accountId: Value(e.accountId),
-      ),
-      [
-        for (final l in e.lines)
-          _posting(l.account.key, l.amountMinor, e.currency, rate),
       ],
     ));
   }
