@@ -61,7 +61,17 @@ class _ConsultingInvoicesScreenState
         if (_filter == null || r.status == _filter) r,
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('Invoices')),
+      appBar: AppBar(
+        title: const Text('Invoices'),
+        actions: [
+          AddButton(
+            key: const Key('invoices-new'),
+            tooltip: 'New invoice',
+            onPressed: () => context.push(AppRoutes.consultingNewInvoice),
+          ),
+          const SizedBox(width: 8),
+        ],
+      ),
       body: rows == null
           ? loaded.hasError
                 ? ErrorView(

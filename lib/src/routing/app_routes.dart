@@ -270,6 +270,9 @@ abstract final class AppRoutes {
   /// Consulting invoices by status.
   static const consultingInvoices = '/stock/consulting/invoices';
 
+  /// A new consulting invoice for a client and period.
+  static const consultingNewInvoice = '/stock/consulting/new-invoice';
+
   /// A consulting invoice's totals and rates.
   static String consultingInvoice(int id) => '/stock/consulting/invoice/$id';
 

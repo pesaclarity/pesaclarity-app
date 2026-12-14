@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../domain/consulting/billing/fx_choice.dart';
+import '../../../domain/hours/hours.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/figures.dart';
@@ -11,7 +12,9 @@ import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
+import '../application/billing_providers.dart';
 import '../application/rate_providers.dart';
+import '../application/timesheet_providers.dart' show daysLabel;
 import 'invoices_screen.dart';
 import 'rate_picker_sheet.dart';
 
@@ -188,6 +191,7 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
               color: colors.textMuted,
             ),
           ),
+          _Lines(inv.id, currency: cur),
           const SizedBox(height: 16),
           Card(
             child: Padding(
@@ -301,6 +305,73 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
             icon: Icons.wifi_off,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// The invoice's fee lines and its reimbursement line with the supplier
+/// originals under it (mockup 12 B).
+class _Lines extends ConsumerWidget {
+  const _Lines(this.invoiceId, {required this.currency});
+  final int invoiceId;
+  final String currency;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final data = ref.watch(invoiceLinesProvider(invoiceId)).value;
+    if (data == null || data.lines.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    String money(int minor, String code) =>
+        formatMoney(Money(minor, currency: code), alwaysShowMinorUnits: true);
+    final fees = [
+      for (final l in data.lines)
+        if (l.kind == 'fees') l,
+    ];
+    final costs = [
+      for (final l in data.lines)
+        if (l.kind != 'fees') l,
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Card(
+        key: const Key('invoice-lines'),
+        child: Padding(
+          padding: const EdgeInsets.all(Layout.cardPadding),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (fees.isNotEmpty)
+                Text('FEES', style: theme.textTheme.labelMedium),
+              for (final l in fees)
+                LabelValueRow(
+                  label: l.name,
+                  detail: l.minutes == null || l.rateMinor == null
+                      ? null
+                      : '${hoursText(l.minutes!)} h · '
+                            '${daysLabel(l.minutes!, perDay: l.minutesPerDay ?? 480)}'
+                            ' × ${money(l.rateMinor!, currency)}',
+                  value: money(l.amountMinor, currency),
+                ),
+              if (costs.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text('REIMBURSABLE', style: theme.textTheme.labelMedium),
+                for (final l in costs)
+                  LabelValueRow(
+                    label: '${l.name} (${data.costs.length})',
+                    detail: 'approved amount',
+                    value: money(l.amountMinor, currency),
+                  ),
+                for (final c in data.costs)
+                  LabelValueRow(
+                    label: '${c.supplier} · ${shortDate(c.spentOn)}',
+                    detail: 'original',
+                    value: money(c.amountMinor, c.currency),
+                  ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }

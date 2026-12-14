@@ -4,6 +4,7 @@ import '../../../core/time/clock.dart';
 import '../../../data/repositories/consulting_billing_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/time/calendar.dart';
+import 'billing_providers.dart' show periodRequestId;
 
 /// A consulting client as the screens show it.
 class ClientView {
@@ -202,7 +203,11 @@ class Timesheet {
       clientId: clientId,
       from: from,
       to: _firstOf(YearMonth(month.year, month.month + 1)).addDays(-1),
-      requestId: 'month-$clientId-${month.year}-${month.month}',
+      requestId: periodRequestId((
+        client: clientId,
+        from: from,
+        to: _firstOf(YearMonth(month.year, month.month + 1)).addDays(-1),
+      )),
       at: _now,
       reference: 'KES',
     );
