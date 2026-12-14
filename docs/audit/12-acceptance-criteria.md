@@ -56,7 +56,7 @@ Summary: 4 Met, 9 Partly, 3 Not met.
 | Typed rates: decimal point or comma explicit, ambiguous commas refused; FX exact past 64 bits; pairs are two known ISO codes; inverse typed rate kept exactly | `consulting_rate_parsing_test.dart`, `consulting_fx_precision_test.dart` | Met (domain); rate picker UI pending (mockup 18) |
 | Persisted end to end (time entry → issue → payment) on real repositories | `consulting_october_repository_test.dart` | Met (repository); UI pending |
 | New-path invoices, payments, WHT, charges, FX and write-offs post once to the Books (no duplicate revenue, receivable or payment) | review item 10 | Not met: consulting postings are a read-time journal per invoice, not yet in the Books |
-| Realistic multi-project fixture (several projects and rates, mid-period rate change, partial days, non-billable time, multi-currency expenses, WHT, part payment, overdue) | review item 9 | Not met; a real redacted invoice from the owner is still wanted |
+| Realistic multi-project fixture (several projects and rates, mid-period rate change, partial days, non-billable time, multi-currency expenses, WHT, part payment, overdue, write-off) | `test/money_audit/consulting_multi_project_test.dart` (synthetic: 2 clients, EUR and USD, 3 projects) | Met (repository); user-facing workflow tests pending with the screens; a real redacted invoice from the owner is still wanted |
 | Monthly package in < 2 minutes after setup | doc 16 §10 | Not met (screens not built; PDF/package done at repository level) |
 
 ## Exchange rates and receiving currencies (doc 16 §5.1)
