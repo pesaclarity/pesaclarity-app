@@ -1,0 +1,366 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/money/money.dart';
+import '../../../core/money/money_format.dart';
+import '../../../core/time/clock.dart';
+import '../../../data/database/app_database.dart';
+import '../../../data/repositories/consulting_billing_repository.dart';
+import '../../../data/repositories/consulting_clients_repository.dart';
+import '../../../data/repositories/transactions_repository.dart';
+import '../../../domain/consulting/billing/invoice_status.dart';
+import '../../../domain/time/calendar.dart';
+import 'invoice_providers.dart';
+
+import 'timesheet_providers.dart' show consultingClientsProvider;
+
+/// A client, a merge and a merge suggestion as the screens see them.
+typedef ClientRow = ClientRecord;
+typedef MergeRow = ClientMergeRecord;
+typedef DuplicateSuggestion = MergeSuggestion;
+
+/// A time entry as the picker shows it.
+typedef ClientHourEntry = HourEntryRecord;
+
+/// What a client owes in one currency (mockup 05 A).
+typedef CurrencyBalance = ({String currency, int owedMinor, int open});
+
+/// One line of a client's activity (mockup 05 C).
+class ActivityItem {
+  const ActivityItem({
+    required this.kind,
+    required this.title,
+    required this.detail,
+    required this.day,
+    this.amount,
+  });
+
+  /// `invoice`, `payment` or `hours`.
+  final String kind;
+  final String title;
+  final String detail;
+  final CalendarDate day;
+  final String? amount;
+}
+
+/// One client's workspace (mockup 05): one record everything hangs off.
+class ClientWorkspaceView {
+  const ClientWorkspaceView({
+    required this.client,
+    required this.balances,
+    required this.invoices,
+    required this.openInvoices,
+    required this.unbilledMinutes,
+    required this.payments,
+    required this.engagements,
+    required this.duplicates,
+    required this.activity,
+  });
+
+  final ClientRecord client;
+
+  /// Per invoice currency; never added across currencies.
+  final List<CurrencyBalance> balances;
+  final int invoices;
+  final int openInvoices;
+  final int unbilledMinutes;
+  final int payments;
+  final List<EngagementRecord> engagements;
+
+  /// Possible duplicates of this client, suggested only.
+  final List<MergeSuggestion> duplicates;
+  final List<ActivityItem> activity;
+}
+
+final clientWorkspaceProvider = FutureProvider.family<ClientWorkspaceView, int>(
+  (ref, clientId) async {
+    ref.watch(ledgerChangesProvider);
+    final repo = ref.watch(consultingBillingRepositoryProvider);
+    final clients = ref.watch(consultingClientsRepositoryProvider);
+    final today = CalendarDate.local(ref.watch(clockProvider)());
+    final client = await repo.client(clientId);
+    final rows = await ref.watch(invoiceRowsProvider(clientId).future);
+    final owed = <String, (int, int)>{};
+    for (final r in rows) {
+      if (r.number == null || r.status == InvoiceStatus.forfeited) continue;
+      final (m, n) = owed[r.currency] ?? (0, 0);
+      owed[r.currency] = (
+        m + r.outstandingMinor,
+        n + (r.outstandingMinor > 0 ? 1 : 0),
+      );
+    }
+    final activity = <ActivityItem>[];
+    var payments = 0;
+    for (final r in rows) {
+      if (r.number == null) continue;
+      final inv = await repo.invoice(r.id);
+      activity.add(
+        ActivityItem(
+          kind: 'invoice',
+          title: '${r.number} sent',
+          detail: r.daysLate != null && r.daysLate! > 0
+              ? '${r.daysLate} days late'
+              : r.status.name,
+          day: CalendarDate.local(inv.issuedOn),
+          amount: moneyText(r.totalMinor, r.currency),
+        ),
+      );
+      for (final p in await repo.paymentsOf(r.id)) {
+        if (p.reversesId != null) continue;
+        payments++;
+        activity.add(
+          ActivityItem(
+            kind: 'payment',
+            title: p.kind == 'withholding'
+                ? 'Withholding on ${r.number}'
+                : 'Payment on ${r.number}',
+            detail: p.kind ?? 'cash',
+            day: CalendarDate.local(p.paidOn),
+            amount: moneyText(p.appliedMinor, r.currency),
+          ),
+        );
+      }
+    }
+    final entries = await repo.entries(
+      from: CalendarDate(2000, 1, 1),
+      to: today,
+    );
+    var unbilled = 0;
+    for (final h in entries) {
+      if (h.clientId != clientId || h.timerStartedAt != null) continue;
+      if (h.billable && h.invoiceId == null) unbilled += h.minutes;
+      activity.add(
+        ActivityItem(
+          kind: 'hours',
+          title: '${hoursOf(h.minutes)} h logged',
+          detail: h.task ?? h.what,
+          day: CalendarDate.local(h.day),
+          amount: h.invoiceId == null ? 'unbilled' : 'billed',
+        ),
+      );
+    }
+    activity.sort((a, b) => b.day.compareTo(a.day));
+    final suggestions = await clients.suggestions();
+    return ClientWorkspaceView(
+      client: client,
+      balances: [
+        for (final MapEntry(key: c, value: (m, n)) in owed.entries)
+          (currency: c, owedMinor: m, open: n),
+      ],
+      invoices: rows.where((r) => r.number != null).length,
+      openInvoices: rows
+          .where((r) => r.number != null && r.outstandingMinor > 0)
+          .length,
+      unbilledMinutes: unbilled,
+      payments: payments,
+      engagements: await clients.engagementsOf(clientId),
+      duplicates: [
+        for (final s in suggestions)
+          if (s.keep.id == clientId || s.merge.id == clientId) s,
+      ],
+      activity: activity,
+    );
+  },
+);
+
+/// `6.0`: minutes as hours to one decimal.
+String hoursOf(int minutes) => (minutes / 60).toStringAsFixed(1);
+
+/// Money as the consulting screens write it.
+String moneyText(int minor, String currency) =>
+    formatMoney(Money(minor, currency: currency), alwaysShowMinorUnits: true);
+
+/// An engagement's money and hours (mockup 06 A, B).
+class EngagementView {
+  const EngagementView({
+    required this.engagement,
+    required this.clientName,
+    required this.budgetMinor,
+    required this.billedMinor,
+    required this.collectedMinor,
+    required this.loggedMinutes,
+    required this.unbilledMinutes,
+    required this.toRecharge,
+    required this.recharged,
+  });
+
+  final EngagementRecord engagement;
+  final String clientName;
+  final int budgetMinor;
+
+  /// Issued invoices for it, in its currency.
+  final int billedMinor;
+
+  /// Applied to those invoices so far.
+  final int collectedMinor;
+  final int loggedMinutes;
+  final int unbilledMinutes;
+  final List<ReimbursableExpenseRecord> toRecharge;
+  final List<ReimbursableExpenseRecord> recharged;
+
+  int get leftToBillMinor => budgetMinor - billedMinor;
+}
+
+final engagementProvider = FutureProvider.family<EngagementView, int>((
+  ref,
+  id,
+) async {
+  ref.watch(ledgerChangesProvider);
+  final repo = ref.watch(consultingBillingRepositoryProvider);
+  final clients = ref.watch(consultingClientsRepositoryProvider);
+  final e = await clients.engagement(id);
+  final ids = await clients.engagementInvoiceIds(id);
+  final rows = await ref.watch(invoiceRowsProvider(e.clientId).future);
+  var billed = 0;
+  var collected = 0;
+  for (final r in rows) {
+    if (!ids.contains(r.id) || r.number == null) continue;
+    if (r.currency != e.currency) continue; // Never blended.
+    billed += r.totalMinor;
+    collected += r.paidMinor;
+  }
+  final entries = await clients.engagementEntries(id);
+  final toRecharge = <ReimbursableExpenseRecord>[];
+  final recharged = <ReimbursableExpenseRecord>[];
+  for (final x in await repo.expenses(clientId: e.clientId)) {
+    if (x.engagementId != id || !x.eligible) continue;
+    (await repo.expenseInvoice(x.id) == null ? toRecharge : recharged).add(x);
+  }
+  return EngagementView(
+    engagement: e,
+    clientName: e.clientId == null
+        ? e.client
+        : (await repo.client(e.clientId!)).name,
+    budgetMinor: await clients.engagementBudget(id),
+    billedMinor: billed,
+    collectedMinor: collected,
+    loggedMinutes: entries.fold(0, (s, h) => s + h.minutes),
+    unbilledMinutes: [
+      for (final h in entries)
+        if (h.billable && h.invoiceId == null) h.minutes,
+    ].fold(0, (s, m) => s + m),
+    toRecharge: toRecharge,
+    recharged: recharged,
+  );
+});
+
+/// Unbilled time and approved expenses a client could be billed for
+/// (mockup 07 A).
+typedef ToBill = ({
+  List<HourEntryRecord> entries,
+  List<ReimbursableExpenseRecord> expenses,
+});
+
+final toBillProvider = FutureProvider.family<ToBill, int>((
+  ref,
+  clientId,
+) async {
+  ref.watch(ledgerChangesProvider);
+  final repo = ref.watch(consultingBillingRepositoryProvider);
+  final today = CalendarDate.local(ref.watch(clockProvider)());
+  final entries = await repo.entries(from: CalendarDate(2000, 1, 1), to: today);
+  final expenses = <ReimbursableExpenseRecord>[];
+  for (final x in await repo.expenses(clientId: clientId)) {
+    if (x.status != 'approved' || !x.eligible || x.reimbursedMinor == null) {
+      continue;
+    }
+    if (await repo.expenseInvoice(x.id) == null) expenses.add(x);
+  }
+  return (
+    entries: [
+      for (final h in entries)
+        if (h.clientId == clientId &&
+            h.billable &&
+            h.invoiceId == null &&
+            h.timerStartedAt == null &&
+            h.minutes > 0)
+          h,
+    ],
+    expenses: expenses,
+  );
+});
+
+/// Client actions: KRA PIN, picked drafts and merges.
+class ClientActions {
+  ClientActions(this._ref);
+  final Ref _ref;
+
+  ConsultingClientsRepository get _clients =>
+      _ref.read(consultingClientsRepositoryProvider);
+  DateTime get _now => _ref.read(clockProvider)();
+
+  void _done() {
+    _ref.invalidate(clientWorkspaceProvider);
+    _ref.invalidate(consultingClientsProvider);
+    _ref.invalidate(invoiceRowsProvider);
+    _ref.invalidate(toBillProvider);
+  }
+
+  Future<void> setKraPin(int clientId, String? pin) async {
+    await _clients.setKraPin(clientId, pin);
+    _done();
+  }
+
+  /// A draft of exactly what was picked, with no number yet.
+  Future<int> draftOf(
+    int clientId, {
+    required List<HourEntryRecord> entries,
+    required List<ReimbursableExpenseRecord> expenses,
+  }) async {
+    final days = [
+      for (final h in entries) CalendarDate.local(h.day),
+      for (final x in expenses) dayOf(x.spentOn),
+    ]..sort();
+    final ids = [for (final h in entries) h.id, for (final x in expenses) -x.id]
+      ..sort();
+    final id = await _ref
+        .read(consultingBillingRepositoryProvider)
+        .draftForPeriod(
+          clientId: clientId,
+          from: days.first,
+          to: days.last,
+          requestId: 'picked-$clientId-${ids.join('.')}',
+          at: _now,
+          reference: 'KES',
+          onlyEntries: {for (final h in entries) h.id},
+          onlyExpenses: {for (final x in expenses) x.id},
+        );
+    _done();
+    return id;
+  }
+
+  Future<int> merge({required int keptId, required int mergedId}) async {
+    final id = await _clients.merge(
+      keptId: keptId,
+      mergedId: mergedId,
+      at: _now,
+    );
+    _done();
+    return id;
+  }
+
+  Future<void> undoMerge(int mergeId) async {
+    await _clients.undo(mergeId, at: _now);
+    _done();
+  }
+}
+
+final clientActionsProvider = Provider<ClientActions>(ClientActions.new);
+
+/// Merges still undoable, newest first.
+final undoableMergesProvider = FutureProvider<List<ClientMergeRecord>>((
+  ref,
+) async {
+  ref.watch(ledgerChangesProvider);
+  final now = ref.watch(clockProvider)();
+  return [
+    for (final m
+        in await ref.watch(consultingClientsRepositoryProvider).merges())
+      if (ConsultingClientsRepository.undoable(m, now)) m,
+  ];
+});
+
+/// What merging a client would move (mockup 05 B).
+final mergeImpactProvider = FutureProvider.family<MergeImpact, int>(
+  (ref, mergedId) =>
+      ref.watch(consultingClientsRepositoryProvider).impact(mergedId),
+);

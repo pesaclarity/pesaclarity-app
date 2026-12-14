@@ -4,12 +4,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
+import '../../../domain/consulting/kra_pin.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
+import '../application/client_providers.dart';
 import '../application/home_providers.dart';
+import '../application/timesheet_providers.dart';
 
 String _money(int minor, String code) =>
     formatMoney(Money(minor, currency: code), alwaysShowMinorUnits: true);
@@ -33,6 +36,8 @@ class ConsultingHomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final loaded = ref.watch(consultingHomeProvider);
     final v = loaded.value;
+    final clients = ref.watch(consultingClientsProvider).value;
+    final merges = ref.watch(undoableMergesProvider).value;
     return Scaffold(
       appBar: AppBar(title: const Text('Consulting')),
       body: v == null
@@ -108,6 +113,25 @@ class ConsultingHomeScreen extends ConsumerWidget {
                   'Each currency is shown on its own. Nothing is converted '
                   'into one total.',
                 ),
+                const SectionTitle('Clients'),
+                for (final c in clients ?? const <ClientView>[])
+                  ListTile(
+                    key: Key('home-client-${c.id}'),
+                    title: Text(c.name),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push(AppRoutes.consultingClient(c.id)),
+                  ),
+                for (final m in merges ?? const <MergeRow>[])
+                  ListTile(
+                    key: Key('home-undo-merge-${m.id}'),
+                    title: const Text('Clients merged'),
+                    subtitle: const Text('Undo within $mergeUndoDays days'),
+                    trailing: TextButton(
+                      onPressed: () =>
+                          ref.read(clientActionsProvider).undoMerge(m.id),
+                      child: const Text('Undo'),
+                    ),
+                  ),
                 const SectionTitle('Expenses to recharge'),
                 if (v.recharge.isEmpty)
                   const EmptyNote('No approved expenses waiting.')

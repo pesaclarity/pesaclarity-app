@@ -13,7 +13,7 @@ These are the owner's 16 criteria. Status is as of 2026-12-14 on branch `feat/fi
 | 7 | Tax obligations reconcile with payments and credits | Doc 10 §5 fixtures: late payment goes to the right period; old unpaid stays owed; credits carried; WHT receivable | TX-05, TX-06, TX-10, TX-12 | **Not met** |
 | 8 | Existing user data survives migrations | Tests from start versions 2, 12, 13, 38, 64; pre/post snapshot diff only where allowed; failure leaves the old version | 09 §2, §5, §7; LG-08 | **Partly** (versions 1, 3-11, 14-37, 39-63 covered; no position check) |
 | 9 | Every financial metric is traceable | Each figure maps to one formula (doc 08) and posted entries; reversals carry a reason; past periods reproducible | AR-07, LG-03, LG-05, LG-07 | **Not met** |
-| 10 | Consultants can manage engagements from client workspaces | A client record by id; contracts, jobs, hours and invoices under it; tabs for mixed businesses | CW-01, CW-02, UX-01 | **Not met** |
+| 10 | Consultants can manage engagements from client workspaces | A client record by id; contracts, jobs, hours and invoices under it; tabs for mixed businesses | CW-01, CW-02, UX-01; `client_workspace_test.dart`, `consulting_clients_test.dart` | **Partly** (client workspace by id with KRA PIN, balance per currency, engagements, invoices, hours, payments and activity; engagement detail; manual merge with 30-day undo. Not yet: contracts list, retainer schedule, persisted "not the same") |
 | 11 | Billable work flows directly into invoices | Unbilled hours and milestones appear on the client's invoice; lock can't double-bill; rebillable costs selectable | CW-05, CW-07; `invoices_test.dart` | **Partly** (hours and milestones flow; CW-07 and CW-05 open) |
 | 12 | Payments can be reconciled without duplicate entry | Exact match automatic; one certificate entry; same-currency grouping; unapply; WHT recorded without a rate | CW-09, CW-10, CW-11 | **Partly** (exact auto-match works) |
 | 13 | Client profitability is calculated consistently | Client P&L = invoiced − rebilled − attributed costs, equal across report and client page | CW-12, CW-04 | **Not met** |
@@ -21,7 +21,7 @@ These are the owner's 16 criteria. Status is as of 2026-12-14 on branch `feat/fi
 | 15 | All relevant regression tests pass | Full suite green; money_audit with no finding skips left for shipped fixes | doc 13 run 1: 4559 passed, 0 failed, 141 skipped (screenshots + Firefly only); money_audit 37 passed, 0 skipped | **Met** for this branch so far (re-checked in run 2) |
 | 16 | Remaining limitations are documented | Each open finding has ID, status and roadmap item | docs 00–13; doc 11 | **Met** |
 
-Summary: 4 Met, 9 Partly, 3 Not met.
+Summary: 4 Met, 10 Partly, 2 Not met.
 
 ## Supporting criteria
 
@@ -59,6 +59,14 @@ Summary: 4 Met, 9 Partly, 3 Not met.
 | New-path invoices, payments, WHT, charges, FX and write-offs post once to the Books (no duplicate revenue, receivable or payment) | review item 10 | Partly met: consulting postings are in the space journal (business spaces only; Personal gets none), each once with identity `consulting/<invoice>/<event>:<row>/<currency>`; a linked transaction's income line is replaced by Payments to match (§7.3), so cash and revenue count once (golden, same-currency and reversal tests). Over-allocation across one transaction refused (§7.3 rule 1). Legacy duplicate report (§11) built as data with resolutions recorded; its screen and skipping a resolved legacy credit sale in the Books pending; reimbursement basis UI pending |
 | Realistic multi-project fixture (several projects and rates, mid-period rate change, partial days, non-billable time, multi-currency expenses, WHT, part payment, overdue, write-off) | `test/money_audit/consulting_multi_project_test.dart` (synthetic: 2 clients, EUR and USD, 3 projects) | Met (repository); user-facing workflow tests pending with the screens; a real redacted invoice from the owner is still wanted |
 | Monthly package in < 2 minutes after setup | doc 16 §10 | Not met (screens not built; PDF/package done at repository level) |
+| Payment reconciliation screen (mockup 08): reported, received, unmatched and matched states; match and undo as reversals; client credit refund and approved release | `reconciliation_test.dart`, `consulting_books_journal_test.dart` | Met. Not yet: the 5% WHT suggestion chip and certificate number field of mockup 08 B |
+| Invoice package (mockup 14): order, include, eTIMS check, export/share | `package_test.dart` | Partly met: adding files/photos/receipts from the sheet (14 C) pending |
+| Invoice template (mockup 15): identity, payment, terms, note, timesheet layout, repeated header, page n of N | `invoice_template_test.dart` | Met; in-screen A4 preview pending |
+| Monthly billing (mockup 12 A–C): client and period, found, draft lines with originals, KES split, issue with the next number | `new_invoice_test.dart`, `invoice_rates_test.dart` | Met except the draft tax line |
+| Consulting Home (mockup 04): do next (unbilled hours, late invoices, money in to match), owed by age per currency with no conversion, expenses to recharge | `consulting_home_test.dart` | Partly met: WHT certificates missing/received (04 A/C) pending |
+| Client workspace (mockup 05): one record by id, KRA PIN (shape checked, shown masked, verify with KRA), balance per currency, activity filter; duplicates suggested only, merge on confirm, exact undo within 30 days | `client_workspace_test.dart`, `consulting_clients_test.dart` | Met except: "Not the same" is remembered only while the screen is open (no table for dismissed suggestions; needs schema) |
+| Engagement detail (mockup 06 A, B): budget, billed and collected in its own currency, hours logged and unbilled, expenses to recharge with receipt state | `client_workspace_test.dart` | Partly met: the retainer schedule (06 C) and "at current pace" need a schedule table (schema beyond v80, not built) |
+| Time to invoice (mockup 07): pick unbilled hours and expenses, draft with no number, issue numbers and locks in one transaction | `client_workspace_test.dart`, `consulting_clients_test.dart` | Met (preview and issue are the draft screen; reached from the client workspace, the engagement and the timesheet selection) |
 
 ## Exchange rates and receiving currencies (doc 16 §5.1)
 
@@ -83,9 +91,3 @@ Tested in `test/money_audit/consulting_fx_rates_test.dart`:
    against its weighted-average carrying cost; a non-KES base currency
    works the same. USD, GBP, JPY (0 digits), KWD (3 digits) and UGX
    covered; no currency is assumed.
-
-| Payment reconciliation screen (mockup 08): reported, received, unmatched and matched states; match and undo as reversals; client credit refund and approved release | `reconciliation_test.dart`, `consulting_books_journal_test.dart` | Met. Not yet: the 5% WHT suggestion chip and certificate number field of mockup 08 B |
-| Invoice package (mockup 14): order, include, eTIMS check, export/share | `package_test.dart` | Partly met: adding files/photos/receipts from the sheet (14 C) pending |
-| Invoice template (mockup 15): identity, payment, terms, note, timesheet layout, repeated header, page n of N | `invoice_template_test.dart` | Met; in-screen A4 preview pending |
-| Monthly billing (mockup 12 A–C): client and period, found, draft lines with originals, KES split, issue with the next number | `new_invoice_test.dart`, `invoice_rates_test.dart` | Met except the draft tax line |
-| Consulting Home (mockup 04): do next (unbilled hours, late invoices, money in to match), owed by age per currency with no conversion, expenses to recharge | `consulting_home_test.dart` | Partly met: WHT certificates missing/received (04 A/C) pending |

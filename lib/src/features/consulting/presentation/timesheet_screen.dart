@@ -60,6 +60,20 @@ class _TimesheetScreenState extends ConsumerState<TimesheetScreen> {
         : _day.addDays(7 * step);
   });
 
+  /// The one client of the selected entries when they are all unbilled
+  /// and billable (mockup 07 from the timesheet).
+  int? _billable(List<EntryView>? entries) {
+    if (_selected.isEmpty || entries == null) return null;
+    final picked = [
+      for (final e in entries)
+        if (_selected.contains(e.id)) e,
+    ];
+    if (picked.length != _selected.length) return null;
+    if (picked.any((e) => e.billed || !e.billable || e.running)) return null;
+    final clients = {for (final e in picked) e.clientId};
+    return clients.length == 1 ? clients.single : null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final range = _range;
@@ -75,6 +89,15 @@ class _TimesheetScreenState extends ConsumerState<TimesheetScreen> {
           _selected.isEmpty ? 'Timesheet' : '${_selected.length} selected',
         ),
         actions: [
+          if (_billable(entries) case final client?)
+            IconButton(
+              key: const Key('timesheet-bill'),
+              tooltip: 'Invoice selected',
+              icon: const Icon(Icons.request_quote_outlined),
+              onPressed: () => context.push(
+                AppRoutes.consultingToInvoice(client, entries: _selected),
+              ),
+            ),
           if (_selected.isNotEmpty)
             IconButton(
               key: const Key('timesheet-clear'),

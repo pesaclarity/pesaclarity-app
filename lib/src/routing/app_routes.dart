@@ -284,6 +284,23 @@ abstract final class AppRoutes {
   static String consultingPackage(int id) =>
       '/stock/consulting/invoice/$id/package';
 
+  /// A client's workspace (mockup 05).
+  static String consultingClient(int id) => '/stock/consulting/client/$id';
+
+  /// Merge review: [mergedId] into [keptId] (mockup 05 B).
+  static String consultingMerge(int keptId, int mergedId) =>
+      '/stock/consulting/client/$keptId/merge/$mergedId';
+
+  /// An engagement's detail (mockup 06).
+  static String consultingEngagement(int id) =>
+      '/stock/consulting/engagement/$id';
+
+  /// Pick unbilled time and expenses to invoice (mockup 07), optionally
+  /// with [entries] already picked.
+  static String consultingToInvoice(int clientId, {Iterable<int>? entries}) =>
+      '/stock/consulting/client/$clientId/to-invoice'
+      '${entries == null ? '' : '?entries=${entries.join(',')}'}';
+
   /// A consulting invoice's totals and rates.
   static String consultingInvoice(int id) => '/stock/consulting/invoice/$id';
 

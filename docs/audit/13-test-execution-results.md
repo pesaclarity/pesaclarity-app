@@ -396,3 +396,34 @@ so every stored entry balances in its currency and in KES.
 - Owed is shown per currency in four age buckets (not due, 1–30, 31–60,
   over 60 days late); currencies are never added together.
 - Not yet: the WHT certificate rows of 04 A and C.
+
+## Run 22 — Client workspace, merge and undo, engagement, time to invoice (mockups 05–07)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/consulting test/data/consulting_clients_test.dart` | **44 passed** |
+| accessibility on `consulting_client_screens_test.dart` (client, merge, engagement, to-invoice) | **40 passed**; contrast 0 failures |
+| `tool/check --fast` | **All checks passed** (83 s); layers 13, duplication 1105 |
+
+- Reached from Consulting Home ("Clients" list, and "Undo" for merges
+  still within 30 days) and from the timesheet: selecting unbilled,
+  billable entries of one client shows "Invoice selected". No
+  navigation redesign.
+- KRA PIN: shape only (A or P, nine digits, a letter), shown masked
+  (`P05•••••7T`), one client per PIN, "Verify the PIN with KRA".
+- Merge (decision D4, tables from v71): suggested only (similar name
+  ignoring case, punctuation and Ltd/Limited; same email domain; same
+  phone; two different PINs never suggested). On confirm, `client_id`
+  moves on contracts, engagements, projects, hours, invoices, withheld
+  taxes, expenses, client receipts and client credits; every moved row
+  is recorded. Names written on rows, invoice numbers and amounts are
+  unchanged. Rates, preferred FX rates and package defaults stay with
+  each client, so the kept client's prices never change. Undo within 30
+  days restores exactly the moved rows (rows added since stay), the
+  merge row is kept and marked undone; after 30 days it is refused.
+- Engagement: only invoices in the engagement's currency count.
+- Time to invoice: `draftForPeriod` takes the picked entries and
+  expenses; the draft has no number; the existing draft screen previews
+  and issues atomically.
+- Not yet: "Not the same" kept beyond the screen, the retainer schedule
+  (06 C) and "at current pace" — each needs a table beyond v80.

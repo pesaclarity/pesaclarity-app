@@ -458,7 +458,8 @@ class ConsultingBillingRepository {
   }
 
   /// A draft invoice for [clientId]'s unbilled billable time from [from]
-  /// to [to] and its approved, unbilled expenses. The entries and
+  /// to [to] and its approved, unbilled expenses ([onlyEntries] and
+  /// [onlyExpenses] narrow it to what the person picked, mockup 07). The entries and
   /// expenses are locked to the draft at once, so nothing is billed
   /// twice. Creating again with [requestId] returns the same draft.
   Future<int> draftForPeriod({
@@ -468,6 +469,8 @@ class ConsultingBillingRepository {
     required String requestId,
     required DateTime at,
     String? reference,
+    Set<int>? onlyEntries,
+    Set<int>? onlyExpenses,
   }) => _db.transaction(() async {
     final existing = await (_db.select(
       _db.invoices,
@@ -494,7 +497,9 @@ class ConsultingBillingRepository {
             .get();
     final entries = [
       for (final h in rows)
-        if (!settled.contains(h.id)) h,
+        if (!settled.contains(h.id) &&
+            (onlyEntries == null || onlyEntries.contains(h.id)))
+          h,
     ];
     final fees = feeLinesFromSnapshots([
       for (final h in entries)
@@ -522,7 +527,10 @@ class ConsultingBillingRepository {
     };
     final open = [
       for (final e in expenses)
-        if (!allocated.contains(e.id) && e.reimbursedMinor != null) e,
+        if (!allocated.contains(e.id) &&
+            e.reimbursedMinor != null &&
+            (onlyExpenses == null || onlyExpenses.contains(e.id)))
+          e,
     ];
     final currencies = {
       for (final f in fees) f.currency,

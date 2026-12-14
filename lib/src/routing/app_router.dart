@@ -25,7 +25,9 @@ import '../features/business_insights/presentation/full_records_screen.dart';
 import '../features/business_insights/presentation/insights_tab.dart';
 import '../features/business_insights/presentation/make_report_screen.dart';
 import '../features/close/presentation/close_day_screen.dart';
+import '../features/consulting/presentation/client_workspace_screen.dart';
 import '../features/consulting/presentation/consulting_home_screen.dart';
+import '../features/consulting/presentation/engagement_screen.dart';
 import '../features/consulting/presentation/expenses_screen.dart';
 import '../features/consulting/presentation/invoice_rates_screen.dart';
 import '../features/consulting/presentation/invoice_template_screen.dart';
@@ -33,6 +35,7 @@ import '../features/consulting/presentation/invoices_screen.dart';
 import '../features/consulting/presentation/new_invoice_screen.dart';
 import '../features/consulting/presentation/package_screen.dart';
 import '../features/consulting/presentation/reconciliation_screen.dart';
+import '../features/consulting/presentation/time_to_invoice_screen.dart';
 import '../features/consulting/presentation/timesheet_screen.dart';
 import '../features/contracts/presentation/contract_invoice_screen.dart';
 import '../features/contracts/presentation/contract_screen.dart';
@@ -798,6 +801,36 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     path: 'consulting/invoice/:id/package',
                     builder: (context, state) => PackageScreen(
                       invoiceId: int.parse(state.pathParameters['id']!),
+                    ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/client/:id',
+                    builder: (context, state) => ClientWorkspaceScreen(
+                      clientId: int.parse(state.pathParameters['id']!),
+                    ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/client/:id/merge/:other',
+                    builder: (context, state) => MergeReviewScreen(
+                      keptId: int.parse(state.pathParameters['id']!),
+                      mergedId: int.parse(state.pathParameters['other']!),
+                    ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/client/:id/to-invoice',
+                    builder: (context, state) => TimeToInvoiceScreen(
+                      clientId: int.parse(state.pathParameters['id']!),
+                      picked: state.uri.queryParameters['entries']
+                          ?.split(',')
+                          .map(int.tryParse)
+                          .nonNulls
+                          .toSet(),
+                    ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/engagement/:id',
+                    builder: (context, state) => EngagementScreen(
+                      engagementId: int.parse(state.pathParameters['id']!),
                     ),
                   ),
                   AppRoute(
