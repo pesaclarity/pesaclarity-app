@@ -11,6 +11,7 @@ import 'package:pesaclarity/src/data/repositories/consulting_billing_repository.
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/client_workspace_screen.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/engagement_screen.dart';
+import 'package:pesaclarity/src/features/consulting/presentation/legacy_report_screen.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/time_to_invoice_screen.dart';
 
 import '../features/consulting/invoices_test.dart' show sampleInvoices;
@@ -24,6 +25,7 @@ void main() {
     'consulting-merge': const MergeReviewScreen(keptId: 1, mergedId: 2),
     'consulting-engagement': const EngagementScreen(engagementId: 1),
     'consulting-to-invoice': const TimeToInvoiceScreen(clientId: 1),
+    'consulting-legacy': const LegacyReportScreen(),
   };
   for (final MapEntry(key: name, value: screen) in screens.entries) {
     screenshot(name, (tester) async {
@@ -39,6 +41,21 @@ void main() {
           task: 'Report drafting',
           at: now,
         );
+        await db
+            .into(db.invoices)
+            .insert(
+              InvoicesCompanion.insert(
+                number: 'INV-2026-001',
+                client: 'Northwind Sample',
+                issuedOn: now,
+                billBy: 'hours',
+                hoursDetail: 'day',
+                withholding: 'none',
+                feesMinor: 144000,
+                feesShownMinor: 144000,
+                createdAt: now,
+              ),
+            );
         await db
             .into(db.engagements)
             .insert(

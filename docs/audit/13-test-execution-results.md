@@ -448,3 +448,25 @@ so every stored entry balances in its currency and in KES.
   currency, so tax totals are unchanged by this commit.
 - Consulting Home lists withholding with its certificate or "Add
   number"; reversed withholding is not listed.
+
+## Run 24 — Draft tax line (12), package attachments (14 C), A4 preview (15), legacy report screen and Books skip (doc 18 §11)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/consulting test/data/consulting_clients_test.dart test/data/legacy_credit_sale_skip_test.dart test/money_audit test/features/books` | **197 passed** |
+| accessibility on `consulting_client_screens_test.dart` (now with Older invoices), `consulting_package_screens_test.dart`, `consulting_template_screens_test.dart`, `consulting_billing_screens_test.dart`, `consulting_home_screens_test.dart` | **100 passed**; contrast 0 failures |
+| `tool/check --fast` | **All checks passed** (61 s); layers 13, duplication 1105 |
+
+- Draft tax line: "Tax · 0% — No VAT charged. Verify the treatment with
+  KRA", EUR 0.00; totals unchanged (October fixture still EUR 1,569.39).
+- Package: "Add files, photos or receipts" opens Add document with
+  Files or PDF and Photo or scan; files are kept with the invoice and
+  appended to the saved package order. eTIMS keeps its own sheet.
+- Template: "Preview on A4" draws the latest issued invoice with the
+  current template (the same renderer as Share); with none issued it
+  says so.
+- Older invoices (doc 18 §11): status, consulting match, why, and the
+  Books effect; possible duplicates are resolved only by the person.
+  `creditSales` now skips a credit sale whose invoice is a consulting
+  invoice or a legacy invoice resolved as voided or merged; "both are
+  real" still posts. No row is deleted.

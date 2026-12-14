@@ -162,6 +162,13 @@ class ConsultingHomeScreen extends ConsumerWidget {
                       child: const Text('Undo'),
                     ),
                   ),
+                ListTile(
+                  key: const Key('home-legacy'),
+                  title: const Text('Older invoices'),
+                  subtitle: const Text('Made before consulting billing'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => context.push(AppRoutes.consultingLegacy),
+                ),
                 const SectionTitle('Expenses to recharge'),
                 if (v.recharge.isEmpty)
                   const EmptyNote('No approved expenses waiting.')

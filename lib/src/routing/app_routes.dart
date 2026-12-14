@@ -284,6 +284,9 @@ abstract final class AppRoutes {
   static String consultingPackage(int id) =>
       '/stock/consulting/invoice/$id/package';
 
+  /// Invoices made before consulting billing (doc 18 §11).
+  static const consultingLegacy = '/stock/consulting/legacy';
+
   /// A client's workspace (mockup 05).
   static String consultingClient(int id) => '/stock/consulting/client/$id';
 

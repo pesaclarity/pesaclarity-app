@@ -32,6 +32,7 @@ import '../features/consulting/presentation/expenses_screen.dart';
 import '../features/consulting/presentation/invoice_rates_screen.dart';
 import '../features/consulting/presentation/invoice_template_screen.dart';
 import '../features/consulting/presentation/invoices_screen.dart';
+import '../features/consulting/presentation/legacy_report_screen.dart';
 import '../features/consulting/presentation/new_invoice_screen.dart';
 import '../features/consulting/presentation/package_screen.dart';
 import '../features/consulting/presentation/reconciliation_screen.dart';
@@ -802,6 +803,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     builder: (context, state) => PackageScreen(
                       invoiceId: int.parse(state.pathParameters['id']!),
                     ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/legacy',
+                    builder: (context, state) => const LegacyReportScreen(),
                   ),
                   AppRoute(
                     path: 'consulting/client/:id',
