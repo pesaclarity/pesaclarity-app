@@ -139,6 +139,15 @@ abstract final class BalanceText {
   static const addCorrectionInstead = 'Add a correction instead';
   static const justACorrection = "It's just a correction";
   static const addWhatsMissing = "Add what's missing";
+  static const delete = 'Delete';
+  static const notInBook = 'ON THE ACCOUNT, NOT IN YOUR BOOK';
+  static String notInBookDetail(String account, String money) =>
+      '$money on $account that no entry explains.';
+  static const inBookNotSaid = 'IN YOUR BOOK, MAYBE NOT ON THE ACCOUNT';
+  static const whyDelete = 'Why delete this?';
+  static String deletedBecause(String reason) => 'Balance check: $reason';
+  static const deletedNote =
+      'Deleted. Kept 30 days in Recently deleted with your reason.';
   static String addMissingIntro(String account) =>
       'It goes in $account as a normal transaction, so your plan and '
       'insights count it.';

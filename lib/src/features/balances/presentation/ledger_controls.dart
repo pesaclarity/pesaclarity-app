@@ -30,7 +30,7 @@ class GapChoices extends ConsumerWidget {
     final kept = ref.watch(gapExceptionProvider(gap)).value;
     final colors = PesaColors.of(context);
     Future<void> choose(ExceptionChoice choice) async {
-      final reason = await _askReason(
+      final reason = await askReason(
         context,
         title: choice == ExceptionChoice.ignored
             ? 'Why ignore this gap?'
@@ -74,7 +74,8 @@ class GapChoices extends ConsumerWidget {
   }
 }
 
-Future<String?> _askReason(BuildContext context, {required String title}) {
+/// Asks for a required reason; null when the person cancels.
+Future<String?> askReason(BuildContext context, {required String title}) {
   final text = TextEditingController();
   return showDialog<String>(
     context: context,

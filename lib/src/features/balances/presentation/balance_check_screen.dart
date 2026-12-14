@@ -372,6 +372,16 @@ class GapSheet extends ConsumerWidget {
     );
     final flagged = {for (final h in gap.hints) ...h.entries.map((e) => e.id)};
     final inGap = {for (final e in gap.between) e.id};
+    // Real transactions a hint names inside the gap: what the book has
+    // that the account may not, each to delete with a reason.
+    final inBook = [
+      for (final e in {
+        for (final h in gap.hints)
+          for (final e in h.entries)
+            if (e.id > 0 && inGap.contains(e.id)) e.id: e,
+      }.values)
+        e,
+    ];
     // Not tracking Fuliza, nothing here is put down to it.
     final fuliza = ref.watch(fulizaShownProvider);
     final auto = {
@@ -499,15 +509,56 @@ class GapSheet extends ConsumerWidget {
             ),
           ),
         ],
-        const SizedBox(height: 24),
-        FilledButton(
-          key: const Key('gap-add-missing'),
-          onPressed: () {
-            Navigator.pop(context);
-            showAddMissingSheet(context, gap, balance);
-          },
-          child: const Text(BalanceText.addWhatsMissing),
+        const SectionLabel(BalanceText.notInBook),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(Layout.cardPadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  BalanceText.notInBookDetail(
+                    name,
+                    '${gap.gapMinor >= 0 ? '+' : '−'}'
+                    '${money(gap.gapMinor.abs())}',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  key: const Key('gap-add-missing'),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    showAddMissingSheet(context, gap, balance);
+                  },
+                  child: const Text(BalanceText.addIt),
+                ),
+              ],
+            ),
+          ),
         ),
+        if (inBook.isNotEmpty) ...[
+          const SectionLabel(BalanceText.inBookNotSaid),
+          Card(
+            child: Column(
+              children: [
+                for (final e in inBook)
+                  ListTile(
+                    key: Key('gap-in-book-${e.id}'),
+                    title: Text(e.counterpartyName ?? e.payeeName ?? name),
+                    subtitle: Text(
+                      '${money(e.direction == TransactionDirection.outflow ? -e.amountMinor : e.amountMinor)} · '
+                      '${when(e.occurredAt)}',
+                    ),
+                    trailing: OutlinedButton(
+                      key: Key('gap-delete-${e.id}'),
+                      onPressed: () => deleteFromCheck(context, ref, e.id),
+                      child: const Text(BalanceText.delete),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 4),
         TextButton(
           key: const Key('gap-correction'),
@@ -842,4 +893,23 @@ class _DataHealth extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Delete on the balance check (mockup 03 B): asks why, then deletes
+/// transaction [id] through Recently deleted with that reason, so the
+/// removal is attributable and can be put back for 30 days.
+Future<void> deleteFromCheck(
+  BuildContext context,
+  WidgetRef ref,
+  int id,
+) async {
+  final reason = await askReason(context, title: BalanceText.whyDelete);
+  if (reason == null || !context.mounted) return;
+  final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  await deleteWithReason(ref, id, BalanceText.deletedBecause(reason));
+  navigator.pop();
+  messenger.showSnackBar(
+    const SnackBar(content: Text(BalanceText.deletedNote)),
+  );
 }
