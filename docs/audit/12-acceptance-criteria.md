@@ -83,3 +83,5 @@ Tested in `test/money_audit/consulting_fx_rates_test.dart`:
    against its weighted-average carrying cost; a non-KES base currency
    works the same. USD, GBP, JPY (0 digits), KWD (3 digits) and UGX
    covered; no currency is assumed.
+
+| Payment reconciliation screen (mockup 08): reported, received, unmatched and matched states; match and undo as reversals; client credit refund and approved release | `reconciliation_test.dart`, `consulting_books_journal_test.dart` | Met. Not yet: the 5% WHT suggestion chip and certificate number field of mockup 08 B |

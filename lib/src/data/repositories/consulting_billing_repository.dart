@@ -1068,11 +1068,12 @@ class ConsultingBillingRepository {
     );
     final payments = await _paymentRows(invoiceId);
     final writeOffs = await _writeOffRows(invoiceId);
-    // Replayed in date order: payments, then write-offs, then reversals
-    // on each day. A reversed payment is kept with its reversal date, so
-    // a report as at an earlier day still counts it.
+    // Replayed in date order: payments and their reversals in the order
+    // they were recorded, then write-offs, then their reversals, on each
+    // day. A reversed payment is kept with its reversal date, so a report
+    // as at an earlier day still counts it.
     final made = <int, Allocation>{};
-    final events = <(int, int, void Function())>[];
+    final events = <(int, int, int, void Function())>[];
     for (final p in payments) {
       final day = CalendarDate.local(p.paidOn);
       final reverses = p.reversesId;
@@ -1080,6 +1081,7 @@ class ConsultingBillingRepository {
         events.add((
           dayKey(day),
           0,
+          p.id,
           () => account.pay(
             made[p.id] = Allocation(
               on: day,
@@ -1091,7 +1093,8 @@ class ConsultingBillingRepository {
       } else {
         events.add((
           dayKey(day),
-          2,
+          0,
+          p.id,
           () => account.reverseAllocation(made[reverses]!, on: day),
         ));
       }
@@ -1101,6 +1104,7 @@ class ConsultingBillingRepository {
       events.add((
         w.onDay,
         1,
+        w.id,
         () => made = account.restoreWriteOff(
           on: dayOf(w.onDay),
           amountMinor: w.amountMinor,
@@ -1111,6 +1115,7 @@ class ConsultingBillingRepository {
         events.add((
           w.reversedOn!,
           2,
+          w.id,
           () => account.reverse(
             made,
             on: dayOf(w.reversedOn!),
@@ -1120,10 +1125,14 @@ class ConsultingBillingRepository {
       }
     }
     events.sort(
-      (a, b) => a.$1 != b.$1 ? a.$1.compareTo(b.$1) : a.$2.compareTo(b.$2),
+      (a, b) => a.$1 != b.$1
+          ? a.$1.compareTo(b.$1)
+          : a.$2 != b.$2
+          ? a.$2.compareTo(b.$2)
+          : a.$3.compareTo(b.$3),
     );
     for (final e in events) {
-      e.$3();
+      e.$4();
     }
     return account;
   }
@@ -1790,6 +1799,7 @@ class ConsultingBillingRepository {
     for (final r in await q.get()) {
       final t = r.readTable(_db.transactions);
       if (await _linkedPayment(t.id) != null) continue;
+      if (await _creditTaken(t.id)) continue;
       out.add(
         ReceiptCandidate(
           transactionId: t.id,
@@ -1891,6 +1901,81 @@ class ConsultingBillingRepository {
           ),
       ],
     );
+  }
+
+  /// Whether a client credit already takes money from [transactionId].
+  Future<bool> _creditTaken(int transactionId) async =>
+      (await (_db.select(_db.clientCredits)..where(
+                (c) =>
+                    c.transactionId.equals(transactionId) &
+                    c.amountMinor.isBiggerThanValue(0),
+              ))
+              .get())
+          .isNotEmpty;
+
+  /// Matches confirmed, unlinked payment [paymentId] to bank or M-Pesa
+  /// transaction [transactionId] (doc 18 §7.2) without rewriting it: the
+  /// unlinked row is reversed with a reason and a linked one is recorded
+  /// on the same day. Refused past the transaction's amount.
+  Future<int> matchPayment(
+    int paymentId, {
+    required int transactionId,
+    required DateTime at,
+  }) => _db.transaction(() async {
+    final p = await (_db.select(
+      _db.invoicePayments,
+    )..where((r) => r.id.equals(paymentId))).getSingle();
+    if (p.transactionId != null) throw StateError('Already matched');
+    if (await _linkedPayment(transactionId) != null ||
+        await _creditTaken(transactionId)) {
+      throw StateError('That transaction is already matched');
+    }
+    final on = CalendarDate.local(p.paidOn);
+    await reverseAllocation(
+      paymentId,
+      on: on,
+      reason: 'Matched to transaction $transactionId',
+      at: at,
+    );
+    await _checkWithinTransaction(
+      transactionId,
+      p.receivedMinor,
+      p.receivedCurrency,
+    );
+    return _db
+        .into(_db.invoicePayments)
+        .insert(
+          p
+              .toCompanion(false)
+              .copyWith(
+                id: const Value.absent(),
+                transactionId: Value(transactionId),
+                requestId: const Value(null),
+                reason: const Value(null),
+                createdAt: Value(at),
+              ),
+        );
+  });
+
+  /// Live cash payments across consulting invoices: (payment, invoice).
+  Future<List<(InvoicePaymentRecord, InvoiceRecord)>> livePayments() async {
+    final all = await _db.select(_db.invoicePayments).get();
+    final reversed = {for (final r in all) ?r.reversesId};
+    // Paid from a client's credit: not money to match.
+    final fromCredit = {
+      for (final c in await creditsOf())
+        if (c.kind == 'applied') ?c.paymentId,
+    };
+    final out = <(InvoicePaymentRecord, InvoiceRecord)>[];
+    for (final p in all) {
+      if (p.reversesId != null || reversed.contains(p.id)) continue;
+      if (fromCredit.contains(p.id)) continue;
+      if ((p.kind ?? 'payment') != 'payment') continue;
+      final inv = await _invoice(p.invoiceId);
+      if (inv.requestId == null) continue;
+      out.add((p, inv));
+    }
+    return out;
   }
 
   /// The legacy reconciliation report (doc 18 §11), read only.

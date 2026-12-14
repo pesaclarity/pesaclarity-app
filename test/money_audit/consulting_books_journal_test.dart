@@ -368,6 +368,34 @@ void main() {
       );
     });
 
+    test('a confirmed payment matched later: same Books, cash once', () async {
+      final id = await invoice();
+      await repo.recordPayment(
+        id,
+        on: CalendarDate(2026, 11, 20),
+        at: at,
+        paidMinor: 100000,
+        receivedMinor: 15000000,
+        receivedCurrency: 'KES',
+      );
+      await journal.sync();
+      expect(await raw(toMatch, 'KES'), 15000000);
+      final t = await moneyIn(15000000, 21);
+      final p = (await repo.paymentsOf(id)).single;
+      await repo.matchPayment(p.id, transactionId: t, at: at);
+      await journal.sync();
+      await noResidue();
+      expect(await repo.paymentsOf(id), hasLength(3));
+      expect(await raw(BookAccount.owedToYou, 'EUR'), 0);
+      expect(await raw(BookAccount.money(bank), 'KES'), 15000000);
+      expect(await raw(gain, 'KES'), -266000);
+      expect(await raw(fees, 'EUR'), -100000);
+      expect(
+        await raw(BookAccount.category(salesCategory, income: true), 'KES'),
+        0,
+      );
+    });
+
     test('one transaction across invoices, never beyond it', () async {
       final a = await invoice(currency: 'KES', dayMinor: 6000000);
       final t = await moneyIn(10000000, 20);

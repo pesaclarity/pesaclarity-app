@@ -295,7 +295,8 @@ InvoiceBooks postInvoice(
   postings.add(BookPosting(invoice.issuedOn, 'issue:${invoice.id}', issue));
 
   // Settlements, write-offs and reversals in date order; on one day,
-  // allocations before write-offs before reversals.
+  // allocations and their reversals in the order recorded, then
+  // write-offs, then write-off reversals.
   var leftMinor = owed;
   var leftCarrying = carrying;
   final made = <int, List<BookLine>>{};
@@ -418,7 +419,9 @@ InvoiceBooks postInvoice(
   for (final r in allocations.where((a) => a.reversesId != null)) {
     events.add((
       r.day,
-      2,
+      // With the payments, in the order recorded: a payment matched by a
+      // reversal and a new linked row the same day relieves once.
+      0,
       r.id,
       () {
         final original = made[r.reversesId];

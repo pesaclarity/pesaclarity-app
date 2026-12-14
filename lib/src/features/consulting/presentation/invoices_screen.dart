@@ -68,6 +68,12 @@ class _ConsultingInvoicesScreenState
       appBar: AppBar(
         title: const Text('Invoices'),
         actions: [
+          IconButton(
+            key: const Key('invoices-reconcile'),
+            tooltip: 'Match payments',
+            icon: const Icon(Icons.compare_arrows),
+            onPressed: () => context.push(AppRoutes.consultingReconciliation),
+          ),
           AddButton(
             key: const Key('invoices-new'),
             tooltip: 'New invoice',

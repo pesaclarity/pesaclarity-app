@@ -293,3 +293,27 @@ so every stored entry balances in its currency and in KES.
   day), never merges, and shows a recorded resolution
   (`kept_both`/`void_this`/`merged`) as resolved. Not yet: skipping the
   legacy credit sale in the Books once resolved, and the report screen.
+
+## Run 17 — Payment reconciliation screen (mockup 08) and client credits UI
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/consulting` | **28 passed** (reconciliation 2 new) |
+| `flutter test test/money_audit test/domain/consulting test/data/consulting_screen_support_test.dart` | **all passed** (Books journal now 10) |
+| accessibility on `test/screenshots/consulting_reconciliation_screens_test.dart` (1, 1.3, 1.5, 2× text, light/dark, high contrast) | **10 passed** |
+| `tool/check --fast` | **All checks passed** (82 s); layers 13, duplication 1105 |
+
+- Screen: Invoices › Match payments. Sections: client says paid
+  (unverified, still owed), received waiting to be matched (Match), money
+  in not matched (keep as client credit), matched (Undo this match, with a
+  dated reason), client credit (refund; release to income only with a
+  reason, recorded as the approval).
+- Matching a confirmed payment reverses the unmatched row with a reason
+  and records a linked row the same day: the rows stay (3 after a match, 4
+  after undo). The Books are unchanged by the match (golden figures hold;
+  bank once, income category 0).
+- Fixed on the way: a payment and its reversal on one day now replay in
+  the order recorded (receivable and Books), so a match on the payment's
+  own day no longer reads as more than outstanding. No expected value
+  changed.
+- Screenshot: `docs/audit/screenshots/consulting-reconciliation.png`.
