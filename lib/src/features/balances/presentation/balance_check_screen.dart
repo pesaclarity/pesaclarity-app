@@ -252,6 +252,8 @@ class _Body extends ConsumerWidget {
             child: Text(BalanceText.fixAll(fixes.length)),
           ),
         ],
+        _DataHealth(gaps: [for (final (_, g) in gaps) g]),
+        const _NotYetAvailable(),
       ],
     );
   }
@@ -782,6 +784,113 @@ class WhereItWentLine extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Data health (mockup 03 A): what the check found that points at the
+/// data rather than at spending, counted from the gaps above. Read only.
+class _DataHealth extends StatelessWidget {
+  const _DataHealth({required this.gaps});
+
+  final List<BalanceGap> gaps;
+
+  @override
+  Widget build(BuildContext context) {
+    int count(GapCause cause) =>
+        gaps.where((g) => g.hints.any((h) => h.cause == cause)).length;
+    final rows = [
+      ('health-twice', 'Duplicate records', count(GapCause.countedTwice)),
+      (
+        'health-transfers',
+        'Transfers with one side missing',
+        count(GapCause.unpairedTransfer),
+      ),
+    ];
+    final colors = PesaColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionLabel('DATA HEALTH'),
+        Card(
+          key: const Key('balance-check-health'),
+          child: Column(
+            children: [
+              for (final (key, label, n) in rows)
+                ListTile(
+                  key: Key(key),
+                  title: Text(label),
+                  subtitle: Text(n == 0 ? 'None found' : '$n found above'),
+                  trailing: n == 0
+                      ? Icon(
+                          Icons.check,
+                          color: colors.successText,
+                          semanticLabel: 'None',
+                        )
+                      : Tag('$n', tone: Tone.warning),
+                ),
+              const ListTile(
+                key: Key('health-no-account'),
+                title: Text('Transactions with no account'),
+                subtitle: Text('None: every transaction belongs to one'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// What mockup 03 shows that needs the next data update (doc 15 §A.6):
+/// said plainly, with nothing pretending to be saved.
+class _NotYetAvailable extends StatelessWidget {
+  const _NotYetAvailable();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PesaColors.of(context);
+    final muted = Theme.of(context).textTheme.bodyMedium!
+        .copyWith(color: colors.textMuted);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionLabel('NOT AVAILABLE YET'),
+        Card(
+          key: const Key('balance-check-not-yet'),
+          child: Padding(
+            padding: const EdgeInsets.all(Layout.cardPadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Loan check against the lender',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  "Entering the lender's balance and saving one dated "
+                  'interest adjustment comes with the next data update. '
+                  'Nothing here changes your loans.',
+                  style: muted,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Ignore, still waiting and closing a period',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Each item above is listed on its own, but marking one '
+                  'ignored or still waiting, or closing a month, is not '
+                  'kept yet.',
+                  style: muted,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

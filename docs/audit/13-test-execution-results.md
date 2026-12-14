@@ -574,3 +574,22 @@ Skips are the marketing screenshots and the Firefly III live test (needs
   category override); No opens "What was this?". Nothing is filed until
   the person answers; a "No" is not remembered (no table for it).
 - Screenshot: `docs/audit/screenshots/personal-needs-you.png`.
+
+## Run 30 — Balance check: data health and what is not available yet (mockup 03)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/balances test/features/home` | **88 passed** (first run: 1 failure in `balances_screens_test` because the new rows pushed "Fix it" off screen and repeated "Counted twice"; fixed in code by placing the new sections after "Fix it" and naming the row "Duplicate records"; the test is unchanged) |
+| `flutter test test/widget/narrow_phone_text_test.dart` | **6 passed** |
+| accessibility on `personal_review_screens_test.dart` | **20 passed**; contrast 8 of 8 |
+| `tool/check --fast` | **All checks passed** (79 s); layers 13, duplication within 1105 |
+
+- Gap check against mockup 03: the balance check (Profile › Balances ›
+  Check) already lists each account's gaps item by item with a cause and
+  a fix, and the accounts that match. Added within that screen: Data
+  health and "Not available yet".
+- Not built, needs v81 (doc 15 §A.6): the loan check with a lender
+  balance and one dated interest adjustment, ignore / still waiting kept
+  per item, and period close. The screen says so; nothing is offered
+  that would not be kept.
+- Screenshot: `docs/audit/screenshots/personal-balance-check.png`.

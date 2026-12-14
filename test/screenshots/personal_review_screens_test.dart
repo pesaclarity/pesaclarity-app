@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/domain/reader/rule_reader.dart';
+import 'package:pesaclarity/src/features/balances/presentation/balance_check_screen.dart';
 import 'package:pesaclarity/src/features/home/presentation/home_screen.dart';
 import 'package:pesaclarity/src/features/review/application/review_providers.dart';
 
@@ -29,5 +30,25 @@ void main() {
       ),
     );
     await snap(tester);
+  });
+  screenshot('personal-balance-check', (tester) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() => seedScenario(db));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          clockProvider.overrideWithValue(() => scenarioNow),
+          messageReaderProvider.overrideWith(
+            (ref) async => const RuleMessageReader(),
+          ),
+        ],
+        child: shotApp(const BalanceCheckScreen()),
+      ),
+    );
+    await snap(tester);
+    if (!checkAccessibility) {
+      await snapFull(tester, variant: 'personal-balance-check');
+    }
   });
 }
