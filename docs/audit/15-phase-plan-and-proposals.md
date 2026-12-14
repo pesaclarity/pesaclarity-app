@@ -13,7 +13,7 @@ amounts with rate/source/date snapshots, eTIMS document attachments) and
 the screens and PDF package on top of them. **Not covered:** the ledger
 items in §A (reconciliation exceptions, period controls, journal reason
 and uniqueness, `debt_interest_adjustments`) and the tax engine in §D;
-those still need separate approval.
+those were approved separately on 2026-12-14 (see below).
 Approved mockups: `docs/audit/mockups/` (01–09).
 
 **Further approvals (2026-12-14, relayed by the coordinator).**
@@ -80,7 +80,7 @@ They are product decisions, not schema approvals.
   balance; repayments after it come off it. Confirming a new balance
   silently absorbs any interest gap (N02).
 
-### A.2 Proposed schema (needs approval)
+### A.2 Proposed schema (approved 2026-12-14)
 
 1. `reconciliation_exceptions`
    - `id` PK, `account_id` FK → accounts (cascade), `found_at`,
@@ -130,7 +130,9 @@ They are product decisions, not schema approvals.
 - Loan: `LoanReconciliation` (doc 14) → adjustment row → debt balance
   equals lender balance; repayments unchanged; journal balanced.
 
-### A.5 Approval needed
+### A.5 Approval
+
+Approved by the owner 2026-12-14. Originally requested:
 
 A.2.1–A.2.4 (all new tables / columns / indexes), and the period-close
 policy (block vs post-forward; whether filing tax auto-closes).
@@ -236,7 +238,7 @@ Approved 2026-12-14 (B.2 and the backfill). Open: whether
    `invoice_day`; only Issue assigns the number.
 4. Multi-currency AR: `invoices.fx_rate_micros` and `kes_amount_minor`
    at issue for reporting; realised FX difference on payment posted to
-   an FX gain/loss account. Needs approval with §D.
+   an FX gain/loss account. Approved with §D (2026-12-14).
 
 ### C.3 Payment reconciliation (D3)
 
@@ -291,7 +293,7 @@ Unapply depends on A.2.3 (not approved): use an explicit reversal row on
   today's pack (TX-11).
 - Savings withholding (15%) now a named constant set (doc 14 N04).
 
-### D.2 Proposed schema (needs approval)
+### D.2 Proposed schema (approved 2026-12-14)
 
 1. `tax_obligations`: `id`, `kind` (`tot|vat|instalment|income|wht`),
    `period` (`YYYY-MM` or `YYYY`), `due_on`, `amount_minor` (KES),
@@ -323,7 +325,9 @@ Doc 10 §5 fixtures: late payment to the right period; old unpaid TOT
 stays owed; credit carried; WHT receivable; USD income converted at the
 receipt-day rate; filed period unchanged after a pack update.
 
-### D.5 Approval needed
+### D.5 Approval
+
+Approved by the owner 2026-12-14. Originally requested:
 
 All of D.2. Statutory values to verify with KRA (kra.go.ke was not
 reachable from the build network): TOT rate and band, VAT threshold,
