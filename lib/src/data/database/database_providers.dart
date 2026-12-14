@@ -10,30 +10,7 @@ import 'database_key_store.dart';
 import 'upgrade_guard.dart';
 
 export 'database_key_store.dart' show ReleasedDatabaseKey;
-export 'upgrade_guard.dart' show UpgradeFailure;
-
-/// How the last opening of a database went, for the screen that shows an
-/// upgrade that could not finish (docs/audit/17-upgrade-safety.md).
-class UpgradeState {
-  const UpgradeState({
-    this.failure,
-    this.spaceId,
-    this.flagged = false,
-    this.differences = const [],
-  });
-
-  /// The upgrade that failed; null when none did.
-  final UpgradeFailure? failure;
-
-  /// The space whose database it was.
-  final String? spaceId;
-
-  /// A check after an upgrade found a difference: the copy is kept.
-  final bool flagged;
-
-  /// What differed, named without amounts, for the diagnostic report.
-  final List<String> differences;
-}
+export 'upgrade_guard.dart' show UpgradeFailure, UpgradeState;
 
 class UpgradeStatus extends Notifier<UpgradeState> {
   @override

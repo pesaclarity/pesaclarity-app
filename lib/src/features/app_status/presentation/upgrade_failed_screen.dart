@@ -18,7 +18,7 @@ class UpgradeFailedGate extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final status = ref.watch(upgradeStatusProvider);
+    final status = ref.watch(upgradeStateProvider);
     final failure = status.failure;
     if (failure != null) return UpgradeFailedScreen(failure: failure);
     if (!status.flagged) return child;
@@ -66,7 +66,7 @@ class UpgradeCheckNotice extends ConsumerWidget {
         ButtonPair(
           primary: FilledButton(
             key: const Key('upgrade-check-ok'),
-            onPressed: () => ref.read(upgradeStatusProvider.notifier).seen(),
+            onPressed: () => ref.read(upgradeRecoveryProvider).seen(),
             child: const Text('OK'),
           ),
           secondary: OutlinedButton(

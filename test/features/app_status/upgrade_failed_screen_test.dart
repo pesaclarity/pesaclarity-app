@@ -3,6 +3,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/features/app_status/application/upgrade_recovery.dart';
 import 'package:pesaclarity/src/features/app_status/presentation/upgrade_failed_screen.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
@@ -22,6 +23,9 @@ class FakeRecovery implements UpgradeRecovery {
 
   @override
   void tryAgain() => calls.add('try');
+
+  @override
+  void seen() => calls.add('seen');
 
   @override
   Future<bool> hasCopy([String? space]) async => copy;
@@ -122,8 +126,9 @@ void main() {
   testWidgets('a difference after an upgrade is said above the app', (
     tester,
   ) async {
+    final recovery = FakeRecovery();
     final container = ProviderContainer(
-      overrides: [upgradeRecoveryProvider.overrideWithValue(FakeRecovery())],
+      overrides: [upgradeRecoveryProvider.overrideWithValue(recovery)],
     );
     addTearDown(container.dispose);
     await tester.pumpWidget(
@@ -142,6 +147,8 @@ void main() {
     expect(find.textContaining('a check found something'), findsOneWidget);
     expect(find.text('The app'), findsOneWidget);
     await tester.tap(find.text('OK'));
+    expect(recovery.calls, ['seen']);
+    container.read(upgradeStatusProvider.notifier).seen();
     await tester.pumpAndSettle();
     expect(find.textContaining('a check found something'), findsNothing);
   });

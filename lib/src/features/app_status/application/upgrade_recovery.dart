@@ -15,8 +15,7 @@ import '../../backup/application/backup_service.dart';
 import '../../backup/data/local_database_backup.dart';
 import '../../backup/data/raw_file_data_store.dart';
 
-export '../../../data/database/database_providers.dart'
-    show UpgradeFailure, UpgradeState, upgradeStatusProvider;
+export '../../../domain/backup/upgrade_failure.dart';
 
 /// What Export backup came to.
 enum UpgradeExport { shared, notSetUp, failed }
@@ -34,6 +33,9 @@ class UpgradeRecovery {
 
   Provider<AppDatabase> _provider(String space) =>
       space == personalSpaceId ? personalDatabaseProvider : appDatabaseProvider;
+
+  /// The person has seen the notice after an upgrade's checks.
+  void seen() => _ref.read(upgradeStatusProvider.notifier).seen();
 
   /// Opens the data again, which runs the upgrade again from the start.
   void tryAgain() {
@@ -124,6 +126,11 @@ extension UpgradeCheckReport on UpgradeRecovery {
 }
 
 final upgradeRecoveryProvider = Provider<UpgradeRecovery>(UpgradeRecovery.new);
+
+/// How the last opening of the data went, for the screens.
+final upgradeStateProvider = Provider<UpgradeState>(
+  (ref) => ref.watch(upgradeStatusProvider),
+);
 
 /// Whether the open space keeps a copy from before its last upgrade.
 final preUpdateCopyProvider = FutureProvider<bool>((ref) {
