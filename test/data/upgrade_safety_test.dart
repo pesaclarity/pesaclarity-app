@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/connection.dart';
 import 'package:pesaclarity/src/data/database/pre_upgrade_copy.dart';
+import 'package:pesaclarity/src/data/database/upgrade_checks.dart';
 import 'package:pesaclarity/src/data/database/upgrade_guard.dart';
 import 'package:pesaclarity/src/features/backup/data/raw_file_data_store.dart';
 import 'package:sqlite3/sqlite3.dart';
@@ -196,5 +197,89 @@ void main() {
     expect(db.select('SELECT n FROM rows').single['n'], 42);
     expect(db.select('PRAGMA user_version').single.values.first, 70);
     db.close();
+  });
+
+  group('checks after an upgrade', () {
+    Future<AppDatabase> seeded() async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final account = await db
+          .into(db.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'Sample bank',
+              type: AccountType.bank,
+              openingDate: DateTime.utc(2026),
+            ),
+          );
+      for (final (amount, dir) in [
+        (500000, TransactionDirection.inflow),
+        (120000, TransactionDirection.outflow),
+      ]) {
+        await db
+            .into(db.transactions)
+            .insert(
+              TransactionsCompanion.insert(
+                accountId: account,
+                occurredAt: DateTime.utc(2026, 3),
+                amountMinor: amount,
+                direction: dir,
+                source: TransactionSource.manual,
+              ),
+            );
+      }
+      return db;
+    }
+
+    test(
+      'balances, rows and the journal read the same: no difference',
+      () async {
+        final db = await seeded();
+        final before = await UpgradeFigures.read(db);
+        expect(before.balances.values.single, 380000);
+        expect(before.counts['transactions'], 2);
+        expect(before.differences(await UpgradeFigures.read(db)), isEmpty);
+      },
+    );
+
+    test('a changed balance or a lost row is named, with no amount', () async {
+      final db = await seeded();
+      final before = await UpgradeFigures.read(db);
+      await db.customStatement(
+        'DELETE FROM transactions WHERE id = (SELECT max(id) FROM transactions)',
+      );
+      final found = before.differences(await UpgradeFigures.read(db));
+      expect(found, ['balance of account 1', 'rows in transactions']);
+      expect(found.join(), isNot(contains('380')));
+    });
+
+    test('recategorised income is not a difference', () async {
+      final db = await seeded();
+      final before = await UpgradeFigures.read(db);
+      final cat = await db.select(db.categories).get();
+      await db.customStatement(
+        'UPDATE transactions SET category_override_id = ${cat.first.id}',
+      );
+      expect(before.differences(await UpgradeFigures.read(db)), isEmpty);
+    });
+
+    test(
+      'a clean upgrade finds nothing; the copy then counts starts',
+      () async {
+        final file = File('${dir.path}/old.sqlite');
+        final old = AppDatabase(NativeDatabase(file));
+        await old.customStatement('DROP TABLE client_package_defaults');
+        await old.customStatement('PRAGMA user_version = 78');
+        await old.close();
+        List<String>? found;
+        final guard = UpgradeGuard(onDifferences: (d) => found = d);
+        final db = AppDatabase(NativeDatabase(file), upgradeGuard: guard);
+        addTearDown(db.close);
+        await db.customSelect('SELECT 1').get();
+        expect(found, isNull);
+        expect(guard.differences, isEmpty);
+        expect(guard.keepCopy, isFalse);
+      },
+    );
   });
 }

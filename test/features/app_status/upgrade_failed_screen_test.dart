@@ -118,4 +118,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('The app'), findsOneWidget);
   });
+
+  testWidgets('a difference after an upgrade is said above the app', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [upgradeRecoveryProvider.overrideWithValue(FakeRecovery())],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const UpgradeFailedGate(child: Text('The app')),
+        ),
+      ),
+    );
+    container.read(upgradeStatusProvider.notifier).differed('personal', [
+      'rows in transactions',
+    ]);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('a check found something'), findsOneWidget);
+    expect(find.text('The app'), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('a check found something'), findsNothing);
+  });
 }

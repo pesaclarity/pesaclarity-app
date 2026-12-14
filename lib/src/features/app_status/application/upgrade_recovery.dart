@@ -107,9 +107,20 @@ class UpgradeRecovery {
 
   /// Shares [failure]'s report, which the person has read first: versions,
   /// step and error type only.
-  Future<void> sendReport(UpgradeFailure failure) => _ref
+  Future<void> sendReport(UpgradeFailure failure) => _share(failure.report);
+
+  Future<void> _share(String text) => _ref
       .read(fileSharerProvider)
-      .shareText(failure.report, subject: 'Pesa Clarity upgrade report');
+      .shareText(text, subject: 'Pesa Clarity upgrade report');
+}
+
+extension UpgradeCheckReport on UpgradeRecovery {
+  /// Shares what a check after an upgrade found: names, never amounts.
+  Future<void> sendCheckReport(List<String> differences) => _share(
+    'Pesa Clarity upgrade check\n'
+    'Schema version of the app: ${AppDatabase.latestSchemaVersion}\n'
+    'Differences: ${differences.join(', ')}\n',
+  );
 }
 
 final upgradeRecoveryProvider = Provider<UpgradeRecovery>(UpgradeRecovery.new);

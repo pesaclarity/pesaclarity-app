@@ -15,7 +15,12 @@ export 'upgrade_guard.dart' show UpgradeFailure;
 /// How the last opening of a database went, for the screen that shows an
 /// upgrade that could not finish (docs/audit/17-upgrade-safety.md).
 class UpgradeState {
-  const UpgradeState({this.failure, this.spaceId, this.flagged = false});
+  const UpgradeState({
+    this.failure,
+    this.spaceId,
+    this.flagged = false,
+    this.differences = const [],
+  });
 
   /// The upgrade that failed; null when none did.
   final UpgradeFailure? failure;
@@ -25,6 +30,9 @@ class UpgradeState {
 
   /// A check after an upgrade found a difference: the copy is kept.
   final bool flagged;
+
+  /// What differed, named without amounts, for the diagnostic report.
+  final List<String> differences;
 }
 
 class UpgradeStatus extends Notifier<UpgradeState> {
@@ -35,13 +43,26 @@ class UpgradeStatus extends Notifier<UpgradeState> {
     failure: failure,
     spaceId: spaceId,
     flagged: state.flagged,
+    differences: state.differences,
   );
 
-  void opened({bool flagged = false}) =>
-      state = UpgradeState(flagged: state.flagged || flagged);
+  void opened() => state = UpgradeState(
+    flagged: state.flagged,
+    differences: state.differences,
+  );
+
+  /// A check after an upgrade of [spaceId] found [differences].
+  void differed(String spaceId, List<String> differences) => state =
+      UpgradeState(spaceId: spaceId, flagged: true, differences: differences);
+
+  /// The person has seen the warning.
+  void seen() => state = const UpgradeState();
 
   /// Clears a failure before trying again.
-  void retrying() => state = UpgradeState(flagged: state.flagged);
+  void retrying() => state = UpgradeState(
+    flagged: state.flagged,
+    differences: state.differences,
+  );
 }
 
 final upgradeStatusProvider = NotifierProvider<UpgradeStatus, UpgradeState>(
@@ -52,6 +73,8 @@ UpgradeGuard _guard(Ref ref, String spaceId) => UpgradeGuard(
   onFailure: (f) => ref.read(upgradeStatusProvider.notifier).failed(spaceId, f),
   onOpened: ({required upgraded}) =>
       ref.read(upgradeStatusProvider.notifier).opened(),
+  onDifferences: (d) =>
+      ref.read(upgradeStatusProvider.notifier).differed(spaceId, d),
 );
 
 final releasedDatabaseKeyProvider = Provider<ReleasedDatabaseKey>(

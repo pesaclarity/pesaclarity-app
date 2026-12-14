@@ -18,10 +18,67 @@ class UpgradeFailedGate extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final failure = ref.watch(upgradeStatusProvider).failure;
-    if (failure == null) return child;
-    return UpgradeFailedScreen(failure: failure);
+    final status = ref.watch(upgradeStatusProvider);
+    final failure = status.failure;
+    if (failure != null) return UpgradeFailedScreen(failure: failure);
+    if (!status.flagged) return child;
+    // A check after the upgrade found a difference: say so above the app.
+    return Column(
+      children: [
+        Material(
+          child: SafeArea(
+            bottom: false,
+            child: UpgradeCheckNotice(differences: status.differences),
+          ),
+        ),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: child,
+          ),
+        ),
+      ],
+    );
   }
+}
+
+/// Says a check after the update found a difference, keeps the copy from
+/// before it, and offers the report (names only, no amounts).
+class UpgradeCheckNotice extends ConsumerWidget {
+  const UpgradeCheckNotice({required this.differences, super.key});
+
+  final List<String> differences;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+    padding: const EdgeInsets.fromLTRB(Layout.gutter, 8, Layout.gutter, 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Notice(
+          'After the update, a check found something to look at. The copy '
+          'from before the update is kept: you can restore it in Backup.',
+          tone: Tone.warning,
+        ),
+        const SizedBox(height: 8),
+        ButtonPair(
+          primary: FilledButton(
+            key: const Key('upgrade-check-ok'),
+            onPressed: () => ref.read(upgradeStatusProvider.notifier).seen(),
+            child: const Text('OK'),
+          ),
+          secondary: OutlinedButton(
+            key: const Key('upgrade-check-report'),
+            onPressed: () =>
+                ref.read(upgradeRecoveryProvider).sendCheckReport(differences),
+            child: const Text('Send report'),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class UpgradeFailedScreen extends ConsumerStatefulWidget {

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import 'app_database.dart';
 import 'pre_upgrade_copy.dart';
+import 'upgrade_checks.dart';
 
 /// Why an upgrade did not finish, with nothing of the person's data in it:
 /// the versions, the step and the kind of error only.
@@ -49,7 +50,7 @@ class UpgradeFailure {
 /// the copy taken before it ([copy]), notes a failure, and counts clean
 /// starts so the copy goes in time.
 class UpgradeGuard {
-  UpgradeGuard({this.onFailure, this.onOpened});
+  UpgradeGuard({this.onFailure, this.onOpened, this.onDifferences});
 
   /// Set by the opener once it knows the file.
   PreUpgradeCopy? copy;
@@ -59,10 +60,20 @@ class UpgradeGuard {
   /// After a clean open: whether it followed an upgrade.
   final void Function({required bool upgraded})? onOpened;
 
+  /// A check after the upgrade found these differences (names only).
+  final void Function(List<String> differences)? onDifferences;
+
   UpgradeFailure? failure;
 
-  /// Runs before the first upgrade step.
-  Future<void> beforeUpgrade(AppDatabase db, int from, int to) async {}
+  UpgradeFigures? _before;
+
+  /// What the checks after the last upgrade found; empty when all held.
+  List<String> differences = const [];
+
+  /// Runs before the first upgrade step: reads the figures to compare.
+  Future<void> beforeUpgrade(AppDatabase db, int from, int to) async {
+    _before = await UpgradeFigures.read(db);
+  }
 
   void failed({
     required int from,
@@ -82,6 +93,15 @@ class UpgradeGuard {
   /// The database opened cleanly at [details]'s version.
   Future<void> opened(AppDatabase db, OpeningDetails details) async {
     failure = null;
+    final before = _before;
+    if (details.hadUpgrade && before != null) {
+      _before = null;
+      differences = before.differences(await UpgradeFigures.read(db));
+      if (differences.isNotEmpty) {
+        keepCopy = true;
+        onDifferences?.call(differences);
+      }
+    }
     await copy?.openedCleanly(details.versionNow, keep: keepCopy);
     onOpened?.call(upgraded: details.hadUpgrade);
   }
