@@ -2,8 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/time/clock.dart';
+import '../../../domain/consulting/retainer.dart';
+import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
+import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/figures.dart';
+import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
@@ -99,6 +104,18 @@ class EngagementScreen extends ConsumerWidget {
                     label: 'Unbilled',
                     value: '${hoursOf(v.unbilledMinutes)} h',
                   ),
+                  LabelValueRow(
+                    key: const Key('engagement-pace'),
+                    label: 'At current pace',
+                    value: switch (v.runsOutOn) {
+                      null => 'Too early to tell',
+                      _ when v.billedMinor >= v.budgetMinor => 'Budget used',
+                      final d => '~ ${shortDate(d)}',
+                    },
+                    detail: v.runsOutOn == null
+                        ? 'Nothing billed yet'
+                        : 'when the budget runs out',
+                  ),
                 ],
               ),
             ),
@@ -136,13 +153,100 @@ class EngagementScreen extends ConsumerWidget {
               title: Text(x.supplier),
               trailing: Text(moneyText(x.amountMinor, x.currency)),
             ),
-          const SizedBox(height: 8),
+          const SectionTitle('Retainer schedule'),
+          if (v.retainer.isEmpty)
+            const EmptyNote('No monthly retainer planned.'),
+          for (final r in v.retainer)
+            ListTile(
+              key: Key('retainer-${r.period}'),
+              title: Text(r.period),
+              subtitle: Text(
+                [
+                  moneyText(r.amountMinor, r.currency),
+                  ?r.invoiceNumber,
+                ].join(' · '),
+              ),
+              trailing: Tag(
+                r.status.label,
+                tone: switch (r.status) {
+                  RetainerStatus.paid => Tone.success,
+                  RetainerStatus.sent => Tone.warning,
+                  RetainerStatus.planned => Tone.info,
+                },
+              ),
+            ),
+          TextButton(
+            key: const Key('retainer-plan'),
+            onPressed: () => _planRetainer(context, ref, v),
+            child: const Text('Plan a monthly retainer'),
+          ),
           const Notice(
-            'A retainer schedule is not kept yet; draft each month from '
-            'New invoice.',
+            'Each month is drafted from New invoice; you still press Issue. '
+            'A planned month never changes once kept.',
           ),
         ],
       ),
     );
   }
+}
+
+Future<void> _planRetainer(
+  BuildContext context,
+  WidgetRef ref,
+  EngagementView v,
+) async {
+  final amount = TextEditingController();
+  final months = TextEditingController(text: '6');
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Plan a monthly retainer'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AmountField(
+            key: const Key('retainer-amount'),
+            controller: amount,
+            label: 'Each month (${v.engagement.currency})',
+            currency: v.engagement.currency,
+          ),
+          TextField(
+            key: const Key('retainer-months'),
+            controller: months,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Months, from next month',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('retainer-save'),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Plan'),
+        ),
+      ],
+    ),
+  );
+  final minor = AmountField.amountFrom(
+    amount.text,
+    currency: v.engagement.currency,
+  );
+  final count = int.tryParse(months.text.trim());
+  if (ok != true || minor == null || minor <= 0 || count == null) return;
+  if (count < 1 || count > 36) return;
+  final today = CalendarDate.local(ref.read(clockProvider)());
+  await planRetainer(
+    ref,
+    v.engagement.id,
+    from: today.yearMonth.next,
+    months: count,
+    amountMinor: minor,
+    currency: v.engagement.currency,
+  );
 }

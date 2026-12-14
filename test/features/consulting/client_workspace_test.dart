@@ -7,6 +7,7 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/consulting_billing_repository.dart';
+import 'package:pesaclarity/src/data/repositories/retainer_schedules_repository.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/client_workspace_screen.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/engagement_screen.dart';
@@ -209,5 +210,68 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('192.0 h'), findsOneWidget);
+  });
+
+  testAppWidgets('retainer schedule: planned months, one sent with its '
+      'invoice, kept months never overwritten (mockup 06 C)', (tester) async {
+    await sampleInvoices(tester, db, now);
+    late int e;
+    await tester.runAsync(() async {
+      e = await db
+          .into(db.engagements)
+          .insert(
+            EngagementsCompanion.insert(
+              client: 'Northwind Sample',
+              name: 'Monthly retainer',
+              currency: 'EUR',
+              quoteMinor: 900000,
+              createdAt: now,
+              clientId: const Value(1),
+            ),
+          );
+    });
+    await pump(tester, '/stock/consulting/engagement/$e');
+    expect(find.text('No monthly retainer planned.'), findsOneWidget);
+    expect(find.text('Too early to tell'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('retainer-plan')));
+    await tester.tap(find.byKey(const Key('retainer-plan')));
+    await settleFrames(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const Key('retainer-amount')),
+        matching: find.byType(TextField),
+      ),
+      '1500',
+    );
+    await tester.enterText(find.byKey(const Key('retainer-months')), '3');
+    await tester.tap(find.byKey(const Key('retainer-save')));
+    await settleFrames(tester);
+    await settleFrames(tester);
+    final rows = (await tester.runAsync(
+      () => db.select(db.retainerSchedules).get(),
+    ))!;
+    expect(rows.map((r) => r.amountMinor), [150000, 150000, 150000]);
+    expect(find.text('Planned'), findsNWidgets(3));
+
+    // Planning again with another amount keeps what is kept.
+    await tester.runAsync(() async {
+      await RetainerSchedulesRepository(db).plan(
+        e,
+        from: YearMonth(
+          int.parse(rows.first.period.substring(0, 4)),
+          int.parse(rows.first.period.substring(5)),
+        ),
+        months: 1,
+        amountMinor: 999,
+        currency: 'EUR',
+      );
+      await RetainerSchedulesRepository(db)
+          .linkInvoice(e, rows.first.period, 1);
+    });
+    final again = (await tester.runAsync(
+      () => db.select(db.retainerSchedules).get(),
+    ))!;
+    expect(again.first.amountMinor, 150000);
+    expect(again.first.invoiceId, 1);
   });
 }

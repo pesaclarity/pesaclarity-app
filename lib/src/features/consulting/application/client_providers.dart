@@ -6,8 +6,10 @@ import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/repositories/consulting_billing_repository.dart';
 import '../../../data/repositories/consulting_clients_repository.dart';
+import '../../../data/repositories/retainer_schedules_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/consulting/billing/invoice_status.dart';
+import '../../../domain/consulting/retainer.dart';
 import '../../../domain/time/calendar.dart';
 import 'invoice_providers.dart';
 
@@ -181,7 +183,18 @@ class EngagementView {
     required this.unbilledMinutes,
     required this.toRecharge,
     required this.recharged,
+    this.retainer = const [],
+    this.runsOutOn,
+    this.paceKnown = false,
   });
+
+  /// The retainer schedule, newest month first (mockup 06 C).
+  final List<RetainerMonth> retainer;
+
+  /// "At current pace": when billing at the pace so far uses the budget;
+  /// null when there is no pace yet ([paceKnown] false).
+  final CalendarDate? runsOutOn;
+  final bool paceKnown;
 
   final EngagementRecord engagement;
   final String clientName;
@@ -198,6 +211,23 @@ class EngagementView {
   final List<ReimbursableExpenseRecord> recharged;
 
   int get leftToBillMinor => budgetMinor - billedMinor;
+}
+
+/// One month of a retainer, its status worked out from its invoice.
+class RetainerMonth {
+  const RetainerMonth({
+    required this.period,
+    required this.amountMinor,
+    required this.currency,
+    required this.status,
+    this.invoiceNumber,
+  });
+
+  final String period;
+  final int amountMinor;
+  final String currency;
+  final RetainerStatus status;
+  final String? invoiceNumber;
 }
 
 final engagementProvider = FutureProvider.family<EngagementView, int>((
@@ -219,6 +249,29 @@ final engagementProvider = FutureProvider.family<EngagementView, int>((
     collected += r.paidMinor;
   }
   final entries = await clients.engagementEntries(id);
+  final byId = {for (final r in rows) r.id: r};
+  final retainer = [
+    for (final m
+        in await ref.watch(retainerSchedulesRepositoryProvider).schedule(id))
+      RetainerMonth(
+        period: m.period,
+        amountMinor: m.amountMinor,
+        currency: m.currency,
+        invoiceNumber: byId[m.invoiceId]?.number,
+        status: retainerStatus(
+          hasInvoice: byId[m.invoiceId]?.number != null,
+          totalMinor: byId[m.invoiceId]?.totalMinor ?? 0,
+          paidMinor: byId[m.invoiceId]?.paidMinor ?? 0,
+        ),
+      ),
+  ];
+  final budgetMinor = await clients.engagementBudget(id);
+  final runsOut = budgetRunsOut(
+    budgetMinor: budgetMinor,
+    usedMinor: billed,
+    since: CalendarDate.local(e.createdAt),
+    today: CalendarDate.local(ref.watch(clockProvider)()),
+  );
   final toRecharge = <ReimbursableExpenseRecord>[];
   final recharged = <ReimbursableExpenseRecord>[];
   for (final x in await repo.expenses(clientId: e.clientId)) {
@@ -230,8 +283,11 @@ final engagementProvider = FutureProvider.family<EngagementView, int>((
     clientName: e.clientId == null
         ? e.client
         : (await repo.client(e.clientId!)).name,
-    budgetMinor: await clients.engagementBudget(id),
+    budgetMinor: budgetMinor,
     billedMinor: billed,
+    retainer: retainer,
+    runsOutOn: runsOut,
+    paceKnown: runsOut != null,
     collectedMinor: collected,
     loggedMinutes: entries.fold(0, (s, h) => s + h.minutes),
     unbilledMinutes: [
@@ -370,3 +426,24 @@ final mergeImpactProvider = FutureProvider.family<MergeImpact, int>(
   (ref, mergedId) =>
       ref.watch(consultingClientsRepositoryProvider).impact(mergedId),
 );
+
+/// Plans a monthly retainer for engagement [id] (mockup 06 C).
+Future<void> planRetainer(
+  WidgetRef ref,
+  int id, {
+  required YearMonth from,
+  required int months,
+  required int amountMinor,
+  required String currency,
+}) async {
+  await ref
+      .read(retainerSchedulesRepositoryProvider)
+      .plan(
+        id,
+        from: from,
+        months: months,
+        amountMinor: amountMinor,
+        currency: currency,
+      );
+  ref.invalidate(engagementProvider(id));
+}

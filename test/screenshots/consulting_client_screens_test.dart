@@ -8,6 +8,7 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/consulting_billing_repository.dart';
+import 'package:pesaclarity/src/data/repositories/retainer_schedules_repository.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/client_workspace_screen.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/engagement_screen.dart';
@@ -68,6 +69,16 @@ void main() {
                 clientId: const Value(1),
               ),
             );
+        // Mockup 06 C: a retainer, one month invoiced.
+        final retainer = RetainerSchedulesRepository(db);
+        await retainer.plan(
+          1,
+          from: YearMonth(2026, 11),
+          months: 3,
+          amountMinor: 150000,
+          currency: 'EUR',
+        );
+        await retainer.linkInvoice(1, '2026-11', 1);
       });
       await tester.pumpWidget(
         ProviderScope(
@@ -81,6 +92,9 @@ void main() {
       await settleFrames(tester);
       await settleFrames(tester);
       await snap(tester);
+      if (!checkAccessibility && name == 'consulting-engagement') {
+        await snapFull(tester, variant: 'consulting-engagement-full');
+      }
     });
   }
 }
