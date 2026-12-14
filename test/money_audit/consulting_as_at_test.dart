@@ -131,7 +131,7 @@ void backdated() {
     issuedOn: CalendarDate(2026, 10, 1),
     dueOn: CalendarDate(2026, 10, 15),
   );
-  final refused = throwsStateError;
+  const refused = throwsStateError;
 
   test('a write-off takes what was outstanding on its own date', () {
     final a = issued()
