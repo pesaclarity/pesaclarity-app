@@ -158,10 +158,10 @@ so only the figures above are used.
 | 1 | eTIMS amount typed by the user; a mismatch against fees warns, never blocks export. | `EtimsDocument.reconcile` returns `none` → warning |
 | 2 | Reimbursement entered per expense (explicit amount in invoice currency), summed into the invoice line; originals traceable. | `Reimbursement` + `SupplierCost` (to split per expense with §F `expense_allocations`) |
 | 3 | ~~FX snapshot at issue date; default source CBK mean~~ **Replaced by §5.1** (consultant-controlled rates, confirmed before issue, frozen after). | `confirmRates`, `fx_snapshots` |
-| 4 | KES reference amounts on the client PDF, labelled "reference". | PDF layer (pending) |
+| 4 | Reference amounts (the space's base currency) on the client PDF, labelled "reference". | `ReferenceFigures` in `invoice_pdf.dart` |
 | 5 | Timer durations exact; days never rounded. | `TimeEntry.minutes`, `Fraction` |
-| 6 | Package document order saved per client as the default. | `invoice_package_items` / client setting (pending) |
-| 7 | VAT wording "export of service, 0%" is a placeholder marked "confirm with tax adviser"; not shipped as fact. | Template (pending) |
+| 6 | Package document order saved per client as the default. | `savePackage(forClient:)`, `orderByKinds` |
+| 7 | VAT wording "export of service, 0%" is a placeholder marked "confirm with tax adviser"; not shipped as fact. | `vatExportPlaceholder`, shown only when given |
 | 8 | Part payment: every day on the invoice shows Part paid (no per-day allocation). | `InvoiceAccount.entryStatus` |
 | 9 | A payment short only by recorded WHT / bank charge counts as Paid. | `AllocationKind.withheldTax` / `bankCharge` |
 | 10 | Overdue: no grace period by default; configurable per client. | `InvoiceAccount.graceDays` |
@@ -175,4 +175,17 @@ time-to-invoice, payment reconciliation, tax centre) and 10–16
 expense, invoice package, invoice template, payment status). Schema groups
 landed (schema 71–79, doc 15 §F.1) and the repository runs the October
 fixture end to end (`test/money_audit/consulting_october_repository_test.dart`).
-PDF/package (owner defaults 4, 6, 7) and screens are not built yet.
+PDF and package are built (checkpoint 3): the invoice PDF renders
+documents in the package's order (`PackagePart`), skips those left out,
+copies kept documents as page pictures (originals untouched), shows the
+reference-currency figures at the approved rate labelled "Reference
+only, not the amount to pay" (default 4), formats amounts by the
+invoice currency's own digits, keeps the existing page X of Y, repeated
+table headers, branding, logo and saved payment details, and still says
+"This is not an eTIMS tax invoice". The package order is saved per
+invoice and, on request, per client by kind (default 6,
+`client_package_defaults`). VAT wording is only the placeholder
+`vatExportPlaceholder` ("confirm with tax adviser") and is shown only
+when passed (default 7); nothing about eTIMS or KRA is generated.
+`InvoiceSender.packageFile/sharePackage` export and share in the app.
+Screens are not built yet.

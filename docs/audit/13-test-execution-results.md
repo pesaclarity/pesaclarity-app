@@ -59,3 +59,12 @@ Branch working tree before commit, 2026-12-14, same environment.
 | `flutter test test/money_audit/ test/data/consulting_billing_migration_test.dart` | **77 passed, 0 failed** (October fixture end to end against the database: 7; exchange rates and receiving currencies: 15; migration from v70 and v60, rerun, guards: 4) |
 | `tool/check --fast` | **All checks passed** (63 s): layers "13 old ones left" (unchanged), duplication "1105 duplicated lines ... 40 repeated blocks" (at budget, unchanged) |
 | `tool/accessibility.sh` | Not run: no screen changed in this checkpoint |
+
+## Run 4 — checkpoint 3, invoice PDF and package
+
+| Command | Result |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test test/money_audit test/features/invoices test/features/documents` | **111 passed, 0 failed** (new: `consulting_package_test.dart`, 4) |
+| `tool/check --fast` | **All checks passed** (72 s); layers 13, duplication 1105 (budget) |
+| `tool/accessibility.sh` | Not run: no screen changed |
