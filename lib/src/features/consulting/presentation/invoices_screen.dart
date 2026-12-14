@@ -1,3 +1,5 @@
+import 'dart:math' show Random;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -268,6 +270,11 @@ class RecordPaymentSheet extends ConsumerStatefulWidget {
 class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet>
     with _Saving {
   bool _full = true;
+
+  /// One key per sheet: saving again (a retry) records nothing new.
+  late final String _requestId =
+      'pay-${widget.invoice.id}-'
+      '${Random.secure().nextInt(1 << 32).toRadixString(36)}';
   late CalendarDate _on = CalendarDate.local(ref.read(clockProvider)());
   int? _tx;
   Future<List<ReceiptView>>? _receipts;
@@ -508,6 +515,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet>
                         transactionId: _tx,
                         receivedMinor: received,
                         receivedCurrency: other.isEmpty ? null : other,
+                        requestId: _requestId,
                       ),
                 ),
         ),

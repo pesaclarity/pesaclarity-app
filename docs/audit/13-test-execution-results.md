@@ -191,3 +191,26 @@ with a reason and the full amount is owed again; a write-off is reversed
 and bad debt returns to zero; a failed online rate check is treated as
 offline; a failed issue shows why, unticks the confirmation, and issuing
 works after confirming again. Existing expected values unchanged.
+
+## Run 13 — schema version 80 (doc 18 §13, approved 2026-12-14)
+
+| Command | Result |
+|---|---|
+| `flutter analyze` | **No issues found** |
+| `flutter test test/data test/money_audit test/features/consulting` | **780 passed, 0 failed** (incl. every-version upgrade 1→80 and `books_links_migration_test.dart`) |
+| Shards `test/android`, `config`, `core`, `data`, `domain` | **6, 9, 147, 636, 1592 passed** |
+| `tool/check --fast` | **All checks passed** (56 s); layers 13, duplication 1105 |
+
+Version 80 is additive: `client_credits` (append-only; a `release` needs
+approval and a reason, checked by the database); invoice
+`accounting_fx_snapshot_id` (set at issue to the commercial snapshot unless
+a separate one is confirmed; a trigger refuses any change after issue),
+`legacy_source`, `duplicate_of_id`/`duplicate_resolution`, the client's
+unverified "paid" note; `invoice_payments.request_id` (unique, idempotent
+saves) and indexes on transaction and reversal; reimbursable-expense
+`basis`, `transaction_id` and `statutory_treatment` (default
+`included_verify`). From 79 every existing value reads the same, invoices
+issued earlier get no made-up accounting snapshot, and the step runs twice
+without harm. The schema-version assertions in `app_database_test.dart`
+and the consulting migration test move from 79 to 80, the version marker
+only; no financial expected value changed.

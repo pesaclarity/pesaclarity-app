@@ -7,7 +7,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 
 import 'interest_screens_migration_test.dart' as v66;
 
-// Versions 71–79 (consulting billing, doc 15 §B, §C, §F): each step is
+// Versions 71–80 (consulting billing and Books links, doc 15 §B, §C, §F): each step is
 // transactional, idempotent and additive. Existing consulting rows keep
 // every value; clients are made from exact trimmed names only.
 void main() {
@@ -92,7 +92,7 @@ void main() {
             .customSelect('PRAGMA user_version')
             .getSingle()
             .then((r) => r.read<int>('user_version'));
-        expect(userVersion, 79);
+        expect(userVersion, 80);
         final clients = await db.select(db.clients).get();
         // "Acme Ltd" and "Acme Ltd " are one; "ACME LTD" stays apart.
         expect(clients.map((c) => c.name).toSet(), {
@@ -167,6 +167,7 @@ void main() {
 
 /// Takes a current database back to what version 70 kept.
 final downgrades = [
+  ...v80Downgrades,
   'DROP TRIGGER IF EXISTS billing_rates_used_update',
   'DROP TRIGGER IF EXISTS hour_entries_billed_once',
   'DROP TRIGGER IF EXISTS hour_entries_settled_not_billed',
@@ -316,3 +317,24 @@ Future<void> checkGuards(AppDatabase db) async {
     throwsA(anything),
   );
 }
+
+/// Takes a current database back to version 79 (doc 18 §13 links).
+final v80Downgrades = [
+  'DROP TRIGGER IF EXISTS invoices_accounting_rate_fixed',
+  'DROP INDEX IF EXISTS invoice_payments_transaction',
+  'DROP INDEX IF EXISTS invoice_payments_reverses',
+  'DROP INDEX IF EXISTS invoice_payments_request',
+  'DROP TABLE client_credits',
+  'ALTER TABLE invoice_payments DROP COLUMN request_id',
+  for (final c in [
+    'accounting_fx_snapshot_id',
+    'legacy_source',
+    'duplicate_of_id',
+    'duplicate_resolution',
+    'client_reported_paid_on',
+    'client_reported_note',
+  ])
+    'ALTER TABLE invoices DROP COLUMN $c',
+  for (final c in ['basis', 'transaction_id', 'statutory_treatment'])
+    'ALTER TABLE reimbursable_expenses DROP COLUMN $c',
+];

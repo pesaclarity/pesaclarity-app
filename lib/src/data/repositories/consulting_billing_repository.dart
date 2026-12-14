@@ -663,6 +663,9 @@ class ConsultingBillingRepository {
         issuedOn: Value(on.startInstant),
         dueOn: Value(on.addDays(dueDays).startInstant),
         fxSnapshotId: Value(fx?.id),
+        // Policy 1: recognised at the consultant-approved commercial rate
+        // unless a separate accounting rate is confirmed; fixed from here.
+        accountingFxSnapshotId: Value(inv.accountingFxSnapshotId ?? fx?.id),
         fxRateMicros: Value(fx?.rateMicros),
         fxSource: Value(fx?.source),
         fxDate: Value(fx?.onDay),
@@ -849,9 +852,17 @@ class ConsultingBillingRepository {
     int? transactionId,
     int? receivedMinor,
     String? receivedCurrency,
+    String? requestId,
   }) => _db.transaction(() async {
     notNegative(withheldMinor, 'withheldMinor');
     notNegative(bankChargeMinor, 'bankChargeMinor');
+    if (requestId != null &&
+        await (_db.select(
+              _db.invoicePayments,
+            )..where((p) => p.requestId.equals(requestId))).getSingleOrNull() !=
+            null) {
+      return; // Saved already: a retry or a double tap.
+    }
     if (transactionId != null) {
       // Idempotent per transaction: a second save of the same receipt
       // (a double tap, a retry after an error) changes nothing.
@@ -861,7 +872,7 @@ class ConsultingBillingRepository {
         throw StateError('That transaction already pays another invoice');
       }
     }
-    await allocate(
+    final cash = await allocate(
       invoiceId,
       on: on,
       amountMinor: paidMinor,
@@ -870,6 +881,10 @@ class ConsultingBillingRepository {
       receivedMinor: receivedMinor,
       receivedCurrency: receivedCurrency,
     );
+    if (requestId != null) {
+      await (_db.update(_db.invoicePayments)..where((p) => p.id.equals(cash)))
+          .write(InvoicePaymentsCompanion(requestId: Value(requestId)));
+    }
     if (withheldMinor > 0) {
       await allocate(
         invoiceId,
@@ -889,6 +904,20 @@ class ConsultingBillingRepository {
       );
     }
   });
+
+  /// Notes that the client says [invoiceId] was paid on [on] (doc 18
+  /// §7.1). Unverified: it is not a payment, settles nothing and posts
+  /// nothing; null [on] clears it.
+  Future<void> noteClientReportedPaid(
+    int invoiceId, {
+    required CalendarDate? on,
+    String? note,
+  }) => (_db.update(_db.invoices)..where((i) => i.id.equals(invoiceId))).write(
+    InvoicesCompanion(
+      clientReportedPaidOn: Value(on == null ? null : dayKey(on)),
+      clientReportedNote: Value(on == null ? null : note?.trim()),
+    ),
+  );
 
   /// Writes off what remains of [invoiceId] (owner default 11).
   Future<int> forfeit(

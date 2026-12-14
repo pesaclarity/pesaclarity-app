@@ -1618,10 +1618,36 @@ class Invoices extends Table {
   /// made before the series, which are kept as issued.
   IntColumn get seriesYear => integer().nullable()();
   IntColumn get seriesNumber => integer().nullable()();
+
+  /// Version 80 (doc 18 §5): the accounting-recognition rate snapshot,
+  /// set once at issue and never changed afterwards (a trigger refuses).
+  IntColumn get accountingFxSnapshotId => integer().nullable()();
+
+  /// Version 80 (doc 18 §11): an invoice made before consulting billing,
+  /// linked to its client and engagement by the person, never by guess.
+  /// `legacy` for such invoices; null for invoices made here.
+  TextColumn get legacySource => text().nullable()();
+
+  /// Version 80: this invoice duplicates [duplicateOfId]; how the person
+  /// resolved it (`kept_both`, `void_this`, `merged`). Nothing is deleted.
+  IntColumn get duplicateOfId => integer().nullable()();
+  TextColumn get duplicateResolution => text().nullable()();
+
+  /// Version 80 (doc 18 §7.1): the client said they paid, unverified. A
+  /// dated note only; it is not a payment and settles nothing.
+  IntColumn get clientReportedPaidOn => integer().nullable()();
+  TextColumn get clientReportedNote => text().nullable()();
 }
 
 /// A payment on an invoice: how much of it is paid, and, for one in a
 /// foreign currency, what arrived, what landed and at what rates.
+@TableIndex(name: 'invoice_payments_transaction', columns: {#transactionId})
+@TableIndex(name: 'invoice_payments_reverses', columns: {#reversesId})
+@TableIndex(
+  name: 'invoice_payments_request',
+  columns: {#requestId},
+  unique: true,
+)
 @DataClassName('InvoicePaymentRecord')
 class InvoicePayments extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -1673,6 +1699,9 @@ class InvoicePayments extends Table {
     onDelete: KeyAction.setNull,
   )();
   IntColumn get statutoryFxSnapshotId => integer().nullable()();
+
+  /// Version 80: the caller's key; saving again with it changes nothing.
+  TextColumn get requestId => text().nullable()();
 }
 
 /// One line of an invoice: fees (hours or items) or a cost passed on.
@@ -2213,6 +2242,19 @@ class ReimbursableExpenses extends Table {
   TextColumn get note => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
 
+  /// Version 80 (doc 18 §8): `on_behalf` (a disbursement, never revenue)
+  /// or `principal` (charged on as income). Null until the person says;
+  /// nothing posts to the Books for an expense without a basis.
+  TextColumn get basis => text().nullable()();
+
+  /// Version 80: the bank or M-Pesa payment to the supplier.
+  IntColumn get transactionId => integer().nullable()();
+
+  /// Version 80 (policy 7): `included_verify` by default; never shown as
+  /// an authoritative tax figure.
+  TextColumn get statutoryTreatment =>
+      text().withDefault(const Constant('included_verify'))();
+
   @override
   List<String> get customConstraints => [
     'CHECK (amount_minor >= 0)',
@@ -2439,4 +2481,47 @@ class ClientPackageDefaults extends Table {
 
   @override
   Set<Column<Object>> get primaryKey => {clientId, itemKind};
+}
+
+/// Version 80 (doc 18 §6.7, policy 4): what a client has in credit with
+/// the consultant, and receipts not yet applied, as an append-only list.
+/// A credit is a liability: it is never released to income except by an
+/// approved `release` row with a reason. The balance is the sum.
+@DataClassName('ClientCreditRecord')
+@TableIndex(name: 'client_credits_client', columns: {#clientId, #currency})
+@TableIndex(name: 'client_credits_transaction', columns: {#transactionId})
+@TableIndex(name: 'client_credits_request', columns: {#requestId}, unique: true)
+class ClientCredits extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get clientId => integer().references(Clients, #id)();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+
+  /// Positive adds credit (an overpayment, an unapplied receipt); negative
+  /// uses it (applied to an invoice, refunded, released).
+  IntColumn get amountMinor => integer()();
+
+  /// `overpayment`, `unapplied`, `applied`, `refund`, `release`.
+  TextColumn get kind => text()();
+  IntColumn get invoiceId => integer().nullable()();
+  IntColumn get paymentId => integer().nullable()();
+  IntColumn get transactionId => integer().nullable()();
+
+  /// `yyyymmdd`.
+  IntColumn get onDay => integer()();
+  TextColumn get reason => text().nullable()();
+
+  /// For a `release` only: when the person approved it.
+  DateTimeColumn get approvedAt => dateTime().nullable()();
+  IntColumn get reversesId => integer().nullable()();
+  TextColumn get requestId => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor <> 0)',
+    "CHECK (kind IN ('overpayment', 'unapplied', 'applied', 'refund', "
+        "'release'))",
+    "CHECK (kind <> 'release' OR (approved_at IS NOT NULL AND "
+        "length(trim(coalesce(reason, ''))) > 0))",
+  ];
 }

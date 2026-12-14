@@ -124,13 +124,14 @@ part 'app_database.g.dart';
     EtimsDocuments,
     InvoicePackageItems,
     ClientPackageDefaults,
+    ClientCredits,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 79;
+  static const latestSchemaVersion = 80;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -824,6 +825,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 79 && _at(79)) {
             await transaction(() => _addEtimsAndPackages(m));
           }
+          if (from < 80 && _at(80)) {
+            await transaction(() => _addBooksLinks(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1111,6 +1115,44 @@ class AppDatabase extends _$AppDatabase {
       clientPackageDefaults,
     ]);
     await _createIndexIfMissing(m, invoicePackageItemsInvoice);
+  }
+
+  /// Version 80 (doc 18 §13, approved 2026-12-14): client credits and
+  /// unapplied receipts; reimbursement basis, payment link and statutory
+  /// treatment; legacy and duplicate links on invoices; the client's
+  /// unverified "paid" note; the accounting-rate snapshot link; payment
+  /// indexes and an idempotency key. Additive only: no value changes.
+  Future<void> _addBooksLinks(Migrator m) async {
+    await _createTablesIfMissing(m, [clientCredits]);
+    for (final c in [
+      invoices.accountingFxSnapshotId,
+      invoices.legacySource,
+      invoices.duplicateOfId,
+      invoices.duplicateResolution,
+      invoices.clientReportedPaidOn,
+      invoices.clientReportedNote,
+    ]) {
+      await _addColumnIfMissing(m, invoices, c);
+    }
+    await _addColumnIfMissing(m, invoicePayments, invoicePayments.requestId);
+    for (final c in [
+      reimbursableExpenses.basis,
+      reimbursableExpenses.transactionId,
+      reimbursableExpenses.statutoryTreatment,
+    ]) {
+      await _addColumnIfMissing(m, reimbursableExpenses, c);
+    }
+    for (final i in [
+      invoicePaymentsTransaction,
+      invoicePaymentsReverses,
+      invoicePaymentsRequest,
+      clientCreditsClient,
+      clientCreditsTransaction,
+      clientCreditsRequest,
+    ]) {
+      await _createIndexIfMissing(m, i);
+    }
+    await createBillingTriggers(this);
   }
 
   /// Tables only Ask uses. They stay on this phone: backups leave them

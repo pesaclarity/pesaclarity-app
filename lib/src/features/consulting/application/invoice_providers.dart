@@ -104,6 +104,7 @@ class InvoicePayments {
     int? transactionId,
     int? receivedMinor,
     String? receivedCurrency,
+    String? requestId,
   }) async {
     await _repo.recordPayment(
       invoiceId,
@@ -115,6 +116,7 @@ class InvoicePayments {
       transactionId: transactionId,
       receivedMinor: receivedMinor,
       receivedCurrency: receivedCurrency,
+      requestId: requestId,
     );
     _done();
   }
