@@ -905,3 +905,21 @@ No expected value changed.
 
 `flutter test test/money_audit test/domain/books test/domain/consulting test/data/journal_sync_test.dart test/data/journal_repository_test.dart`: 243 passed. No expected financial value changed.
 
+## Run 47 — October invoice acceptance end to end (release gate §4)
+
+| Command | Result |
+|---|---|
+| `flutter test test/money_audit/consulting_october_acceptance_test.dart` | **10 passed, 1 skipped**: figures add up (22 weekdays, 176 h, USD 263.35 × 0.947 = EUR 249.39, also per supplier 109.85 + 139.54); issued INV-2026-001 with fees 1,320.00, reimbursement 249.39, KES 194,488.80 + 36,745.12 = 231,233.92, hours on three engagements; same after closing and reopening the file; package PDF (through `InvoiceSender.packageFile`) shows the totals, reference line and the three projects, says "This is not an eTIMS tax invoice", no other eTIMS or QR text and no image; Books: owed to you EUR 1,569.39, professional fees -1,320.00, recoverable -249.39, nothing as revenue, rebuild adds nothing; EUR payment: paid, FX 0, no residue; KES 230,000.00: paid, realised FX loss KES 1,233.92, no residue in transit or payments to match; P&L EUR income is professional fees only, KES costs hold the FX loss, billing position as at 30 Nov and 1 Nov; online EUR/KES 151.2 offered but 147.34 typed is kept, rates frozen after issue. Skipped: recoverable clearing (needs an unapproved column, doc 15 §A.6) |
+| `flutter test test/features/consulting/october_acceptance_flow_test.dart` | **1 passed**: Fri 30 Oct logged on the timesheet on the Advisory project (new project picker, mockup 11 A), both costs approved on Expenses at the typed basis as paid on the client's behalf, Advisory engagement 32.0 h → Bill unbilled time → Preview · 176.0 h + 2 expenses → draft EUR 1,569.39 → manual 147.34 → confirm → issued; online fetches 0 |
+| `tool/acceptance_package.sh` | wrote `docs/audit/acceptance/october-invoice-package.pdf`, `october-invoice-summary.json`, `october-reconciliation.md` |
+| `flutter test test/money_audit test/features/consulting test/domain/hours test/features/invoices` | **260 passed, 1 skipped** |
+| `flutter test test/features/hours test/features/review/review_draft_time_test.dart test/data/consulting_clients_test.dart test/data/consulting_billing_migration_test.dart test/data/consulting_screen_support_test.dart` | all passed |
+
+Defects found and fixed: the package timesheet showed EUR 0 for every
+consulting day (day-rate entries have no hourly rate); `HourEntry` now
+bills days × the kept day rate. The time entry sheet had no project
+picker (approved mockup 11 A); added, with `logTime(engagementId:)`.
+Not fixed (needs schema approval): Recoverable from clients keeps
+EUR -249.39 after settlement (doc 15 §A.6). Noted: whole amounts print
+without cents on the PDF ("1,320"). No expected financial value changed.
+
