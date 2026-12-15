@@ -60,13 +60,26 @@ Screenshot: `screenshots/upgrade-failed.png` (accessibility run, light,
 ## 4. Every shipped version
 
 `test/data/upgrade_every_version_test.dart` upgrades from each version 1
-to 78 to the latest with the §3 checks, a clean integrity check and the
+to 86 to the latest (87) with the §3 checks, a clean integrity check and the
 latest version. Limitation: no schema dumps of old releases exist in the
 repository, so each fixture is the current schema with synthetic records,
 taken back where the steps are known (2 and 4's columns, 66's, the
-consulting steps 71–79) and stamped with the old version. Every step is
-written to run on what is already there, so each run replays every step
-from that version. The full suite (`tool/check`) runs it in CI.
+consulting steps 71–80 and every step from 81 to 87;
+`test/data/old_schema.dart`) and stamped with the old version. Every
+step is written to run on what is already there, so each run replays
+every step from that version. The full suite (`tool/check`) runs it in CI.
+
+Failure part way, a killed process, a full disk, an older backup
+restored, journal duplicates and legacy invoices are each tested in
+`test/data/migration_verification_test.dart`; the matrix is in
+`migration-verification.md`.
+
+A full disk (SQLITE_FULL, or no space for the pre-update copy) is named
+`StorageFull` in the report, and the failure screen adds "Your phone is
+out of storage. Free up some space, then tap Try again." The error from
+the background isolate is judged by its cause, so the report names the
+SQLite error rather than "Other". When the pre-update copy cannot be
+written, the half copy is removed and the upgrade does not start.
 
 ## 5. Staged Play rollout
 
@@ -115,3 +128,11 @@ outside the app's cache folder: money data, documents (including those of
 unissued invoices), backups, the pre-update copy and Ask models are never
 in it. "Clear cache automatically" (default on) clears the cache once a
 start when it passes 200 MB.
+
+## 7. Rollback
+
+In-place schema downgrade is **not** supported. The supported ways back
+are restoring an encrypted backup made before the upgrade, or
+reinstalling the previous APK together with that backup; see
+RELEASING.md §7. A file newer than the app is refused, never stamped
+down.

@@ -108,6 +108,49 @@ Not set up yet. Before the first upload:
 3. Set the signing team in Xcode, or add signing to the `iOS build` workflow with an App Store Connect API key, and upload to TestFlight.
 4. App Review will try the Shortcuts automation: the review notes should explain the three steps on the Connect your messages screen.
 
+## 7. Rollback
+
+A release that upgrades the data (schema 87 is the last change of this
+programme) can be stopped, but the data on a phone that has already
+upgraded cannot be taken back to the older schema in place.
+
+**In-place schema downgrade is not supported.** No release of Pesa Clarity
+turns a database file back into an older version, and none will. Do not
+tell anyone that installing an older APK over a newer one "undoes" an
+upgrade. Apps from before this release do not check: drift opens a newer
+file, runs no step and stamps it with the older version, so the newer
+columns stay but the old app does not know them. From this release on, a
+file newer than the app is refused and the upgrade-failed screen shows,
+with the file left as it was (`test/data/migration_verification_test.dart`).
+
+The supported ways back:
+
+1. **Halt the rollout** (docs/audit/17-upgrade-safety.md §5) so nobody else
+   gets the release. Users already on it keep it.
+2. **Ship a fix forward** with a higher version code. This is the normal
+   path: every upgrade step is idempotent, so the fixed build upgrades
+   files that are at any version.
+3. **Restore an encrypted backup made before the upgrade**, on the new
+   release. Profile › Backup › Restore takes a `.pcbackup` (or the
+   pre-update copy kept beside the database until three clean starts);
+   the app checks it, re-keys it to the phone and upgrades it again. Money
+   and balances come back as they were at the backup.
+4. **Reinstall the previous APK together with that backup**, only when the
+   new release cannot run at all. Uninstall (Android refuses a lower
+   version code over a higher one), install the previous APK, then
+   restore the backup made **before** the upgrade. A backup made by the
+   newer release is refused by the older app ("This backup comes from a
+   newer Pesa Clarity"). Anything entered after that backup is lost unless
+   it is entered again.
+
+Checklist before a release that changes the schema:
+
+- [ ] `test/data/upgrade_every_version_test.dart` and
+      `test/data/migration_verification_test.dart` pass
+      (docs/audit/migration-verification.md).
+- [ ] Release notes tell people to make a backup first (Profile › Backup).
+- [ ] The previous signed APK is kept with its version code.
+
 ## Release checklist (not done yet)
 
 - [ ] Server deployed; `PESACLARITY_PINNED_HOSTS` and `PESACLARITY_TRUSTED_ROOTS` set for its hosts
