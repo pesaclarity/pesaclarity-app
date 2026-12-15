@@ -447,3 +447,13 @@ Future<void> planRetainer(
       );
   ref.invalidate(engagementProvider(id));
 }
+
+/// A client's engagements (projects), newest first, for the time entry
+/// picker (mockup 11 A).
+final clientEngagementsProvider =
+    FutureProvider.family<List<EngagementRecord>, int>((ref, clientId) {
+      ref.watch(ledgerChangesProvider);
+      return ref
+          .watch(consultingClientsRepositoryProvider)
+          .engagementsOf(clientId);
+    });

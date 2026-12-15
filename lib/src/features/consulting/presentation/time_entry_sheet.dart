@@ -9,6 +9,7 @@ import '../../../domain/time/date_formats.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../theme/layout.dart';
+import '../application/client_providers.dart';
 import '../application/timesheet_providers.dart';
 
 /// Opens a new time entry for [day] (mockup 11).
@@ -36,6 +37,7 @@ class TimeEntrySheet extends ConsumerStatefulWidget {
 
 class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
   late int? _client = widget.clientId;
+  int? _engagement;
   final _task = TextEditingController();
   final _hours = TextEditingController();
   bool _billable = true;
@@ -64,6 +66,11 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
     final rate = client == null
         ? null
         : ref.watch(dayRateProvider((client: client, day: widget.day))).value;
+    final engagements =
+        (client == null
+            ? null
+            : ref.watch(clientEngagementsProvider(client)).value) ??
+        const [];
     final minutes = _minutes;
     final hasTask = _task.text.trim().isNotEmpty;
     final canSave = client != null && hasTask && minutes != null && !_busy;
@@ -75,8 +82,28 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
           key: const Key('entry-client'),
           clients: clients,
           value: client,
-          onChanged: (v) => setState(() => _client = v),
+          onChanged: (v) => setState(() {
+            _client = v;
+            _engagement = null;
+          }),
         ),
+        if (engagements.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<int?>(
+            key: const Key('entry-engagement'),
+            initialValue: _engagement,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              labelText: 'Engagement / project',
+            ),
+            items: [
+              const DropdownMenuItem(child: Text('None')),
+              for (final e in engagements)
+                DropdownMenuItem(value: e.id, child: Text(e.name)),
+            ],
+            onChanged: (v) => setState(() => _engagement = v),
+          ),
+        ],
         const SizedBox(height: 12),
         TextField(
           key: const Key('entry-task'),
@@ -161,6 +188,7 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
                       minutes: minutes,
                       task: _task.text.trim(),
                       billable: _billable,
+                      engagementId: _engagement,
                     ),
                   )
                 : null,

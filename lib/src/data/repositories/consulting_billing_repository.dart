@@ -120,6 +120,7 @@ class ConsultingBillingRepository {
     required DateTime at,
     bool billable = true,
     int? contractId,
+    int? engagementId,
   }) {
     if (minutes <= 0) throw ArgumentError.value(minutes, 'minutes');
     return _entry(
@@ -130,6 +131,7 @@ class ConsultingBillingRepository {
       at: at,
       billable: billable,
       contractId: contractId,
+      engagementId: engagementId,
     );
   }
 
@@ -141,6 +143,7 @@ class ConsultingBillingRepository {
     required DateTime at,
     bool billable = true,
     int? contractId,
+    int? engagementId,
     DateTime? timerStartedAt,
   }) => _db.transaction(() async {
     final client = await this.client(clientId);
@@ -165,6 +168,7 @@ class ConsultingBillingRepository {
             billable: Value(billable),
             clientId: Value(clientId),
             contractId: Value(contractId),
+            engagementId: Value(engagementId),
             rateId: Value(rateRow.lastOrNull?.id),
             rateSnapshotMinor: Value(rate.amountMinor),
             rateCurrency: Value(rate.currency),

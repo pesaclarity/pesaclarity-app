@@ -155,6 +155,7 @@ class Timesheet {
     required int minutes,
     required String task,
     bool billable = true,
+    int? engagementId,
   }) async {
     await _repo.logTime(
       clientId: clientId,
@@ -162,6 +163,7 @@ class Timesheet {
       minutes: minutes,
       task: task,
       billable: billable,
+      engagementId: engagementId,
       at: _now,
     );
     await _done();
