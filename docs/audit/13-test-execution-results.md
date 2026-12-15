@@ -1007,7 +1007,7 @@ Test setup changes, no expected value changed: `sales_summary_test` and `loan_ch
 
 Commands (foreground, ≤ 10 min each): `flutter test test/money_audit test/domain/books test/features/books test/domain/ledger test/domain/sales test/core/money_format_test.dart` 595 passed; `flutter test test/data` 696 passed; `flutter test test/features/sales test/features/tax test/features/invoices test/domain/tax test/features/debts test/features/books test/features/consulting` all passed except the other agent's uncommitted `engagement_create_link_test.dart`. `tool/check --fast`: all checks passed (layers 13 old breaks, duplication 1091 of budget 1105). No expected financial value changed.
 
-Open: stock bought to sell (restock), interest paid by hand and what was owed before the records are still added at read time (not in this approval). Future-dated adjustments now follow the books' "up to today" cut like every journal entry.
+Future-dated adjustments now follow the books' "up to today" cut like every journal entry.
 
 ## Run 53 — Mockups 09 D/E, 20, 21, 22 built (owner approved 2026-12-15)
 
@@ -1027,3 +1027,14 @@ Found, not fixed (not these screens): the Plan screen itself overflows a row by 
 Open: 20's projects with their own rate (needs a contract or a schema change; owner decision).
 
 Commands (foreground, ≤ 10 min each): `flutter test test/features/consulting/engagement_create_link_test.dart test/features/consulting/client_workspace_test.dart test/features/plan/mark_paid_test.dart test/features/plan/plan_screen_test.dart test/features/tax/tax_test.dart test/features/tax/tax_filing_test.dart test/features/plan/mark_paid_proof_test.dart` 33 passed. `tool/check --fast`: all checks passed (layers 13 old breaks, duplication 1091 of budget 1105). No schema change; no expected financial value changed.
+
+## Run 53 — Withheld-tax gate; stock bought to sell, interest paid by hand and owed before in the journal (owner approved 2026-12-15)
+
+| Item | Result | Evidence |
+|---|---|---|
+| Withheld-tax gate (regression from run 52) | **Fixed**: the Books note the open space's kind on the database (`BooksAdjustmentsJournal.noteActiveSpace`, an app setting, no schema change); withheld tax and owed-before post when the database **or** the open space is a Business, as before. The `tax_test`/`invoices_test` setup workaround of run 52 is removed, so they run on unmarked databases again | `an unmarked old database open as a Business space still posts withheld tax`; `test/features/tax`, `test/features/invoices` |
+| Stock bought to sell, interest paid by hand, owed before the records | **Journal entries** like the five (`restock/<tx>/restock/<cur>`, `handPayment/<payment>/interest/<cur>`, `owedBefore/<id>/owedToYou|owedToSuppliers/<cur>`), through `_JournalWrites`; fingerprint extended with `loan_payments`, `lent_loans`, `accounts` and the restock transactions' own entries. `Books.of` now takes only the journal; `booksProvider` passes nothing else | `lib/src/domain/books/adjustment_postings.dart` |
+| Equivalence | **Equal** on every open month and statement line (August–December, KES and USD), now with 53 records of all eight kinds | `test/money_audit/adjustments_journal_equivalence_test.dart` |
+| Closed October | add/edit/delete for stock bought to sell, interest paid by hand and a customer owed before (9 more tests, 24 in the group): October unchanged, delta forward with its reason, trial balance zero, rebuild adds nothing. A supplier owed before is dated at the books' start (an account opening), so not tested in a closed month. Deleting a credit sale now also deletes its credit in the test, as otherwise the customer's debt correctly stays as owed before | `test/money_audit/closed_period_paths_test.dart` |
+
+Commands (foreground, ≤ 10 min each): money_audit, books, ledger, sales, tax, invoices, debts 689 passed; `test/data` 696 passed; `tool/check --fast` all passed (layers 13, duplication 1091 of 1105). No expected financial value changed.

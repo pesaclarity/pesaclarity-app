@@ -127,7 +127,7 @@ Built on v81 (doc 13 run 41): Mark paid sheet (amount, date, paid from incl. "An
 - [x] Existing data: on a rich synthetic business (four months, KES and USD, every kind) the books built the old way and the new way agree on every open month and statement line; rebuilding twice adds nothing.
 - [x] Each of the five kinds added, edited and deleted inside closed October: October unchanged, the delta in the open period with its reason, trial balance zero, a further rebuild adds nothing (15 tests).
 - [x] Invoice PDF amounts show the currency's minor digits ("1,320.00"; JPY none, KWD three); October acceptance package regenerated.
-- [ ] Still read-time in `Books.of`: stock bought to sell (restock), interest paid by hand, and what was owed before the records (not in this approval).
+- [x] Stock bought to sell, interest paid by hand and what was owed before the records are journal entries too; `Books.of` reads only the journal (run 53).
 
 ## Mockups 09 D/E, 20, 21, 22 (owner approved 2026-12-15), no schema change
 

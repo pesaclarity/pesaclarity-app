@@ -214,4 +214,7 @@ the consulting entries and under the same guard and post-forward rule, so
 a consulting invoice and its legacy credit sale are reconciled in one
 journal (the §11 skip still applies). The invoice PDF prints every amount
 with the currency's minor digits ("1,320.00", JPY 0, KWD 3), including
-the reference-currency line.
+the reference-currency line. Stock bought to sell, interest paid by
+hand and what was owed before the records followed (run 53), so the Books
+read only the journal; withheld tax and owed-before still post by the
+open space's kind on older, unmarked databases.
