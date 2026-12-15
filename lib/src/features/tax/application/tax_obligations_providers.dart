@@ -115,6 +115,7 @@ class ObligationsView {
     required this.unclassed,
     required this.canKeepLastMonth,
     required this.lastMonth,
+    this.problems = const [],
   });
 
   final List<ObligationRow> obligations;
@@ -125,6 +126,11 @@ class ObligationsView {
   /// space pays TOT and it is not kept yet.
   final bool canKeepLastMonth;
   final YearMonth lastMonth;
+
+  /// Allocations that no longer count in full (the payment was edited,
+  /// deleted, or is no longer marked as a tax payment), with the reason:
+  /// shown so they are put right, never dropped silently.
+  final List<AllocationProblem> problems;
 
   /// What all payments hold that is not allocated: a credit, carried.
   int get creditMinor => payments.fold(0, (s, p) => s + p.unallocatedMinor);
@@ -197,6 +203,7 @@ final obligationsViewProvider = FutureProvider<ObligationsView>((ref) async {
           ),
     ]..sort((a, b) => b.day.compareTo(a.day)),
     unclassed: unclassed,
+    problems: await repo.allocationProblems(),
     lastMonth: last,
     canKeepLastMonth:
         view.kind == TaxKind.turnover &&

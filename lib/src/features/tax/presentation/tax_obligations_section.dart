@@ -15,6 +15,9 @@ import 'tax_filing_controls.dart';
 /// What the obligations section says (doc 15 §D.2).
 abstract final class ObligationText {
   static const title = 'Obligations';
+  static const problemsTitle = 'Allocations to check';
+  static String problem(String kept, String counted, String why) =>
+      '$kept allocated, $counted counted: the payment $why';
   static const verify = 'Verify with KRA';
   static String keep(String month) =>
       'Keep $month Turnover Tax as an obligation';
@@ -136,6 +139,23 @@ class TaxObligationsSection extends ConsumerWidget {
             obligation: o,
             name: '${ObligationText.kind(o.kind)} ${o.period}',
           ),
+        ],
+        if (view.problems.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            ObligationText.problemsTitle,
+            style: Theme.of(context).textTheme.titleSmall,
+          ),
+          for (final p in view.problems)
+            Text(
+              ObligationText.problem(
+                money(p.keptMinor),
+                money(p.countedMinor),
+                p.reason,
+              ),
+              key: Key('tax-allocation-problem-${p.allocationId}'),
+              style: TextStyle(color: colors.textMuted),
+            ),
         ],
         const InstalmentOfferCard(),
         if (open.isNotEmpty) ...[

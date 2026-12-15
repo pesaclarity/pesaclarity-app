@@ -85,7 +85,8 @@ class TaxObligationsRepository {
   }
 
   /// Why [transactionId] cannot pay KES tax, or null when it can: it must
-  /// be a live KES outflow in the records, not deleted.
+  /// be a live KES outflow in the records, not deleted, classified as a
+  /// tax payment ([_isTaxPayment]).
   Future<String?> _unfit(int transactionId) async {
     final t = await (_db.select(
       _db.transactions,
@@ -96,7 +97,45 @@ class TaxObligationsRepository {
     if (t == null || deleted != null) return 'is not in your records';
     if (t.direction != TransactionDirection.outflow) return 'is not money out';
     if (t.currency != 'KES') return 'is in ${t.currency}, not KES';
+    // A KES outflow alone is not evidence of a KRA payment (owner review
+    // at 827a676): it must be put under a Tax category, or be paid to KRA.
+    if (!await _isTaxPayment(t)) {
+      return 'is not marked as a tax payment (Tax category or KRA payee)';
+    }
     return null;
+  }
+
+  /// KRA's M-Pesa paybill number, as printed on iTax payment slips.
+  static const kraPaybill = '572572';
+
+  static final _kraName = RegExp(
+    r'(^|[^a-z])(kra|itax)([^a-z]|$)|kenya revenue authority',
+    caseSensitive: false,
+  );
+
+  /// Whether [t] is classified as a tax payment: its category (the
+  /// person's choice, else the suggestion) is a Tax category or sits
+  /// under one, or it is paid to KRA by name.
+  Future<bool> _isTaxPayment(TransactionRecord t) async {
+    var categoryId = t.categoryOverrideId ?? t.autoCategoryId;
+    for (var depth = 0; categoryId != null && depth < 8; depth++) {
+      final c = await (_db.select(
+        _db.categories,
+      )..where((r) => r.id.equals(categoryId!))).getSingleOrNull();
+      if (c == null) break;
+      if (c.type == CategoryType.tax) return true;
+      categoryId = c.parentId;
+    }
+    // KRA's M-Pesa paybill 572572 (iTax payment slips; verify with KRA).
+    if ((t.counterpartyValue ?? '').trim() == kraPaybill) return true;
+    final names = [t.counterpartyName];
+    if (t.payeeId case final payeeId?) {
+      final p = await (_db.select(
+        _db.payees,
+      )..where((r) => r.id.equals(payeeId))).getSingleOrNull();
+      names.add(p?.displayName);
+    }
+    return names.any((n) => n != null && _kraName.hasMatch(n));
   }
 
   /// Every allocation with what of it counts: allocations from one payment

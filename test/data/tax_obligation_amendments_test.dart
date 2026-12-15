@@ -42,6 +42,7 @@ void main() {
             amountMinor: 900000,
             direction: TransactionDirection.outflow,
             source: TransactionSource.manual,
+            counterpartyName: const Value('KRA'),
           ),
         );
   }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pesaclarity/src/features/tax/application/tax_obligations_providers.dart';
 import 'package:pesaclarity/src/core/money/money.dart';
 import 'package:pesaclarity/src/core/money/money_format.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
@@ -305,6 +306,26 @@ void main() {
       ),
       findsWidgets,
     );
+
+    // The payment is later re-filed as shopping, not to KRA: the
+    // allocation stops counting and is shown to put right, never dropped
+    // silently (owner review at 827a676).
+    await tester.runAsync(
+      () => (db.update(db.transactions)..where((t) => t.id.equals(payment)))
+          .write(
+            const TransactionsCompanion(
+              counterpartyName: Value('Shop'),
+              categoryOverrideId: Value(null),
+              autoCategoryId: Value(null),
+            ),
+          ),
+    );
+    c.invalidate(obligationsViewProvider);
+    await settleFrames(tester);
+    final shown = find.byKey(Key('tax-allocation-problem-${parts.single.id}'));
+    await tester.ensureVisible(shown);
+    expect(shown, findsOneWidget);
+    expect(find.textContaining('not marked as a tax payment'), findsOneWidget);
   });
 
   testAppWidgets('paid 5% less: Tax withheld is offered first', (tester) async {

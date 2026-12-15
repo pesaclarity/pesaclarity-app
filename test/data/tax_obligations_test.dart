@@ -142,6 +142,8 @@ void main() {
       int minor = 900000,
       String currency = 'KES',
       TransactionDirection direction = TransactionDirection.outflow,
+      String? to = 'KRA',
+      int? categoryId,
     }) async {
       final account = (await db.select(db.accounts).get()).first.id;
       return db
@@ -154,9 +156,114 @@ void main() {
               direction: direction,
               currency: Value(currency),
               source: TransactionSource.manual,
+              counterpartyName: Value(to),
+              categoryOverrideId: Value(categoryId),
             ),
           );
     }
+
+    test('a KES outflow with no tax classification is refused', () async {
+      final sept = await tot('2026-09', CalendarDate(2026, 10, 20), 300000);
+      final food = await db
+          .into(db.categories)
+          .insert(
+            CategoriesCompanion.insert(
+              name: 'Food',
+              type: CategoryType.expense,
+            ),
+          );
+      final plain = await tx(to: null);
+      final shop = await tx(to: 'Naivas Supermarket');
+      final kraEmbedded = await tx(to: 'Okrabuy Traders');
+      final eating = await tx(to: null, categoryId: food);
+      for (final t in [plain, shop, kraEmbedded, eating]) {
+        await expectLater(
+          repo.allocate(t, paymentMinor: 900000, parts: {sept: 300000}),
+          throwsStateError,
+          reason: 'transaction $t',
+        );
+      }
+      expect(await db.select(db.taxPaymentAllocations).get(), isEmpty);
+    });
+
+    test('a KES outflow under a Tax category, or paid to KRA, is '
+        'allocated', () async {
+      final sept = await tot('2026-09', CalendarDate(2026, 10, 20), 100000);
+      final oct = await tot('2026-10', CalendarDate(2026, 11, 20), 100000);
+      final nov = await tot('2026-11', CalendarDate(2026, 12, 20), 100000);
+      final tax = await db
+          .into(db.categories)
+          .insert(
+            CategoriesCompanion.insert(name: 'Taxes', type: CategoryType.tax),
+          );
+      final payee = await db
+          .into(db.payees)
+          .insert(
+            PayeesCompanion.insert(displayName: 'Kenya Revenue Authority'),
+          );
+      final byCategory = await tx(minor: 100000, to: null, categoryId: tax);
+      final byName = await tx(minor: 100000, to: 'KRA iTax');
+      final byPayee = await db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: (await db.select(db.accounts).get()).first.id,
+              occurredAt: DateTime.utc(2026, 11, 19, 9),
+              amountMinor: 100000,
+              direction: TransactionDirection.outflow,
+              source: TransactionSource.manual,
+              payeeId: Value(payee),
+            ),
+          );
+      await repo.allocate(
+        byCategory,
+        paymentMinor: 100000,
+        parts: {sept: 100000},
+      );
+      await repo.allocate(byName, paymentMinor: 100000, parts: {oct: 100000});
+      await repo.allocate(byPayee, paymentMinor: 100000, parts: {nov: 100000});
+      expect(await repo.open(), isEmpty);
+      expect(await repo.allocationProblems(), isEmpty);
+    });
+
+    test('a KES outflow to KRA paybill 572572 is allocated; another '
+        'paybill is not', () async {
+      final sept = await tot('2026-09', CalendarDate(2026, 10, 20), 100000);
+      Future<int> toPaybill(String number) async => db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: (await db.select(db.accounts).get()).first.id,
+              occurredAt: DateTime.utc(2026, 11, 19, 9),
+              amountMinor: 100000,
+              direction: TransactionDirection.outflow,
+              source: TransactionSource.sms,
+              counterpartyKind: const Value(PayeeIdentifierKind.paybill),
+              counterpartyValue: Value(number),
+            ),
+          );
+      final other = await toPaybill('888880');
+      await expectLater(
+        repo.allocate(other, paymentMinor: 100000, parts: {sept: 100000}),
+        throwsStateError,
+      );
+      final kra = await toPaybill('572572');
+      await repo.allocate(kra, paymentMinor: 100000, parts: {sept: 100000});
+      expect(await repo.open(), isEmpty);
+    });
+
+    test('an allocation whose payment loses its tax classification stops '
+        'counting and is reported', () async {
+      final sept = await tot('2026-09', CalendarDate(2026, 10, 20), 300000);
+      await repo.allocate(payment, paymentMinor: 900000, parts: {sept: 300000});
+      await (db.update(db.transactions)..where((r) => r.id.equals(payment)))
+          .write(const TransactionsCompanion(counterpartyName: Value('Shop')));
+      expect(
+        (await repo.allocationProblems()).single.reason,
+        contains('not marked as a tax payment'),
+      );
+      expect((await repo.open()).single.leftMinor, 300000);
+    });
 
     test('the amount is the transaction\'s, not the caller\'s', () async {
       final sept = await tot('2026-09', CalendarDate(2026, 10, 20), 300000);
