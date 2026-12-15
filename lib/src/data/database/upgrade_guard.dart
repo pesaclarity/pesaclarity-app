@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart';
+import 'package:drift/isolate.dart' show DriftRemoteException;
+import 'package:sqlite3/common.dart' show SqliteException;
 
 import '../../domain/backup/upgrade_failure.dart';
 import 'app_database.dart';
@@ -46,7 +50,7 @@ class UpgradeGuard {
       from: from,
       to: to,
       step: step,
-      errorType: UpgradeFailure.typeOf(error),
+      errorType: upgradeErrorType(error),
     );
     onFailure?.call(f);
   }
@@ -67,7 +71,26 @@ class UpgradeGuard {
     onOpened?.call(upgraded: details.hadUpgrade);
   }
 
+  /// Called as each upgrade step starts, inside the upgrade's transaction,
+  /// with the version the step brings the file to. Does nothing here; tests
+  /// override it to fail a step or to take the file as a killed process
+  /// would leave it.
+  void atStep(int step) {}
+
   /// Whether the copy must stay whatever the starts (a check found
   /// something).
   bool keepCopy = false;
+}
+
+/// The kind of [error] for the report, from [UpgradeFailure.errorTypes].
+/// An error from the background isolate is judged by its cause, and a full
+/// disk is named as such.
+String upgradeErrorType(Object error) {
+  final e = error is DriftRemoteException ? error.remoteCause : error;
+  const sqliteFull = 13, noSpace = 28; // SQLITE_FULL, ENOSPC
+  if ((e is SqliteException && e.resultCode == sqliteFull) ||
+      (e is FileSystemException && e.osError?.errorCode == noSpace)) {
+    return UpgradeFailure.storageFull;
+  }
+  return UpgradeFailure.typeOf(e);
 }

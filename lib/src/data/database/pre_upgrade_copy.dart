@@ -45,14 +45,21 @@ class PreUpgradeCopy {
   Future<bool> takeIfUpgrading({required int stored, required int code}) async {
     if (stored <= 0 || stored >= code || !live.existsSync()) return false;
     final tmp = File('${file.path}.tmp');
-    await live.copy(tmp.path);
-    for (final suffix in ['-wal', '-journal']) {
-      final side = File('${live.path}$suffix');
-      if (side.existsSync() && side.lengthSync() > 0) {
-        await side.copy('${file.path}$suffix');
-      } else if (File('${file.path}$suffix').existsSync()) {
-        await File('${file.path}$suffix').delete();
+    try {
+      await live.copy(tmp.path);
+      for (final suffix in ['-wal', '-journal']) {
+        final side = File('${live.path}$suffix');
+        if (side.existsSync() && side.lengthSync() > 0) {
+          await side.copy('${file.path}$suffix');
+        } else if (File('${file.path}$suffix').existsSync()) {
+          await File('${file.path}$suffix').delete();
+        }
       }
+    } on Object {
+      // A full disk, say: the half-written copy goes so it holds no space,
+      // and the database itself was never touched.
+      if (tmp.existsSync()) await tmp.delete();
+      rethrow;
     }
     await tmp.rename(file.path);
     await _write({'from': stored, 'to': code, 'starts': 0, 'keep': false});

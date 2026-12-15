@@ -210,6 +210,15 @@ class _UpgradeFailedScreenState extends ConsumerState<UpgradeFailedScreen> {
                   color: colors.textMuted,
                 ),
               ),
+              if (widget.failure.isStorageFull) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Your phone is out of storage. Free up some space, then '
+                  'tap Try again.',
+                  key: const Key('upgrade-storage-full'),
+                  style: theme.textTheme.bodyLarge,
+                ),
+              ],
               const SizedBox(height: 32),
               FilledButton(
                 key: const Key('upgrade-try-again'),

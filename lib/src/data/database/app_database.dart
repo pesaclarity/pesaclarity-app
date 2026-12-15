@@ -153,6 +153,7 @@ class AppDatabase extends _$AppDatabase {
 
   bool _at(int step) {
     _upgradeStep = step;
+    upgradeGuard?.atStep(step);
     return true;
   }
 
@@ -176,9 +177,14 @@ class AppDatabase extends _$AppDatabase {
       // All or nothing: drift does not wrap the steps in a transaction, so
       // a step that fails would leave the file half upgraded. Here it rolls
       // back whole and the version stays as it was.
-      await upgradeGuard?.beforeUpgrade(this, from, to);
       _upgradeStep = from;
       try {
+        // A file from a newer app is never stamped down to this version:
+        // in-place downgrade is not supported (RELEASING.md, Rollback).
+        if (from > to) {
+          throw StateError('Schema $from is newer than this app ($to)');
+        }
+        await upgradeGuard?.beforeUpgrade(this, from, to);
         await transaction(() async {
           // Earlier steps read payees with every column, so this one goes first.
           if (from < 16 &&

@@ -24,7 +24,14 @@ class UpgradeFailure {
     'TypeError',
     'FormatException',
     'FileSystemException',
+    storageFull,
   ];
+
+  /// The phone ran out of storage (SQLite's SQLITE_FULL, or no space left
+  /// for a file); the screen says to free some and try again.
+  static const storageFull = 'StorageFull';
+
+  bool get isStorageFull => errorType == storageFull;
 
   static String typeOf(Object error) {
     final name = error.runtimeType.toString();

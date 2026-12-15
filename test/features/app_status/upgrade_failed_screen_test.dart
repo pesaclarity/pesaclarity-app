@@ -43,13 +43,14 @@ class FakeRecovery implements UpgradeRecovery {
   Future<void> sendReport(UpgradeFailure f) async => calls.add('report');
 }
 
-Widget app(FakeRecovery recovery) => ProviderScope(
-  overrides: [upgradeRecoveryProvider.overrideWithValue(recovery)],
-  child: MaterialApp(
-    theme: AppTheme.light,
-    home: const UpgradeFailedScreen(failure: failure),
-  ),
-);
+Widget app(FakeRecovery recovery, {UpgradeFailure shown = failure}) =>
+    ProviderScope(
+      overrides: [upgradeRecoveryProvider.overrideWithValue(recovery)],
+      child: MaterialApp(
+        theme: AppTheme.light,
+        home: UpgradeFailedScreen(failure: shown),
+      ),
+    );
 
 void main() {
   testWidgets('says the data is unchanged and offers every way out', (
@@ -151,5 +152,30 @@ void main() {
     container.read(upgradeStatusProvider.notifier).seen();
     await tester.pumpAndSettle();
     expect(find.textContaining('a check found something'), findsNothing);
+  });
+
+  testWidgets('a full phone is said plainly, with the way out', (tester) async {
+    await tester.pumpWidget(app(FakeRecovery()));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('upgrade-storage-full')), findsNothing);
+    await tester.pumpWidget(
+      app(
+        FakeRecovery(),
+        shown: const UpgradeFailure(
+          from: 70,
+          to: 87,
+          step: 71,
+          errorType: UpgradeFailure.storageFull,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Your phone is out of storage. Free up some space, then tap Try again.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('upgrade-try-again')), findsOneWidget);
   });
 }

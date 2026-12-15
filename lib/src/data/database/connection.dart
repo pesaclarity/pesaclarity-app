@@ -87,10 +87,16 @@ AppDatabase openEncryptedDatabase(
       final key = await keyStore.readOrCreateKey();
       StartupTimeline.mark('database key read');
       final copy = watch.copy = PreUpgradeCopy(file);
-      await copy.takeIfUpgrading(
-        stored: PreUpgradeCopy.storedVersion(file.path, _cipherSetup(key)),
-        code: AppDatabase.latestSchemaVersion,
-      );
+      final stored = PreUpgradeCopy.storedVersion(file.path, _cipherSetup(key));
+      const code = AppDatabase.latestSchemaVersion;
+      try {
+        await copy.takeIfUpgrading(stored: stored, code: code);
+      } on Object catch (e) {
+        // No upgrade without its copy: the file stays at its version and
+        // the failure screen says why (a full disk, usually).
+        watch.failed(from: stored, to: code, step: stored, error: e);
+        rethrow;
+      }
       return NativeDatabase.createInBackground(file, setup: _cipherSetup(key));
     }),
     upgradeGuard: watch,
