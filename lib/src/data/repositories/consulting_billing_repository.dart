@@ -959,11 +959,11 @@ class ConsultingBillingRepository {
     if (transactionId != null) {
       // Idempotent per transaction: a second save of the same receipt
       // (a double tap, a retry after an error) changes nothing.
-      final linked = await _linkedPayment(transactionId);
-      if (linked != null) {
-        if (linked.invoiceId == invoiceId) return;
-        throw StateError('That transaction already pays another invoice');
-      }
+      // One receipt may pay several invoices of one client (doc 18 §7.3),
+      // within its amount (checked in [allocate]).
+      final live = await _livePaymentsOf(transactionId);
+      if (live.any((p) => p.invoiceId == invoiceId)) return;
+      await _sameClient(transactionId, invoiceId);
     }
     final cash = await allocate(
       invoiceId,
@@ -1908,10 +1908,6 @@ class ConsultingBillingRepository {
         .get();
   }
 
-  /// The unreversed payment [transactionId] is linked to, if any.
-  Future<InvoicePaymentRecord?> _linkedPayment(int transactionId) async =>
-      (await _livePaymentsOf(transactionId)).firstOrNull;
-
   /// The allocations from [transactionId] that are neither reversed nor
   /// reversals, oldest first.
   Future<List<InvoicePaymentRecord>> _livePaymentsOf(int transactionId) async {
@@ -1953,13 +1949,18 @@ class ConsultingBillingRepository {
     final out = <ReceiptCandidate>[];
     for (final r in await q.get()) {
       final t = r.readTable(_db.transactions);
-      if (await _linkedPayment(t.id) != null) continue;
-      if (await _creditTaken(t.id)) continue;
+      // Already paying this invoice, or another client's: not offered.
+      // Otherwise offered for what it has left to give.
+      final live = await _livePaymentsOf(t.id);
+      if (live.any((p) => p.invoiceId == invoiceId)) continue;
+      if (!await _clientMayShare(t.id, invoiceId)) continue;
+      final left = t.amountMinor - await _takenFrom(t.id);
+      if (left <= 0) continue;
       out.add(
         ReceiptCandidate(
           transactionId: t.id,
           on: CalendarDate.local(t.occurredAt),
-          amountMinor: t.amountMinor,
+          amountMinor: left,
           currency: t.currency,
           account: r.readTable(_db.accounts).name,
           from: t.counterpartyName,
@@ -2069,16 +2070,6 @@ class ConsultingBillingRepository {
     );
   }
 
-  /// Whether a client credit already takes money from [transactionId].
-  Future<bool> _creditTaken(int transactionId) async =>
-      (await (_db.select(_db.clientCredits)..where(
-                (c) =>
-                    c.transactionId.equals(transactionId) &
-                    c.amountMinor.isBiggerThanValue(0),
-              ))
-              .get())
-          .isNotEmpty;
-
   /// Matches confirmed, unlinked payment [paymentId] to bank or M-Pesa
   /// transaction [transactionId] (doc 18 §7.2) without rewriting it: the
   /// unlinked row is reversed with a reason and a linked one is recorded
@@ -2092,10 +2083,11 @@ class ConsultingBillingRepository {
       _db.invoicePayments,
     )..where((r) => r.id.equals(paymentId))).getSingle();
     if (p.transactionId != null) throw StateError('Already matched');
-    if (await _linkedPayment(transactionId) != null ||
-        await _creditTaken(transactionId)) {
-      throw StateError('That transaction is already matched');
+    if ((await _livePaymentsOf(transactionId))
+        .any((l) => l.invoiceId == p.invoiceId)) {
+      throw StateError('That transaction already pays this invoice');
     }
+    await _sameClient(transactionId, p.invoiceId);
     final on = CalendarDate.local(p.paidOn);
     await reverseAllocation(
       paymentId,
@@ -2209,6 +2201,18 @@ class ConsultingBillingRepository {
         'The transaction is in ${t.currency}; the receipt says $currency',
       );
     }
+    final taken = await _takenFrom(transactionId);
+    if (taken + moreMinor > t.amountMinor) {
+      throw AllocationExceedsTransaction(
+        transactionId,
+        t.amountMinor,
+        taken + moreMinor,
+      );
+    }
+  }
+
+  /// What [transactionId]'s live allocations and credits already take.
+  Future<int> _takenFrom(int transactionId) async {
     var taken = 0;
     for (final p in await _livePaymentsOf(transactionId)) {
       if ((p.kind ?? 'payment') != 'payment') continue;
@@ -2219,14 +2223,58 @@ class ConsultingBillingRepository {
     )..where((c) => c.transactionId.equals(transactionId))).get()) {
       if (c.amountMinor > 0) taken += c.amountMinor;
     }
-    if (taken + moreMinor > t.amountMinor) {
-      throw AllocationExceedsTransaction(
-        transactionId,
-        t.amountMinor,
-        taken + moreMinor,
-      );
+    return taken;
+  }
+
+  /// Whether [transactionId] may also pay [invoiceId]: whatever it already
+  /// pays or credits is that invoice's client's.
+  Future<bool> _clientMayShare(int transactionId, int invoiceId) async {
+    final client = (await _invoice(invoiceId)).clientId;
+    for (final p in await _livePaymentsOf(transactionId)) {
+      if ((await _invoice(p.invoiceId)).clientId != client) return false;
+    }
+    for (final c in await (_db.select(
+      _db.clientCredits,
+    )..where((c) => c.transactionId.equals(transactionId))).get()) {
+      if (c.clientId != client) return false;
+    }
+    return true;
+  }
+
+  Future<void> _sameClient(int transactionId, int invoiceId) async {
+    if (!await _clientMayShare(transactionId, invoiceId)) {
+      throw StateError('That transaction pays another client');
     }
   }
+
+  /// Pays several issued invoices of one client from one receipt
+  /// [transactionId] (doc 18 §7.3): [parts] maps each invoice to what it
+  /// takes, in the receipt's currency, which must be each invoice's own.
+  /// All parts are kept, or none; past the receipt's amount, refused. A
+  /// retry of parts already linked changes nothing.
+  Future<void> payInvoices({
+    required int transactionId,
+    required Map<int, int> parts,
+    required CalendarDate on,
+    required DateTime at,
+  }) => _db.transaction(() async {
+    if (parts.isEmpty) throw ArgumentError.value(parts, 'parts');
+    final clients = {
+      for (final id in parts.keys) (await _invoice(id)).clientId,
+    };
+    if (clients.length != 1 || clients.single == null) {
+      throw StateError('One receipt pays invoices of one client');
+    }
+    for (final MapEntry(key: id, value: minor) in parts.entries) {
+      await recordPayment(
+        id,
+        on: on,
+        at: at,
+        paidMinor: minor,
+        transactionId: transactionId,
+      );
+    }
+  });
 
   /// What [p], received in a third currency, was worth in [base] at the
   /// rate confirmed with it; null otherwise or when no rate was given.

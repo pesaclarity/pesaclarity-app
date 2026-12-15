@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/money/exchange_rates.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
@@ -18,6 +19,7 @@ void main() {
   late ConsultingBillingRepository repo;
   late JournalRepository journal;
   final at = DateTime.utc(2026, 11, 1, 9);
+  var drafts = 0;
 
   const loss = BookAccount.fixed(BookAccountKind.realisedFxLoss);
   const toMatch = BookAccount.fixed(BookAccountKind.paymentsToMatch);
@@ -55,7 +57,7 @@ void main() {
       clientId: client,
       from: CalendarDate(2026, 10, 1),
       to: CalendarDate(2026, 10, 31),
-      requestId: 'inv-$currency',
+      requestId: 'inv-$currency-${++drafts}',
       at: at,
       reference: 'KES',
     );
@@ -215,6 +217,206 @@ void main() {
       // Held at 147.34 (KES 7,367), relieved at 150.00 (KES 7,500):
       // KES 133.00 realised loss.
       expect(await kes(loss), 13300);
+    });
+  });
+
+  group('multi-invoice payment allocation (business space)', () {
+    setUp(() => setUpSpace(SpaceKind.business));
+    tearDown(() => db.close());
+
+    late int bank;
+
+    Future<int> moneyIn(int minor) async {
+      bank = await db
+          .into(db.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'Sample Bank',
+              type: AccountType.bank,
+              openingDate: DateTime.utc(2026, 10),
+            ),
+          );
+      return db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: bank,
+              occurredAt: DateTime.utc(2026, 11, 20, 8),
+              amountMinor: minor,
+              direction: TransactionDirection.inflow,
+              source: TransactionSource.manual,
+            ),
+          );
+    }
+
+    /// Two KES invoices of one client, KES 60,000 each.
+    Future<(int, int)> twoInvoices() async {
+      final a = await invoice(currency: 'KES', dayMinor: 6000000);
+      final client = (await repo.invoice(a)).clientId!;
+      await repo.logTime(
+        clientId: client,
+        date: CalendarDate(2026, 11, 3),
+        minutes: 480,
+        task: 'Advisory',
+        at: at,
+      );
+      final b = await repo.draftForPeriod(
+        clientId: client,
+        from: CalendarDate(2026, 11, 1),
+        to: CalendarDate(2026, 11, 30),
+        requestId: 'inv-nov',
+        at: at,
+        reference: 'KES',
+      );
+      await repo.issue(b, on: CalendarDate(2026, 11, 5));
+      return (a, b);
+    }
+
+    test('one receipt pays two invoices of one client, atomically', () async {
+      final (a, b) = await twoInvoices();
+      final t = await moneyIn(12000000);
+      await repo.payInvoices(
+        transactionId: t,
+        parts: {a: 6000000, b: 6000000},
+        on: CalendarDate(2026, 11, 20),
+        at: at,
+      );
+      await journal.sync();
+      expect(await journal.unbalanced(), isEmpty);
+      expect(await raw(BookAccount.owedToYou, 'KES'), 0);
+      expect(await raw(BookAccount.money(bank), 'KES'), 12000000);
+      expect(await raw(toMatch, 'KES'), 0);
+      expect((await repo.paymentsOf(a)).single.transactionId, t);
+      expect((await repo.paymentsOf(b)).single.transactionId, t);
+      // A retry with the same parts changes nothing.
+      await repo.payInvoices(
+        transactionId: t,
+        parts: {a: 6000000, b: 6000000},
+        on: CalendarDate(2026, 11, 20),
+        at: at,
+      );
+      expect(await repo.paymentsOf(a), hasLength(1));
+    });
+
+    test('beyond the receipt: refused, nothing kept', () async {
+      final (a, b) = await twoInvoices();
+      final t = await moneyIn(11000000);
+      await expectLater(
+        repo.payInvoices(
+          transactionId: t,
+          parts: {a: 6000000, b: 6000000},
+          on: CalendarDate(2026, 11, 20),
+          at: at,
+        ),
+        throwsA(isA<AllocationExceedsTransaction>()),
+      );
+      expect(await repo.paymentsOf(a), isEmpty);
+      expect(await repo.paymentsOf(b), isEmpty);
+    });
+
+    test(
+      'recordPayment links a second invoice to the rest of a receipt',
+      () async {
+        final (a, b) = await twoInvoices();
+        final t = await moneyIn(12000000);
+        await repo.recordPayment(
+          a,
+          on: CalendarDate(2026, 11, 20),
+          at: at,
+          paidMinor: 6000000,
+          transactionId: t,
+        );
+        // The receipt still has KES 60,000 to give: it is still offered.
+        final offered = await repo.receiptCandidates(
+          b,
+          around: CalendarDate(2026, 11, 20),
+        );
+        expect(offered.single.transactionId, t);
+        expect(offered.single.amountMinor, 6000000);
+        await repo.recordPayment(
+          b,
+          on: CalendarDate(2026, 11, 20),
+          at: at,
+          paidMinor: 6000000,
+          transactionId: t,
+        );
+        await journal.sync();
+        expect(await raw(BookAccount.owedToYou, 'KES'), 0);
+        expect(await raw(BookAccount.money(bank), 'KES'), 12000000);
+        expect(
+          await repo.receiptCandidates(b, around: CalendarDate(2026, 11, 20)),
+          isEmpty,
+        );
+      },
+    );
+
+    test('another client cannot share the receipt', () async {
+      final (a, _) = await twoInvoices();
+      final other = await invoice(currency: 'KES', dayMinor: 1000000);
+      final t = await moneyIn(12000000);
+      await expectLater(
+        repo.payInvoices(
+          transactionId: t,
+          parts: {a: 6000000, other: 1000000},
+          on: CalendarDate(2026, 11, 20),
+          at: at,
+        ),
+        throwsStateError,
+      );
+    });
+
+    test('classification after matching, unlinking and reversal', () async {
+      final (a, b) = await twoInvoices();
+      final income = (await (db.select(
+        db.categories,
+      )..where((c) => c.type.equalsValue(CategoryType.income))).get()).first;
+      final sales = BookAccount.category(income.id, income: true);
+      final t = await moneyIn(12000000);
+      await (db.update(db.transactions)..where((r) => r.id.equals(t))).write(
+        TransactionsCompanion(categoryOverrideId: Value(income.id)),
+      );
+      await journal.sync();
+      // Not linked yet: the receipt is income as categorised.
+      expect(await raw(sales, 'KES'), -12000000);
+
+      // Recorded unlinked, then matched: income replaced, cash once.
+      await repo.recordPayment(
+        a,
+        on: CalendarDate(2026, 11, 20),
+        at: at,
+        paidMinor: 6000000,
+      );
+      final p = (await repo.paymentsOf(a)).single;
+      await repo.matchPayment(p.id, transactionId: t, at: at);
+      await repo.recordPayment(
+        b,
+        on: CalendarDate(2026, 11, 20),
+        at: at,
+        paidMinor: 6000000,
+        transactionId: t,
+      );
+      await journal.sync();
+      expect(await journal.unbalanced(), isEmpty);
+      expect(await raw(sales, 'KES'), 0);
+      expect(await raw(BookAccount.money(bank), 'KES'), 12000000);
+      expect(await raw(toMatch, 'KES'), 0);
+      expect(await raw(BookAccount.owedToYou, 'KES'), 0);
+
+      // B's part unlinked (reversed with a reason): B is owed again and
+      // that part of the receipt is income as categorised; nothing lost.
+      final linkedB = (await repo.paymentsOf(b)).single;
+      await repo.reversePayment(
+        [linkedB.id],
+        on: CalendarDate(2026, 11, 22),
+        reason: 'Wrong invoice',
+        at: at,
+      );
+      await journal.sync();
+      expect(await journal.unbalanced(), isEmpty);
+      expect(await raw(sales, 'KES'), -6000000);
+      expect(await raw(BookAccount.owedToYou, 'KES'), 6000000);
+      expect(await raw(BookAccount.money(bank), 'KES'), 12000000);
+      expect(await repo.paymentsOf(b), hasLength(2)); // Original kept.
     });
   });
 }
