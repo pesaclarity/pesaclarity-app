@@ -923,3 +923,49 @@ Not fixed (needs schema approval): Recoverable from clients keeps
 EUR -249.39 after settlement (doc 15 §A.6). Noted: whole amounts print
 without cents on the PDF ("1,320"). No expected financial value changed.
 
+
+## Run 49 — Release gate §1/§2: remaining Books, payments, tax and ledger items
+
+Each item: a test written first to reproduce, then the fix (or the test
+kept as verification when it passed as written). Run in the foreground in
+a copy of the tree at HEAD plus these changes only, because another
+agent's uncommitted schema v84 work did not compile in the shared tree.
+
+| Item | Result | Evidence |
+|---|---|---|
+| Overpayment in the invoice's own foreign currency | **Fixed.** EUR overpaid on a EUR invoice was a posting gap ("no confirmed value"); it is now held at the invoice's accounting rate, as its cash is (doc 16 §5.1) | `release_gate_books_test.dart` "EUR overpayment of a EUR invoice"; commit 41970ed |
+| Foreign client credit: refunds, releases, credit applied | **Fixed.** A EUR refund was a gap; credit applied to another invoice debited Client credit at the new invoice's rate, leaving KES on Client credit with no EUR. Each use now takes its share of the credit as held (a monetary item at historical cost); applied at another rate, the difference is realised FX (KES 133.00 loss in the test) | "EUR credit refunded", "EUR credit applied … at another rate"; 41970ed |
+| Monetary asset valuation (cash, receivable, credit) | **Verified** with the above and the statement test: receivable at 147.34 until settled, cash at its received KES, credit at its historical value, no residue on the bridge in KES | `statement_balances_test.dart`; 899c2ab |
+| Multi-invoice payment allocation | **Fixed / completed.** `recordPayment` and `matchPayment` refused a receipt already paying another invoice. `payInvoices` pays several invoices of one client from one receipt, all or none, within its amount; the receipt is offered again for what it has left; another client is refused. CW-09: suggestions never set KES and USD invoices together | "multi-invoice payment allocation" group (4 tests); `invoice_payment_test.dart` CW-09; commits 55a7158, 1760a04 |
+| Classification after matching, unlinking, reversal | **Verified.** Income-filed receipt: income until linked; matched later and split over two invoices, income replaced once; one part reversed with a reason, that part is income again and the invoice owed again; originals kept | "classification after matching, unlinking and reversal"; 55a7158 |
+| Tax-payment allocations | **Fixed.** `allocate` trusted the caller's amount. Now checked against the transaction: live KES outflow, not deleted, the recorded amount, never past it. Allocations a later edit no longer covers are kept, counted only up to the payment and listed (`allocationProblems`) | `tax_obligations_test.dart` group (5 tests, 4 failed before); dcfb350 |
+| Reimbursement end to end | **Fixed.** Nothing wrote `reimbursable_expenses.transaction_id` (shipped in v80), so an on-behalf cost stayed an expense and Recoverable went below zero at issue. `linkExpensePayment` + supplier posting (spending replaced by Recoverable); invoice issue clears it; settlement once. Paid in USD and recovered in EUR: each currency clears, the KES difference stays on Recoverable as a posting gap (not guessed as FX) | "on behalf: supplier paid, invoiced, settled", "USD 263.35 paid, EUR 249.39 recovered"; 2db0be7, 0aefe30 |
+| Posting gaps in Books and on invoices | **Data built, UI blocked.** `ConsultingJournal.gaps()` lists every gap (invoice, credit, supplier) with its invoice. No approved mockup has a posting-gap row on Books or the invoice screen (mockup 03's Data health is the balance check, mockup 16 has no such line), so nothing is shown yet | "posting gaps collected" group; 0aefe30 |
+| Tax obligation amendments | **Blocked: schema.** Proposed in doc 15 §A.6 (amendments table; originals never rewritten) | — |
+| Existing duplicates (v82) | **Fixed.** Data health "Duplicate records" names the journal entries that keep the guard out. Found: a repost reverses such a pair, so the ids show only until the journal is rebuilt | `data_health_test.dart` "journal entries that keep the v82 guard out"; 13739c7 |
+| Closed periods | **Verified for every journal path** (one funnel, `_JournalWrites`): transaction added, edited, deleted; invoice payment; payment reversal; write-off; client credit; October invoice; supplier link. October's balances stay as closed, nothing dated October recorded after, changes post forward. **Open finding:** Books also adds, live and outside the journal, credit sales and purchases, stock, withheld tax, hand-payment interest and debt interest adjustments (`Books.of`); a change dated in a closed month there changes that month's report. Routing them through the journal is design work, not done | `closed_period_paths_test.dart` (9 paths); 350f6de |
+| Statements | **Added.** P&L by month, balance sheet, receivables and cash at each month end, net assets = profit, nothing left on Currency exchange, transit or Payments to match in KES | `statement_balances_test.dart`; 899c2ab |
+| Exchange bridge per currency (acceptance agent's question) | **Intended.** Currency exchange keeps EUR +x and KES −(x at the rate) per currency: a trading account whose KES value is zero, asserted in the statement test | 899c2ab |
+
+| Command | Result |
+|---|---|
+| `flutter test test/money_audit test/domain/consulting test/domain/books test/data/journal_sync_test.dart test/data/journal_repository_test.dart test/data/expense_basis_test.dart test/data/period_close_journal_test.dart` | **267 passed**, 1 skipped (acceptance agent's on-behalf test) |
+| `flutter test test/features/balances` | **59 passed** |
+| `flutter test test/features/tax test/data/tax_obligations_test.dart` | **16 passed** |
+| `flutter test test/domain/documents test/features/consulting` | passed (with the above, 232) |
+| `flutter analyze` on every changed file | **No issues found** |
+
+Pre-existing failure, not from this run: `test/data/journal_guard_migration_test.dart`
+"from 81 without conflicts" expects `user_version` 82 and gets 83 (the
+v83 step landed after it). No expected financial value changed.
+
+## Run 49 — Schema v84: statutory KES conversion (owner approved 2026-12-15)
+
+| Item | Result | Evidence |
+|---|---|---|
+| `transactions.tax_kes_amount_minor`, `tax_kes_rate_micros`, `tax_kes_rate_source` | **Built** as `_addTaxKesColumns` (v83 → v84), nullable, additive, no backfill: existing rows stay NULL ("needs rate") and every other column reads the same | `test/data/tax_kes_columns_migration_test.dart`; every version 1–83 → 84 with balances, row counts and journal totals unchanged in `test/data/upgrade_every_version_test.dart` |
+| Rate control | `TaxRepository.setTaxKesRate`: rate typed by the person or taken from an optional suggestion, KES amount by `convertMinor` (BigInt, minor digits: USD 263.35 at 129.123456 = KES 34,004.66; JPY 1,234,567 at 0.861234 = KES 1,063,251.08); a set rate is refused unless `replace: true`; `fx_rate_micros` never touched | same file |
+| Tax figures | Non-KES income counts at its stored rate; otherwise listed per currency as "needs a KES rate; not counted yet" on the Tax screen (EUR 1,569.39 at 147.34 = KES 231,233.92) | `test/domain/tax/tax_kes_conversion_test.dart` |
+| VAT and income return due dates | Owner decision: stay unsourced. `TaxObligationsRepository.record` refuses `vat` and `income`; the rules list says "verify with KRA" instead of a date | `VAT and income return obligations are not kept` |
+
+Commands (foreground, ≤ 10 min each): `flutter test test/domain/tax test/features/tax test/data/tax_kes_columns_migration_test.dart test/data/tax_obligations_test.dart test/data/upgrade_every_version_test.dart test/data/upgrade_safety_test.dart test/data/app_database_test.dart` and the v80–v83 migration tests: all passed (the v82 and v83 tests now expect the latest version instead of a fixed number). `dart tool/layers.dart`: 13 old breaks, none new; `dart tool/duplication.dart`: 1091 lines (budget 1105; the rules list now builds each rule through one helper). `tool/check --fast` stops at Analyse on another agent's uncommitted `test/features/balances/balances_harness.dart`; my files analyse clean (`flutter analyze --fatal-infos lib test/data test/domain/tax`). No expected financial value changed.

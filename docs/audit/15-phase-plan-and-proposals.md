@@ -323,7 +323,27 @@ to the owner:
   handled in the same run, so a repost neither throws nor double-posts.
   Not yet: surfacing `conflictingEntryIds` in Data health.
 
-**Proposal (2026-12-15, needs owner approval): KES conversion for tax
+**Approved by the owner 2026-12-15 and implemented as schema v84**
+(`_addTaxKesColumns`, `lib/src/data/database/app_database.dart`;
+`test/data/tax_kes_columns_migration_test.dart`,
+`test/domain/tax/tax_kes_conversion_test.dart`, every version → v84 in
+`test/data/upgrade_every_version_test.dart`). The three columns are
+nullable and additive; existing rows stay NULL ("needs rate"), no rate is
+invented. `TaxRepository.setTaxKesRate` stores a rate the person typed or
+took from an optional online suggestion, works out the KES amount exactly
+(`convertMinor`, BigInt, each currency's minor digits) and refuses to
+rewrite a set rate unless the person asks (`replace: true`). The tax
+figures (`taxFigures`) count non-KES income at its stored rate and show
+the rest per currency as "needs a KES rate; not counted yet". Foreign
+costs still stay outside the KES figures.
+
+**Owner decision 2026-12-15: VAT and income tax return due dates stay
+unsourced.** The app shows "Verify with KRA" instead of a date and does
+not keep VAT or income return obligations
+(`TaxObligationsRepository.record` refuses those kinds; the rules list
+says the dates are not in a source). Mockup 09 revised accordingly.
+
+**Original proposal (2026-12-15): KES conversion for tax
 (§D.2.4).** Statutory conversion to KES needs, per non-KES receipt, the
 KES amount and the rate used: two nullable additive columns on
 `transactions`, `tax_kes_amount_minor` and `tax_kes_rate_micros`, plus
@@ -350,6 +370,19 @@ USD-paid, EUR-recovered difference goes to realised FX. The skipped test
 "on behalf: Recoverable from clients clears once settled" is the
 acceptance check. Not built; no schema change made.
 
+*Update (release gate §1, 2026-12-15): no schema needed.* The column
+already ships in v80 (`_addBooksLinks` adds
+`reimbursable_expenses.transaction_id`); only the code to write and post
+it was missing. Built in doc 13 run 49 (`linkExpensePayment`, commits
+2db0be7 and 0aefe30). A cost paid in one currency and recovered in
+another clears in both currencies on the issue day; the functional
+difference is **not** taken to realised FX, because the person types the
+recovery amount (owner default 2) and the app cannot tell a rate move from
+a markup: it stays on Recoverable from clients in KES and is listed as a
+posting gap to resolve (doc 18 §8, policy 3). The acceptance test can be
+switched on by linking each supplier payment, with a rate on it, before it
+is settled; it is the acceptance agent's file and was left as it is.
+
 **Proposed, not built (release gate §2, 2026-12-15) — needs owner approval.**
 Entries with no memo (every transaction, exchange, opening and balance
 entry) are outside `journal_live_duplicate_guard`, so the database does
@@ -375,6 +408,31 @@ Open question for the owner: whether one transaction may legitimately
 post two live exchange entries in one currency and account (cross-currency
 transfer and account-side entries share `source_kind = exchange`); the
 conflict check in step 2 answers it on real files before the guard is made.
+
+**Proposed, not built (release gate §1, 2026-12-15) — needs owner
+approval: auditable tax obligation amendments.** `tax_obligations` is
+unique on `(kind, period)` and `record` never changes a kept row (TX-11),
+so a corrected figure for a period (an amended return, a reclassified
+income line, a pack correction) has nowhere to go but a silent rewrite,
+which is refused. Proposed step `_addTaxObligationAmendments` (the next free schema version; v84 is taken by the KES columns), one
+transaction, additive, no backfill, no row rewritten:
+
+1. New table `tax_obligation_amendments` (`id`, `obligation_id` →
+   `tax_obligations.id`, `amount_minor` (the new figure, KES),
+   `pack_version`, `reason` (required, not blank), `amended_at`,
+   `amended_by`, `supersedes_id` (the previous amendment, nullable)).
+2. The figure owed for a period is the latest amendment's, else the
+   obligation's own; the original row and every amendment stay, so each
+   period's history reads in order (who, when, why, from what to what).
+3. A filed obligation can only be amended with a reason that names the
+   amended return; allocations stay on the obligation and are re-checked
+   against the amended figure (an excess becomes credit, never deleted).
+4. Tests: every version → the new one; amend twice and read the chain; filed
+   amendment needs a reason; allocations past an amended-down figure are
+   credit; `record` with a newer pack still never rewrites.
+
+No UI is proposed with it: mockup 09 shows obligations by period but no
+amend control, so one would need an approved mockup first.
 
 **Salary "No" on Home:** no schema needed (coordinator, 2026-12-14): kept
 in the space's app settings under `home.notSalary` (transaction ids),
