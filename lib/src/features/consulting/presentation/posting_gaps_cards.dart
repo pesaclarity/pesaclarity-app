@@ -7,6 +7,7 @@ import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
@@ -45,6 +46,12 @@ abstract final class GapText {
       'Posting it as FX or as a charge is not offered until the owner '
       'approves a policy (doc 18 §8, policy 3).';
   static const copied = 'Details copied.';
+  static const certificate = 'KES on the certificate';
+  static const certificateHint =
+      'From the KRA certificate, not worked out by the app.';
+  static const save = 'Save amount';
+  static const needAmount = 'Enter the amount on the certificate';
+  static const saved = 'Certificate amount saved. The Books post it now.';
 }
 
 String _kes(int minor) => formatMoney(
@@ -202,9 +209,79 @@ class InvoiceGapsCard extends ConsumerWidget {
                     ? GapText.withholdingWhy
                     : GapText.thirdWhy,
               ),
+              if (g.kind == GapKind.withholding && g.paymentId != null)
+                CertificateAmountForm(paymentId: g.paymentId!),
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The KES amount on the withholding certificate (mockup 23 B), as
+/// documented: never worked out by the app.
+class CertificateAmountForm extends ConsumerStatefulWidget {
+  const CertificateAmountForm({required this.paymentId, super.key});
+
+  final int paymentId;
+
+  @override
+  ConsumerState<CertificateAmountForm> createState() =>
+      _CertificateAmountFormState();
+}
+
+class _CertificateAmountFormState extends ConsumerState<CertificateAmountForm> {
+  final _amount = TextEditingController();
+  final _form = GlobalKey<FormState>();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    final minor = AmountField.amountFrom(
+      _amount.text,
+      currency: BaseCurrency.code,
+    )!;
+    setState(() => _saving = true);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    await saveCertificateAmount(ref, widget.paymentId, minor);
+    if (mounted) setState(() => _saving = false);
+    messenger?.showSnackBar(const SnackBar(content: Text(GapText.saved)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PesaColors.of(context);
+    return Form(
+      key: _form,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 12),
+          AmountField(
+            key: Key('certificate-amount-${widget.paymentId}'),
+            controller: _amount,
+            label: GapText.certificate,
+            currency: BaseCurrency.code,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            GapText.certificateHint,
+            style: TextStyle(color: colors.textMuted),
+          ),
+          const SizedBox(height: 12),
+          FilledButton(
+            key: Key('certificate-save-${widget.paymentId}'),
+            onPressed: _saving ? null : _save,
+            child: const Text(GapText.save),
+          ),
+        ],
       ),
     );
   }

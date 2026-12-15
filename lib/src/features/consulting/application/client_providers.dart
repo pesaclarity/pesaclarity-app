@@ -466,6 +466,23 @@ final clientEngagementsProvider =
           .engagementsOf(clientId);
     });
 
+/// An engagement's projects (schema 87), for the time entry picker; a
+/// null rate means the engagement's.
+final engagementProjectsProvider =
+    FutureProvider.family<List<({int id, String name, int? rateMinor})>, int>((
+      ref,
+      engagementId,
+    ) async {
+      ref.watch(ledgerChangesProvider);
+      return [
+        for (final p
+            in await ref
+                .watch(consultingClientsRepositoryProvider)
+                .projectsOf(engagementId))
+          (id: p.id, name: p.name, rateMinor: p.rateMinor),
+      ];
+    });
+
 /// A drafted invoice that can be linked to a retainer month (mockup 21 B).
 typedef LinkableDraft = ({InvoiceRowView invoice, bool amountDiffers});
 
@@ -554,6 +571,7 @@ Future<int> createEngagement(
   int? retention,
   int minutesPerDay = 480,
   RetainerPlan? retainer,
+  List<({String name, int? rateMinor})> projects = const [],
 }) async {
   final id = await ref
       .read(consultingClientsRepositoryProvider)
@@ -571,6 +589,7 @@ Future<int> createEngagement(
         withholdingRate: withholdingRate,
         retention: retention,
         minutesPerDay: minutesPerDay,
+        projects: projects,
       );
   if (retainer != null) {
     await ref

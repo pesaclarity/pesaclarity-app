@@ -121,6 +121,7 @@ class ConsultingBillingRepository {
     bool billable = true,
     int? contractId,
     int? engagementId,
+    int? engagementProjectId,
   }) {
     if (minutes <= 0) throw ArgumentError.value(minutes, 'minutes');
     return _entry(
@@ -132,6 +133,51 @@ class ConsultingBillingRepository {
       billable: billable,
       contractId: contractId,
       engagementId: engagementId,
+      engagementProjectId: engagementProjectId,
+    );
+  }
+
+  /// The rate an entry on engagement project [projectId] on [date] is
+  /// priced with (schema 87): the project's own rate when it has one,
+  /// otherwise the engagement's rate in force that day, in the
+  /// engagement's currency and unit. An hourly rate is kept as a rate for
+  /// 60 minutes, so pricing reads it the same way as a day rate.
+  Future<({DayRate rate, String unit, int? rateId, int engagementId})>
+  projectRateOn(int projectId, CalendarDate date) async {
+    final p = await (_db.select(
+      _db.engagementProjects,
+    )..where((r) => r.id.equals(projectId))).getSingle();
+    final e = await (_db.select(
+      _db.engagements,
+    )..where((r) => r.id.equals(p.engagementId))).getSingle();
+    final base =
+        await (_db.select(_db.billingRates)
+              ..where(
+                (r) =>
+                    r.engagementId.equals(e.id) &
+                    r.unit.isIn(const ['day', 'hour']) &
+                    r.effectiveFrom.isSmallerOrEqualValue(dayKey(date)),
+              )
+              ..orderBy([
+                (r) => OrderingTerm.desc(r.effectiveFrom),
+                (r) => OrderingTerm.desc(r.id),
+              ])
+              ..limit(1))
+            .getSingleOrNull();
+    if (base == null) {
+      throw StateError('No day or hourly rate for engagement ${e.id}');
+    }
+    final hourly = base.unit == 'hour';
+    return (
+      rate: DayRate(
+        amountMinor: p.rateMinor ?? base.amountMinor,
+        currency: base.currency,
+        effectiveFrom: dayOf(base.effectiveFrom),
+        minutesPerDay: hourly ? 60 : base.minutesPerDay,
+      ),
+      unit: base.unit,
+      rateId: p.rateMinor == null ? base.id : null,
+      engagementId: e.id,
     );
   }
 
@@ -144,9 +190,39 @@ class ConsultingBillingRepository {
     bool billable = true,
     int? contractId,
     int? engagementId,
+    int? engagementProjectId,
     DateTime? timerStartedAt,
   }) => _db.transaction(() async {
     final client = await this.client(clientId);
+    if (engagementProjectId != null) {
+      final r = await projectRateOn(engagementProjectId, date);
+      if (engagementId != null && engagementId != r.engagementId) {
+        throw ArgumentError.value(engagementId, 'engagementId');
+      }
+      return _db
+          .into(_db.hourEntries)
+          .insert(
+            HourEntriesCompanion.insert(
+              client: client.name,
+              what: task,
+              task: Value(task),
+              day: date.startInstant,
+              minutes: minutes,
+              billable: Value(billable),
+              clientId: Value(clientId),
+              contractId: Value(contractId),
+              engagementId: Value(r.engagementId),
+              engagementProjectId: Value(engagementProjectId),
+              rateId: Value(r.rateId),
+              rateSnapshotMinor: Value(r.rate.amountMinor),
+              rateCurrency: Value(r.rate.currency),
+              rateUnit: Value(r.unit),
+              minutesPerDaySnapshot: Value(r.rate.minutesPerDay),
+              timerStartedAt: Value(timerStartedAt),
+              createdAt: at,
+            ),
+          );
+    }
     final rate = (await _schedule(clientId)).rateOn(date);
     final rateRow =
         await (_db.select(_db.billingRates)..where(
@@ -2143,8 +2219,14 @@ class ConsultingBillingRepository {
             day: dayKey(CalendarDate.local(p.paidOn)),
             kind: p.kind ?? 'payment',
             appliedMinor: p.appliedMinor,
-            receivedMinor: p.receivedMinor,
-            receivedCurrency: p.receivedCurrency,
+            // Withholding with its certificate's KES amount (schema 87)
+            // posts at that documented amount (doc 18 §6.5, policy 2).
+            receivedMinor: _certified(p, inv.currency, base)
+                ? p.certificateBaseMinor!
+                : p.receivedMinor,
+            receivedCurrency: _certified(p, inv.currency, base)
+                ? base
+                : p.receivedCurrency,
             linked: p.transactionId != null,
             reversesId: p.reversesId,
           ),
@@ -2369,6 +2451,41 @@ class ConsultingBillingRepository {
 
   /// What [p], received in a third currency, was worth in [base] at the
   /// rate confirmed with it; null otherwise or when no rate was given.
+  /// Withheld tax on a foreign invoice whose certificate's amount in the
+  /// functional currency [base] is entered.
+  static bool _certified(InvoicePaymentRecord p, String code, String base) =>
+      p.kind == 'withheldTax' &&
+      p.certificateBaseMinor != null &&
+      p.receivedCurrency == code &&
+      code != base;
+
+  /// Records the KES (functional currency) amount on the KRA certificate
+  /// for withheld-tax row [paymentId] (mockup 23 B), as documented; the
+  /// Books then post the credit at it (owner policy). Only fills an empty
+  /// amount: a different one later is refused, never overwritten.
+  Future<void> setCertificateAmount(int paymentId, int baseMinor) =>
+      _db.transaction(() async {
+        final p = await (_db.select(
+          _db.invoicePayments,
+        )..where((r) => r.id.equals(paymentId))).getSingle();
+        if (p.kind != 'withheldTax') {
+          throw StateError('Payment $paymentId is not withheld tax');
+        }
+        if (p.reversesId != null) {
+          throw StateError('Payment $paymentId is a reversal');
+        }
+        positive(baseMinor, 'baseMinor');
+        if (p.certificateBaseMinor == baseMinor) return;
+        if (p.certificateBaseMinor != null) {
+          throw StateError('The certificate amount is already recorded');
+        }
+        await (_db.update(
+          _db.invoicePayments,
+        )..where((r) => r.id.equals(paymentId))).write(
+          InvoicePaymentsCompanion(certificateBaseMinor: Value(baseMinor)),
+        );
+      });
+
   Future<int?> _thirdCurrencyValue(InvoicePaymentRecord p, String base) async {
     final inv = await _invoice(p.invoiceId);
     final x = p.receivedCurrency;

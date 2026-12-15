@@ -38,6 +38,7 @@ class TimeEntrySheet extends ConsumerStatefulWidget {
 class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
   late int? _client = widget.clientId;
   int? _engagement;
+  int? _project;
   final _task = TextEditingController();
   final _hours = TextEditingController();
   bool _billable = true;
@@ -71,6 +72,11 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
             ? null
             : ref.watch(clientEngagementsProvider(client)).value) ??
         const [];
+    final projects =
+        (_engagement == null
+            ? null
+            : ref.watch(engagementProjectsProvider(_engagement!)).value) ??
+        const [];
     final minutes = _minutes;
     final hasTask = _task.text.trim().isNotEmpty;
     final canSave = client != null && hasTask && minutes != null && !_busy;
@@ -101,8 +107,30 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
               for (final e in engagements)
                 DropdownMenuItem(value: e.id, child: Text(e.name)),
             ],
-            onChanged: (v) => setState(() => _engagement = v),
+            onChanged: (v) => setState(() {
+              _engagement = v;
+              _project = null;
+            }),
           ),
+        ],
+        if (projects.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<int?>(
+            key: const Key('entry-project'),
+            initialValue: _project,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Project'),
+            items: [
+              const DropdownMenuItem(child: Text('None')),
+              for (final p in projects)
+                DropdownMenuItem(value: p.id, child: Text(p.name)),
+            ],
+            onChanged: (v) => setState(() => _project = v),
+          ),
+          if (_project != null)
+            const Text(
+              "Priced at the project's own rate, else the engagement's.",
+            ),
         ],
         const SizedBox(height: 12),
         TextField(
@@ -189,6 +217,7 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
                       task: _task.text.trim(),
                       billable: _billable,
                       engagementId: _engagement,
+                      engagementProjectId: _project,
                     ),
                   )
                 : null,

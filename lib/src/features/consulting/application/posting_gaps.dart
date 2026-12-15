@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/database/database_providers.dart';
+import '../../../data/repositories/consulting_billing_repository.dart';
 import '../../../data/repositories/consulting_journal.dart';
 import '../../../data/repositories/transactions_repository.dart';
 
@@ -36,6 +37,7 @@ class GapItem {
     required this.detail,
     this.invoiceId,
     this.clientId,
+    this.paymentId,
     this.paidMinor,
     this.recoveredMinor,
   });
@@ -45,6 +47,10 @@ class GapItem {
   final String detail;
   final int? invoiceId;
   final int? clientId;
+
+  /// For [GapKind.withholding]: the withheld-tax row the certificate
+  /// amount goes on (`invoice_payments.certificate_base_minor`).
+  final int? paymentId;
 
   /// For [GapKind.difference]: paid and recovered, base currency minor
   /// units, as the Books computed them.
@@ -82,6 +88,7 @@ final postingGapsProvider = FutureProvider<List<GapItem>>((ref) async {
           GapItem(
             kind: kind,
             invoiceId: invoiceId,
+            paymentId: kind == GapKind.withholding ? id : null,
             title:
                 '${inv?.number ?? 'Invoice'} · '
                 '${kind == GapKind.withholding ? 'withholding' : 'payment in a third currency'}',
@@ -149,3 +156,16 @@ final invoiceGapsProvider = FutureProvider.family<List<GapItem>, int>(
       if (g.invoiceId == invoiceId) g,
   ],
 );
+
+/// Records the KES certificate amount on withheld-tax row [paymentId]
+/// (mockup 23 B) and refreshes the gaps.
+Future<void> saveCertificateAmount(
+  WidgetRef ref,
+  int paymentId,
+  int baseMinor,
+) async {
+  await ref
+      .read(consultingBillingRepositoryProvider)
+      .setCertificateAmount(paymentId, baseMinor);
+  ref.invalidate(postingGapsProvider);
+}

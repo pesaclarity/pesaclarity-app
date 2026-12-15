@@ -96,6 +96,7 @@ class ConsultingClientsRepository {
     int? withholdingRate,
     int? retention,
     int minutesPerDay = 480,
+    List<({String name, int? rateMinor})> projects = const [],
   }) => _db.transaction(() async {
     final client = await (_db.select(
       _db.clients,
@@ -137,8 +138,33 @@ class ConsultingClientsRepository {
             createdAt: at,
           ),
         );
+    // Its projects (schema 87): a null rate is the engagement's.
+    for (final p in projects) {
+      final n = p.name.trim();
+      if (n.isEmpty) throw ArgumentError.value(p.name, 'project name');
+      if (p.rateMinor case final r? when r <= 0) {
+        throw ArgumentError.value(r, 'project rate');
+      }
+      await _db
+          .into(_db.engagementProjects)
+          .insert(
+            EngagementProjectsCompanion.insert(
+              engagementId: id,
+              name: n,
+              rateMinor: Value(p.rateMinor),
+              createdAt: at,
+            ),
+          );
+    }
     return id;
   });
+
+  /// Engagement [engagementId]'s projects, in the order added.
+  Future<List<EngagementProjectRecord>> projectsOf(int engagementId) =>
+      (_db.select(_db.engagementProjects)
+            ..where((p) => p.engagementId.equals(engagementId))
+            ..orderBy([(p) => OrderingTerm.asc(p.id)]))
+          .get();
 
   Future<EngagementRecord> engagement(int id) =>
       (_db.select(_db.engagements)..where((e) => e.id.equals(id))).getSingle();

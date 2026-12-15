@@ -131,6 +131,32 @@ void main() {
     expect(find.text('Retainer schedule'), findsOneWidget);
   });
 
+  testAppWidgets('projects with the engagement rate or their own '
+      '(mockup 20 B, schema 87)', (tester) async {
+    await sampleInvoices(tester, db, now);
+    await pump(tester, '/new/1');
+    await type(tester, const Key('engagement-name'), 'Q4 advisory');
+    await type(tester, const Key('engagement-quote'), '4800');
+    await tap(tester, find.byKey(const Key('engagement-next')));
+    await type(tester, const Key('engagement-rate'), '60');
+    await tap(tester, find.byKey(const Key('engagement-project-add')));
+    await type(tester, const Key('engagement-project-name-0'), 'Advisory');
+    await tap(tester, find.byKey(const Key('engagement-project-add')));
+    await type(tester, const Key('engagement-project-name-1'), 'Reporting');
+    await type(tester, const Key('engagement-project-rate-1'), '70');
+    expect(find.text('Empty: the engagement rate'), findsNWidgets(2));
+    await tap(tester, find.byKey(const Key('engagement-create')));
+    await settleFrames(tester);
+    final projects = (await tester.runAsync(
+      () => db.select(db.engagementProjects).get(),
+    ))!;
+    expect(
+      [for (final p in projects) (p.name, p.rateMinor)],
+      [('Advisory', null), ('Reporting', 7000)],
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testAppWidgets('a name and a rate are asked for before creating', (
     tester,
   ) async {

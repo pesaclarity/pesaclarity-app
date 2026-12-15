@@ -47,6 +47,12 @@ abstract final class NewEngagementText {
   static String halfDay(int h) =>
       '${h.isEven ? '${h ~/ 2}' : '${h / 2}'} h = 0.5 day';
   static const rateFrom = 'Rate from';
+  static const projects = 'Projects';
+  static const projectName = 'Project name';
+  static const projectRate = 'Own rate (optional)';
+  static const engagementRate = 'Empty: the engagement rate';
+  static const addProject = 'Add project';
+  static String removeProject(int n) => 'Remove project $n';
   static const retainer = 'Monthly retainer';
   static const retainerHint =
       'Drafts 3 days before each month; you press Issue';
@@ -105,8 +111,15 @@ class _NewEngagementScreenState extends ConsumerState<NewEngagementScreen> {
   YearMonth? _first;
   bool _saving = false;
 
+  /// Projects (schema 87): a name and an optional own rate each.
+  final _projects = <(TextEditingController, TextEditingController)>[];
+
   @override
   void dispose() {
+    for (final (n, r) in _projects) {
+      n.dispose();
+      r.dispose();
+    }
     for (final c in [
       _name,
       _quote,
@@ -157,6 +170,13 @@ class _NewEngagementScreenState extends ConsumerState<NewEngagementScreen> {
               amountMinor: retainerMinor,
             )
           : null,
+      projects: _basis == BillingBasis.day || _basis == BillingBasis.hour
+          ? [
+              for (final (n, r) in _projects)
+                if (n.text.trim().isNotEmpty)
+                  (name: n.text.trim(), rateMinor: _projectRate(r)),
+            ]
+          : const [],
     );
     if (!mounted) return;
     context.pushReplacement(AppRoutes.consultingEngagement(id));
@@ -397,6 +417,8 @@ class _NewEngagementScreenState extends ConsumerState<NewEngagementScreen> {
                         style: muted,
                       ),
                     ),
+                  if (_basis == BillingBasis.day || _basis == BillingBasis.hour)
+                    ..._projectFields(),
                   if (_hasRetainer) ..._retainerFields(today),
                   const SizedBox(height: 16),
                   const Notice(NewEngagementText.yours),
@@ -419,6 +441,70 @@ class _NewEngagementScreenState extends ConsumerState<NewEngagementScreen> {
       ),
     );
   }
+
+  /// A project's own rate, or null for the engagement's (empty or 0).
+  int? _projectRate(TextEditingController c) {
+    final v = _amount(c);
+    return v == null || v <= 0 ? null : v;
+  }
+
+  List<Widget> _projectFields() => [
+    const SizedBox(height: 8),
+    const SectionTitle(NewEngagementText.projects),
+    for (final (i, (n, r)) in _projects.indexed) ...[
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextFormField(
+                  key: Key('engagement-project-name-$i'),
+                  controller: n,
+                  decoration: const InputDecoration(
+                    labelText: NewEngagementText.projectName,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                AmountField(
+                  key: Key('engagement-project-rate-$i'),
+                  controller: r,
+                  label: NewEngagementText.projectRate,
+                  hint: NewEngagementText.engagementRate,
+                  currency: _currency,
+                  allowZero: true,
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            key: Key('engagement-project-remove-$i'),
+            tooltip: NewEngagementText.removeProject(i + 1),
+            icon: const Icon(Icons.close),
+            onPressed: () => setState(() {
+              final (a, b) = _projects.removeAt(i);
+              a.dispose();
+              b.dispose();
+            }),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+    ],
+    Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: TextButton.icon(
+        key: const Key('engagement-project-add'),
+        onPressed: () => setState(
+          () =>
+              _projects.add((TextEditingController(), TextEditingController())),
+        ),
+        icon: const Icon(Icons.add),
+        label: const Text(NewEngagementText.addProject),
+      ),
+    ),
+  ];
 
   List<Widget> _retainerFields(CalendarDate today) {
     final first = _first ?? today.yearMonth.next;
