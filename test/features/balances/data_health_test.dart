@@ -4,6 +4,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
 import 'package:pesaclarity/src/routing/app_routes.dart';
 
 import '../../helpers/test_app.dart';
@@ -156,5 +157,35 @@ void main() {
     );
     expect(rows!.single.amountMinor, 1350000);
     expect(rows.single.reason, 'Interest');
+  });
+
+  testAppWidgets('journal entries that keep the v82 guard out are named', (
+    tester,
+  ) async {
+    await tester.runAsync(() => seedScenario(db));
+    // Read from journalGuardConflicts (covered with real rows in
+    // journal_guard_migration_test); a repost reverses such pairs, so the
+    // ids are given here as an upgrade that could not make the guard
+    // leaves them.
+    await pumpBalances(
+      tester,
+      db,
+      AppRoutes.balanceCheck,
+      overrides: [
+        journalGuardConflictsProvider.overrideWith((ref) async => [9001, 9002]),
+      ],
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('health-twice')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('health-twice')),
+        matching: find.textContaining('Journal entries 9001, 9002'),
+      ),
+      findsOneWidget,
+    );
   });
 }

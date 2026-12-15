@@ -253,7 +253,11 @@ class _Body extends ConsumerWidget {
             child: Text(BalanceText.fixAll(fixes.length)),
           ),
         ],
-        _DataHealth(gaps: [for (final (_, g) in gaps) g]),
+        _DataHealth(
+          gaps: [for (final (_, g) in gaps) g],
+          journalTwice:
+              ref.watch(journalGuardConflictsProvider).value ?? const [],
+        ),
         const LedgerControls(),
       ],
     );
@@ -844,16 +848,24 @@ class WhereItWentLine extends ConsumerWidget {
 /// Data health (mockup 03 A): what the check found that points at the
 /// data rather than at spending, counted from the gaps above. Read only.
 class _DataHealth extends StatelessWidget {
-  const _DataHealth({required this.gaps});
+  const _DataHealth({required this.gaps, this.journalTwice = const []});
 
   final List<BalanceGap> gaps;
+
+  /// Journal entries posted twice that keep the duplicate guard (v82) out.
+  final List<int> journalTwice;
 
   @override
   Widget build(BuildContext context) {
     int count(GapCause cause) =>
         gaps.where((g) => g.hints.any((h) => h.cause == cause)).length;
+    final twice = count(GapCause.countedTwice);
     final rows = [
-      ('health-twice', 'Duplicate records', count(GapCause.countedTwice)),
+      (
+        'health-twice',
+        'Duplicate records',
+        twice + (journalTwice.isEmpty ? 0 : 1),
+      ),
       (
         'health-transfers',
         'Transfers with one side missing',
@@ -873,7 +885,18 @@ class _DataHealth extends StatelessWidget {
                 ListTile(
                   key: Key(key),
                   title: Text(label),
-                  subtitle: Text(n == 0 ? 'None found' : '$n found above'),
+                  subtitle: Text(
+                    key == 'health-twice' && journalTwice.isNotEmpty
+                        ? [
+                            if (twice > 0) '$twice found above',
+                            'Journal entries ${journalTwice.join(', ')} '
+                                'posted twice: the duplicate guard waits '
+                                'until they are put right',
+                          ].join(' · ')
+                        : n == 0
+                        ? 'None found'
+                        : '$n found above',
+                  ),
                   trailing: n == 0
                       ? Icon(
                           Icons.check,

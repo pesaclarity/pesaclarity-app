@@ -10,6 +10,7 @@ import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/balance_records_repository.dart';
 import '../../../data/repositories/balances_repair.dart';
 import '../../../data/repositories/correction_repair.dart';
+import '../../../data/repositories/journal_guard.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/ledger_history.dart';
 import '../../../data/repositories/own_moves.dart';
@@ -213,6 +214,13 @@ class BalancesOverview {
 /// The open space's accounts of M-Pesa lines the person stopped tracking
 /// ("Don't track this line"): their balance leaves every total, wherever
 /// it is shown, though the account and its past records stay.
+/// Journal entries posted twice that keep the duplicate-posting guard
+/// (schema v82) from being made, flattened and sorted; empty when none.
+final journalGuardConflictsProvider = FutureProvider<List<int>>((ref) async {
+  ref.watch(ledgerChangesProvider);
+  return journalGuardConflicts(ref.watch(appDatabaseProvider));
+});
+
 final untrackedAccountIdsProvider = FutureProvider<Set<int>>((ref) async {
   ref.watch(ledgerChangesProvider);
   final accounts = await ref.watch(accountsRepositoryProvider).all();
