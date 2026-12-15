@@ -12,9 +12,11 @@ typedef FiledDetails = ({String? acknowledgement, bool hasProof});
 
 /// Marking a tax obligation filed and undoing it (mockup 09 D). Filing
 /// sets `filed_at` only, through [TaxObligationsRepository.markFiled]; no
-/// amount changes. The optional KRA acknowledgement number is kept as an
-/// app setting and the optional proof as an encrypted document, both
-/// keyed by the obligation, so no table changes.
+/// amount changes. The optional KRA acknowledgement number is kept in
+/// `tax_obligations.kra_acknowledgement` (schema 87) and, until that
+/// migration is verified in the field, also in the `tax.filed.<id>` app
+/// setting, which keeps the history of undone filings. The optional proof
+/// is an encrypted document keyed by the obligation.
 class TaxFilingRepository {
   TaxFilingRepository(this._db, this._obligations, this._settings);
 
@@ -37,6 +39,11 @@ class TaxFilingRepository {
   }) => _db.transaction(() async {
     await _obligations.markFiled(id, at);
     final ack = acknowledgement?.trim();
+    await (_db.update(_db.taxObligations)..where((o) => o.id.equals(id))).write(
+      TaxObligationsCompanion(
+        kraAcknowledgement: Value(ack != null && ack.isNotEmpty ? ack : null),
+      ),
+    );
     final kept = await _settings.readJson(_key(id));
     await _settings.writeJson(_key(id), {
       if (ack != null && ack.isNotEmpty) 'acknowledgement': ack,
@@ -85,12 +92,18 @@ class TaxFilingRepository {
 
   /// What was kept with obligation [id]'s filing.
   Future<FiledDetails> details(int id) async {
-    final json = await _settings.readJson(_key(id));
+    final row = await (_db.select(
+      _db.taxObligations,
+    )..where((o) => o.id.equals(id))).getSingleOrNull();
+    final json = row?.kraAcknowledgement == null
+        ? await _settings.readJson(_key(id))
+        : null;
     final proof = await (_db.select(
       _db.documentFiles,
     )..where((d) => d.kind.equals(proofKind(id)))).get();
     return (
-      acknowledgement: json?['acknowledgement'] as String?,
+      acknowledgement:
+          row?.kraAcknowledgement ?? json?['acknowledgement'] as String?,
       hasProof: proof.isNotEmpty,
     );
   }

@@ -1420,6 +1420,10 @@ class HourEntries extends Table {
   TextColumn get rateCurrency => text().nullable()();
   TextColumn get rateUnit => text().nullable()();
   IntColumn get minutesPerDaySnapshot => integer().nullable()();
+
+  /// Version 87: the engagement project it was logged against, whose rate
+  /// (else the engagement's) priced the snapshot above; null for the rest.
+  IntColumn get engagementProjectId => integer().nullable()();
 }
 
 /// What a client agreed to pay for time (`Contract`): a rate by the day or
@@ -1520,6 +1524,26 @@ class JobChanges extends Table {
       integer().references(Engagements, #id, onDelete: KeyAction.cascade)();
   TextColumn get name => text()();
   IntColumn get amountMinor => integer()();
+}
+
+/// Version 87 (doc 15 §A.7): one piece of work under an engagement, with
+/// its own rate when it has one; null means the engagement's rate. Kept
+/// apart from [ContractProjects], whose contract is required.
+@DataClassName('EngagementProjectRecord')
+class EngagementProjects extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get engagementId =>
+      integer().references(Engagements, #id, onDelete: KeyAction.cascade)();
+  TextColumn get name => text()();
+
+  /// In the engagement's currency and billing unit; null for its rate.
+  IntColumn get rateMinor => integer().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (rate_minor IS NULL OR rate_minor > 0)',
+  ];
 }
 
 /// One piece of work under a contract, with its own rate when it has one.
@@ -1723,6 +1747,11 @@ class InvoicePayments extends Table {
 
   /// Version 80: the caller's key; saving again with it changes nothing.
   TextColumn get requestId => text().nullable()();
+
+  /// Version 87: for withheld tax, the functional-currency (KES) amount on
+  /// the KRA certificate, as documented (owner policy: the credit is
+  /// valued at it); null until the certificate is entered.
+  IntColumn get certificateBaseMinor => integer().nullable()();
 }
 
 /// One line of an invoice: fees (hours or items) or a cost passed on.
@@ -2685,6 +2714,11 @@ class TaxObligations extends Table {
   DateTimeColumn get computedAt => dateTime()();
   DateTimeColumn get filedAt => dateTime().nullable()();
   TextColumn get status => text().withDefault(const Constant('open'))();
+
+  /// Version 87: the KRA acknowledgement number given when it was marked
+  /// filed (mockup 09 D); null when none was given. The filed date is
+  /// [filedAt].
+  TextColumn get kraAcknowledgement => text().nullable()();
 }
 
 /// A KRA payment allocated to an obligation explicitly (§D.2.2).

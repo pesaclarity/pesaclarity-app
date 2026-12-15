@@ -133,6 +133,7 @@ part 'app_database.g.dart';
     TaxObligations,
     TaxPaymentAllocations,
     TaxObligationAmendments,
+    EngagementProjects,
     ClientMergeDismissals,
     RetainerSchedules,
   ],
@@ -141,7 +142,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 86;
+  static const latestSchemaVersion = 87;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -858,6 +859,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 86 && _at(86)) {
             await transaction(() => _addTaxObligationAmendments(m));
           }
+          if (from < 87 && _at(87)) {
+            await transaction(() => _addFilingRatesAndCertificates(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1244,6 +1248,42 @@ class AppDatabase extends _$AppDatabase {
       conflicts: conflicts,
     );
   }
+
+  /// Version 87 (doc 15 §A.7, approved by the owner 2026-12-15), all
+  /// additive and nullable, no row's existing value changed: engagement
+  /// projects with an optional own rate, the hour entry's engagement
+  /// project, the KRA acknowledgement on obligations (copied from the
+  /// `tax.filed.<id>` setting, which is kept), and the withholding
+  /// certificate's KES amount. Safe to run twice.
+  Future<void> _addFilingRatesAndCertificates(Migrator m) async {
+    await _createTablesIfMissing(m, [engagementProjects]);
+    await _addColumnIfMissing(m, hourEntries, hourEntries.engagementProjectId);
+    await _addColumnIfMissing(
+      m,
+      taxObligations,
+      taxObligations.kraAcknowledgement,
+    );
+    await _addColumnIfMissing(
+      m,
+      invoicePayments,
+      invoicePayments.certificateBaseMinor,
+    );
+    await customStatement(_copyFiledAcknowledgements);
+  }
+
+  /// Fills only an empty acknowledgement, from a readable setting with a
+  /// non-blank one; the setting stays.
+  static const _copyFiledAcknowledgements =
+      'UPDATE tax_obligations SET kra_acknowledgement = ('
+      "SELECT TRIM(json_extract(s.value, '\$.acknowledgement')) "
+      "FROM app_settings s WHERE s.key = 'tax.filed.' || tax_obligations.id "
+      'AND json_valid(s.value)) '
+      'WHERE kra_acknowledgement IS NULL AND EXISTS ('
+      'SELECT 1 FROM app_settings s '
+      "WHERE s.key = 'tax.filed.' || tax_obligations.id "
+      'AND json_valid(s.value) '
+      "AND json_type(s.value, '\$.acknowledgement') = 'text' "
+      "AND TRIM(json_extract(s.value, '\$.acknowledgement')) <> '')";
 
   /// Version 86 (doc 15 §A.6, approved by the owner 2026-12-15): auditable
   /// tax obligation amendments. Additive, no backfill, no row rewritten.

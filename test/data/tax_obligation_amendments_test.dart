@@ -89,7 +89,7 @@ void main() {
       expect(await repo.history(id), isEmpty);
       expect((await repo.effectiveByObligation())[id], 300000);
       final v = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(v.data.values.single, 86);
+      expect(v.data.values.single, AppDatabase.latestSchemaVersion);
     },
   );
 
