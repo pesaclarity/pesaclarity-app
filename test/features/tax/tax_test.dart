@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pesaclarity/src/features/tax/application/tax_obligations_providers.dart';
 import 'package:pesaclarity/src/core/money/money.dart';
 import 'package:pesaclarity/src/core/money/money_format.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
@@ -23,6 +22,7 @@ import 'package:pesaclarity/src/features/people/application/people_providers.dar
 import 'package:pesaclarity/src/features/sales/application/sales_providers.dart';
 import 'package:pesaclarity/src/features/sales/presentation/choose_payments_sheet.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
+import 'package:pesaclarity/src/features/tax/application/tax_obligations_providers.dart';
 import 'package:pesaclarity/src/features/tax/application/tax_providers.dart';
 import 'package:pesaclarity/src/features/tax/presentation/tax_screen.dart';
 import 'package:pesaclarity/src/shared/widgets/choice_menu.dart';
