@@ -134,6 +134,24 @@ int convertMinor(int amountMinor, String from, String to, int rateMicros) {
   );
 }
 
+/// [amountMinor] of [from] in minor units of [to] when the rate is kept
+/// the other way round: 1 [to] = [inverseRateMicros] / 1e6 [from]. Exact
+/// (one BigInt division, rounded half away from zero once), never via a
+/// floating-point inverse. Throws [InvalidRateError] for a missing, zero
+/// or negative rate, and [ArgumentError] when the result does not fit.
+int convertMinorByInverse(
+  int amountMinor,
+  String from,
+  String to,
+  int inverseRateMicros,
+) {
+  final shift = minorUnitDigits(to) - minorUnitDigits(from);
+  return ratioRound(
+    [amountMinor, 1000000, _pow10(shift > 0 ? shift : 0)],
+    [checkRateMicros(inverseRateMicros), _pow10(shift < 0 ? -shift : 0)],
+  );
+}
+
 /// A currency code that is not a known ISO 4217 code, or a pair whose two
 /// sides are the same currency.
 class InvalidCurrencyError extends ArgumentError {

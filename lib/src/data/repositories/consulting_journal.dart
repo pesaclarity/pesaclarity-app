@@ -1,6 +1,9 @@
+import 'dart:convert';
+
 import '../../domain/consulting/billing/books_journal.dart';
 import '../../domain/consulting/billing/books_posting.dart';
-import '../../domain/consulting/billing/fx_choice.dart' show convertMinor;
+import '../../domain/consulting/billing/fx_choice.dart'
+    show InvalidCurrencyError, InvalidRateError, convertMinorByInverse;
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import 'consulting_billing_repository.dart';
@@ -23,7 +26,10 @@ class ConsultingJournal {
   Future<bool> eligible() async => (await _db.spaceKind()).makesProfit;
 
   /// Every table the consulting postings are read from ([wanted],
-  /// [linked], [eligible]).
+  /// [linked], [eligible]). The supplier side also reads the linked
+  /// transactions' dates, amounts, currencies and rates (and whether they
+  /// are still there): [signature] fingerprints those rows too
+  /// ([linkedTransactionsQuery]) rather than the whole transactions table.
   static const dependencies = [
     'invoices',
     'invoice_payments',
@@ -33,6 +39,12 @@ class ConsultingJournal {
     'fx_snapshots',
   ];
 
+  /// The transactions [supplierBooks] reads: every one a reimbursable
+  /// expense links to, whatever its basis or status, by id.
+  static const linkedTransactionsQuery =
+      'SELECT * FROM transactions WHERE id IN (SELECT transaction_id FROM '
+      'reimbursable_expenses WHERE transaction_id IS NOT NULL) ORDER BY id';
+
   /// A fingerprint of everything the postings depend on: every column of
   /// every row in [dependencies], the space kind and the base currency.
   /// When it is unchanged the postings are too; any edit to a source row,
@@ -40,7 +52,13 @@ class ConsultingJournal {
   Future<String> signature() async => tablesFingerprint(
     _db,
     dependencies,
-    extra: ['kind=${(await _db.spaceKind()).name}', 'base=$referenceCurrency'],
+    extra: [
+      'kind=${(await _db.spaceKind()).name}',
+      'base=$referenceCurrency',
+      'table=transactions(linked)',
+      for (final row in await _db.customSelect(linkedTransactionsQuery).get())
+        jsonEncode(row.data, toEncodable: (v) => '$v'),
+    ],
   );
 
   /// The journal entries the consulting Books want, in a fixed order.
@@ -121,26 +139,76 @@ class ConsultingJournal {
         e,
   ];
 
-  /// The Books for the supplier side of on-behalf reimbursements.
+  /// The Books for the supplier side of on-behalf reimbursements. A
+  /// payment that is no longer in the records, holds less than the
+  /// expense, or carries an unusable rate is not posted and is listed as a
+  /// gap, never skipped silently or posted at a guessed figure.
   Future<InvoiceBooks> supplierBooks() async {
     final base = referenceCurrency;
     final payments = <PostableSupplierPayment>[];
+    final gaps = <PostingGap>[];
     for (final e in await _onBehalfPaid()) {
+      final source = 'expense:${e.id}';
       final t = await (_db.select(
         _db.transactions,
       )..where((r) => r.id.equals(e.transactionId!))).getSingleOrNull();
-      if (t == null) continue;
+      if (t == null) {
+        gaps.add(
+          PostingGap(source, 'the linked payment is not in your records'),
+        );
+        continue;
+      }
+      if (t.currency == e.currency && t.amountMinor < e.amountMinor) {
+        gaps.add(
+          PostingGap(
+            source,
+            'the linked payment is ${t.amountMinor} ${t.currency} minor '
+            'units, less than the ${e.amountMinor} recorded: not posted',
+          ),
+        );
+        continue;
+      }
       int? functional;
       if (e.currency != base &&
           t.fxRateMicros != null &&
           t.fxRateCurrency == base) {
-        // One unit of [base] bought fxRateMicros millionths of [e.currency].
-        functional = convertMinor(
-          e.amountMinor,
-          e.currency,
-          base,
-          (1000000000000 / t.fxRateMicros!).round(),
-        );
+        // One unit of [base] bought fxRateMicros millionths of [e.currency]:
+        // converted exactly, never through a floating-point inverse.
+        try {
+          functional = convertMinorByInverse(
+            e.amountMinor,
+            e.currency,
+            base,
+            t.fxRateMicros!,
+          );
+        } on InvalidRateError {
+          gaps.add(
+            PostingGap(
+              source,
+              'the rate on the linked payment (${t.fxRateMicros} '
+              'millionths) is not usable: not posted',
+            ),
+          );
+          continue;
+        } on InvalidCurrencyError {
+          gaps.add(
+            PostingGap(
+              source,
+              '${e.currency} to $base is not a currency pair the app '
+              'knows: not posted',
+            ),
+          );
+          continue;
+        } on ArgumentError {
+          gaps.add(
+            PostingGap(
+              source,
+              'the rate on the linked payment (${t.fxRateMicros} '
+              'millionths) gives a figure too large to keep: not posted',
+            ),
+          );
+          continue;
+        }
       }
       final r = await _billing.recoveryOf(e.id);
       payments.add(
@@ -156,7 +224,8 @@ class ConsultingJournal {
         ),
       );
     }
-    return postSupplierPayments(payments, functionalCurrency: base);
+    final books = postSupplierPayments(payments, functionalCurrency: base);
+    return InvoiceBooks(books.postings, [...gaps, ...books.gaps]);
   }
 
   /// Per transaction id, what linked receipts and refunds take from its
