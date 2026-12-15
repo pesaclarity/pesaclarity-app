@@ -2011,14 +2011,24 @@ class ConsultingBillingRepository {
         if (value != 0) costs.add(PostableCost(value, key));
       }
     }
-    final fromCredit = {
-      for (final c
-          in await (_db.select(_db.clientCredits)..where(
-                (c) => c.invoiceId.equals(invoiceId) & c.kind.equals('applied'),
-              ))
-              .get())
-        c.paymentId,
-    };
+    final applied =
+        await (_db.select(_db.clientCredits)..where(
+              (c) => c.invoiceId.equals(invoiceId) & c.kind.equals('applied'),
+            ))
+            .get();
+    final fromCredit = {for (final c in applied) c.paymentId};
+    // Credit in a foreign currency leaves Client credit at what it was
+    // held at; the difference from the receivable's carrying value is
+    // realised FX.
+    final creditValue = <int, int>{};
+    if (applied.isNotEmpty && inv.currency != base) {
+      final values = await _creditValues(clientId: inv.clientId);
+      for (final c in applied) {
+        if ((c.paymentId, values[c.id]) case (final p?, final f?)) {
+          creditValue[p] = -f;
+        }
+      }
+    }
     return postInvoice(
       PostableInvoice(
         id: inv.id,
@@ -2033,7 +2043,8 @@ class ConsultingBillingRepository {
       allocations: [
         for (final p in await _paymentRows(invoiceId))
           PostableAllocation(
-            receivedBaseMinor: await _thirdCurrencyValue(p, base),
+            receivedBaseMinor:
+                creditValue[p.id] ?? await _thirdCurrencyValue(p, base),
             fromCredit:
                 fromCredit.contains(p.id) || fromCredit.contains(p.reversesId),
             id: p.id,
@@ -2404,36 +2415,84 @@ class ConsultingBillingRepository {
   /// an invoice, which posts with that invoice (doc 18 §6.7, §6.8).
   Future<InvoiceBooks> creditBooks({int? clientId}) async {
     final base = referenceCurrency;
-    final credits = <PostableCredit>[];
+    final values = await _creditValues(clientId: clientId);
+    return postClientCredits([
+      for (final c in await creditsOf(clientId: clientId))
+        if (c.kind != 'applied')
+          PostableCredit(
+            id: c.id,
+            day: c.onDay,
+            kind: c.kind,
+            amountMinor: c.amountMinor,
+            currency: c.currency,
+            linked: c.transactionId != null,
+            functionalMinor: values[c.id],
+            reversesId: c.reversesId,
+          ),
+    ], functionalCurrency: base);
+  }
+
+  /// The functional value of each credit movement in a currency other
+  /// than the functional one, by credit id; absent when it has none.
+  ///
+  /// An overpayment is valued at its payment's settlement: a third
+  /// currency at the rate confirmed with it, the invoice's own currency at
+  /// the invoice's accounting rate, as the cash it came with is
+  /// (same-currency settlement, doc 16 §5.1). A movement that uses credit
+  /// (a refund, a release, credit applied to an invoice) takes its share
+  /// of the credit as held so far, per client and currency, so the credit
+  /// is never left with a functional balance and no amount (a monetary
+  /// item carried at its historical cost until it is used).
+  Future<Map<int, int>> _creditValues({int? clientId}) async {
+    final base = referenceCurrency;
+    final held = <(int, String), (int, int)>{};
+    final out = <int, int>{};
     for (final c in await creditsOf(clientId: clientId)) {
-      if (c.kind == 'applied') continue;
+      if (c.currency == base) continue;
+      final key = (c.clientId, c.currency);
+      final (ha, hf) = held[key] ?? (0, 0);
+      if (c.reversesId case final r?) {
+        if (out[r] case final f?) {
+          final original = await (_db.select(
+            _db.clientCredits,
+          )..where((x) => x.id.equals(r))).getSingle();
+          held[key] = (ha - original.amountMinor, hf - f);
+          out[c.id] = -f;
+        }
+        continue;
+      }
       int? functional;
-      if (c.currency != base && c.paymentId != null) {
-        // An overpayment in another currency: at its payment's settlement.
+      if (c.paymentId != null && c.amountMinor > 0) {
         final p = await (_db.select(
           _db.invoicePayments,
         )..where((r) => r.id.equals(c.paymentId!))).getSingle();
-        final v = p.receivedCurrency == c.currency
-            ? await _thirdCurrencyValue(p, base)
-            : null;
-        if (v != null) {
-          functional = ratioRound([c.amountMinor, v], [p.receivedMinor]);
+        if (p.receivedCurrency == c.currency) {
+          final v = await _thirdCurrencyValue(p, base);
+          if (v != null) {
+            functional = ratioRound([c.amountMinor, v], [p.receivedMinor]);
+          } else {
+            final inv = await _invoice(p.invoiceId);
+            final id = inv.accountingFxSnapshotId ?? inv.fxSnapshotId;
+            if (inv.currency == c.currency && id != null) {
+              functional = convertMinor(
+                c.amountMinor,
+                c.currency,
+                base,
+                (await _fx(id)).rateMicros,
+              );
+            }
+          }
         }
+      } else if (c.amountMinor < 0 && ha != 0) {
+        functional = c.amountMinor == -ha
+            ? -hf
+            : ratioRound([c.amountMinor, hf], [ha]);
       }
-      credits.add(
-        PostableCredit(
-          id: c.id,
-          day: c.onDay,
-          kind: c.kind,
-          amountMinor: c.amountMinor,
-          currency: c.currency,
-          linked: c.transactionId != null,
-          functionalMinor: functional,
-          reversesId: c.reversesId,
-        ),
-      );
+      if (functional == null) continue;
+      out[c.id] = functional;
+      held[key] = (ha + c.amountMinor, hf + functional);
     }
-    return postClientCredits(credits, functionalCurrency: base);
+    return out;
   }
 
   /// Payments and their reversals on [invoiceId], oldest first.

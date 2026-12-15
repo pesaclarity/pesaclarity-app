@@ -394,11 +394,28 @@ InvoiceBooks postInvoice(
           // Same currency: no bridge, no FX. A foreign invoice paid in its
           // own currency leaves the cash at the receivable's carrying value,
           // its cost (doc 16 §5.1): FX is realised when it is converted.
+          // Credit applied leaves Client credit at what it was held at
+          // ([PostableAllocation.receivedBaseMinor]); the difference from
+          // the carrying value is realised FX.
+          final held = a.fromCredit ? a.receivedBaseMinor ?? c : c;
+          final diff = held - c;
           lines
-            ..add(BookLine(to, code, a.appliedMinor, c))
+            ..add(BookLine(to, code, a.appliedMinor, held))
             ..add(
               BookLine(ConsultingBook.owedToYou, code, -a.appliedMinor, -c),
             );
+          if (diff != 0) {
+            lines.add(
+              BookLine(
+                diff > 0
+                    ? ConsultingBook.realisedFxGain
+                    : ConsultingBook.realisedFxLoss,
+                base,
+                -diff,
+                -diff,
+              ),
+            );
+          }
         } else {
           // The exchange bridge (doc 18 §6.3): cash, receivable,
           // conversion and difference legs.
