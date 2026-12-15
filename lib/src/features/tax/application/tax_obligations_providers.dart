@@ -23,6 +23,9 @@ class ObligationRow {
     required this.allocatedMinor,
     required this.packVersion,
     required this.filed,
+    this.filedOn,
+    this.acknowledgement,
+    this.changes = const [],
   });
 
   final int id;
@@ -34,7 +37,55 @@ class ObligationRow {
   final String packVersion;
   final bool filed;
 
+  /// When it was filed (mockup 09 D), and the KRA acknowledgement number
+  /// given then (schema 87); null when not filed or none was given.
+  final CalendarDate? filedOn;
+  final String? acknowledgement;
+
+  /// Its amendments, newest first (mockup 25 A, schema 86).
+  final List<ObligationChange> changes;
+
   int get leftMinor => amountMinor - allocatedMinor;
+}
+
+/// One amendment of an obligation (mockup 25): from what figure to what,
+/// who, when and why, with the amended return when it was filed.
+class ObligationChange {
+  const ObligationChange({
+    required this.fromMinor,
+    required this.toMinor,
+    required this.by,
+    required this.on,
+    required this.reason,
+    this.amendedReturn,
+  });
+
+  /// Splits a stored reason back into the reason and the amended return
+  /// [TaxObligationsRepository.amend] appended to it.
+  factory ObligationChange.of({
+    required int fromMinor,
+    required int toMinor,
+    required String by,
+    required DateTime at,
+    required String reason,
+  }) {
+    final m = RegExp(r'^(.*) \(amended return (.+)\)$').firstMatch(reason);
+    return ObligationChange(
+      fromMinor: fromMinor,
+      toMinor: toMinor,
+      by: by,
+      on: CalendarDate.local(at),
+      reason: m?.group(1) ?? reason,
+      amendedReturn: m?.group(2),
+    );
+  }
+
+  final int fromMinor;
+  final int toMinor;
+  final String by;
+  final CalendarDate on;
+  final String reason;
+  final String? amendedReturn;
 }
 
 /// A payment to KRA and how much of it is not allocated yet: a credit
@@ -119,6 +170,18 @@ final obligationsViewProvider = FutureProvider<ObligationsView>((ref) async {
           allocatedMinor: allocated[o.id] ?? 0,
           packVersion: o.packVersion,
           filed: o.filedAt != null,
+          filedOn: o.filedAt == null ? null : CalendarDate.local(o.filedAt!),
+          acknowledgement: o.kraAcknowledgement,
+          changes: [
+            for (final a in (await repo.history(o.id)).reversed)
+              ObligationChange.of(
+                fromMinor: a.previousMinor,
+                toMinor: a.amountMinor,
+                by: a.amendedBy,
+                at: a.amendedAt,
+                reason: a.reason,
+              ),
+          ],
         ),
     ],
     payments: [
@@ -142,6 +205,9 @@ final obligationsViewProvider = FutureProvider<ObligationsView>((ref) async {
         !kept.any((o) => o.kind == 'tot' && o.period == '$last'),
   );
 });
+
+/// Who amendments made on this phone are by.
+const amendedByYou = 'You';
 
 /// Keeping obligations, allocating KRA payments and classing income.
 class ObligationActions {
@@ -180,6 +246,28 @@ class ObligationActions {
       payment.transactionId,
       paymentMinor: payment.amountMinor,
       parts: parts,
+    );
+    _refresh();
+  }
+
+  /// Amends obligation [id] to [amountMinor] for [reason] (mockup 25),
+  /// with the [amendedReturn] a filed obligation needs. The obligation and
+  /// its earlier amendments stay as they were.
+  Future<void> amend(
+    int id, {
+    required int amountMinor,
+    required String reason,
+    String? amendedReturn,
+  }) async {
+    final view = await _ref.read(taxViewProvider.future);
+    await _repo.amend(
+      id,
+      amountMinor: amountMinor,
+      packVersion: '${view.pack.version}',
+      reason: reason,
+      by: amendedByYou,
+      at: _ref.read(clockProvider)(),
+      amendedReturn: amendedReturn,
     );
     _refresh();
   }

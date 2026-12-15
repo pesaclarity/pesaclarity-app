@@ -9,6 +9,7 @@ import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/tax_obligations_providers.dart';
+import 'tax_amendment_controls.dart';
 import 'tax_filing_controls.dart';
 
 /// What the obligations section says (doc 15 §D.2).
@@ -26,7 +27,15 @@ abstract final class ObligationText {
   };
   static String detail(ObligationRow o, String left) =>
       'Due ${shortDate(o.dueOn)} · left $left · tax pack ${o.packVersion}'
-      '${o.filed ? ' · filed' : ''} · $verify';
+      '${o.filed ? ' · ${filed(o)}' : ''} · $verify';
+
+  /// `filed 12 Jun 2026 · KRA ack KRA2026…` (mockup 09 D, schema 87).
+  static String filed(ObligationRow o) => [
+    o.filedOn == null
+        ? 'filed'
+        : 'filed ${shortDate(o.filedOn!)} ${o.filedOn!.year}',
+    if (o.acknowledgement case final a?) 'KRA ack $a',
+  ].join(' · ');
   static const payments = 'Payments to KRA';
   static String unallocated(String money) =>
       'Not allocated: $money, kept as a credit until you allocate it';
@@ -120,6 +129,10 @@ class TaxObligationsSection extends ConsumerWidget {
             detail: ObligationText.detail(o, money(o.leftMinor)),
           ),
           FiledControl(
+            obligation: o,
+            name: '${ObligationText.kind(o.kind)} ${o.period}',
+          ),
+          AmendmentControl(
             obligation: o,
             name: '${ObligationText.kind(o.kind)} ${o.period}',
           ),
