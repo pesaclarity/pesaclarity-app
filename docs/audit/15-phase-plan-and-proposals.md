@@ -306,9 +306,22 @@ to the owner:
   any file where the check happened to pass. The step runs the
   duplicate-live check and records its result (`indexCreated: false` and
   each source with more than one live entry) under the app setting
-  `ledger.v81.journalSources`; nothing is deleted. **Needs the owner:** a
-  finer key (for example source, id, currency and identity memo) in a
-  later step.
+  `ledger.v81.journalSources`; nothing is deleted.
+- **Superseded by v82 (owner approved 2026-12-15):** the narrower guard
+  on `(source_kind, source_id, currency, memo)` for live entries. The
+  table has no `reversed_at` (a reversal is a later row with `reverses`)
+  and the currency is on `postings`, so SQLite cannot express it as a
+  partial unique index; it is the trigger `journal_live_duplicate_guard`
+  on `postings` with plain indexes `journal_entries_source` and
+  `journal_entries_reverses` (`lib/src/data/repositories/journal_guard.dart`).
+  Entries with no memo are not checked (as NULLs in a unique index); a
+  reversal written before its replacement frees the key, as every repost
+  does. The v82 step only reads the journal: if live entries already
+  break the key, no guard is made and the setting records
+  `indexCreated: false` with `conflictingEntryIds`; otherwise
+  `indexCreated: true`. Consulting posting skips a wanted entry it already
+  handled in the same run, so a repost neither throws nor double-posts.
+  Not yet: surfacing `conflictingEntryIds` in Data health.
 
 **Salary "No" on Home:** no schema needed (coordinator, 2026-12-14): kept
 in the space's app settings under `home.notSalary` (transaction ids),

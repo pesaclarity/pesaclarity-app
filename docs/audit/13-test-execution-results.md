@@ -825,3 +825,14 @@ Screenshot (light, 1.0x, full length): `docs/audit/screenshots/consulting-engage
 
 No expected financial value changed in this pass. The journal's unique
 live-entry index stays held back for the owner (doc 15 §A.6).
+
+## Run 45 — Journal duplicate-posting guard (schema v82, doc 15 §A.6)
+
+| Command | Result |
+|---|---|
+| `flutter test test/data/journal_guard_migration_test.dart test/data/ledger_controls_migration_test.dart test/data/upgrade_every_version_test.dart` | **93 passed**: every version 1 … 81 → 82; a new file has the guard; from 81 without conflicts the guard is made and rows are kept; from 81 with an exact live duplicate every journal and posting row is unchanged, no guard, `conflictingEntryIds` lists both entries, rerun the same; one source and id in USD and KES, another event, and the same memo in EUR all post; an exact duplicate is refused with nothing half written; a reversed entry posts again; rebuilding the journal twice adds nothing |
+| `flutter test test/data test/money_audit test/domain/books test/domain/ledger test/domain/consulting` | **1176 passed, 5 failed** before a fix; 1 was this change (a new file wrote a setting; it no longer does, rerun passes). The other 4 (category counts in `app_database_test.dart` v3/v4 and `payees_categories_tags_test.dart`) come from uncommitted category work in the working tree that is not part of this change |
+| `tool/check --fast` | **All checks passed** (211 s); layers 13, duplication 1105 (the budget) |
+
+No expected financial value changed. Not yet: the conflicting ids are
+only in the app setting, not shown in Data health.
