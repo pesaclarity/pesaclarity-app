@@ -310,4 +310,71 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('1 of 2 done'), findsOneWidget);
   });
+
+  testAppWidgets('marks a bill paid without a transaction, then undoes it '
+      '(mockup 17)', (tester) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() async {
+      await addBill(db, 'Rent', 'rent', 32000, start: DateTime.utc(2026, 11));
+      await db
+          .into(db.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'M-Pesa',
+              type: AccountType.mpesa,
+              openingDate: DateTime.utc(2026),
+            ),
+          );
+    });
+    await pumpScreen(tester, db, const PlanScreen());
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    final mark = find.text('Mark paid');
+    await tester.scrollUntilVisible(mark, 200);
+    await tester.pumpAndSettle();
+    await tester.tap(mark);
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('mark-paid-proof')),
+      'TLA4XZ91QK Confirmed. Ksh32,000.00 sent to EXAMPLE LANDLORD on '
+      '1/11/26 at 9:15 AM.',
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('mark-paid-save')));
+    await tester.tap(find.byKey(const Key('mark-paid-save')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    final rows = (await tester.runAsync(
+      () => db.select(db.planPayments).get(),
+    ))!;
+    expect(rows.single.amountMinor, 3200000);
+    expect(rows.single.reference, 'TLA4XZ91QK');
+    expect(rows.single.accountId, isNull);
+    expect(find.text('Manual, waiting for a message'), findsOneWidget);
+    expect(
+      find.textContaining('marked by you · proof attached'),
+      findsOneWidget,
+    );
+    // Nothing was added to any account.
+    expect(
+      (await tester.runAsync(() => db.select(db.transactions).get()))!,
+      isEmpty,
+    );
+
+    final undo = find.byKey(Key('marked-undo-${rows.single.id}'));
+    await tester.scrollUntilVisible(undo, 200);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    await tester.tap(undo);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pumpAndSettle();
+    final after = (await tester.runAsync(
+      () => db.select(db.planPayments).get(),
+    ))!;
+    expect(after.single.undoneAt, isNotNull);
+    expect(find.text('Mark paid'), findsOneWidget);
+  });
 }

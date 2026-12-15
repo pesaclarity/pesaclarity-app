@@ -116,6 +116,7 @@ class RecentlyDeletedTransactionsScreen extends ConsumerWidget {
                         ?accounts[r.accountId]?.name,
                         day(r.occurredAt),
                         'goes on ${day(r.goesAt)}',
+                        if (r.reason != null) 'Why: ${r.reason}',
                       ].join(' · '),
                     ),
                     trailing: PillButton(

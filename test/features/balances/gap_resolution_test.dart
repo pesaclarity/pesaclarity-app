@@ -124,7 +124,7 @@ void main() {
     expect(find.textContaining('exactly the gap'), findsWidgets);
     expect(find.text('WAITING IN MESSAGES TO CHECK'), findsOneWidget);
     expect(find.text('EVERYTHING ON M-PESA'), findsOneWidget);
-    expect(find.text("Add what's missing"), findsOneWidget);
+    expect(find.text('Add it'), findsOneWidget);
     expect(find.text("It's just a correction"), findsOneWidget);
     expect(find.byKey(const Key('where-it-went-gap')), findsOneWidget);
     expect(

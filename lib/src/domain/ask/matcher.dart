@@ -105,6 +105,8 @@ const categorySynonyms = <String, List<String>>{
   'petrol': ['fuel', 'petrol'],
   'drinks': ['drinks', 'entertainment', 'going out'],
   'betting': ['betting', 'gambling'],
+  'begging': ['begging', 'handouts'],
+  'handouts': ['begging', 'handouts'],
   'salary': ['salary', 'wages', 'pay'],
   'mshahara': ['salary', 'wages', 'pay'],
 };

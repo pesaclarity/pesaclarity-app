@@ -78,6 +78,9 @@ abstract final class AppRoutes {
   /// Three questions that start Plan and suggest a goal.
   static const aboutYou = '/home/profile/about';
   static const backup = '/home/profile/backup';
+
+  /// What the app keeps on this phone, and clearing it.
+  static const storage = '/home/profile/storage';
   static const backupSetup = '/home/profile/backup/setup';
 
   /// Sending to the person's own Firefly III (decision 0029).
@@ -257,6 +260,56 @@ abstract final class AppRoutes {
 
   /// Hours logged for clients, by week.
   static const hoursWeek = '/stock/hours?view=week';
+
+  /// The consulting timesheet.
+  static const consultingTimesheet = '/stock/consulting/timesheet';
+
+  /// Reimbursable expenses.
+  static const consultingExpenses = '/stock/consulting/expenses';
+
+  /// Consulting invoices by status.
+  static const consultingInvoices = '/stock/consulting/invoices';
+
+  /// A new consulting invoice for a client and period.
+  static const consultingNewInvoice = '/stock/consulting/new-invoice';
+
+  /// The invoice template (mockup 15).
+  static const consultingTemplate = '/stock/consulting/template';
+
+  /// Payment reconciliation (mockup 08).
+  static const consultingHome = '/stock/consulting/home';
+  static const consultingReconciliation = '/stock/consulting/reconciliation';
+
+  /// A consulting invoice's package (mockup 14).
+  static String consultingPackage(int id) =>
+      '/stock/consulting/invoice/$id/package';
+
+  /// Invoices made before consulting billing (doc 18 §11).
+  static const consultingLegacy = '/stock/consulting/legacy';
+
+  /// A client's workspace (mockup 05).
+  static String consultingClient(int id) => '/stock/consulting/client/$id';
+
+  /// Merge review: [mergedId] into [keptId] (mockup 05 B).
+  static String consultingMerge(int keptId, int mergedId) =>
+      '/stock/consulting/client/$keptId/merge/$mergedId';
+
+  /// A new engagement for client [clientId] (mockup 20).
+  static String consultingNewEngagement(int clientId) =>
+      '/stock/consulting/client/$clientId/new-engagement';
+
+  /// An engagement's detail (mockup 06).
+  static String consultingEngagement(int id) =>
+      '/stock/consulting/engagement/$id';
+
+  /// Pick unbilled time and expenses to invoice (mockup 07), optionally
+  /// with [entries] already picked.
+  static String consultingToInvoice(int clientId, {Iterable<int>? entries}) =>
+      '/stock/consulting/client/$clientId/to-invoice'
+      '${entries == null ? '' : '?entries=${entries.join(',')}'}';
+
+  /// A consulting invoice's totals and rates.
+  static String consultingInvoice(int id) => '/stock/consulting/invoice/$id';
 
   /// A business: count the drawer and match the day's payments.
   static const closeDay = '/close-day';

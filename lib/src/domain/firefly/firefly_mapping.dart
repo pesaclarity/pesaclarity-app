@@ -10,6 +10,7 @@ import '../books/books.dart'
 import '../enums.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_role.dart';
+import '../money/amount_checks.dart';
 
 /// What Pesa Clarity sends to the person's own Firefly III (decision 0029,
 /// section 2): each transaction as one or more Firefly III transactions,
@@ -148,11 +149,11 @@ enum FireflyPartType { withdrawal, deposit, transfer }
 /// journal reads more into, becomes several: Firefly III cannot mix a
 /// transfer and a withdrawal in one group.
 class FireflyPart {
-  const FireflyPart({
+  FireflyPart({
     required this.suffix,
     required this.type,
     required this.at,
-    required this.amountMinor,
+    required int amountMinor,
     required this.currency,
     required this.source,
     required this.destination,
@@ -162,7 +163,7 @@ class FireflyPart {
     this.category,
     this.tags = const [],
     this.notes,
-  }) : assert(amountMinor > 0, 'Firefly III takes positive amounts only');
+  }) : amountMinor = positive(amountMinor, 'amountMinor');
 
   /// What follows the transaction's id in its external id: empty for the
   /// main part, then `fee`, `lost`, `repay`, `draw`, `adjust`, `owed` or

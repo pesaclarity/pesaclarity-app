@@ -7,20 +7,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 
 import '../../core/money/exchange_rates.dart';
+import '../../domain/books/adjustment_postings.dart';
 import '../../domain/books/book_account.dart';
 import '../../domain/books/books.dart';
 import '../../domain/books/journal.dart';
 import '../../domain/books/journal_balances.dart';
+import '../../domain/consulting/billing/books_journal.dart';
 import '../../domain/ledger/balances.dart';
 import '../../domain/ledger/cross_currency_transfers.dart';
 import '../../domain/ledger/ledger_entry.dart';
+import '../../domain/ledger/period_close.dart';
 import '../../domain/split/split_payment.dart';
+import '../../domain/time/calendar.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import 'accounts_repository.dart';
 import 'app_settings_repository.dart';
 import 'balance_records_repository.dart';
+import 'books_adjustments_journal.dart';
+import 'consulting_journal.dart';
 import 'fuliza_tracking.dart';
 import 'split_repository.dart';
 import 'transactions_repository.dart';
@@ -38,6 +44,9 @@ class JournalSync {
   final int reversed;
 
   bool get changed => posted > 0 || reversed > 0;
+
+  JournalSync operator +(JournalSync o) =>
+      JournalSync(posted: posted + o.posted, reversed: reversed + o.reversed);
 
   @override
   String toString() => 'JournalSync(posted: $posted, reversed: $reversed)';
@@ -208,24 +217,189 @@ class JournalRepository {
   /// at changed.
   Future<JournalSync> sync() => _db.transaction(() async {
     await _markExchangesIfRatesChanged();
+    final consulting = await _consultingChanged();
     final dirty = {
       for (final d in await _db.select(_db.journalDirty).get()) d.accountId,
     };
-    if (dirty.isEmpty) return JournalSync.none;
-    final done = await _repost(dirty.contains(_rebuildAll) ? null : dirty);
-    await (_db.delete(
-      _db.journalDirty,
-    )..where((d) => d.accountId.isIn(dirty))).go();
+    var done = JournalSync.none;
+    if (dirty.isNotEmpty) {
+      done = await _repost(dirty.contains(_rebuildAll) ? null : dirty);
+      await (_db.delete(
+        _db.journalDirty,
+      )..where((d) => d.accountId.isIn(dirty))).go();
+    }
+    if (consulting) done = done + await _postConsulting();
+    if (await _adjustmentsChanged()) done = done + await _postAdjustments();
     return done;
   });
 
   /// Reposts every account, and reverses entries that belong to none.
   Future<JournalSync> rebuild() => _db.transaction(() async {
     await _markExchangesIfRatesChanged();
+    await _consultingChanged();
     final done = await _repost(null);
     await _db.delete(_db.journalDirty).go();
-    return done;
+    await _adjustmentsChanged();
+    return done + await _postConsulting() + await _postAdjustments();
   });
+
+  /// The fingerprint of what the adjustment entries are read from, as last
+  /// posted in this repository.
+  String? _seenAdjustments;
+
+  /// Whether the records behind the adjustment entries changed since they
+  /// were last posted here.
+  Future<bool> _adjustmentsChanged() async {
+    final signature = await BooksAdjustmentsJournal(_db).signature();
+    if (signature == _seenAdjustments) return false;
+    _seenAdjustments = signature;
+    return true;
+  }
+
+  /// Posts the credit sales, credit purchases, stock, withheld tax and
+  /// interest adjustments once each, by identity (see [_postKeyed]).
+  Future<JournalSync> _postAdjustments() async =>
+      _postKeyed(adjustmentSources, [
+        for (final e in await BooksAdjustmentsJournal(_db).wanted())
+          (e, List<int?>.filled(e.lines.length, null)),
+      ]);
+
+  /// The consulting rows' fingerprint as last posted, in this repository.
+  String? _seenConsulting;
+
+  /// Transactions whose income linked receipts replace, as last posted:
+  /// what [_repostOnce] applies (doc 18 §7.3).
+  Map<int, (int, String)> _linked = const {};
+
+  static const _linkedPostedKey = 'journal.consultingLinked';
+
+  /// Whether consulting billing changed since it was last posted here.
+  /// Marks the accounts of transactions whose linked receipts changed, so
+  /// their income is replaced, or given back, once.
+  Future<bool> _consultingChanged() async {
+    final books = ConsultingJournal(_db);
+    final signature = await books.signature();
+    if (signature == _seenConsulting) return false;
+    final eligible = await books.eligible();
+    final linked = eligible ? await books.linked() : <int, (int, String)>{};
+    final settings = DriftAppSettingsRepository(_db);
+    final before = <int, String>{
+      for (final MapEntry(:key, :value)
+          in ((await settings.readJson(_linkedPostedKey)) ?? const {}).entries)
+        int.parse(key): '$value',
+    };
+    final now = <int, String>{
+      for (final MapEntry(:key, value: (m, c)) in linked.entries) key: '$m $c',
+    };
+    final changed = {
+      for (final id in {...before.keys, ...now.keys})
+        if (before[id] != now[id]) id,
+    };
+    if (changed.isNotEmpty) {
+      final t = _db.transactions;
+      final accounts =
+          await (_db.selectOnly(t, distinct: true)
+                ..addColumns([t.accountId])
+                ..where(t.id.isIn(changed)))
+              .map((row) => row.read(t.accountId)!)
+              .get();
+      for (final id in accounts) {
+        await _db
+            .into(_db.journalDirty)
+            .insertOnConflictUpdate(
+              JournalDirtyCompanion(accountId: Value(id)),
+            );
+      }
+      await settings.writeJson(_linkedPostedKey, {
+        for (final MapEntry(:key, :value) in now.entries) '$key': value,
+      });
+    }
+    _linked = linked;
+    _seenConsulting = signature;
+    return true;
+  }
+
+  /// Posts the consulting Books (doc 18) once each: an entry whose
+  /// identity and shape are already live is kept; one that changed is
+  /// reversed and posted again, dated as its event; one no longer wanted
+  /// is reversed. Nothing is deleted.
+  Future<JournalSync> _postConsulting() async {
+    final books = ConsultingJournal(_db);
+    final wanted = await books.eligible()
+        ? await books.wanted()
+        : const <ConsultingJournalEntry>[];
+    return _postKeyed(
+      {JournalSource.consulting},
+      [for (final w in wanted) (w.entry, w.rates)],
+    );
+  }
+
+  /// Posts [wanted] (each entry with its lines' own rates), keyed by memo
+  /// (the entry's identity), against the live entries of [sources]: an
+  /// entry whose identity and shape are already live is kept; one that
+  /// changed is reversed and posted again, dated as its event (forward
+  /// when its month is closed); one no longer wanted is reversed. Nothing
+  /// is deleted.
+  Future<JournalSync> _postKeyed(
+    Set<JournalSource> sources,
+    List<(JournalEntry, List<int?>)> wanted,
+  ) async {
+    final live = <String, List<_Stored>>{};
+    for (final s in await _liveKeyed(sources)) {
+      (live[s.row.memo ?? ''] ??= []).add(s);
+    }
+    var posted = 0;
+    var reversed = 0;
+    final now = _clock();
+    final writes = _JournalWrites(await _closedPeriods(), now);
+    // The memo is the entry's identity (it names the currency), and the
+    // journal refuses a second live entry with it (v82 guard): the same
+    // entry wanted twice is posted once.
+    final handled = <String?, String>{};
+    for (final (e, rates) in wanted) {
+      final shape = _ratedShape(e.at, e.memo, [
+        for (final (i, l) in e.lines.indexed)
+          (l.account.key, l.amountMinor, e.currency, rates[i]),
+      ]);
+      if (handled[e.memo] == shape) continue;
+      handled[e.memo] = shape;
+      final stored = live.remove(e.memo) ?? const [];
+      var kept = false;
+      for (final s in stored) {
+        if (!kept && s.shape == shape) {
+          kept = true;
+        } else {
+          writes.reverse(s, now);
+          reversed++;
+        }
+      }
+      if (kept) continue;
+      writes.postRated(e, rates, now);
+      posted++;
+    }
+    for (final gone in live.values.expand((s) => s)) {
+      writes.reverse(gone, now);
+      reversed++;
+    }
+    await writes.flush(_db);
+    return JournalSync(posted: posted, reversed: reversed);
+  }
+
+  /// Live entries of [sources], each shaped with its postings' own rates.
+  Future<List<_Stored>> _liveKeyed(Set<JournalSource> sources) async => [
+    for (final (row, lines) in await _withPostings(
+      '$_liveOnly AND j.source_kind IN '
+      "(${[for (final s in sources) "'${s.name}'"].join(', ')})",
+    ))
+      _Stored(
+        row,
+        lines,
+        _ratedShape(_logicalAt(row), row.memo, [
+          for (final p in lines)
+            (p.account, p.amountMinor, p.currency, p.rateMicros),
+        ]),
+      ),
+  ];
 
   /// What the rates the exchange entries use were last posted at (see
   /// [CurrencyService.storedRatesSignature]), as this repository last
@@ -313,14 +487,24 @@ class JournalRepository {
         null => false,
       },
     );
-    final wanted = postJournal(
-      accounts: r.accounts,
-      history: r.history,
-      categories: r.categories,
-      partners: r.partners,
-      moved: r.moved,
-      rateOn: acrossCurrencies ? dayRatesOf(converter) : null,
-    );
+    final wanted =
+        postJournal(
+          accounts: r.accounts,
+          history: r.history,
+          categories: r.categories,
+          partners: r.partners,
+          moved: r.moved,
+          rateOn: acrossCurrencies ? dayRatesOf(converter) : null,
+        ).map((e) {
+          // A receipt linked to a consulting invoice settles the receivable;
+          // its own income is replaced, never counted again (doc 18 §7.3).
+          if (e.source != JournalSource.transaction) return e;
+          return switch (_linked[e.sourceId]) {
+            (final minor, final currency) when currency == e.currency =>
+              replaceLinkedIncome(e, minor),
+            _ => e,
+          };
+        }).toList();
     final rates = {
       for (final t in await (_db.select(
         _db.transactions,
@@ -336,6 +520,11 @@ class JournalRepository {
 
     final byKey = <(JournalSource, int), List<_Stored>>{};
     for (final s in await _live(accountIds)) {
+      // Consulting and adjustment entries are posted apart ([_postKeyed]).
+      if (s.row.sourceKind == JournalSource.consulting ||
+          adjustmentSources.contains(s.row.sourceKind)) {
+        continue;
+      }
       (byKey[(s.row.sourceKind, s.row.sourceId)] ??= []).add(s);
     }
     var posted = 0;
@@ -343,7 +532,7 @@ class JournalRepository {
     // Transactions whose entries were posted or reversed.
     final changed = <int>{};
     final now = _clock();
-    final writes = _JournalWrites();
+    final writes = _JournalWrites(await _closedPeriods(), now);
     for (final e in wanted) {
       final shape = _shape(e.at, e.memo, e.accountId, [
         for (final l in e.lines) (l.account.key, l.amountMinor, e.currency),
@@ -390,6 +579,40 @@ class JournalRepository {
     return (JournalSync(posted: posted, reversed: reversed), others);
   }
 
+  /// The months closed (doc 15 §A.2.2): their entries are never written
+  /// into; changes post forward.
+  Future<ClosedPeriods> _closedPeriods() async => ClosedPeriods({
+    for (final c in await (_db.select(
+      _db.periodCloses,
+    )..where((c) => c.reopenedAt.isNull())).get())
+      c.period,
+  });
+
+  /// What the journal says now, from [all] its entries: those neither
+  /// reversed nor reversals, except that a reversal posted forward out of
+  /// a closed month keeps the entry it reverses, so the closed month still
+  /// reads as it was closed and the change lands where it was posted.
+  static List<(JournalEntryRow, List<Posting>)> _currentOf(
+    List<(JournalEntryRow, List<Posting>)> all,
+  ) {
+    final at = {for (final (row, _) in all) row.id: row.occurredAt};
+    final reversedAt = <int, DateTime>{
+      for (final (row, _) in all) ?row.reverses: row.occurredAt,
+    };
+    return [
+      for (final e in all)
+        if (switch (e.$1) {
+          JournalEntryRow(reverses: final id?) =>
+            at[id] != null && !at[id]!.isAtSameMomentAs(e.$1.occurredAt),
+          final row => switch (reversedAt[row.id]) {
+            null => true,
+            final r => !r.isAtSameMomentAs(row.occurredAt),
+          },
+        })
+          e,
+    ];
+  }
+
   /// Entries (`j`) that are neither reversed nor reversals.
   static const _liveOnly =
       'j.reverses IS NULL AND j.id NOT IN '
@@ -409,7 +632,7 @@ class JournalRepository {
         _Stored(
           row,
           lines,
-          _shape(row.occurredAt, row.memo, row.accountId, [
+          _shape(_logicalAt(row), row.memo, row.accountId, [
             for (final p in lines) (p.account, p.amountMinor, p.currency),
           ], lines.firstOrNull?.rateMicros),
         ),
@@ -432,7 +655,7 @@ class JournalRepository {
     final rows = await _db
         .customSelect(
           'SELECT j.id, j.occurred_at, j.source_kind, j.source_id, j.memo, '
-          'j.reverses, j.recorded_at, j.account_id, p.id AS posting_id, '
+          'j.reason, j.reverses, j.recorded_at, j.account_id, p.id AS posting_id, '
           'p.account, p.amount_minor, p.currency, p.rate_micros '
           'FROM journal_entries j LEFT JOIN postings p ON p.entry_id = j.id'
           '${where == null ? '' : ' WHERE $where'} ORDER BY j.id, p.id',
@@ -456,6 +679,7 @@ class JournalRepository {
                 .fromSql(kind),
             sourceId: data['source_id']! as int,
             memo: data['memo'] as String?,
+            reason: data['reason'] as String?,
             reverses: data['reverses'] as int?,
             recordedAt: types.read(DriftSqlType.dateTime, data['recorded_at'])!,
             accountId: data['account_id'] as int?,
@@ -501,10 +725,9 @@ class JournalRepository {
     bool live = false,
   }) async {
     await sync();
+    final all = await _withPostings(null);
     final byEntry = [
-      for (final (row, postings) in await _withPostings(
-        live ? _liveOnly : null,
-      ))
+      for (final (row, postings) in live ? _currentOf(all) : all)
         if (postings.isNotEmpty) (row, postings),
     ];
     final got = converter == null
@@ -528,14 +751,21 @@ class JournalRepository {
       // side in its account's currency converts at the day's rates.
       final record = switch (row.sourceKind) {
         JournalSource.transaction ||
-        JournalSource.exchange => switch (got[row.sourceId]) {
+        JournalSource.exchange ||
+        JournalSource.restock => switch (got[row.sourceId]) {
           final t? when t.currency == currency => t,
           _ => null,
         },
         _ => null,
       };
+      // Adjustment entries keep their own currency, as the books always
+      // read them; stock bought to sell converts as its transaction does.
+      final own =
+          adjustmentSources.contains(row.sourceKind) &&
+          row.sourceKind != JournalSource.restock;
       int? inBase(int minor) {
         if (converter == null || currency == converter.base) return minor;
+        if (own) return null;
         return converter
             .convert(
               minor,
@@ -549,10 +779,18 @@ class JournalRepository {
             ?.baseMinor;
       }
 
+      final rated = row.sourceKind == JournalSource.consulting;
       final converted = [
         for (final l in postings)
           if (BookAccount.parse(l.account) case final account?)
-            (account, inBase(l.amountMinor)),
+            (
+              account,
+              // A consulting posting keeps the functional value it was
+              // posted at (doc 18 §3): never a later day's rate.
+              rated && converter != null && l.rateMicros != null
+                  ? (l.amountMinor * l.rateMicros! / 1e6).round()
+                  : inBase(l.amountMinor),
+            ),
       ];
       final allConverted = converted.every((c) => c.$2 != null);
       final lines = allConverted
@@ -614,8 +852,14 @@ class JournalRepository {
   /// The journal's balances, after a [sync] (see [entries]), and what each
   /// transaction posted ([JournalBalances.partsOf]), including those that
   /// posted nothing.
+  ///
+  /// Adjustment entries (credit sales, stock and the like) are left out:
+  /// they are for the books, which read [entries].
   Future<JournalBalances> read({CurrencyConverter? converter}) async {
-    final all = await entries(converter: converter);
+    final all = [
+      for (final e in await entries(converter: converter))
+        if (!adjustmentSources.contains(e.source)) e,
+    ];
     final j = _db.journalEntries;
     final posted =
         await (_db.selectOnly(j, distinct: true)
@@ -808,7 +1052,27 @@ Future<void> createJournalTriggers(AppDatabase db) async {
 /// the database runs in its own isolate. Rows go in the order they were
 /// added, with the ids the database would have given them one at a time.
 class _JournalWrites {
+  _JournalWrites(this._closed, this._now);
+
+  final ClosedPeriods _closed;
+  final DateTime _now;
   final _rows = <(JournalEntriesCompanion, List<PostingsCompanion>)>[];
+
+  /// Where an entry dated [at] goes (post-forward, owner policy
+  /// 2026-12-14): [at] itself while its month is open; otherwise a dated
+  /// correction in the open period, with a reason that names the closed
+  /// month, [reference] and the original date.
+  (DateTime, String?) _place(DateTime at, String reference) {
+    final day = CalendarDate.local(at);
+    if (!_closed.isClosed(day)) return (at, null);
+    final today = CalendarDate.local(_now);
+    final to = _closed.postingDay(day, today);
+    return (
+      to == today ? _now : to.startInstant,
+      '${ClosedPeriods.correctionReason(day, reference)} '
+          '[at ${at.toUtc().toIso8601String()}]',
+    );
+  }
 
   /// Adds [e], refusing it ([UnbalancedJournalEntry]) unless it balances:
   /// the whole repost rolls back rather than store half a mistake.
@@ -817,36 +1081,53 @@ class _JournalWrites {
     _add(e, rate, now);
   }
 
-  void _add(JournalEntry e, int? rate, DateTime now) => _rows.add((
-    JournalEntriesCompanion.insert(
-      occurredAt: e.at,
-      sourceKind: e.source,
-      sourceId: e.sourceId,
-      memo: Value(e.memo),
-      recordedAt: now,
-      accountId: Value(e.accountId),
-    ),
-    [
-      for (final l in e.lines)
-        _posting(l.account.key, l.amountMinor, e.currency, rate),
-    ],
-  ));
+  /// Adds [e] with each line's own rate ([rates], in line order).
+  void postRated(JournalEntry e, List<int?> rates, DateTime now) {
+    e.checkBalanced();
+    _addWith(e, rates, now);
+  }
 
-  void reverse(_Stored s, DateTime now) => _rows.add((
-    JournalEntriesCompanion.insert(
-      occurredAt: s.row.occurredAt,
-      sourceKind: s.row.sourceKind,
-      sourceId: s.row.sourceId,
-      memo: Value(s.row.memo),
-      reverses: Value(s.row.id),
-      recordedAt: now,
-      accountId: Value(s.row.accountId),
-    ),
-    [
-      for (final p in s.postings)
-        _posting(p.account, -p.amountMinor, p.currency, p.rateMicros),
-    ],
-  ));
+  void _add(JournalEntry e, int? rate, DateTime now) =>
+      _addWith(e, List.filled(e.lines.length, rate), now);
+
+  void _addWith(JournalEntry e, List<int?> rates, DateTime now) {
+    final (at, reason) = _place(e.at, '${e.source.name} ${e.sourceId}');
+    _rows.add((
+      JournalEntriesCompanion.insert(
+        occurredAt: at,
+        reason: Value(reason),
+        sourceKind: e.source,
+        sourceId: e.sourceId,
+        memo: Value(e.memo),
+        recordedAt: now,
+        accountId: Value(e.accountId),
+      ),
+      [
+        for (final (i, l) in e.lines.indexed)
+          _posting(l.account.key, l.amountMinor, e.currency, rates[i]),
+      ],
+    ));
+  }
+
+  void reverse(_Stored s, DateTime now) {
+    final (at, reason) = _place(s.row.occurredAt, 'reverses entry ${s.row.id}');
+    _rows.add((
+      JournalEntriesCompanion.insert(
+        occurredAt: at,
+        reason: Value(reason),
+        sourceKind: s.row.sourceKind,
+        sourceId: s.row.sourceId,
+        memo: Value(s.row.memo),
+        reverses: Value(s.row.id),
+        recordedAt: now,
+        accountId: Value(s.row.accountId),
+      ),
+      [
+        for (final p in s.postings)
+          _posting(p.account, -p.amountMinor, p.currency, p.rateMicros),
+      ],
+    ));
+  }
 
   static PostingsCompanion _posting(
     String account,
@@ -886,6 +1167,14 @@ class _JournalWrites {
     });
     _rows.clear();
   }
+}
+
+/// When [row] belongs: the date a forwarded correction stands for (kept in
+/// its reason), else its own date. Shapes compare by it, so an unchanged
+/// entry forwarded once is not reposted again.
+DateTime _logicalAt(JournalEntryRow row) {
+  final m = RegExp(r'\[at ([^\]]+)\]$').firstMatch(row.reason ?? '');
+  return m == null ? row.occurredAt : DateTime.parse(m.group(1)!);
 }
 
 /// A stored live entry, with its postings and their shape for comparing.
@@ -982,6 +1271,19 @@ List<JournalEntry> _revalued(
     }
   }
   return out;
+}
+
+/// A comparable form of a consulting entry: its date to the second, its
+/// identity, and its postings with their own rates in a fixed order.
+String _ratedShape(
+  DateTime at,
+  String? memo,
+  List<(String, int, String, int?)> lines,
+) {
+  final sorted = [for (final (a, m, c, r) in lines) '$a=$m $c@${r ?? ''}']
+    ..sort();
+  return '${at.millisecondsSinceEpoch ~/ 1000}|${memo ?? ''}|'
+      '${sorted.join(',')}';
 }
 
 /// A comparable form of an entry: its date to the second (as stored), memo,

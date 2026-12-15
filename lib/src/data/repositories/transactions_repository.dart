@@ -1452,7 +1452,12 @@ LedgerEntry _toLedgerEntry(
     transferAccountId: record.transferAccountId,
     source: record.source,
     payeeName: applied.displayName,
-    leakType: applied.leakType,
+    leakType:
+        applied.leakType == LeakType.none &&
+            !held &&
+            leakageCategoryKeys.contains(category?.key)
+        ? LeakType.begging
+        : applied.leakType,
     tagIds: tags[record.id] ?? const {},
     counterpartyName: record.counterpartyName,
     counterpartyKind: record.counterpartyKind,
@@ -1466,6 +1471,8 @@ LedgerEntry _toLedgerEntry(
     originalAmountMinor: converted ? record.amountMinor : null,
     originalCurrency: converted ? record.currency : null,
     linkedSpaceId: record.linkedSpaceId,
+    gotRateMicros: record.fxRateMicros,
+    gotRateCurrency: record.fxRateCurrency,
     lentLoanId: record.lentLoanId,
     repaysFamilyLoan:
         repaysFamilyLoan && record.direction == TransactionDirection.outflow,

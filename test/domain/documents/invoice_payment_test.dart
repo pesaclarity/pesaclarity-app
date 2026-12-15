@@ -190,6 +190,24 @@ void main() {
       );
     });
 
+    test('CW-09: never one set across currencies of a first word', () {
+      // KES 50,000 for Acme Ltd and USD 400 for Acme Consulting; KES
+      // 101,600 arrives (400 × 129 = 51,600): not one set of both.
+      final kes = MoneyIn(
+        accountId: 1,
+        amountMinor: 10160000,
+        currency: 'KES',
+        on: CalendarDate(2026, 12, 17),
+      );
+      final sets = suggestInvoices(kes, [
+        _open(1, 5000000, client: 'Acme Ltd', currency: 'KES'),
+        _open(2, 40000, client: 'Acme Consulting'),
+      ], toCurrency: _at129);
+      for (final set in sets) {
+        expect({for (final i in set) i.currency}, hasLength(1));
+      }
+    });
+
     test('in the same currency it compares as is', () {
       final usd = MoneyIn(
         accountId: 3,

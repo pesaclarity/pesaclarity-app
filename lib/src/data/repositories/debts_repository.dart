@@ -2,8 +2,10 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/money/money.dart';
+import '../../domain/books/books.dart';
 import '../../domain/debts/debt.dart';
 import '../../domain/debts/family_loan.dart';
+import '../../domain/debts/loan_reconciliation.dart';
 import '../../domain/debts/next_due.dart';
 import '../../domain/debts/repayment_matcher.dart';
 import '../../domain/payees/payee_identifier.dart';
@@ -314,6 +316,10 @@ class DriftDebtsRepository implements DebtsRepository {
     final repayments = await _repaymentsByDebt();
     final identifiers = await _identifiersByPayee();
     final sources = await _dueSources(rows);
+    final adjusted = <int, List<DebtInterestAdjustment>>{};
+    for (final a in await _db.select(_db.debtInterestAdjustments).get()) {
+      (adjusted[a.debtId] ??= []).add(a);
+    }
 
     return [
       for (final row in rows)
@@ -326,6 +332,91 @@ class DriftDebtsRepository implements DebtsRepository {
               : identifiers[row.payeeId] ?? const [],
           today: today,
           dueSource: sources[row.nextDueTransactionId],
+          adjustments: adjusted[row.id] ?? const [],
+        ),
+    ];
+  }
+
+  /// What the app holds for [debtId] against the lender's balance on
+  /// [statementDate] (audit N02, mockup 03 C), from the confirmed balance
+  /// (or the starting one) and the repayments since. Adjustments already
+  /// made count as part of the app's balance.
+  Future<LoanReconciliation> loanCheck(
+    int debtId, {
+    required int lenderBalanceMinor,
+    required CalendarDate statementDate,
+  }) async {
+    final row = await (_db.select(
+      _db.debts,
+    )..where((d) => d.id.equals(debtId))).getSingle();
+    final asOf = row.balanceAsOf;
+    final repayments = (await _repaymentsByDebt())[debtId] ?? const [];
+    final adjustments = await (_db.select(
+      _db.debtInterestAdjustments,
+    )..where((a) => a.debtId.equals(debtId))).get();
+    final opening = CalendarDate.local(asOf ?? DateTime.utc(1970));
+    return LoanReconciliation(
+      openingMinor:
+          (row.balanceMinor ?? row.startingBalanceMinor) +
+          _adjustedSince(adjustments, asOf),
+      // A day before, so a repayment on the confirmed day still counts, as
+      // the debt's balance counts it.
+      openingDate: opening.addDays(-1),
+      lenderBalanceMinor: lenderBalanceMinor,
+      statementDate: statementDate,
+      repayments: [
+        for (final r in repayments)
+          if (asOf == null || !r.at.isBefore(asOf))
+            ReconciledRepayment(
+              date: CalendarDate.local(r.at),
+              amountMinor: r.amountMinor,
+              interestPartMinor: r.interestMinor,
+            ),
+      ],
+    );
+  }
+
+  /// Records the one dated interest adjustment [check] allows, with the
+  /// person's [reason]: refused without a reason, and for a gap where the
+  /// lender says less is owed. Repayments are never changed.
+  Future<int> addInterestAdjustment(
+    int debtId,
+    LoanReconciliation check, {
+    required String reason,
+    required DateTime at,
+  }) async {
+    final a = check.adjustment(reason: reason);
+    return await _db
+        .into(_db.debtInterestAdjustments)
+        .insert(
+          DebtInterestAdjustmentsCompanion.insert(
+            debtId: debtId,
+            onDate: a.date.startInstant,
+            amountMinor: a.amountMinor,
+            reason: a.reason,
+            lenderBalanceMinor: check.lenderBalanceMinor,
+            appBalanceMinor: check.appBalanceMinor,
+            createdAt: at,
+          ),
+        );
+  }
+
+  /// Every interest adjustment, for the books, in its loan's currency.
+  Future<List<LoanInterestPosting>> interestPostings() async {
+    final rows = await _db.select(_db.debtInterestAdjustments).join([
+      innerJoin(
+        _db.debts,
+        _db.debts.id.equalsExp(_db.debtInterestAdjustments.debtId),
+      ),
+    ]).get();
+    return [
+      for (final r in rows)
+        (
+          id: r.readTable(_db.debtInterestAdjustments).id,
+          at: r.readTable(_db.debtInterestAdjustments).onDate,
+          currency: r.readTable(_db.debts).currency,
+          amountMinor: r.readTable(_db.debtInterestAdjustments).amountMinor,
+          reason: r.readTable(_db.debtInterestAdjustments).reason,
         ),
     ];
   }
@@ -488,9 +579,12 @@ Debt _toDebt(
   required List<PayeeIdentifier> identifiers,
   required CalendarDate today,
   DueSource? dueSource,
+  List<DebtInterestAdjustment> adjustments = const [],
 }) {
   final asOf = row.balanceAsOf;
-  final base = row.balanceMinor ?? row.startingBalanceMinor;
+  final base =
+      (row.balanceMinor ?? row.startingBalanceMinor) +
+      _adjustedSince(adjustments, asOf);
   final repaid = repayments
       .where((r) => asOf == null || !r.at.isBefore(asOf))
       .fold(0, (sum, r) => sum + r.amountMinor - r.interestMinor);
@@ -529,6 +623,13 @@ Debt _toDebt(
     borrowedMinor: row.startingBalanceMinor,
   );
 }
+
+/// Interest adjustments on or after [asOf] (all of them without it): a
+/// balance confirmed later already holds the earlier ones.
+int _adjustedSince(List<DebtInterestAdjustment> adjustments, DateTime? asOf) =>
+    adjustments
+        .where((a) => asOf == null || !a.onDate.isBefore(asOf))
+        .fold(0, (s, a) => s + a.amountMinor);
 
 /// When [row]'s next instalment is due, and whether a repayment has come in
 /// since that day.
@@ -569,5 +670,11 @@ PayeeIdentifier? _counterparty(TransactionRecord? record) {
 }
 
 final debtsRepositoryProvider = Provider<DebtsRepository>(
+  (ref) => DriftDebtsRepository(ref.watch(appDatabaseProvider)),
+);
+
+/// The Drift repository itself, for the loan check (schema 81), which the
+/// interface leaves out so its fakes stay as they are.
+final driftDebtsRepositoryProvider = Provider<DriftDebtsRepository>(
   (ref) => DriftDebtsRepository(ref.watch(appDatabaseProvider)),
 );

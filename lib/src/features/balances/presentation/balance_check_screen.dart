@@ -31,6 +31,7 @@ import '../application/balances_providers.dart';
 import 'add_missing_sheet.dart';
 import 'balance_text.dart';
 import 'balances_screen.dart';
+import 'ledger_controls.dart';
 
 /// Walks every account's reported balances, lists the gaps with their
 /// likely causes, and fixes what one tap can fix safely.
@@ -252,6 +253,12 @@ class _Body extends ConsumerWidget {
             child: Text(BalanceText.fixAll(fixes.length)),
           ),
         ],
+        _DataHealth(
+          gaps: [for (final (_, g) in gaps) g],
+          journalTwice:
+              ref.watch(journalGuardConflictsProvider).value ?? const [],
+        ),
+        const LedgerControls(),
       ],
     );
   }
@@ -369,6 +376,16 @@ class GapSheet extends ConsumerWidget {
     );
     final flagged = {for (final h in gap.hints) ...h.entries.map((e) => e.id)};
     final inGap = {for (final e in gap.between) e.id};
+    // Real transactions a hint names inside the gap: what the book has
+    // that the account may not, each to delete with a reason.
+    final inBook = [
+      for (final e in {
+        for (final h in gap.hints)
+          for (final e in h.entries)
+            if (e.id > 0 && inGap.contains(e.id)) e.id: e,
+      }.values)
+        e,
+    ];
     // Not tracking Fuliza, nothing here is put down to it.
     final fuliza = ref.watch(fulizaShownProvider);
     final auto = {
@@ -496,21 +513,63 @@ class GapSheet extends ConsumerWidget {
             ),
           ),
         ],
-        const SizedBox(height: 24),
-        FilledButton(
-          key: const Key('gap-add-missing'),
-          onPressed: () {
-            Navigator.pop(context);
-            showAddMissingSheet(context, gap, balance);
-          },
-          child: const Text(BalanceText.addWhatsMissing),
+        const SectionLabel(BalanceText.notInBook),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(Layout.cardPadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  BalanceText.notInBookDetail(
+                    name,
+                    '${gap.gapMinor >= 0 ? '+' : '−'}'
+                    '${money(gap.gapMinor.abs())}',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  key: const Key('gap-add-missing'),
+                  onPressed: () {
+                    Navigator.pop(context);
+                    showAddMissingSheet(context, gap, balance);
+                  },
+                  child: const Text(BalanceText.addIt),
+                ),
+              ],
+            ),
+          ),
         ),
+        if (inBook.isNotEmpty) ...[
+          const SectionLabel(BalanceText.inBookNotSaid),
+          Card(
+            child: Column(
+              children: [
+                for (final e in inBook)
+                  ListTile(
+                    key: Key('gap-in-book-${e.id}'),
+                    title: Text(e.counterpartyName ?? e.payeeName ?? name),
+                    subtitle: Text(
+                      '${money(e.direction == TransactionDirection.outflow ? -e.amountMinor : e.amountMinor)} · '
+                      '${when(e.occurredAt)}',
+                    ),
+                    trailing: OutlinedButton(
+                      key: Key('gap-delete-${e.id}'),
+                      onPressed: () => deleteFromCheck(context, ref, e.id),
+                      child: const Text(BalanceText.delete),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 4),
         TextButton(
           key: const Key('gap-correction'),
           onPressed: () => act(() => correctGap(ref, gap, currency)),
           child: const Text(BalanceText.justACorrection),
         ),
+        GapChoices(gap, currency: currency),
       ],
     );
   }
@@ -784,4 +843,96 @@ class WhereItWentLine extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Data health (mockup 03 A): what the check found that points at the
+/// data rather than at spending, counted from the gaps above. Read only.
+class _DataHealth extends StatelessWidget {
+  const _DataHealth({required this.gaps, this.journalTwice = const []});
+
+  final List<BalanceGap> gaps;
+
+  /// Journal entries posted twice that keep the duplicate guard (v82) out.
+  final List<int> journalTwice;
+
+  @override
+  Widget build(BuildContext context) {
+    int count(GapCause cause) =>
+        gaps.where((g) => g.hints.any((h) => h.cause == cause)).length;
+    final twice = count(GapCause.countedTwice);
+    final rows = [
+      (
+        'health-twice',
+        'Duplicate records',
+        twice + (journalTwice.isEmpty ? 0 : 1),
+      ),
+      (
+        'health-transfers',
+        'Transfers with one side missing',
+        count(GapCause.unpairedTransfer),
+      ),
+    ];
+    final colors = PesaColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionLabel('DATA HEALTH'),
+        Card(
+          key: const Key('balance-check-health'),
+          child: Column(
+            children: [
+              for (final (key, label, n) in rows)
+                ListTile(
+                  key: Key(key),
+                  title: Text(label),
+                  subtitle: Text(
+                    key == 'health-twice' && journalTwice.isNotEmpty
+                        ? [
+                            if (twice > 0) '$twice found above',
+                            'Journal entries ${journalTwice.join(', ')} '
+                                'posted twice: the duplicate guard waits '
+                                'until they are put right',
+                          ].join(' · ')
+                        : n == 0
+                        ? 'None found'
+                        : '$n found above',
+                  ),
+                  trailing: n == 0
+                      ? Icon(
+                          Icons.check,
+                          color: colors.successText,
+                          semanticLabel: 'None',
+                        )
+                      : Tag('$n', tone: Tone.warning),
+                ),
+              const ListTile(
+                key: Key('health-no-account'),
+                title: Text('Transactions with no account'),
+                subtitle: Text('None: every transaction belongs to one'),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Delete on the balance check (mockup 03 B): asks why, then deletes
+/// transaction [id] through Recently deleted with that reason, so the
+/// removal is attributable and can be put back for 30 days.
+Future<void> deleteFromCheck(
+  BuildContext context,
+  WidgetRef ref,
+  int id,
+) async {
+  final reason = await askReason(context, title: BalanceText.whyDelete);
+  if (reason == null || !context.mounted) return;
+  final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  await deleteWithReason(ref, id, BalanceText.deletedBecause(reason));
+  navigator.pop();
+  messenger.showSnackBar(
+    const SnackBar(content: Text(BalanceText.deletedNote)),
+  );
 }

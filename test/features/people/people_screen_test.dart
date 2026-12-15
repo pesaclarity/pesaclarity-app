@@ -86,7 +86,7 @@ void main() {
   Future<void> seed(ProviderContainer c) async {
     final controller = c.read(salesControllerProvider);
     await controller.sell(
-      [const SalePart(SalePaymentMethod.credit, 120000)],
+      [SalePart(SalePaymentMethod.credit, 120000)],
       credit: CreditTerms(
         customer: 'Otieno',
         dueDate: CalendarDate(2026, 11, 5),

@@ -1,10 +1,11 @@
 import '../enums.dart';
+import '../money/amount_checks.dart';
 import '../time/calendar.dart';
 
 /// One way a new sale is paid, and how much.
 class SalePart {
-  const SalePart(this.method, this.amountMinor)
-    : assert(amountMinor > 0, 'parts are positive');
+  SalePart(this.method, int amountMinor)
+    : amountMinor = positive(amountMinor, 'amountMinor');
 
   final SalePaymentMethod method;
   final int amountMinor;

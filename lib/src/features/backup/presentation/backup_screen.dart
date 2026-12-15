@@ -13,6 +13,7 @@ import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
+import '../../app_status/application/upgrade_recovery.dart';
 import '../application/backup_labels.dart';
 import '../application/backup_providers.dart';
 import '../application/backup_service.dart';
@@ -76,6 +77,28 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                 'passphrase or recovery key.',
           );
     });
+  }
+
+  Future<void> _restorePreUpdate() async {
+    final yes = await confirmDelete(
+      context,
+      title: 'Restore the pre-update copy?',
+      body:
+          'Your data goes back to the copy kept just before the last update. '
+          'Anything added since is replaced.',
+      action: 'Restore',
+    );
+    if (!yes || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(upgradeRecoveryProvider).restoreCopy();
+      ref.invalidate(preUpdateCopyProvider);
+      _tell('The pre-update copy is back.');
+    } on Object {
+      _tell('The copy could not be restored.', problem: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _run(String label, Future<void> Function() work) async {
@@ -224,6 +247,14 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                         'Google Drive backups',
                       )
                     : null,
+              ),
+            // Kept just before the last update of the data, for a while.
+            if (ref.watch(preUpdateCopyProvider).value ?? false)
+              _SourceTile(
+                key: const Key('backup-pre-update-copy'),
+                title: 'Restore pre-update copy',
+                trailing: 'Restore',
+                onTap: _busy ? null : _restorePreUpdate,
               ),
             if (settings.folder != null)
               _SourceTile(
@@ -375,6 +406,7 @@ class _SourceTile extends StatelessWidget {
     required this.title,
     required this.trailing,
     required this.onTap,
+    super.key,
   });
 
   final String title;

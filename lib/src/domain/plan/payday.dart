@@ -15,12 +15,30 @@ const salaryKey = 'salary';
 /// How many days after a payday the checklist is still offered.
 const paydayWindowDays = 7;
 
+/// What a [Payday] rests on (audit N01).
+enum PaydayBasis {
+  /// Income the person filed as salary or under a category the plan
+  /// expects income from.
+  confirmed,
+
+  /// The day a planned income line fell due; nothing confirmed landed.
+  planned,
+
+  /// Only inferred money in: unfiled inflows, or income in an unplanned
+  /// category that looks like salary by amount. A bank loan or a large
+  /// transfer can look like this, so it must be confirmed before it drives
+  /// the payday checklist.
+  candidate,
+}
+
 /// A payday that has arrived: income that landed, or the planned salary date.
 class Payday {
   const Payday({
     required this.date,
     required this.amountMinor,
     required this.fromMessage,
+    this.basis = PaydayBasis.confirmed,
+    this.candidates = const [],
   });
 
   final CalendarDate date;
@@ -31,15 +49,29 @@ class Payday {
   /// True when income actually arrived; false when only the planned date
   /// has come.
   final bool fromMessage;
+
+  /// What this payday rests on.
+  final PaydayBasis basis;
+
+  /// Inferred inflows in the window that look like salary but were not
+  /// filed as such. They never add to [amountMinor] unless [basis] is
+  /// [PaydayBasis.candidate], and then the payday needs confirmation.
+  final List<LedgerEntry> candidates;
+
+  /// Whether the person must confirm the money in before planning uses it.
+  bool get needsConfirmation => basis == PaydayBasis.candidate;
 }
 
 /// Finds this month's payday at [today], or null outside the payday window.
 ///
-/// Salary counts when it lands in the plan's month and no more than
-/// [paydayWindowDays] ago: income in the Salary category, in a category the
-/// plan expects income from, or at least half the plan's expected income.
-/// Its amount is all such income in the month so far. Without one, the day a
-/// planned income line falls due counts, for the same window.
+/// Only money in the plan's month, no more than [paydayWindowDays] ago,
+/// counts. Confirmed salary is income in the Salary category or in a
+/// category the plan expects income from; its amount is all such income in
+/// the month so far, and inferred money in never adds to it. Without it,
+/// inferred money in (unfiled inflows, or income elsewhere of at least half
+/// the expected income) makes a [PaydayBasis.candidate] payday that needs
+/// confirmation before planning uses it (audit N01). Without either, the
+/// day a planned income line falls due counts, for the same window.
 Payday? detectPayday({
   required MonthPlan plan,
   required Iterable<LedgerEntry> entries,
@@ -53,29 +85,51 @@ Payday? detectPayday({
   final expected = plan.expectedIncomeMinor;
   final incomeCategories = {for (final l in plan.incomeLines) l.categoryId};
 
-  bool isSalary(LedgerEntry e) {
-    if (!e.isInflow) return false;
+  bool inMonth(LedgerEntry e) =>
+      e.isInflow &&
+      e.currency == currency &&
+      month.contains(e.date) &&
+      !e.date.isAfter(today);
+
+  bool isConfirmed(LedgerEntry e) {
+    if (!inMonth(e) || roleOf(e) != LedgerRole.income) return false;
+    if (plan.categories[e.categoryId]?.key == salaryKey) return true;
+    return e.categoryId != null && incomeCategories.contains(e.categoryId);
+  }
+
+  bool isCandidate(LedgerEntry e) {
+    if (!inMonth(e) || isConfirmed(e)) return false;
     if (roleOf(e) != LedgerRole.income && !isUnfiledIncome(e)) return false;
-    if (e.currency != currency || !month.contains(e.date)) return false;
-    if (e.date.isAfter(today)) return false;
-    final category = plan.categories[e.categoryId];
-    if (category?.key == salaryKey) return true;
-    if (e.categoryId != null && incomeCategories.contains(e.categoryId)) {
-      return true;
-    }
     return expected > 0 && e.amountMinor * 2 >= expected;
   }
 
-  final salaries = entries.where(isSalary).toList();
+  CalendarDate latest(Iterable<LedgerEntry> es) =>
+      es.map((e) => e.date).reduce((a, b) => a.isAfter(b) ? a : b);
+
+  final candidates = [
+    for (final e in entries)
+      if (isCandidate(e) && !e.date.isBefore(windowStart)) e,
+  ];
+
+  final salaries = entries.where(isConfirmed).toList();
   if (salaries.isNotEmpty) {
-    final latest = salaries
-        .map((e) => e.date)
-        .reduce((a, b) => a.isAfter(b) ? a : b);
-    if (latest.isBefore(windowStart)) return null;
+    final date = latest(salaries);
+    if (date.isBefore(windowStart)) return null;
     return Payday(
-      date: latest,
+      date: date,
       amountMinor: salaries.fold(0, (s, e) => s + e.amountMinor),
       fromMessage: true,
+      candidates: List.unmodifiable(candidates),
+    );
+  }
+
+  if (candidates.isNotEmpty) {
+    return Payday(
+      date: latest(candidates),
+      amountMinor: candidates.fold(0, (s, e) => s + e.amountMinor),
+      fromMessage: false,
+      basis: PaydayBasis.candidate,
+      candidates: List.unmodifiable(candidates),
     );
   }
 
@@ -89,6 +143,7 @@ Payday? detectPayday({
     date: due.reduce((a, b) => a.isBefore(b) ? a : b),
     amountMinor: expected,
     fromMessage: false,
+    basis: PaydayBasis.planned,
   );
 }
 

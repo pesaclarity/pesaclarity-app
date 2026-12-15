@@ -109,7 +109,7 @@ void main() {
           .startRecords(cashMinor: 200000, accounts: const {});
       at = eat(2026, 11, 5);
       await c.read(salesControllerProvider).sell([
-        const SalePart(SalePaymentMethod.cash, 300000),
+        SalePart(SalePaymentMethod.cash, 300000),
       ]);
       at = eat(2026, 11, 5, 19);
 
@@ -165,7 +165,7 @@ void main() {
     final c = container();
     final controller = c.read(salesControllerProvider);
     await controller.sell([
-      const SalePart(SalePaymentMethod.credit, 50000),
+      SalePart(SalePaymentMethod.credit, 50000),
     ], credit: const CreditTerms(customer: 'Otieno'));
     final a = await tx(mpesa, 35000, 16);
     final b = await tx(mpesa, 20000, 17);
@@ -201,10 +201,10 @@ void main() {
     final c = container();
     final controller = c.read(salesControllerProvider);
     await controller.sell([
-      const SalePart(SalePaymentMethod.credit, 50000),
+      SalePart(SalePaymentMethod.credit, 50000),
     ], credit: const CreditTerms(customer: 'Otieno'));
     await controller.sell([
-      const SalePart(SalePaymentMethod.credit, 30000),
+      SalePart(SalePaymentMethod.credit, 30000),
     ], credit: const CreditTerms(customer: 'Wanjiru'));
     final paid = await tx(mpesa, 80000, 15);
     final entry = (await controller.unmatchedOn(CalendarDate(2026, 11, 5)))
@@ -236,10 +236,10 @@ void main() {
     final c = container();
     final controller = c.read(salesControllerProvider);
     await controller.sell([
-      const SalePart(SalePaymentMethod.credit, 50000),
+      SalePart(SalePaymentMethod.credit, 50000),
     ], credit: const CreditTerms(customer: 'Otieno'));
     await controller.sell([
-      const SalePart(SalePaymentMethod.credit, 30000),
+      SalePart(SalePaymentMethod.credit, 30000),
     ], credit: const CreditTerms(customer: 'Wanjiru'));
     // Otieno pays what he owes, then 300 more; both are filed as him
     // paying what he owes.

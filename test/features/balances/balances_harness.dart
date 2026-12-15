@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -208,6 +209,7 @@ Future<ProviderContainer> pumpBalances(
   Size size = const Size(1000, 2400),
   double ratio = 2.5,
   bool askBar = false,
+  List<Override> overrides = const [],
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = ratio;
@@ -220,6 +222,7 @@ Future<ProviderContainer> pumpBalances(
       messageReaderProvider.overrideWith(
         (ref) async => const RuleMessageReader(),
       ),
+      ...overrides,
     ],
   );
   addTearDown(c.dispose);

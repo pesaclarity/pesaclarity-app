@@ -2,6 +2,7 @@ import '../../core/money/money.dart';
 import '../../core/money/money_format.dart';
 import '../debts/debt.dart';
 import '../debts/family_loan.dart';
+import '../money/amount_checks.dart';
 import '../time/calendar.dart';
 import '../time/date_labels.dart';
 
@@ -11,14 +12,14 @@ class LentLoan {
   LentLoan({
     required this.id,
     required this.person,
-    required this.amountMinor,
+    required int amountMinor,
     required this.lentOn,
     this.dueDate,
     this.note,
     String? currency,
     this.payments = const [],
   }) : currency = currency ?? BaseCurrency.code,
-       assert(amountMinor > 0, 'loans are positive');
+       amountMinor = positive(amountMinor, 'amountMinor');
 
   final int id;
   final String person;

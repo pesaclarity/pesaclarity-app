@@ -191,6 +191,17 @@ String bookAccountName(BookAccount a, Map<int, String> categoryNames) =>
       BookAccountKind.currencyExchange => 'Currency exchange',
       BookAccountKind.ownerCapital => 'Put in by you',
       BookAccountKind.leftOutOfTotals => 'Left out of totals',
+      BookAccountKind.professionalFees => 'Professional fees',
+      BookAccountKind.reimbursementsRecovered => 'Reimbursements recovered',
+      BookAccountKind.recoverableFromClients => 'Recoverable from clients',
+      BookAccountKind.reimbursementToClassify => 'Costs passed on, to sort',
+      BookAccountKind.paymentsToMatch => 'Payments to match',
+      BookAccountKind.realisedFxGain => 'Realised FX gain',
+      BookAccountKind.realisedFxLoss => 'Realised FX loss',
+      BookAccountKind.withholdingTaxCredit => 'Withholding tax credit',
+      BookAccountKind.badDebt => 'Bad debt',
+      BookAccountKind.clientCredit => 'Client credit',
+      BookAccountKind.clientCreditReleased => 'Client credit released',
       _ => a.kind.name,
     };
 

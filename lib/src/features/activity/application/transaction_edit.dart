@@ -100,9 +100,11 @@ class TransactionEditor {
 
   /// Deletes [id]. Returns what brings it back as it was (true when it
   /// did), or null when it was gone already.
-  Future<Future<bool> Function()?> delete(int id) async {
+  ///
+  /// [reason], when given, is kept with it (see [TransactionEdits.delete]).
+  Future<Future<bool> Function()?> delete(int id, {String? reason}) async {
     final edits = _edits;
-    final deleted = await edits.delete(id);
+    final deleted = await edits.delete(id, reason: reason);
     if (deleted == null) return null;
     return () => edits.restore(deleted);
   }
@@ -120,6 +122,7 @@ class DeletedRow {
     required this.outflow,
     required this.goesAt,
     this.name,
+    this.reason,
   });
 
   final int id;
@@ -134,6 +137,9 @@ class DeletedRow {
 
   /// Who it was paid to or received from, as typed.
   final String? name;
+
+  /// Why it was deleted, when a reason was given.
+  final String? reason;
 }
 
 /// What Recently deleted keeps in the open space, newest deletion first.
@@ -155,6 +161,7 @@ final recentlyDeletedProvider = StreamProvider.autoDispose<List<DeletedRow>>((
           outflow: k.deleted.row.direction == TransactionDirection.outflow,
           goesAt: k.goesAt,
           name: k.deleted.row.counterpartyName,
+          reason: k.deleted.reason,
         ),
     ],
   );

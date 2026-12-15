@@ -1,17 +1,18 @@
 import '../enums.dart';
 import '../ledger/ledger_entry.dart';
+import '../money/amount_checks.dart';
 
 /// One part of a split payment, such as the water inside a rent payment.
 ///
 /// Parts add up to the payment's amount; its fee, such as an M-Pesa charge,
 /// stays a fee and is never divided.
 class TransactionPart {
-  const TransactionPart({
-    required this.amountMinor,
+  TransactionPart({
+    required int amountMinor,
     required this.categoryId,
     this.note,
     this.spaceId,
-  }) : assert(amountMinor >= 0, 'a part is never negative');
+  }) : amountMinor = notNegative(amountMinor, 'amountMinor');
 
   final int amountMinor;
   final int? categoryId;

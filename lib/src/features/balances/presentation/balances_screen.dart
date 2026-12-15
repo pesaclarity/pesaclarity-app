@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/time/clock.dart';
 import '../../../domain/enums.dart' show AccountType;
+import '../../../domain/ledger/activity_feed.dart' show ActivityFilter;
 import '../../../domain/ledger/balance_check.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/time/calendar.dart';
@@ -12,6 +13,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/hero_figure_card.dart';
 import '../../../shared/widgets/marks.dart';
@@ -254,6 +256,12 @@ class _AccountRow extends ConsumerWidget {
     final check = balance.check;
     final reported = check.lastReported;
     final counted = balance.lastCorrection?.occurredAt ?? check.lastCounted;
+    // Mockup 02 A: what waits for a category here, as Activity's "no
+    // category" filter counts it, and a balance not seen for 30 days.
+    final overview = ref.watch(balancesOverviewProvider).value;
+    final toSort = toSortCount(overview?.entries ?? const [], account.id);
+    final seen = reported?.date;
+    final old = seen != null && seen.daysUntil(today) > 30;
     final detail = [
       if (balance.unknown)
         BalanceText.notInMessages
@@ -285,104 +293,133 @@ class _AccountRow extends ConsumerWidget {
             AccountLetter(account.name),
             const SizedBox(width: 12),
             Expanded(
-              flex: 3,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(account.name, style: theme.textTheme.titleMedium),
-                  Text(
-                    detail,
-                    style: theme.textTheme.bodySmall!.copyWith(
-                      color: colors.textMuted,
-                    ),
-                  ),
-                  // Never what its entries add up to from zero. Under the
-                  // name, so the row keeps its width at twice the text size.
-                  if (balance.unknown)
-                    Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          BalanceText.unknown,
-                          key: Key('balance-unknown-${account.id}'),
-                          style: AppTypography.rowAmount(colors.textMuted),
-                        ),
-                        TextButton(
-                          key: Key('balance-set-it-${account.id}'),
-                          onPressed: () =>
-                              showSetBalanceSheet(context, balance),
-                          child: const Text(BalanceText.setIt),
-                        ),
-                      ],
-                    ),
-                  // How much of it is another space's (decision 0027).
-                  if (heldLine(
-                        ref
-                                .watch(moneyBetweenSpacesProvider)
-                                .value
-                                ?.heldOn(account.id) ??
-                            const {},
-                        ref.watch(spaceNamesProvider),
-                        (m) => shownMoney(
-                          context,
-                          m,
-                          currency: balance.opening.currency,
-                          withCurrency: true,
-                        ),
-                      )
-                      case final held?)
+              // The amount moves under the name at larger text, so the
+              // lines under the name keep their words whole (doc 13 run 31).
+              child: BesideOrUnder(
+                gap: 8,
+                lead: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(account.name, style: theme.textTheme.titleMedium),
                     Text(
-                      held,
-                      key: Key('balance-held-${account.id}'),
+                      detail,
                       style: theme.textTheme.bodySmall!.copyWith(
                         color: colors.textMuted,
                       ),
                     ),
-                ],
-              ),
-            ),
-            if (!balance.unknown) ...[
-              const SizedBox(width: 8),
-              // The amount takes the width it needs, up to more than half
-              // the row, so a five-figure balance stays whole at twice the
-              // text size; the name and its lines wrap beside it.
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: MediaQuery.sizeOf(context).width * 0.55,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      shownMoney(
-                        context,
-                        balance.shownMinor,
-                        currency: balance.opening.currency,
+                    if (toSort > 0 || old)
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          if (toSort > 0)
+                            Tag(
+                              '$toSort to sort',
+                              key: Key('to-sort-${account.id}'),
+                              tone: Tone.warning,
+                            ),
+                          if (old)
+                            Tag(
+                              'Old balance',
+                              key: Key('balance-old-${account.id}'),
+                              tone: Tone.warning,
+                            ),
+                        ],
                       ),
-                      style: AppTypography.rowAmount(
-                        theme.colorScheme.onSurface,
+                    // Never what its entries add up to from zero. Under the
+                    // name, so the row keeps its width at twice the text size.
+                    if (balance.unknown)
+                      Wrap(
+                        spacing: 8,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            BalanceText.unknown,
+                            key: Key('balance-unknown-${account.id}'),
+                            style: AppTypography.rowAmount(colors.textMuted),
+                          ),
+                          TextButton(
+                            key: Key('balance-set-it-${account.id}'),
+                            onPressed: () =>
+                                showSetBalanceSheet(context, balance),
+                            child: const Text(BalanceText.setIt),
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    BalanceBadge(balance),
-                    if (balance.incomplete) ...[
-                      const SizedBox(height: 4),
-                      const Tag(
-                        BalanceText.someHistoryMissing,
-                        key: Key('balance-incomplete'),
+                    // How much of it is another space's (decision 0027).
+                    if (heldLine(
+                          ref
+                                  .watch(moneyBetweenSpacesProvider)
+                                  .value
+                                  ?.heldOn(account.id) ??
+                              const {},
+                          ref.watch(spaceNamesProvider),
+                          (m) => shownMoney(
+                            context,
+                            m,
+                            currency: balance.opening.currency,
+                            withCurrency: true,
+                          ),
+                        )
+                        case final held?)
+                      Text(
+                        held,
+                        key: Key('balance-held-${account.id}'),
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          color: colors.textMuted,
+                        ),
                       ),
-                    ],
                   ],
                 ),
+                end: balance.unknown
+                    ? const SizedBox.shrink()
+                    :
+                      // The amount takes the width it needs, up to more than half
+                      // the row, so a five-figure balance stays whole at twice the
+                      // text size; the name and its lines wrap beside it.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(context).width * 0.55,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              shownMoney(
+                                context,
+                                balance.shownMinor,
+                                currency: balance.opening.currency,
+                              ),
+                              style: AppTypography.rowAmount(
+                                theme.colorScheme.onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            BalanceBadge(balance),
+                            if (balance.incomplete) ...[
+                              const SizedBox(height: 4),
+                              const Tag(
+                                BalanceText.someHistoryMissing,
+                                key: Key('balance-incomplete'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
               ),
-            ],
+            ),
           ],
         ),
       ),
     );
   }
 }
+
+/// How many of [accountId]'s [entries] wait for a category, as
+/// Activity's "no category" filter counts them (mockup 02 A).
+int toSortCount(List<LedgerEntry> entries, int accountId) => entries
+    .where(ActivityFilter(accountId: accountId, uncategorised: true).matches)
+    .length;
 
 /// One account: its worth, and the ways to set it right.
 Future<void> showAccountBalanceSheet(
@@ -404,6 +441,9 @@ class _AccountSheet extends ConsumerWidget {
     String money(int minor) =>
         shownMoney(context, minor, currency: currency, withCurrency: true);
     final last = balance.lastCorrection;
+    final entries =
+        ref.watch(balancesOverviewProvider).value?.entries ?? const [];
+    final toSort = toSortCount(entries, balance.account.id);
     return SheetBody(
       title: balance.account.name,
       subtitle: balance.unknown
@@ -460,6 +500,24 @@ class _AccountSheet extends ConsumerWidget {
               context.push(AppRoutes.balanceCheck);
             },
             child: const Text(BalanceText.seeTheGap),
+          ),
+        ],
+        if (toSort > 0) ...[
+          const SizedBox(height: 8),
+          OutlinedButton(
+            key: const Key('account-to-sort'),
+            onPressed: () {
+              Navigator.pop(context);
+              context.go(
+                AppRoutes.activityWith(
+                  ActivityFilter(
+                    accountId: balance.account.id,
+                    uncategorised: true,
+                  ),
+                ),
+              );
+            },
+            child: Text('Sort $toSort with no category'),
           ),
         ],
         if (last != null) ...[

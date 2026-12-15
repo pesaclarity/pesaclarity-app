@@ -10,8 +10,8 @@ import 'setup_parts.dart';
 
 /// About you: three short questions, each skippable. Offered after the
 /// first look at the money at setup, once more on Home, and in Profile.
-/// Plan starts with the payments picked and Goals suggests one goal; the
-/// answers stay on this phone.
+/// Goals suggests one goal; Plan is never started from the answers (it
+/// lists only what the person adds). The answers stay on this phone.
 class AboutYouScreen extends ConsumerStatefulWidget {
   const AboutYouScreen({this.onboarding = false, super.key});
 
@@ -36,8 +36,8 @@ class _AboutYouScreenState extends ConsumerState<AboutYouScreen> {
   static const _whys = [
     'It picks which goal we suggest. Nothing else changes.',
     'It picks your first goal. Nothing else changes.',
-    'Plan starts with these categories, with amounts from your messages '
-        'when we find them.',
+    'It helps us understand your money. Your plan stays empty until you '
+        'add your own items.',
   ];
 
   AboutYou? get _saved => ref.read(aboutYouProvider).value;
@@ -68,14 +68,12 @@ class _AboutYouScreenState extends ConsumerState<AboutYouScreen> {
     }
   }
 
-  /// Saves the answers, starts Plan with what is paid regularly, and
-  /// leaves.
+  /// Saves the answers and leaves.
   Future<void> _finish() async {
     setState(() {
       _saving = true;
       _failed = false;
     });
-    var planned = 0;
     try {
       final AboutYou base = await ref.read(aboutYouProvider.future);
       final answers = base.copyWith(
@@ -85,7 +83,6 @@ class _AboutYouScreenState extends ConsumerState<AboutYouScreen> {
         answered: true,
       );
       await ref.read(aboutYouProvider.notifier).save(answers);
-      planned = await startPlanFrom(ref, answers);
     } on Object catch (error) {
       debugPrint('About you could not be saved: $error');
       if (mounted) {
@@ -97,19 +94,6 @@ class _AboutYouScreenState extends ConsumerState<AboutYouScreen> {
       return;
     }
     if (!mounted) return;
-    if (!widget.onboarding && planned > 0) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              planned == 1
-                  ? 'Plan starts with 1 category from your answers.'
-                  : 'Plan starts with $planned categories from your answers.',
-            ),
-          ),
-        );
-    }
     await _leave();
   }
 
@@ -130,10 +114,7 @@ class _AboutYouScreenState extends ConsumerState<AboutYouScreen> {
     final (title, intro) = switch (_step) {
       0 => ('Which best describes you now?', 'Choose one.'),
       1 => ('What matters most?', 'Pick one or more.'),
-      _ => (
-        'Which do you pay regularly?',
-        'Pick all that fit. Each becomes a category in Plan.',
-      ),
+      _ => ('Which do you pay regularly?', 'Pick all that fit.'),
     };
     return PopScope(
       canPop: _step == 0,

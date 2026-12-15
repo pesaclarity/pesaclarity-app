@@ -166,4 +166,29 @@ void main() {
       hasLength(1),
     );
   });
+
+  // Audit N03: the journal reposted by version 66 balances, and running
+  // the upgrade again neither adds entries nor changes what is held.
+  for (final version in [64, 60]) {
+    test('from version $version: the reposted journal balances and a rerun '
+        'changes nothing', () async {
+      final file = await oldFile(version: version);
+      final db = AppDatabase(NativeDatabase(file));
+      final first = await position(db);
+      final journal = JournalRepository(db);
+      expect(await journal.unbalanced(), isEmpty);
+      final entries = await db.select(db.journalEntries).get();
+      expect(entries, isNotEmpty);
+      await db.customStatement('PRAGMA user_version = $version');
+      await db.close();
+      final again = AppDatabase(NativeDatabase(file));
+      addTearDown(again.close);
+      expect(await position(again), first);
+      expect(await JournalRepository(again).unbalanced(), isEmpty);
+      expect(
+        await again.select(again.journalEntries).get(),
+        hasLength(entries.length),
+      );
+    });
+  }
 }

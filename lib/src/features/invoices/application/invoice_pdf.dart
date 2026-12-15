@@ -30,7 +30,21 @@ class InvoiceDoc {
     this.qr,
     this.paid = false,
     this.attachedPages = const [],
+    this.parts,
+    this.reference,
+    this.vatNote,
   });
+
+  /// The package's documents in order (doc 16 §7); null for the invoice,
+  /// its timesheet and attached pages as before.
+  final List<PackagePart>? parts;
+
+  /// Reference-currency figures, labelled "reference" (owner default 4).
+  final ReferenceFigures? reference;
+
+  /// VAT wording, shown only as given (owner default 7: a placeholder
+  /// marked "confirm with tax adviser", never stated as fact).
+  final String? vatNote;
 
   final StoredInvoice invoice;
   final String business;
@@ -60,11 +74,53 @@ class InvoiceDoc {
     logo: logo,
     qr: qr,
     paid: paid,
+    reference: reference,
+    vatNote: vatNote,
   );
 
   String fileName(String part) =>
       '${invoice.number.toLowerCase().replaceAll(RegExp('[^a-z0-9]+'), '-')}'
       '${part.isEmpty ? '' : '-$part'}.pdf';
+}
+
+/// VAT wording for exported services: a placeholder until a tax adviser
+/// confirms it (owner default 7).
+const vatExportPlaceholder =
+    'Export of service, 0% VAT - placeholder: confirm with tax adviser';
+
+/// An invoice's figures in its reference currency at its approved rate.
+class ReferenceFigures {
+  const ReferenceFigures({
+    required this.currency,
+    required this.feesMinor,
+    required this.reimbursedMinor,
+    required this.rateLabel,
+  });
+
+  final String currency;
+  final int feesMinor;
+  final int reimbursedMinor;
+
+  /// Such as `1 EUR = 147.34 KES (manual, 2026-10-31)`.
+  final String rateLabel;
+}
+
+enum PackagePartKind { invoice, timesheet, pages }
+
+/// One document of an invoice package.
+class PackagePart {
+  const PackagePart.invoice()
+    : kind = PackagePartKind.invoice,
+      pages = const [];
+  const PackagePart.timesheet()
+    : kind = PackagePartKind.timesheet,
+      pages = const [];
+  const PackagePart.pages(this.pages) : kind = PackagePartKind.pages;
+
+  final PackagePartKind kind;
+
+  /// Page pictures of a kept document (receipt, eTIMS invoice).
+  final List<Uint8List> pages;
 }
 
 String _date(CalendarDate d) => periodText(ReportPeriod(d, d.addDays(1), ''));
@@ -92,7 +148,14 @@ Future<Uint8List> renderInvoicePdf(
   final i = doc.invoice;
   final s = doc.settings;
   final t = i.totals;
-  String plain(int minor) => formatMoney(Money(minor), withCurrency: false);
+  // Every amount with its currency's minor digits ("1,320.00"; none for
+  // JPY, three for KWD), so columns line up and nothing reads as rounded.
+  String amount(int minor, String currency) => formatMoney(
+    Money(minor, currency: currency),
+    withCurrency: false,
+    alwaysShowMinorUnits: true,
+  );
+  String plain(int minor) => amount(minor, i.currency);
   String money(int minor) => minor < 0 ? '- ${plain(-minor)}' : plain(minor);
   final pdf = pw.Document(
     title: _latin1('Invoice ${i.number}'),
@@ -236,7 +299,7 @@ Future<Uint8List> renderInvoicePdf(
   final bankLine = payTo ?? s.bank;
   final qr = payTo == null ? doc.qr : null;
 
-  if (withInvoice) {
+  void addInvoice() {
     pdf.addPage(
       pw.MultiPage(
         pageTheme: pw.PageTheme(
@@ -437,6 +500,23 @@ Future<Uint8List> renderInvoicePdf(
               ),
             ],
           ),
+          if (doc.reference case final r?) ...[
+            pw.SizedBox(height: 8),
+            pw.Text(
+              _latin1(
+                'Reference only, not the amount to pay: ${r.currency} '
+                '${amount(r.feesMinor, r.currency)} fees'
+                '${r.reimbursedMinor == 0 ? '' : ' + ${amount(r.reimbursedMinor, r.currency)} reimbursements'}'
+                ' = ${amount(r.feesMinor + r.reimbursedMinor, r.currency)}'
+                ' at ${r.rateLabel}',
+              ),
+              style: pw.TextStyle(fontSize: 8, color: muted),
+            ),
+          ],
+          if (doc.vatNote case final v?) ...[
+            pw.SizedBox(height: 4),
+            pw.Text(_latin1(v), style: pw.TextStyle(fontSize: 8, color: muted)),
+          ],
           pw.SizedBox(height: 18),
           if (account != null || bankLine != null || qr != null)
             pw.Container(
@@ -477,7 +557,8 @@ Future<Uint8List> renderInvoicePdf(
                 ],
               ),
             ),
-          if (i.notes case final notes? when notes.isNotEmpty) ...[
+          if (i.notes ?? doc.settings.invoiceNote case final notes?
+              when notes.isNotEmpty) ...[
             pw.SizedBox(height: 12),
             pw.Text(_latin1(notes), style: pw.TextStyle(color: muted)),
           ],
@@ -525,7 +606,7 @@ Future<Uint8List> renderInvoicePdf(
     );
   }
 
-  if (withTimesheet && i.timesheet && doc.hours.isNotEmpty) {
+  void addTimesheet() {
     final days = <CalendarDate, List<HourEntry>>{};
     for (final e in doc.hours) {
       days.putIfAbsent(e.day, () => []).add(e);
@@ -538,6 +619,7 @@ Future<Uint8List> renderInvoicePdf(
       bool bold = false,
       bool head = false,
     }) => pw.TableRow(
+      repeat: head && doc.settings.repeatHeader,
       decoration: head ? pw.BoxDecoration(color: headerFill) : null,
       children: [
         for (final (n, v) in c.indexed)
@@ -581,47 +663,48 @@ Future<Uint8List> renderInvoicePdf(
           ),
           pw.Text(_latin1(doc.business), style: pw.TextStyle(color: muted)),
           pw.SizedBox(height: 12),
-          pw.Table(
-            columnWidths: const {
-              0: pw.FlexColumnWidth(1.3),
-              1: pw.FlexColumnWidth(2.6),
-              2: pw.FlexColumnWidth(1.8),
-              3: pw.FlexColumnWidth(0.8),
-              4: pw.FlexColumnWidth(1.1),
-            },
-            border: pw.TableBorder(
-              horizontalInside: pw.BorderSide(color: line, width: 0.5),
-            ),
-            children: [
-              cells([
-                'Day',
-                'What',
-                'Project',
-                'Hours',
-                i.currency,
-              ], head: true),
-              for (final d in order) ...[
-                for (final (n, e) in days[d]!.indexed)
-                  cells([
-                    if (n == 0)
-                      '${weekdayName(d).substring(0, 3)} ${shortDate(d)}'
-                    else
-                      '',
-                    e.what,
-                    e.project ?? '',
-                    hoursText(e.minutes),
-                    e.amountMinor == 0 ? '' : plain(e.amountMinor),
-                  ]),
+          if (!doc.settings.timesheetSummary)
+            pw.Table(
+              columnWidths: const {
+                0: pw.FlexColumnWidth(1.3),
+                1: pw.FlexColumnWidth(2.6),
+                2: pw.FlexColumnWidth(1.8),
+                3: pw.FlexColumnWidth(0.8),
+                4: pw.FlexColumnWidth(1.1),
+              },
+              border: pw.TableBorder(
+                horizontalInside: pw.BorderSide(color: line, width: 0.5),
+              ),
+              children: [
                 cells([
-                  '',
-                  'Day total',
-                  '',
-                  hoursText(days[d]!.fold(0, (a, e) => a + e.minutes)),
-                  plain(days[d]!.fold(0, (a, e) => a + e.amountMinor)),
-                ], bold: true),
+                  'Day',
+                  'What',
+                  'Project',
+                  'Hours',
+                  i.currency,
+                ], head: true),
+                for (final d in order) ...[
+                  for (final (n, e) in days[d]!.indexed)
+                    cells([
+                      if (n == 0)
+                        '${weekdayName(d).substring(0, 3)} ${shortDate(d)}'
+                      else
+                        '',
+                      e.what,
+                      e.project ?? '',
+                      hoursText(e.minutes),
+                      e.amountMinor == 0 ? '' : plain(e.amountMinor),
+                    ]),
+                  cells([
+                    '',
+                    'Day total',
+                    '',
+                    hoursText(days[d]!.fold(0, (a, e) => a + e.minutes)),
+                    plain(days[d]!.fold(0, (a, e) => a + e.amountMinor)),
+                  ], bold: true),
+                ],
               ],
-            ],
-          ),
+            ),
           pw.SizedBox(height: 12),
           pw.Table(
             columnWidths: const {
@@ -686,14 +769,36 @@ Future<Uint8List> renderInvoicePdf(
       ),
     );
   }
-  for (final page in withInvoice ? doc.attachedPages : const <Uint8List>[]) {
-    pdf.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(24),
-        build: (context) => pw.Center(child: pw.Image(pw.MemoryImage(page))),
-      ),
-    );
+
+  void addPages(List<Uint8List> pages) {
+    for (final page in pages) {
+      pdf.addPage(
+        pw.Page(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(24),
+          build: (context) => pw.Center(child: pw.Image(pw.MemoryImage(page))),
+        ),
+      );
+    }
+  }
+
+  final hasTimesheet = i.timesheet && doc.hours.isNotEmpty;
+  final parts =
+      doc.parts ??
+      [
+        if (withInvoice) const PackagePart.invoice(),
+        if (withTimesheet && hasTimesheet) const PackagePart.timesheet(),
+        if (withInvoice) PackagePart.pages(doc.attachedPages),
+      ];
+  for (final part in parts) {
+    switch (part.kind) {
+      case PackagePartKind.invoice:
+        addInvoice();
+      case PackagePartKind.timesheet:
+        if (hasTimesheet) addTimesheet();
+      case PackagePartKind.pages:
+        addPages(part.pages);
+    }
   }
   return pdf.save();
 }

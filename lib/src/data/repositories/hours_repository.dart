@@ -56,6 +56,8 @@ class DriftHoursRepository implements HoursRepository {
     rateMinor: r.rateMinor,
     invoiceId: r.invoiceId,
     projectId: r.projectId,
+    dayRateMinor: r.rateUnit == 'day' ? r.rateSnapshotMinor : null,
+    minutesPerDay: r.minutesPerDaySnapshot ?? 480,
   );
 
   @override

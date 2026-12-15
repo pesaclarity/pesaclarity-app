@@ -437,15 +437,31 @@ class DriftSalesRepository implements SalesRepository {
           _db.salePayments.method.equalsValue(SalePaymentMethod.credit) &
               _db.salePayments.lentLoanId.isNotNull(),
         );
+    // Doc 18 §11: a credit sale whose invoice is on the consulting path,
+    // or a legacy invoice the person resolved as voided or merged into a
+    // consulting one, posts through that consulting invoice instead.
+    // "Kept both" keeps posting. Nothing is deleted.
+    final skipped = {
+      for (final r
+          in await _db
+              .customSelect(
+                'SELECT sale_id FROM invoices WHERE sale_id IS NOT NULL AND '
+                '(request_id IS NOT NULL OR (duplicate_of_id IS NOT NULL AND '
+                "duplicate_resolution IN ('void_this', 'merged')))",
+              )
+              .get())
+        r.read<int>('sale_id'),
+    };
     return [
       for (final row in await query.get())
-        CreditSale(
-          paymentId: row.readTable(_db.salePayments).id,
-          at: row.readTable(_db.sales).soldAt,
-          amountMinor: row.readTable(_db.salePayments).amountMinor,
-          currency: row.readTable(_db.sales).currency,
-          salesCategoryId: salesCategoryId,
-        ),
+        if (!skipped.contains(row.readTable(_db.sales).id))
+          CreditSale(
+            paymentId: row.readTable(_db.salePayments).id,
+            at: row.readTable(_db.sales).soldAt,
+            amountMinor: row.readTable(_db.salePayments).amountMinor,
+            currency: row.readTable(_db.sales).currency,
+            salesCategoryId: salesCategoryId,
+          ),
     ];
   }
 }

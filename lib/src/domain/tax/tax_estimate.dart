@@ -1,5 +1,13 @@
+import '../spaces/space.dart';
 import '../time/calendar.dart';
 import 'tax_pack.dart';
+
+/// Whether tax belongs in a space of [kind] (owner decision 2026-12-15):
+/// a business (selling or consulting) always; any other space, such as a
+/// student's or a Personal-only one, only when the person turned tax on
+/// ([TaxSettings.optedIn]). Not everyone owes tax, so the default is off.
+bool taxApplies(SpaceKind kind, TaxSettings settings) =>
+    kind == SpaceKind.business || settings.optedIn;
 
 /// How the business files, set in Tax settings.
 class TaxSettings {
@@ -7,7 +15,17 @@ class TaxSettings {
     this.company = false,
     this.vatRegistered = false,
     this.setAside,
+    this.optedIn = false,
+    this.optedInOn,
   });
+
+  /// The person turned tax on for a space that is not a business, in
+  /// Profile › Tax (mockup 24); off unless stored.
+  final bool optedIn;
+
+  /// The day it was last turned on (`yyyy-mm-dd`), shown as "On since";
+  /// null when off or not kept.
+  final String? optedInOn;
 
   /// Files as a company (the company rate), else as an individual.
   final bool company;
@@ -20,7 +38,11 @@ class TaxSettings {
     bool? company,
     bool? vatRegistered,
     BasisPoints? Function()? setAside,
+    bool? optedIn,
+    String? Function()? optedInOn,
   }) => TaxSettings(
+    optedIn: optedIn ?? this.optedIn,
+    optedInOn: optedInOn == null ? this.optedInOn : optedInOn(),
     company: company ?? this.company,
     vatRegistered: vatRegistered ?? this.vatRegistered,
     setAside: setAside == null ? this.setAside : setAside(),
@@ -30,6 +52,8 @@ class TaxSettings {
     'company': company,
     'vatRegistered': vatRegistered,
     'setAside': ?setAside,
+    if (optedIn) 'optedIn': true,
+    if (optedIn && optedInOn != null) 'optedInOn': optedInOn,
   };
 
   static TaxSettings fromJson(Map<String, Object?>? json) {
@@ -37,6 +61,10 @@ class TaxSettings {
     return TaxSettings(
       company: json?['company'] == true,
       vatRegistered: json?['vatRegistered'] == true,
+      optedIn: json?['optedIn'] == true,
+      optedInOn: json?['optedIn'] == true && json?['optedInOn'] is String
+          ? json!['optedInOn']! as String
+          : null,
       setAside: aside is num && aside > 0 && aside < 10000
           ? aside.toInt()
           : null,
@@ -95,7 +123,9 @@ TaxKind taxKindFor({
   required bool services,
 }) {
   if (services) return TaxKind.incomeTax;
-  if (yearSalesMinor < pack.turnoverFromMinor) return TaxKind.belowTurnover;
+  // TOT is for sales above the lower line, up to and including the upper
+  // one (owner brief 2026-12-15). Verify with KRA.
+  if (yearSalesMinor <= pack.turnoverFromMinor) return TaxKind.belowTurnover;
   if (yearSalesMinor > pack.turnoverUpToMinor) return TaxKind.incomeTax;
   return TaxKind.turnover;
 }
@@ -109,9 +139,14 @@ class TaxFigures {
     required this.paidToKraMinor,
     required this.withheldMinor,
     this.costNames = const [],
+    this.needsRateMinor = const {},
   });
 
   final int incomeMinor;
+
+  /// Income in another currency than KES with no statutory rate yet, by
+  /// currency: shown as needing a rate, never counted by guess.
+  final Map<String, int> needsRateMinor;
   final int costsMinor;
 
   /// Paid to KRA from the business's accounts.

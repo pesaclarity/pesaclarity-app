@@ -7,6 +7,7 @@ import '../../../core/money/money_format.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/budget/my_plan.dart';
 import '../../../domain/budget/until_next_money.dart';
+import '../../../domain/categories/default_categories.dart';
 import '../../../domain/enums.dart';
 import '../../../domain/forecast/cash_flow_forecast.dart';
 import '../../../domain/time/calendar.dart';
@@ -398,7 +399,9 @@ class _MyPlanProtectSheetState extends ConsumerState<MyPlanProtectSheet> {
           in ref.watch(planCategoriesProvider).value ?? const <Never>[])
         if (c.type == CategoryType.expense &&
             c.parentId == null &&
-            !bills.contains(c.id))
+            !bills.contains(c.id) &&
+            // A leakage category such as Begging is never planned for.
+            !leakageCategoryKeys.contains(c.key))
           c,
     ]..sort((a, b) => (usual[b.id] ?? 0).compareTo(usual[a.id] ?? 0));
     final shown = _more

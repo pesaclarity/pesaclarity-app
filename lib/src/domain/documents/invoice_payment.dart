@@ -308,7 +308,11 @@ List<List<OpenInvoice>> suggestInvoices(
   ];
   final byClient = <String, List<OpenInvoice>>{};
   for (final i in candidates) {
-    byClient.putIfAbsent(_firstWord(i.client), () => []).add(i);
+    // One client and one currency per set (CW-09): amounts in different
+    // currencies are never added together.
+    byClient
+        .putIfAbsent('${_firstWord(i.client)}|${i.currency}', () => [])
+        .add(i);
   }
   for (final group in byClient.values) {
     if (group.length > 1) sets.add(group);

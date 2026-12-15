@@ -19,9 +19,10 @@ abstract final class RateText {
   static String yieldHint(String? setOn) =>
       "Changes daily. Update it from the fund's latest rate"
       '${setOn == null ? '.' : '; last set $setOn.'}';
-  static const monthBeforeTax = 'About this month, before tax';
-  static const withholding = 'Withholding tax 15%';
-  static const monthNet = 'About this month, net';
+  static const monthBeforeTax = 'Estimated this month, before tax';
+  static String withholding(int basisPoints) =>
+      'Withholding tax ${ratePercent(basisPoints)} (estimate)';
+  static const monthNet = 'Estimated this month, net';
   static const bank = 'Bank';
   static const bankHint = 'Such as KCB';
   static const amount = 'Amount deposited';
@@ -32,9 +33,12 @@ abstract final class RateText {
   static const atMaturity = 'At maturity';
   static const monthly = 'Monthly';
   static const matures = 'Matures';
-  static const interestBeforeTax = 'Interest, before tax';
-  static const eachMonthBeforeTax = 'Each month, before tax';
-  static const youGetBack = 'You get back';
+  static const interestBeforeTax = 'Estimated interest, before tax';
+  static const eachMonthBeforeTax = 'Estimated each month, before tax';
+  static const youGetBack = 'Estimated back at maturity';
+  static const estimateNote =
+      'An estimate, not guaranteed. Only interest that arrives counts as '
+      'income.';
   static const add = 'Add';
   static const badRate = 'Enter a rate, such as 10.5.';
   static const needRate = 'Enter the rate, such as 10.5.';
@@ -128,12 +132,14 @@ class YieldFields extends StatelessWidget {
                 shownMoney(context, estimate.grossMinor),
               ),
               (
-                RateText.withholding,
+                RateText.withholding(withholdingBasisPoints),
                 '−${shownMoney(context, estimate.taxMinor)}',
               ),
               (RateText.monthNet, shownMoney(context, estimate.netMinor)),
             ],
           ),
+          const SizedBox(height: 4),
+          Text(RateText.estimateNote, style: muted),
         ],
       ],
     );
@@ -251,21 +257,30 @@ class FixedDepositFields extends StatelessWidget {
                 shownMoney(context, terms.monthlyInterestMinor),
               ),
               (
-                RateText.withholding,
-                '−${shownMoney(context, withholdingOn(terms.monthlyInterestMinor))}',
+                RateText.withholding(terms.withholdingBasisPoints),
+                '−${shownMoney(context, withholdingOn(terms.monthlyInterestMinor, basisPoints: terms.withholdingBasisPoints))}',
               ),
             ] else ...[
               (
                 RateText.interestBeforeTax,
                 shownMoney(context, terms.interestMinor),
               ),
-              (RateText.withholding, '−${shownMoney(context, terms.taxMinor)}'),
+              (
+                RateText.withholding(terms.withholdingBasisPoints),
+                '−${shownMoney(context, terms.taxMinor)}',
+              ),
             ],
             (
               RateText.youGetBack,
               shownMoney(context, terms.backAtMaturityMinor),
             ),
           ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          RateText.estimateNote,
+          style: Theme.of(context).textTheme.bodySmall!
+              .copyWith(color: PesaColors.of(context).textMuted),
         ),
       ],
     );

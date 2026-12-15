@@ -19,7 +19,7 @@ Engagement _shop({
   retention: retention,
   milestones:
       milestones ??
-      const [
+      [
         Milestone(name: 'Deposit', percent: 3000),
         Milestone(name: 'Design done', percent: 2000),
         Milestone(name: 'Site live', percent: 4000),
@@ -38,7 +38,7 @@ void main() {
   });
 
   test('shares add up to the exact price when each would round', () {
-    const job = Engagement(
+    final job = Engagement(
       client: 'A',
       name: 'B',
       currency: 'KES',
@@ -56,7 +56,7 @@ void main() {
   });
 
   test('halves round up', () {
-    const job = Engagement(
+    final job = Engagement(
       client: 'A',
       name: 'B',
       currency: 'KES',
@@ -71,9 +71,9 @@ void main() {
 
   test('a milestone of its own amount keeps it; shares are of the price', () {
     final job = _shop(
-      changes: const [],
+      changes: [],
       retention: null,
-      milestones: const [
+      milestones: [
         Milestone(name: 'Deposit', amountMinor: 5000000),
         Milestone(name: 'Rest', percent: 5000),
       ],

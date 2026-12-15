@@ -6,7 +6,11 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:printing/printing.dart';
 
+import '../../../data/repositories/consulting_billing_repository.dart';
 import '../../../data/repositories/documents_repository.dart';
+import '../../../domain/consulting/billing/billing.dart';
+import '../../../domain/consulting/billing/fx_choice.dart';
+import '../../../domain/consulting/billing/invoice_package.dart';
 import '../../../domain/documents/document_settings.dart';
 import '../../backup/application/backup_providers.dart';
 import '../../documents/application/document_providers.dart';
@@ -115,6 +119,81 @@ class InvoiceSender {
       for (final a in await _attachments(doc.invoice.id))
         (bytes: a.bytes, fileName: a.name, mimeType: a.mimeType),
     ];
+  }
+
+  /// [view]'s package as one PDF (doc 16 §7): the documents in the
+  /// order saved for it, those left out skipped, kept documents copied
+  /// as page pictures (originals untouched), and the reference-currency
+  /// figures at the approved rate, labelled (owner default 4).
+  Future<SharedFile> packageFile(InvoiceView view) async {
+    final repo = _ref.read(consultingBillingRepositoryProvider);
+    final base = await docFor(view);
+    final parts = <PackagePart>[];
+    for (final item in await repo.packageOf(view.invoice.id)) {
+      if (!item.included) continue;
+      switch (item.kind) {
+        case PackageItemKind.invoice:
+          parts.add(const PackagePart.invoice());
+        case PackageItemKind.timesheet:
+          parts.add(const PackagePart.timesheet());
+        case PackageItemKind.receipt || PackageItemKind.etims:
+          final f = await repo.document(item.documentId!);
+          try {
+            parts.add(
+              PackagePart.pages(
+                f.mimeType == 'application/pdf'
+                    ? await _ref.read(pdfPagesProvider)(f.bytes)
+                    : [f.bytes],
+              ),
+            );
+          } on Object {
+            continue;
+          }
+      }
+    }
+    ReferenceFigures? reference;
+    final i = view.invoice;
+    try {
+      final r = await repo.referenceAmounts(i.id);
+      final inv = await repo.fxOf(i.id);
+      if (inv != null) {
+        reference = ReferenceFigures(
+          currency: inv.toCurrency,
+          feesMinor: r.fees,
+          reimbursedMinor: r.reimbursed,
+          rateLabel:
+              '1 ${inv.fromCurrency} = ${formatRateMicros(inv.rateMicros)} '
+              '${inv.toCurrency} (${inv.source}, ${dayOf(inv.onDay)})',
+        );
+      }
+    } on MissingRateError {
+      reference = null;
+    }
+    final doc = InvoiceDoc(
+      invoice: base.invoice,
+      business: base.business,
+      settings: base.settings,
+      withholdingRate: base.withholdingRate,
+      vatRate: base.vatRate,
+      hours: base.hours,
+      logo: base.logo,
+      qr: base.qr,
+      paid: base.paid,
+      parts: parts,
+      reference: reference,
+    );
+    return (
+      bytes: await _ref.read(invoiceRendererProvider)(doc),
+      fileName: doc.fileName('package'),
+      mimeType: 'application/pdf',
+    );
+  }
+
+  Future<void> sharePackage(InvoiceView view) async {
+    final file = await packageFile(view);
+    await _ref.read(reportSharerProvider).shareFiles([
+      file,
+    ], subject: 'Invoice ${view.invoice.number}');
   }
 
   /// The invoice as one PDF, with its timesheet and attached pages, to

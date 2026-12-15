@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'features/app_status/presentation/update_check_sheet.dart';
 import 'features/app_status/presentation/update_required_screen.dart';
+import 'features/app_status/presentation/upgrade_failed_screen.dart';
 import 'features/auth/presentation/keep_session_fresh.dart';
 import 'features/backup/presentation/backup_when_online.dart';
 import 'features/categoriser/presentation/learn_when_due.dart';
@@ -14,6 +15,7 @@ import 'features/look/presentation/theme_mode.dart';
 import 'features/reminders/presentation/reminder_taps_on_start.dart';
 import 'features/security/presentation/lock_screen.dart';
 import 'features/sharing/presentation/group_sync_when_open.dart';
+import 'features/storage/presentation/storage_screen.dart';
 import 'features/timezone/application/timezone_controller.dart';
 import 'routing/app_router.dart';
 import 'shared/accessibility.dart';
@@ -51,14 +53,20 @@ class PesaClarityApp extends ConsumerWidget {
             // A verified "update required" notice covers everything.
             child: UpdateRequiredGate(
               child: AppLockGate(
-                child: KeepSessionFresh(
-                  child: BackupWhenOnline(
-                    child: FireflyWhenOnline(
-                      child: GroupSyncWhenOpen(
-                        child: LearnWhenDue(
-                          child: AskBeforeUpdateCheck(
-                            child: CrashReportsOnStart(
-                              child: ReminderTapsOnStart(child: child!),
+                // An upgrade of the data that could not finish covers the
+                // rest; the lock still comes first.
+                child: UpgradeFailedGate(
+                  child: KeepSessionFresh(
+                    child: BackupWhenOnline(
+                      child: FireflyWhenOnline(
+                        child: GroupSyncWhenOpen(
+                          child: LearnWhenDue(
+                            child: AskBeforeUpdateCheck(
+                              child: CrashReportsOnStart(
+                                child: ReminderTapsOnStart(
+                                  child: CacheClearOnStart(child: child!),
+                                ),
+                              ),
                             ),
                           ),
                         ),

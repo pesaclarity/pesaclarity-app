@@ -1,3 +1,4 @@
+import '../money/amount_checks.dart';
 import '../tax/tax_pack.dart';
 import '../time/calendar.dart';
 import 'contract.dart';
@@ -5,14 +6,21 @@ import 'contract.dart';
 /// One stage of a job a client pays for when it is done: a share of the
 /// job's price, or an amount of its own.
 class Milestone {
-  const Milestone({
+  Milestone({
     required this.name,
     this.id,
     this.percent,
-    this.amountMinor,
+    int? amountMinor,
     this.doneOn,
     this.invoiceId,
-  }) : assert((percent == null) != (amountMinor == null));
+  }) : amountMinor = notNegativeOrNull(amountMinor, 'amountMinor') {
+    require(
+      (percent == null) != (amountMinor == null),
+      percent,
+      'percent',
+      'a milestone has a percent or an amount, not both',
+    );
+  }
 
   /// Null until kept.
   final int? id;

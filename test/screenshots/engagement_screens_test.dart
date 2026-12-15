@@ -89,15 +89,15 @@ Future<int> _job(AppDatabase db) async {
       );
   final actions = c.read(engagementActionsProvider);
   final id = await actions.save(
-    const Engagement(
+    Engagement(
       client: 'Wanjiru Crafts',
       name: 'Shop website',
       currency: 'KES',
       quoteMinor: 40000000,
       retention: 1000,
       changes: [
-        JobChange(name: 'Blog', amountMinor: 2500000),
-        JobChange(name: 'M-Pesa checkout', amountMinor: 2000000),
+        const JobChange(name: 'Blog', amountMinor: 2500000),
+        const JobChange(name: 'M-Pesa checkout', amountMinor: 2000000),
       ],
       milestones: [
         Milestone(name: 'Deposit', percent: 3000),

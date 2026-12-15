@@ -14,12 +14,12 @@ import '../fixtures.dart';
 const housing = 1;
 const utilities = 2;
 
-const rent = TransactionPart(
+final rent = TransactionPart(
   amountMinor: 2500000,
   categoryId: housing,
   note: 'Rent',
 );
-const water = TransactionPart(
+final water = TransactionPart(
   amountMinor: 140000,
   categoryId: utilities,
   note: 'Water',
@@ -35,30 +35,27 @@ PartCategory? _category(int id) => (
 void main() {
   group('balance', () {
     test('left to split counts down to zero', () {
-      expect(leftToSplit(kes(26400), const [rent]), kes(1400));
-      expect(leftToSplit(kes(26400), const [rent, water]), 0);
-      expect(leftToSplit(kes(26000), const [rent, water]), -kes(400));
+      expect(leftToSplit(kes(26400), [rent]), kes(1400));
+      expect(leftToSplit(kes(26400), [rent, water]), 0);
+      expect(leftToSplit(kes(26000), [rent, water]), -kes(400));
     });
 
     test('a split needs two parts, each with a category, adding up', () {
-      expect(checkSplit(kes(26400), const [rent, water]), isNull);
-      expect(checkSplit(kes(26400), const [rent]), SplitProblem.tooFewParts);
+      expect(checkSplit(kes(26400), [rent, water]), isNull);
+      expect(checkSplit(kes(26400), [rent]), SplitProblem.tooFewParts);
       expect(
-        checkSplit(kes(26400), const [
+        checkSplit(kes(26400), [
           rent,
           TransactionPart(amountMinor: 140000, categoryId: null),
         ]),
         SplitProblem.noCategory,
       );
-      expect(
-        checkSplit(kes(27000), const [rent, water]),
-        SplitProblem.notBalanced,
-      );
+      expect(checkSplit(kes(27000), [rent, water]), SplitProblem.notBalanced);
     });
   });
 
   group('a remembered rule', () {
-    final rule = SplitRule.suggestedFrom(const [rent, water]);
+    final rule = SplitRule.suggestedFrom([rent, water]);
 
     test('suggests fixed parts with the last taking the rest', () {
       expect(rule.parts.map((p) => p.mode), [
@@ -104,23 +101,23 @@ void main() {
 
   group('changes', () {
     test('an edited total goes to the rest part', () {
-      expect(adjustToTotal(const [rent, water], kes(26000)), [
+      expect(adjustToTotal([rent, water], kes(26000)), [
         rent,
         water.withAmount(kes(1000)),
       ]);
-      expect(adjustToTotal(const [rent, water], kes(24000)), isNull);
-      expect(adjustToTotal(const [rent, water], kes(27000), restIndex: 0), [
+      expect(adjustToTotal([rent, water], kes(24000)), isNull);
+      expect(adjustToTotal([rent, water], kes(27000), restIndex: 0), [
         rent.withAmount(kes(25600)),
         water,
       ]);
     });
 
     test('a refund comes off its part, never below zero', () {
-      expect(refundAgainst(const [rent, water], 1, kes(400)), [
+      expect(refundAgainst([rent, water], 1, kes(400)), [
         rent,
         water.withAmount(kes(1000)),
       ]);
-      expect(refundAgainst(const [rent, water], 1, kes(2000)), [
+      expect(refundAgainst([rent, water], 1, kes(2000)), [
         rent.withAmount(kes(24400)),
         water.withAmount(0),
       ]);
@@ -142,7 +139,7 @@ void main() {
       final read = splitIntoParts(
         [payment],
         {
-          7: const [rent, water],
+          7: [rent, water],
         },
         _category,
       );
@@ -156,12 +153,12 @@ void main() {
     });
 
     test('leaves payments that are not split alone', () {
-      expect(splitIntoParts([payment], const {}, _category), [payment]);
+      expect(splitIntoParts([payment], {}, _category), [payment]);
       expect(
         splitIntoParts(
           [payment],
           {
-            8: const [rent],
+            8: [rent],
           },
           _category,
         ),
@@ -174,7 +171,7 @@ void main() {
       final read = splitIntoParts(
         [converted],
         {
-          7: const [rent, water],
+          7: [rent, water],
         },
         _category,
       );
@@ -185,7 +182,7 @@ void main() {
       final parts = splitIntoParts(
         [payment],
         {
-          7: const [rent, water],
+          7: [rent, water],
         },
         _category,
       );
@@ -207,12 +204,12 @@ void main() {
       final parts = splitIntoParts(
         [payment],
         {
-          7: const [rent, water],
+          7: [rent, water],
         },
         _category,
       );
       const filter = ActivityFilter(categoryId: utilities);
-      final shown = parts.where((e) => filter.matches(e)).toList();
+      final shown = parts.where(filter.matches).toList();
       expect(shown.single.amountMinor, kes(1400));
       expect(shown.single.isSplitPart, isTrue);
     });
@@ -258,7 +255,7 @@ void main() {
       final plan = MonthPlan.build(
         month: month,
         recurring: [house],
-        items: const [],
+        items: [],
         categories: categories,
       );
       final parts = splitIntoParts(
@@ -271,7 +268,7 @@ void main() {
           ),
         ],
         {
-          9: const [rent, water],
+          9: [rent, water],
         },
         _category,
       );
@@ -292,7 +289,7 @@ void main() {
         aboutAmount([kes(9), kes(1200), kes(1400), kes(1600)], 0),
         kes(1400),
       );
-      expect(aboutAmount(const [], kes(1000)), kes(1000));
+      expect(aboutAmount([], kes(1000)), kes(1000));
     });
   });
 
@@ -300,7 +297,7 @@ void main() {
     final part = splitIntoParts(
       [entry(id: 4, at: eat(2026, 12, 1), amount: kes(26400))],
       {
-        4: const [rent, water],
+        4: [rent, water],
       },
       _category,
     ).last;

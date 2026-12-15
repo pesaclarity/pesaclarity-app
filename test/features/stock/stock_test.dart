@@ -97,7 +97,7 @@ void main() {
     await c
         .read(salesControllerProvider)
         .sell(
-          [const SalePart(SalePaymentMethod.cash, 24000)],
+          [SalePart(SalePaymentMethod.cash, 24000)],
           lines: [
             SaleLine(
               itemId: id,
