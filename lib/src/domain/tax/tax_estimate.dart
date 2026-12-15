@@ -16,11 +16,16 @@ class TaxSettings {
     this.vatRegistered = false,
     this.setAside,
     this.optedIn = false,
+    this.optedInOn,
   });
 
-  /// The person turned tax on for a space that is not a business. No
-  /// control sets it yet (no approved mockup); off unless stored.
+  /// The person turned tax on for a space that is not a business, in
+  /// Profile › Tax (mockup 24); off unless stored.
   final bool optedIn;
+
+  /// The day it was last turned on (`yyyy-mm-dd`), shown as "On since";
+  /// null when off or not kept.
+  final String? optedInOn;
 
   /// Files as a company (the company rate), else as an individual.
   final bool company;
@@ -34,8 +39,10 @@ class TaxSettings {
     bool? vatRegistered,
     BasisPoints? Function()? setAside,
     bool? optedIn,
+    String? Function()? optedInOn,
   }) => TaxSettings(
     optedIn: optedIn ?? this.optedIn,
+    optedInOn: optedInOn == null ? this.optedInOn : optedInOn(),
     company: company ?? this.company,
     vatRegistered: vatRegistered ?? this.vatRegistered,
     setAside: setAside == null ? this.setAside : setAside(),
@@ -46,6 +53,7 @@ class TaxSettings {
     'vatRegistered': vatRegistered,
     'setAside': ?setAside,
     if (optedIn) 'optedIn': true,
+    if (optedIn && optedInOn != null) 'optedInOn': optedInOn,
   };
 
   static TaxSettings fromJson(Map<String, Object?>? json) {
@@ -54,6 +62,9 @@ class TaxSettings {
       company: json?['company'] == true,
       vatRegistered: json?['vatRegistered'] == true,
       optedIn: json?['optedIn'] == true,
+      optedInOn: json?['optedIn'] == true && json?['optedInOn'] is String
+          ? json!['optedInOn']! as String
+          : null,
       setAside: aside is num && aside > 0 && aside < 10000
           ? aside.toInt()
           : null,

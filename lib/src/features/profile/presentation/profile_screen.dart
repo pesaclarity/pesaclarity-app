@@ -47,6 +47,7 @@ import '../../spaces/application/spaces_providers.dart';
 import '../../statements/application/statement_import_available.dart';
 import '../../subscriptions/application/subscriptions_providers.dart';
 import '../../support/application/support_providers.dart';
+import '../../tax/presentation/tax_opt_in_card.dart';
 import '../../timezone/application/timezone_controller.dart';
 import 'model_engine_tile.dart';
 
@@ -391,8 +392,11 @@ class ProfileScreen extends ConsumerWidget {
           const SecuritySettingsCard(),
           const RemindersSettingsCard(),
           // No-spend days and the Sunday check-in are personal habits.
-          if (ref.watch(activeSpaceProvider).kind == SpaceKind.personal)
+          if (ref.watch(activeSpaceProvider).kind == SpaceKind.personal) ...[
             const HabitsSettingsCard(),
+            // Mockup 24: tax only when the person turns it on.
+            const TaxOptInCard(),
+          ],
           const SizedBox(height: 16),
           const AccountActions(),
         ],
