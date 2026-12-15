@@ -399,7 +399,7 @@ void main() {
       'INV-2026-001',
       October.consultant,
       October.client,
-      'Professional fees 22 days 1,320',
+      'Professional fees 22 days 1,320.00',
       'Reimbursable expenses 249.39',
       'Total 1,569.39',
       'To pay EUR 1,569.39',
@@ -408,7 +408,7 @@ void main() {
       'Data platform audit',
       'Reporting refresh',
       'Advisory',
-      'Total · 22 days 176 1,320',
+      'Total · 22 days 176 1,320.00',
     ]) {
       expect(text, contains(s), reason: s);
     }

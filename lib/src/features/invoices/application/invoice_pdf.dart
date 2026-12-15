@@ -148,8 +148,14 @@ Future<Uint8List> renderInvoicePdf(
   final i = doc.invoice;
   final s = doc.settings;
   final t = i.totals;
-  String plain(int minor) =>
-      formatMoney(Money(minor, currency: i.currency), withCurrency: false);
+  // Every amount with its currency's minor digits ("1,320.00"; none for
+  // JPY, three for KWD), so columns line up and nothing reads as rounded.
+  String amount(int minor, String currency) => formatMoney(
+    Money(minor, currency: currency),
+    withCurrency: false,
+    alwaysShowMinorUnits: true,
+  );
+  String plain(int minor) => amount(minor, i.currency);
   String money(int minor) => minor < 0 ? '- ${plain(-minor)}' : plain(minor);
   final pdf = pw.Document(
     title: _latin1('Invoice ${i.number}'),
@@ -499,9 +505,9 @@ Future<Uint8List> renderInvoicePdf(
             pw.Text(
               _latin1(
                 'Reference only, not the amount to pay: ${r.currency} '
-                '${formatMoney(Money(r.feesMinor, currency: r.currency), withCurrency: false)} fees'
-                '${r.reimbursedMinor == 0 ? '' : ' + ${formatMoney(Money(r.reimbursedMinor, currency: r.currency), withCurrency: false)} reimbursements'}'
-                ' = ${formatMoney(Money(r.feesMinor + r.reimbursedMinor, currency: r.currency), withCurrency: false)}'
+                '${amount(r.feesMinor, r.currency)} fees'
+                '${r.reimbursedMinor == 0 ? '' : ' + ${amount(r.reimbursedMinor, r.currency)} reimbursements'}'
+                ' = ${amount(r.feesMinor + r.reimbursedMinor, r.currency)}'
                 ' at ${r.rateLabel}',
               ),
               style: pw.TextStyle(fontSize: 8, color: muted),

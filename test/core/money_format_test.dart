@@ -21,6 +21,17 @@ void main() {
       );
     });
 
+    test('always showing minor units keeps each currency\'s digits', () {
+      String pdf(int minor, String c) => formatMoney(
+        Money(minor, currency: c),
+        withCurrency: false,
+        alwaysShowMinorUnits: true,
+      );
+      expect(pdf(132000, 'EUR'), '1,320.00');
+      expect(pdf(132000, 'JPY'), '132,000');
+      expect(pdf(1320000, 'KWD'), '1,320.000');
+    });
+
     test('groups thousands', () {
       expect(formatMoney(Money(0)), 'KES 0');
       expect(formatMoney(Money(99900)), 'KES 999');
