@@ -62,8 +62,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testAppWidgets('Your money offers About you; the answers start Plan and '
-      'Goals suggests one goal', (tester) async {
+  testAppWidgets('Your money offers About you; the answers leave Plan empty '
+      'and Goals suggests one goal', (tester) async {
     await toYourMoney(tester);
     expect(find.text('Make it yours'), findsOneWidget);
     // Go to Home stays the main button.
@@ -113,13 +113,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(PillNavigationBar), findsOneWidget);
 
-    // Groceries, from the 350 paid over three months; Rent shows in no
-    // message, so it waits for the person.
+    // The answers save no plan items (06875b6): Plan stays empty until the
+    // person adds their own.
     final bills = await tester.runAsync(() => db.select(db.recurring).get());
-    expect(
-      [for (final b in bills!) (b.name, b.amountMinor)],
-      [('Groceries', 20000)],
-    );
+    expect(bills, isEmpty);
     final saved = await tester.runAsync(
       () => (db.select(
         db.appSettings,
