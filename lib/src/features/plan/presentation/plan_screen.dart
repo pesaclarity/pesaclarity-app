@@ -31,6 +31,7 @@ import '../application/budget_alert_providers.dart';
 import '../application/plan_providers.dart';
 import 'bills_calendar_view.dart';
 import 'budget_alert_cards.dart';
+import 'mark_paid_sheet.dart';
 import 'payday_banner.dart';
 import 'plan_item_sheet.dart';
 
@@ -384,9 +385,11 @@ class _IncomeCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        '${g.group.label} ${_amount(context, g.amountMinor)}',
-                        style: theme.textTheme.bodyMedium,
+                      Flexible(
+                        child: Text(
+                          '${g.group.label} ${_amount(context, g.amountMinor)}',
+                          style: theme.textTheme.bodyMedium,
+                        ),
                       ),
                     ],
                   ),
@@ -677,7 +680,7 @@ class _LinesSection extends ConsumerWidget {
               children: [
                 for (final (i, group) in _grouped(lines).indexed) ...[
                   if (i > 0) const Divider(height: 1),
-                  if (group.length == 1)
+                  if (group.length == 1) ...[
                     ListTile(
                       title: Text(group.single.name),
                       subtitle: Text(_describe(group.single, names)),
@@ -692,8 +695,10 @@ class _LinesSection extends ConsumerWidget {
                         month: month,
                         line: group.single,
                       ),
-                    )
-                  else
+                    ),
+                    if (_markable(view, group.single))
+                      _markedRow(view, group.single),
+                  ] else
                     _BillWithParts(
                       parts: group,
                       describe: _describe(group.first, names),
@@ -709,6 +714,36 @@ class _LinesSection extends ConsumerWidget {
             ),
           ),
       ],
+    );
+  }
+
+  /// Whether [line] is a recurring bill that can be marked paid without a
+  /// transaction (mockup 17): an outgoing one in an open month.
+  static bool _markable(PlanView view, PlanLine line) =>
+      !view.isClosed &&
+      line.source == PlanLineSource.recurring &&
+      line.sourceId != null &&
+      line.dueDate != null &&
+      !view.plan.isIncome(line);
+
+  static Widget _markedRow(PlanView view, PlanLine line) {
+    final payment = view.markedPaid
+        .where(
+          (p) =>
+              p.recurringId == line.sourceId &&
+              CalendarDate.local(p.dueOn) == line.dueDate,
+        )
+        .firstOrNull;
+    final progress = [
+      for (final c in view.review.categories)
+        for (final l in c.lines)
+          if (identical(l.line, line)) l,
+    ].firstOrNull;
+    return MarkedPaidRow(
+      line: line,
+      payment: payment,
+      duplicateOf: payment == null ? null : view.possibleDuplicates[payment.id],
+      isPaid: progress?.isPaid ?? false,
     );
   }
 

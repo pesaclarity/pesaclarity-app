@@ -1,5 +1,6 @@
 import '../../core/money/money.dart';
 import '../enums.dart';
+import '../money/amount_checks.dart';
 import '../payees/payee_identifier.dart';
 import '../time/calendar.dart';
 import 'next_due.dart';
@@ -15,10 +16,10 @@ class Debt {
     required this.id,
     required this.lender,
     required this.type,
-    required this.balanceMinor,
+    required int balanceMinor,
     String? currency,
-    this.annualRateBasisPoints = 0,
-    this.minimumPaymentMinor = 0,
+    int annualRateBasisPoints = 0,
+    int minimumPaymentMinor = 0,
     bool? isFormal,
     this.instalments = const [],
     this.payeeId,
@@ -30,9 +31,15 @@ class Debt {
     this.borrowedMinor,
   }) : currency = currency ?? BaseCurrency.code,
        isFormal = isFormal ?? type != DebtType.family,
-       assert(balanceMinor >= 0, 'balanceMinor is never negative'),
-       assert(annualRateBasisPoints >= 0, 'rates are never negative'),
-       assert(minimumPaymentMinor >= 0, 'minimums are never negative');
+       balanceMinor = notNegative(balanceMinor, 'balanceMinor'),
+       annualRateBasisPoints = notNegative(
+         annualRateBasisPoints,
+         'annualRateBasisPoints',
+       ),
+       minimumPaymentMinor = notNegative(
+         minimumPaymentMinor,
+         'minimumPaymentMinor',
+       );
 
   final int id;
   final String lender;
@@ -159,8 +166,8 @@ class Debt {
 
 /// One agreed instalment on a family or friend loan.
 class DebtInstalment {
-  const DebtInstalment({required this.dueDate, required this.amountMinor})
-    : assert(amountMinor > 0, 'instalments are positive');
+  DebtInstalment({required this.dueDate, required int amountMinor})
+    : amountMinor = positive(amountMinor, 'amountMinor');
 
   final CalendarDate dueDate;
   final int amountMinor;

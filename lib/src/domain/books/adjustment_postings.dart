@@ -1,0 +1,201 @@
+import '../../core/money/money.dart';
+import '../enums.dart';
+import '../ledger/ledger_entry.dart';
+import '../ledger/ledger_role.dart';
+import 'book_account.dart';
+import 'books.dart';
+
+/// The sources the journal posts from records other than a transaction's
+/// own entry (stock bought to sell, interest paid by hand, what was owed
+/// before the records, credit sales, credit purchases, stock, withheld tax
+/// and loan interest adjustments). They used to be added to the Books at read time; they
+/// are journal entries now, each with a deterministic identity in its
+/// memo ([adjustmentIdentity]), posted once through the journal's writes
+/// so closed months, the duplicate guard and reversals apply to them as
+/// to every other entry.
+const adjustmentSources = {
+  JournalSource.restock,
+  JournalSource.handPayment,
+  JournalSource.owedBefore,
+  JournalSource.creditSale,
+  JournalSource.creditPurchase,
+  JournalSource.stock,
+  JournalSource.withheld,
+  JournalSource.interestAdjustment,
+};
+
+/// An adjustment entry's identity, in the style of the consulting ones:
+/// `<kind>/<id>/<event>/<currency>`, for example `creditSale/12/sale/KES`.
+String adjustmentIdentity(
+  JournalSource source,
+  int id,
+  String event,
+  String currency,
+) => '${source.name}/$id/$event/$currency';
+
+/// The journal entries of the given records, in a fixed order: the same
+/// lines the Books used to add at read time.
+List<JournalEntry> adjustmentEntries({
+  required Map<int, BookCategory> categories,
+  Iterable<CreditSale> credits = const [],
+  Iterable<CreditPurchase> purchases = const [],
+  Iterable<StockEntry> stock = const [],
+  Iterable<WithheldTax> withheld = const [],
+  Iterable<LoanInterestPosting> interestAdjustments = const [],
+  Iterable<LedgerEntry> restocks = const [],
+  Iterable<LedgerEntry> handInterest = const [],
+  Iterable<OwedBefore> owedBefore = const [],
+}) {
+  JournalEntry entry(
+    JournalSource source,
+    int id,
+    String event,
+    DateTime at,
+    String currency,
+    BookAccount debit,
+    BookAccount credit,
+    int minor,
+  ) => JournalEntry(
+    source: source,
+    sourceId: id,
+    at: at,
+    currency: currency,
+    memo: adjustmentIdentity(source, id, event, currency),
+    lines: [JournalLine(debit, minor), JournalLine(credit, -minor)],
+  );
+
+  return [
+    // Stock bought to sell is owned until it sells, not spent: moved from
+    // what the transaction spent to stock.
+    for (final e in restocks)
+      if (roleOf(e) == LedgerRole.spending)
+        entry(
+          JournalSource.restock,
+          e.id,
+          'restock',
+          e.occurredAt,
+          e.currency,
+          BookAccount.stock,
+          e.categoryId != null && categories.containsKey(e.categoryId)
+              ? BookAccount.category(e.categoryId!, income: false)
+              : BookAccount.uncategorisedSpending,
+          e.isOutflow ? e.amountMinor : -e.amountMinor,
+        ),
+    // Interest paid by hand: Loan interest, paid from money outside the
+    // books, which comes in as the person's own, as an opening does.
+    for (final e in handInterest)
+      if (e.handPaymentId case final id? when e.amountMinor > 0)
+        entry(
+          JournalSource.handPayment,
+          id,
+          'interest',
+          e.occurredAt,
+          e.currency,
+          loanInterestAccount(categories),
+          BookAccount.openingBalances,
+          e.amountMinor,
+        ),
+    // Owed from before the records: opens with the books.
+    for (final o in owedBefore)
+      o.toYou
+          ? entry(
+              JournalSource.owedBefore,
+              o.sourceId,
+              'owedToYou',
+              o.at,
+              o.currency,
+              BookAccount.owedToYou,
+              BookAccount.openingBalances,
+              o.amountMinor,
+            )
+          : entry(
+              JournalSource.owedBefore,
+              o.sourceId,
+              'owedToSuppliers',
+              o.at,
+              o.currency,
+              BookAccount.openingBalances,
+              BookAccount.owedToSuppliers,
+              o.amountMinor,
+            ),
+    // A sale on credit: a sale when made, against what the customer owes.
+    for (final c in credits)
+      entry(
+        JournalSource.creditSale,
+        c.paymentId,
+        'sale',
+        c.at,
+        c.currency,
+        BookAccount.owedToYou,
+        BookAccount.category(c.salesCategoryId, income: true),
+        c.amountMinor,
+      ),
+    // Stock or a cost bought to pay later, owed to the supplier.
+    for (final p in purchases)
+      entry(
+        JournalSource.creditPurchase,
+        p.recordId,
+        'purchase',
+        p.at,
+        p.currency,
+        p.toStock
+            ? BookAccount.stock
+            : BookAccount.category(p.categoryId, income: false),
+        BookAccount.owedToSuppliers,
+        p.amountMinor,
+      ),
+    for (final m in stock) _stockEntry(m),
+    // Tax a client kept back: tax paid, off what they owe.
+    for (final w in withheld)
+      entry(
+        JournalSource.withheld,
+        w.sourceId,
+        'withheld',
+        w.at,
+        w.currency,
+        BookAccount.tax,
+        BookAccount.owedToYou,
+        w.amountMinor,
+      ),
+    // A loan's dated interest adjustment: Dr Loan interest, Cr Borrowed.
+    // Only a higher lender balance is interest.
+    for (final a in interestAdjustments)
+      if (a.amountMinor > 0)
+        entry(
+          JournalSource.interestAdjustment,
+          a.id,
+          'interest',
+          a.at,
+          a.currency,
+          loanInterestAccount(categories),
+          BookAccount.borrowed,
+          a.amountMinor,
+        ),
+  ];
+}
+
+/// Posts one stock move.
+JournalEntry _stockEntry(StockEntry m) {
+  final other = switch (m.kind) {
+    StockMoveKind.opening => BookAccount.openingBalances,
+    StockMoveKind.sold => BookAccount.costOfSales,
+    StockMoveKind.counted when m.reason == CountReason.miscounted =>
+      BookAccount.balanceDifferences,
+    StockMoveKind.counted || StockMoveKind.restocked => BookAccount.stockLosses,
+  };
+  final cost = m.up ? m.costMinor : -m.costMinor;
+  final currency = BaseCurrency.code;
+  return JournalEntry(
+    source: JournalSource.stock,
+    sourceId: m.moveId,
+    at: m.at,
+    currency: currency,
+    memo: adjustmentIdentity(
+      JournalSource.stock,
+      m.moveId,
+      m.kind.name,
+      currency,
+    ),
+    lines: [JournalLine(BookAccount.stock, cost), JournalLine(other, -cost)],
+  );
+}

@@ -163,4 +163,27 @@ void main() {
       expect(InsightsSummary.of(const [], month: october).hasData, isFalse);
     });
   });
+
+  test('begging spending always counts as a leakage, in its own group', () {
+    final breakdown = LeakageBreakdown.of(
+      [leak(LeakType.begging, 500, eat(2026, 10, 6))],
+      from: october.startInstant,
+      to: october.endInstant,
+    );
+    expect(breakdown.beggingMinor, kes(500));
+    expect(breakdown.totalMinor, kes(500));
+    expect(
+      breakdown.groups.singleWhere((g) => g.label == 'Begging').amountMinor,
+      kes(500),
+    );
+  });
+
+  test('without begging there is no Begging group', () {
+    final breakdown = LeakageBreakdown.of(
+      [leak(LeakType.lifestyle, 500, eat(2026, 10, 6))],
+      from: october.startInstant,
+      to: october.endInstant,
+    );
+    expect(breakdown.groups.map((g) => g.label), isNot(contains('Begging')));
+  });
 }

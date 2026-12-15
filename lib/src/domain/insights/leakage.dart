@@ -8,7 +8,8 @@ import '../ledger/ledger_role.dart';
 
 /// Where leakages went in a period, in minor units.
 ///
-/// Leakages are spending with a payee leak type, plus every fee. Fuliza fees
+/// Leakages are spending with a payee leak type or in a leakage category
+/// (Begging), plus every fee. Fuliza fees
 /// are kept apart from other fees so the overdraft cost shows on its own.
 /// The total matches the Financial Health Index's leakage measure.
 class LeakageBreakdown {
@@ -17,6 +18,7 @@ class LeakageBreakdown {
     this.friendsMinor = 0,
     this.familyMinor = 0,
     this.feesMinor = 0,
+    this.beggingMinor = 0,
     this.fulizaMinor = 0,
     this.fulizaShown = true,
   });
@@ -46,6 +48,7 @@ class LeakageBreakdown {
     var friends = 0;
     var family = 0;
     var fees = 0;
+    var begging = 0;
     var fulizaFees = 0;
     for (final entry in all) {
       if (entry.occurredAt.isBefore(from) || !entry.occurredAt.isBefore(to)) {
@@ -76,6 +79,8 @@ class LeakageBreakdown {
               family += entry.amountMinor;
             case LeakType.fees:
               fees += entry.amountMinor;
+            case LeakType.begging:
+              begging += entry.amountMinor;
           }
         case LedgerRole.income ||
             LedgerRole.tax ||
@@ -104,6 +109,7 @@ class LeakageBreakdown {
       lifestyleMinor: lifestyle,
       friendsMinor: friends,
       familyMinor: family,
+      beggingMinor: begging,
       feesMinor: shown ? fees : fees + fulizaFees,
       fulizaMinor: shown ? fulizaFees : 0,
       fulizaShown: shown,
@@ -113,6 +119,9 @@ class LeakageBreakdown {
   final int lifestyleMinor;
   final int friendsMinor;
   final int familyMinor;
+
+  /// Money given to people who asked for it: always a leakage.
+  final int beggingMinor;
 
   /// Transaction costs and bank or wallet charges, other than Fuliza fees.
   final int feesMinor;
@@ -125,13 +134,19 @@ class LeakageBreakdown {
   final bool fulizaShown;
 
   int get totalMinor =>
-      lifestyleMinor + friendsMinor + familyMinor + feesMinor + fulizaMinor;
+      lifestyleMinor +
+      friendsMinor +
+      familyMinor +
+      beggingMinor +
+      feesMinor +
+      fulizaMinor;
 
   /// The groups in the order Insights lists them.
   List<LeakageGroup> get groups => [
     LeakageGroup('Lifestyle', lifestyleMinor),
     LeakageGroup('Friends', friendsMinor),
     LeakageGroup('Family', familyMinor),
+    if (beggingMinor > 0) LeakageGroup('Begging', beggingMinor),
     LeakageGroup('Fees', feesMinor),
     if (fulizaShown) LeakageGroup('Fuliza fees', fulizaMinor),
   ];

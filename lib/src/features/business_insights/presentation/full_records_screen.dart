@@ -21,6 +21,7 @@ import '../../../theme/pesa_colors.dart';
 import '../../accounts/application/my_accounts_providers.dart';
 import '../../activity/application/activity_providers.dart';
 import '../../books/presentation/money_screen.dart';
+import '../../consulting/presentation/posting_gaps_cards.dart';
 import '../../sales/presentation/pay_sheet.dart';
 import '../application/business_report_providers.dart';
 import '../application/report_maker.dart';
@@ -121,6 +122,7 @@ class _FullRecordsScreenState extends ConsumerState<FullRecordsScreen> {
             ),
           ),
           const SizedBox(height: 8),
+          const BooksGapsSection(),
           if (report == null && loaded.hasError)
             ErrorView(
               'Your records could not load.',

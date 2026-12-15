@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pesaclarity/src/core/money/money.dart';
+import 'package:pesaclarity/src/core/money/money_format.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
@@ -20,6 +22,7 @@ import 'package:pesaclarity/src/features/people/application/people_providers.dar
 import 'package:pesaclarity/src/features/sales/application/sales_providers.dart';
 import 'package:pesaclarity/src/features/sales/presentation/choose_payments_sheet.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
+import 'package:pesaclarity/src/features/tax/application/tax_obligations_providers.dart';
 import 'package:pesaclarity/src/features/tax/application/tax_providers.dart';
 import 'package:pesaclarity/src/features/tax/presentation/tax_screen.dart';
 import 'package:pesaclarity/src/shared/widgets/choice_menu.dart';
@@ -104,7 +107,7 @@ void main() {
   test('a client who kept back 5% pays the sale in full, as tax', () async {
     final c = container();
     final sale = await c.read(salesControllerProvider).sell([
-      const SalePart(SalePaymentMethod.mpesa, 4000000),
+      SalePart(SalePaymentMethod.mpesa, 4000000),
     ]);
     await message(3800000);
     final controller = c.read(salesControllerProvider);
@@ -172,7 +175,7 @@ void main() {
   testAppWidgets('the Tax screen shows the estimate and its settings', (
     tester,
   ) async {
-    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.physicalSize = const Size(900, 3600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final c = container();
@@ -205,6 +208,9 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('rules as of'), findsOneWidget);
+    // Doc 15 §D: each rule shown with "Verify with KRA".
+    expect(find.byKey(const Key('tax-rule-wht-professional')), findsOneWidget);
+    expect(find.textContaining('Verify with KRA'), findsWidgets);
 
     await tester.tap(find.byKey(const Key('tax-file-as')));
     await tester.pumpAndSettle();
@@ -229,6 +235,99 @@ void main() {
     expect(w!.single.certificate, 'WHT-77');
   });
 
+  testAppWidgets('obligations: keep October TOT with its pack, allocate a '
+      'KRA payment oldest first, the rest a credit, and class the income '
+      '(doc 15 §D.2)', (tester) async {
+    tester.view.physicalSize = const Size(900, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final c = container();
+    late int payment;
+    late int salesId;
+    await tester.runAsync(() async {
+      salesId = await ensureCategory(db, salesSeed);
+      // KES 2,000,000.00 of sales in October: Turnover Tax applies.
+      await fees(200000000, eat(2026, 10, 15, 9));
+      final tax = (await (db.select(
+        db.categories,
+      )..where((x) => x.key.equals('tax'))).getSingle()).id;
+      payment = await message(
+        8000000,
+        inflow: false,
+        name: 'KRA',
+        category: tax,
+        at: eat(2026, 11, 18, 9),
+      );
+    });
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(theme: AppTheme.light, home: const TaxScreen()),
+      ),
+    );
+    await settleFrames(tester);
+    final view = (await tester.runAsync(() => c.read(taxViewProvider.future)))!;
+    expect(view.kind, TaxKind.turnover);
+    final tot = view.lastMonth.taxMinor;
+
+    // Income class: asked, never defaulted.
+    expect(find.byKey(Key('income-class-$salesId')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(Key('income-class-$salesId-goods')));
+    await tester.tap(find.byKey(Key('income-class-$salesId-goods')));
+    await settleFrames(tester);
+    expect(find.byKey(Key('income-class-$salesId')), findsNothing);
+
+    await tester.ensureVisible(find.byKey(const Key('tax-keep-tot')));
+    await tester.tap(find.byKey(const Key('tax-keep-tot')));
+    await settleFrames(tester);
+    final kept = (await tester.runAsync(
+      () => db.select(db.taxObligations).get(),
+    ))!.single;
+    expect(kept.period, '2026-10');
+    expect(kept.amountMinor, tot);
+    expect(kept.packVersion, '${view.pack.version}');
+    expect(find.textContaining('Verify with KRA'), findsWidgets);
+
+    await tester.ensureVisible(find.byKey(Key('tax-payment-$payment')));
+    await tester.tap(find.byKey(Key('tax-payment-$payment')));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('tax-allocate-confirm')));
+    await settleFrames(tester);
+    final parts = (await tester.runAsync(
+      () => db.select(db.taxPaymentAllocations).get(),
+    ))!;
+    expect(parts.single.amountMinor, tot);
+    expect(parts.single.transactionId, payment);
+    // 80,000.00 paid, the rest kept as a credit.
+    expect(find.byKey(const Key('tax-credit')), findsOneWidget);
+    expect(
+      find.textContaining(
+        formatMoney(Money(8000000 - tot, currency: 'KES'), withCurrency: false),
+      ),
+      findsWidgets,
+    );
+
+    // The payment is later re-filed as shopping, not to KRA: the
+    // allocation stops counting and is shown to put right, never dropped
+    // silently (owner review at 827a676).
+    await tester.runAsync(
+      () => (db.update(db.transactions)..where((t) => t.id.equals(payment)))
+          .write(
+            const TransactionsCompanion(
+              counterpartyName: Value('Shop'),
+              categoryOverrideId: Value(null),
+              autoCategoryId: Value(null),
+            ),
+          ),
+    );
+    c.invalidate(obligationsViewProvider);
+    await settleFrames(tester);
+    final shown = find.byKey(Key('tax-allocation-problem-${parts.single.id}'));
+    await tester.ensureVisible(shown);
+    expect(shown, findsOneWidget);
+    expect(find.textContaining('not marked as a tax payment'), findsOneWidget);
+  });
+
   testAppWidgets('paid 5% less: Tax withheld is offered first', (tester) async {
     tester.view.physicalSize = const Size(900, 2000);
     tester.view.devicePixelRatio = 1;
@@ -236,7 +335,7 @@ void main() {
     final c = container();
     final w = await tester.runAsync(() async {
       final sale = await c.read(salesControllerProvider).sell([
-        const SalePart(SalePaymentMethod.mpesa, 4000000),
+        SalePart(SalePaymentMethod.mpesa, 4000000),
       ]);
       await message(3800000);
       return sale.waiting.single;

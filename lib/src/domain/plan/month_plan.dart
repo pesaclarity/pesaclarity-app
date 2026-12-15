@@ -227,14 +227,19 @@ class MonthReview {
   /// paid towards its category is read from its journal entry's postings.
   /// Paying back a family or friend loan ([LedgerEntry.repaysFamilyLoan])
   /// is left out.
+  ///
+  /// [markedPaidMinor] is what bills marked paid without a transaction
+  /// (mockup 17) add to each category: only payments with no transaction
+  /// matched to them, so nothing counts twice.
   factory MonthReview.of(
     MonthPlan plan,
     Iterable<LedgerEntry> entries, {
     String? currency,
     JournalBalances? journal,
+    Map<int?, int> markedPaidMinor = const {},
   }) {
     currency ??= BaseCurrency.code;
-    final actuals = <int?, int>{};
+    final actuals = <int?, int>{...markedPaidMinor};
     for (final entry in entries) {
       if (entry.currency != currency || !plan.month.contains(entry.date)) {
         continue;

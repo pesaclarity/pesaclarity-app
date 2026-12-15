@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pesaclarity/src/domain/books/adjustment_postings.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
+import 'package:pesaclarity/src/domain/books/journal.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/ledger/balances.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
@@ -43,7 +45,14 @@ void main() {
     history,
     accounts: accounts,
     categories: categories,
-    credits: credits,
+    journal: [
+      ...postJournal(
+        accounts: accounts,
+        history: history,
+        categories: categories,
+      ),
+      ...adjustmentEntries(categories: categories, credits: credits),
+    ],
   );
 
   SalesDay day(Books b, [CalendarDate? date]) => salesOn(

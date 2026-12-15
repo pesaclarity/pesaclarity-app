@@ -343,11 +343,15 @@ class ReminderSync {
     );
   }
 
-  /// A few days before a business's next tax date, when it may owe some.
+  /// A few days before the next tax date, when tax applies to the space
+  /// ([taxApplies]: a business, or tax turned on) and it may owe some.
   Future<Reminder?> _tax(DateTime now) async {
-    if (_ref.read(activeSpaceProvider).kind != SpaceKind.business) return null;
     final TaxView view;
     try {
+      final settings = await _ref.read(taxSettingsProvider.future);
+      if (!taxApplies(_ref.read(activeSpaceProvider).kind, settings)) {
+        return null;
+      }
       view = await _ref.read(taxViewProvider.future);
     } on Object {
       return null;

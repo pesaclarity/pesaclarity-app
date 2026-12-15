@@ -1,11 +1,12 @@
 import '../../core/money/money.dart';
+import '../money/amount_checks.dart';
 import 'savings_goal.dart';
 
 /// One goal the person keeps aside, as saved in the app's settings.
 class KeptAside {
-  const KeptAside({this.gapMinor = 0, this.seenDipMinor = 0})
-    : assert(gapMinor >= 0, 'a gap is never negative'),
-      assert(seenDipMinor >= 0, 'a dip is never negative');
+  KeptAside({int gapMinor = 0, int seenDipMinor = 0})
+    : gapMinor = notNegative(gapMinor, 'gapMinor'),
+      seenDipMinor = notNegative(seenDipMinor, 'seenDipMinor');
 
   /// What the person chose to leave out after a dip ("Leave it as it is"):
   /// the goal still shows its saved amount, but this much is no longer
@@ -51,7 +52,7 @@ class KeptAsideSettings {
   KeptAsideSettings withKept(int goalId, {required bool kept}) {
     if (kept == isKept(goalId)) return this;
     final next = {...byGoal};
-    kept ? next[goalId] = const KeptAside() : next.remove(goalId);
+    kept ? next[goalId] = KeptAside() : next.remove(goalId);
     return KeptAsideSettings(next);
   }
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/repositories/balances_repository.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/fuliza_tracking.dart';
+import '../../../data/repositories/transaction_edits.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/enums.dart';
 import '../../../domain/ledger/balance_check.dart';
@@ -140,3 +141,8 @@ Future<void> setTransferAccount(WidgetRef ref, int id, int accountId) =>
 /// Removes balance correction [id].
 Future<void> undoCorrection(WidgetRef ref, int id) =>
     ref.read(balancesRepositoryProvider).undoCorrection(id);
+
+/// Deletes transaction [id] with [reason] kept beside it in Recently
+/// deleted (never a silent removal; it can be put back for 30 days).
+Future<void> deleteWithReason(WidgetRef ref, int id, String reason) =>
+    ref.read(transactionEditsProvider).delete(id, reason: reason);

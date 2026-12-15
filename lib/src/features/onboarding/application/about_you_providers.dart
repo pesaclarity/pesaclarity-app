@@ -7,7 +7,6 @@ import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/goals_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
-import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/about_you/about_you.dart';
 import '../../../domain/enums.dart';
@@ -15,7 +14,6 @@ import '../../../domain/plan/month_plan.dart';
 import '../../../domain/plan/plan_inputs.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../domain/time/calendar.dart';
-import '../../plan/application/plan_providers.dart';
 
 /// The answers to About you. They are about the person, not a space, so
 /// they are kept with Personal's settings whichever space is open, and
@@ -138,37 +136,6 @@ final recentSpendingProvider = FutureProvider<RecentSpending>((ref) async {
   }
   return RecentSpending(byKey: byKey, spendingMinor: spending);
 });
-
-/// Starts Plan with the categories picked in [answers], each at what the
-/// last three months show it costs. Categories Plan already has this month
-/// are left as they are. Returns how many were added.
-Future<int> startPlanFrom(WidgetRef ref, AboutYou answers) async {
-  if (answers.pays.isEmpty) return 0;
-  final spent = await ref.read(recentSpendingProvider.future);
-  final starts = planStartFor(answers.pays, spent.byKey, unit: baseUnitMinor);
-  if (starts.isEmpty) return 0;
-  final repository = ref.read(planRepositoryProvider);
-  final month = ref.read(currentMonthProvider);
-  final plan = await repository.monthPlan(month);
-  final planned = {for (final l in plan.lines) l.categoryId};
-  final categories = ref.read(categoriesRepositoryProvider);
-  var added = 0;
-  for (final start in starts) {
-    final category = await categories.byKey(start.categoryKey);
-    if (category == null || planned.contains(category.id)) continue;
-    await repository.saveRecurring(
-      name: start.payment.label,
-      categoryId: category.id,
-      amountMinor: start.amountMinor,
-      frequency: RecurrenceFrequency.monthly,
-      startDate: CalendarDate(month.year, month.month, 1),
-    );
-    planned.add(category.id);
-    added++;
-  }
-  if (added > 0) ref.invalidate(planViewProvider);
-  return added;
-}
 
 /// The one goal Goals suggests from About you, until a goal is added or
 /// it is put off; null when there is none to show. Personal only.

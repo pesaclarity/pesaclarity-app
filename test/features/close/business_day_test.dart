@@ -131,7 +131,7 @@ void main() {
         expect(drawer.inMinor, 50000);
 
         final controller = c.read(salesControllerProvider);
-        await controller.sell([const SalePart(SalePaymentMethod.cash, 15000)]);
+        await controller.sell([SalePart(SalePaymentMethod.cash, 15000)]);
         final sales = await c.read(salesTodayProvider.future);
         expect(sales.day.date, CalendarDate(2026, 11, 5));
         expect(sales.day.byWay[SalePaymentMethod.cash], 15000);

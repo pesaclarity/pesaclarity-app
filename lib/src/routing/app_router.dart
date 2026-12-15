@@ -25,6 +25,20 @@ import '../features/business_insights/presentation/full_records_screen.dart';
 import '../features/business_insights/presentation/insights_tab.dart';
 import '../features/business_insights/presentation/make_report_screen.dart';
 import '../features/close/presentation/close_day_screen.dart';
+import '../features/consulting/presentation/client_workspace_screen.dart';
+import '../features/consulting/presentation/consulting_home_screen.dart';
+import '../features/consulting/presentation/engagement_screen.dart';
+import '../features/consulting/presentation/expenses_screen.dart';
+import '../features/consulting/presentation/invoice_rates_screen.dart';
+import '../features/consulting/presentation/invoice_template_screen.dart';
+import '../features/consulting/presentation/invoices_screen.dart';
+import '../features/consulting/presentation/legacy_report_screen.dart';
+import '../features/consulting/presentation/new_engagement_screen.dart';
+import '../features/consulting/presentation/new_invoice_screen.dart';
+import '../features/consulting/presentation/package_screen.dart';
+import '../features/consulting/presentation/reconciliation_screen.dart';
+import '../features/consulting/presentation/time_to_invoice_screen.dart';
+import '../features/consulting/presentation/timesheet_screen.dart';
 import '../features/contracts/presentation/contract_invoice_screen.dart';
 import '../features/contracts/presentation/contract_screen.dart';
 import '../features/contracts/presentation/job_screen.dart';
@@ -86,6 +100,7 @@ import '../features/statements/presentation/statement_import_screen.dart';
 import '../features/stock/presentation/count_stock_screen.dart';
 import '../features/stock/presentation/item_screen.dart';
 import '../features/stock/presentation/stock_screen.dart';
+import '../features/storage/presentation/storage_screen.dart';
 import '../features/subscriptions/presentation/subscriptions_screen.dart';
 import '../features/support/presentation/gifts_screen.dart';
 import '../features/support/presentation/support_screen.dart';
@@ -356,6 +371,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                                 const BackupSetupScreen(),
                           ),
                         ],
+                      ),
+                      AppRoute(
+                        path: 'storage',
+                        builder: (context, state) => const StorageScreen(),
                       ),
                       AppRoute(
                         path: 'firefly',
@@ -753,6 +772,87 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     path: 'hours',
                     builder: (context, state) => HoursScreen(
                       week: state.uri.queryParameters['view'] == 'week',
+                    ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/timesheet',
+                    builder: (context, state) => const TimesheetScreen(),
+                  ),
+                  AppRoute(
+                    path: 'consulting/expenses',
+                    builder: (context, state) => const ExpensesScreen(),
+                  ),
+                  AppRoute(
+                    path: 'consulting/invoices',
+                    builder: (context, state) =>
+                        const ConsultingInvoicesScreen(),
+                  ),
+                  AppRoute(
+                    path: 'consulting/template',
+                    builder: (context, state) => const InvoiceTemplateScreen(),
+                  ),
+                  AppRoute(
+                    path: 'consulting/home',
+                    builder: (context, state) => const ConsultingHomeScreen(),
+                  ),
+                  AppRoute(
+                    path: 'consulting/reconciliation',
+                    builder: (context, state) => const ReconciliationScreen(),
+                  ),
+                  AppRoute(
+                    path: 'consulting/invoice/:id/package',
+                    builder: (context, state) => PackageScreen(
+                      invoiceId: int.parse(state.pathParameters['id']!),
+                    ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/legacy',
+                    builder: (context, state) => const LegacyReportScreen(),
+                  ),
+                  AppRoute(
+                    path: 'consulting/client/:id',
+                    builder: (context, state) => ClientWorkspaceScreen(
+                      clientId: int.parse(state.pathParameters['id']!),
+                    ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/client/:id/merge/:other',
+                    builder: (context, state) => MergeReviewScreen(
+                      keptId: int.parse(state.pathParameters['id']!),
+                      mergedId: int.parse(state.pathParameters['other']!),
+                    ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/client/:id/to-invoice',
+                    builder: (context, state) => TimeToInvoiceScreen(
+                      clientId: int.parse(state.pathParameters['id']!),
+                      picked: state.uri.queryParameters['entries']
+                          ?.split(',')
+                          .map(int.tryParse)
+                          .nonNulls
+                          .toSet(),
+                    ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/client/:id/new-engagement',
+                    builder: (context, state) => NewEngagementScreen(
+                      clientId: int.parse(state.pathParameters['id']!),
+                    ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/engagement/:id',
+                    builder: (context, state) => EngagementScreen(
+                      engagementId: int.parse(state.pathParameters['id']!),
+                    ),
+                  ),
+                  AppRoute(
+                    path: 'consulting/new-invoice',
+                    builder: (context, state) => const NewInvoiceScreen(),
+                  ),
+                  AppRoute(
+                    path: 'consulting/invoice/:id',
+                    builder: (context, state) => InvoiceRatesScreen(
+                      invoiceId: int.parse(state.pathParameters['id']!),
                     ),
                   ),
                 ],

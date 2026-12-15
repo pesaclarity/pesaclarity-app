@@ -29,7 +29,7 @@ void main() {
     final parts = splitIntoParts(
       [payment],
       {
-        1: const [
+        1: [
           TransactionPart(amountMinor: 600000, categoryId: 1),
           TransactionPart(amountMinor: 400000, categoryId: 2),
         ],

@@ -123,6 +123,17 @@ const defaultCategories = <CategorySeed>[
   CategorySeed('own_transfer', 'Own transfer', CategoryType.transfer),
 ];
 
+/// Money given to someone who asked for it: begging, handouts and "can you
+/// send me something" requests. A spending category that always counts as
+/// a leakage ([leakageCategoryKeys]) and is never a plan item on its own.
+/// Seeded beside, not in, [defaultCategories] for Personal spaces, so the
+/// categoriser's labels stay as the model was trained.
+const beggingSeed = CategorySeed('begging', 'Begging', CategoryType.expense);
+
+/// Spending categories whose money is always a leakage, whatever the
+/// payee's leak type says. See `LeakageBreakdown`.
+const leakageCategoryKeys = {'begging'};
+
 /// Interest a savings account earned: income, but never money arriving in a
 /// day-to-day account. Made the first time a savings account's typed balance
 /// shows interest, so it stays out of [defaultCategories] and the

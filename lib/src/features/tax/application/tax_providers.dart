@@ -6,11 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/repositories/app_settings_repository.dart';
+import '../../../data/repositories/consulting_billing_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
 import '../../../domain/books/book_account.dart';
 import '../../../domain/books/books.dart';
 import '../../../domain/books/business_report.dart' show bookAccountName;
+import '../../../domain/consulting/billing/fx_choice.dart' show convertMinor;
 import '../../../domain/spaces/business_setup.dart';
+import '../../../domain/tax/kenyan_rules.dart';
 import '../../../domain/tax/tax_estimate.dart';
 import '../../../domain/tax/tax_pack.dart';
 import '../../../domain/tax/withheld.dart';
@@ -18,6 +21,7 @@ import '../../../domain/time/calendar.dart';
 import '../../books/application/books_providers.dart';
 import '../../payees/application/payee_providers.dart';
 import '../../spaces/application/business_setup_providers.dart';
+import '../../spaces/application/spaces_providers.dart';
 
 /// Where the tax pack sits in the app.
 const taxPackAsset = 'assets/tax/tax_pack.json';
@@ -51,6 +55,14 @@ final taxSettingsProvider =
     AsyncNotifierProvider<TaxSettingsController, TaxSettings>(
       TaxSettingsController.new,
     );
+
+/// Whether tax shows in the active space at all ([taxApplies]): false
+/// while the settings load, so nobody is nagged by mistake.
+final taxAppliesProvider = Provider<bool>((ref) {
+  final settings = ref.watch(taxSettingsProvider).value;
+  return settings != null &&
+      taxApplies(ref.watch(activeSpaceProvider).kind, settings);
+});
 
 /// Clients expected to keep back withholding tax, by name in lower case.
 class WithholdingClientsController extends AsyncNotifier<Set<String>> {
@@ -93,14 +105,30 @@ TaxFigures taxFigures(
   required DateTime to,
   required String currency,
   Map<int, String> categoryNames = const {},
+  Map<int, int> kesRates = const {},
 }) {
   var income = 0;
+  final needsRate = <String, int>{};
   var costs = 0;
   var paid = 0;
   var withheld = 0;
   final byCost = <BookAccount, int>{};
   for (final e in books.entries) {
-    if (e.currency != currency || e.at.isBefore(from) || !e.at.isBefore(to)) {
+    if (e.at.isBefore(from) || !e.at.isBefore(to)) continue;
+    if (e.currency != currency) {
+      // Income in another currency counts at its statutory rate (schema
+      // 84), converted exactly; without one it needs a rate.
+      final rate = e.source == JournalSource.transaction
+          ? kesRates[e.sourceId]
+          : null;
+      for (final l in e.lines) {
+        if (l.account.accountClass != BookAccountClass.income) continue;
+        if (rate != null) {
+          income -= convertMinor(l.amountMinor, e.currency, currency, rate);
+        } else {
+          needsRate[e.currency] = (needsRate[e.currency] ?? 0) - l.amountMinor;
+        }
+      }
       continue;
     }
     for (final l in e.lines) {
@@ -131,6 +159,10 @@ TaxFigures taxFigures(
     costNames: [
       for (final c in largest.take(3)) bookAccountName(c.key, categoryNames),
     ],
+    needsRateMinor: {
+      for (final MapEntry(:key, :value) in needsRate.entries)
+        if (value != 0) key: value,
+    },
   );
 }
 
@@ -221,6 +253,7 @@ final taxViewProvider = FutureProvider<TaxView>((ref) async {
   final today = CalendarDate.local(ref.watch(clockProvider)());
   final currency = BaseCurrency.code;
   final tomorrow = today.addDays(1).startInstant;
+  final kesRates = await ref.watch(taxRepositoryProvider).taxKesRates();
 
   TaxFigures figures(CalendarDate from, CalendarDate to) => taxFigures(
     books,
@@ -228,6 +261,7 @@ final taxViewProvider = FutureProvider<TaxView>((ref) async {
     to: to.startInstant,
     currency: currency,
     categoryNames: names,
+    kesRates: kesRates,
   );
 
   final year = figures(today.addDays(-365), today.addDays(1));
@@ -339,3 +373,23 @@ final taxViewProvider = FutureProvider<TaxView>((ref) async {
 /// Saves the certificate number for withheld record [id].
 Future<void> saveCertificate(WidgetRef ref, int id, String? number) =>
     ref.read(taxRepositoryProvider).setCertificate(id, number);
+
+/// The statutory rules in force today, each marked "verify with KRA"
+/// (doc 15 §D).
+final taxRulesProvider = FutureProvider<List<StatutoryRule>>((ref) async {
+  final pack = await ref.watch(taxPackProvider.future);
+  return kenyanRules(pack, CalendarDate.local(ref.watch(clockProvider)()));
+});
+
+/// Tax withheld on consulting invoices: KES, and other currencies that
+/// still need a rate (never converted by guess).
+final consultingWhtProvider =
+    FutureProvider<({int kesMinor, Map<String, int> needsRate})>((ref) async {
+      final rows = await ref
+          .watch(consultingBillingRepositoryProvider)
+          .withholdings();
+      return whtCreditsInKes([
+        for (final r in rows)
+          (amountMinor: r.amountMinor, currency: r.currency),
+      ]);
+    });

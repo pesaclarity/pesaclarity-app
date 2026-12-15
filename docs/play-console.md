@@ -1,6 +1,6 @@
 # Play Console answers (draft)
 
-Draft answers for the Play Console forms the first release needs. Nothing here has been submitted. Every answer must match the privacy policy (`assets/policy/privacy_policy.md`) and what the app and server actually do; change all three together.
+Answers to the Play Console forms. They were submitted for the first release, and the app is now live on Google Play; keep them current when anything they describe changes. Every answer must match the privacy policy (`assets/policy/privacy_policy.md`) and what the app and server actually do; change all three together.
 
 Package: `com.pesaclarity.app` (the `play` flavour).
 

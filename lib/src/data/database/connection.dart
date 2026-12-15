@@ -10,6 +10,8 @@ import '../../core/perf/startup_timeline.dart';
 import '../../domain/spaces/space.dart';
 import 'app_database.dart';
 import 'database_key_store.dart';
+import 'pre_upgrade_copy.dart';
+import 'upgrade_guard.dart';
 
 const _fileName = 'pesaclarity.sqlite';
 const _activeSpaceFileName = 'active-space';
@@ -68,19 +70,36 @@ Future<void> writeActiveSpaceId(String spaceId) async {
 ///
 /// [beforeOpen] runs before the file is first touched; a restore uses it to
 /// hold new connections while it swaps the file.
+///
+/// Before a file on an older schema is upgraded, an encrypted copy of it is
+/// kept ([PreUpgradeCopy]); [guard] watches the upgrade.
 AppDatabase openEncryptedDatabase(
   DatabaseKeyStore keyStore, {
   Future<void> Function()? beforeOpen,
   String spaceId = personalSpaceId,
+  UpgradeGuard? guard,
 }) {
+  final watch = guard ?? UpgradeGuard();
   return AppDatabase(
     LazyDatabase(() async {
       await beforeOpen?.call();
       final file = await databaseFile(spaceId);
       final key = await keyStore.readOrCreateKey();
       StartupTimeline.mark('database key read');
+      final copy = watch.copy = PreUpgradeCopy(file);
+      final stored = PreUpgradeCopy.storedVersion(file.path, _cipherSetup(key));
+      const code = AppDatabase.latestSchemaVersion;
+      try {
+        await copy.takeIfUpgrading(stored: stored, code: code);
+      } on Object catch (e) {
+        // No upgrade without its copy: the file stays at its version and
+        // the failure screen says why (a full disk, usually).
+        watch.failed(from: stored, to: code, step: stored, error: e);
+        rethrow;
+      }
       return NativeDatabase.createInBackground(file, setup: _cipherSetup(key));
     }),
+    upgradeGuard: watch,
   );
 }
 

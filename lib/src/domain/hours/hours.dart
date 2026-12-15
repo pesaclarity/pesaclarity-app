@@ -13,6 +13,8 @@ class HourEntry {
     this.rateMinor,
     this.invoiceId,
     this.projectId,
+    this.dayRateMinor,
+    this.minutesPerDay = 480,
   });
 
   final int id;
@@ -30,11 +32,23 @@ class HourEntry {
   /// The contract project it was logged on; null for hours logged freely.
   final int? projectId;
 
+  /// The day rate kept on a consulting entry when it was logged, used
+  /// when there is no hourly [rateMinor]; a day is [minutesPerDay].
+  final int? dayRateMinor;
+  final int minutesPerDay;
+
   bool get toBill => billable && invoiceId == null;
 
-  /// What it bills: hours × rate, or 0 when not billed or without a rate.
-  int get amountMinor =>
-      billable && rateMinor != null ? (rateMinor! * minutes / 60).round() : 0;
+  /// What it bills: hours × rate, or days × day rate (half up), or 0 when
+  /// not billed or without a rate.
+  int get amountMinor {
+    if (!billable) return 0;
+    if (rateMinor case final r?) return (r * minutes / 60).round();
+    if (dayRateMinor case final d? when minutesPerDay > 0) {
+      return (2 * d * minutes + minutesPerDay) ~/ (2 * minutesPerDay);
+    }
+    return 0;
+  }
 }
 
 /// `1.5`, `0.75`, `8`: hours from [minutes].

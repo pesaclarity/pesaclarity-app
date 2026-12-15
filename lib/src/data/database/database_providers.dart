@@ -7,8 +7,52 @@ import '../repositories/journal_repository.dart';
 import 'app_database.dart';
 import 'connection.dart';
 import 'database_key_store.dart';
+import 'upgrade_guard.dart';
 
 export 'database_key_store.dart' show ReleasedDatabaseKey;
+export 'upgrade_guard.dart' show UpgradeFailure, UpgradeState;
+
+class UpgradeStatus extends Notifier<UpgradeState> {
+  @override
+  UpgradeState build() => const UpgradeState();
+
+  void failed(String spaceId, UpgradeFailure failure) => state = UpgradeState(
+    failure: failure,
+    spaceId: spaceId,
+    flagged: state.flagged,
+    differences: state.differences,
+  );
+
+  void opened() => state = UpgradeState(
+    flagged: state.flagged,
+    differences: state.differences,
+  );
+
+  /// A check after an upgrade of [spaceId] found [differences].
+  void differed(String spaceId, List<String> differences) => state =
+      UpgradeState(spaceId: spaceId, flagged: true, differences: differences);
+
+  /// The person has seen the warning.
+  void seen() => state = const UpgradeState();
+
+  /// Clears a failure before trying again.
+  void retrying() => state = UpgradeState(
+    flagged: state.flagged,
+    differences: state.differences,
+  );
+}
+
+final upgradeStatusProvider = NotifierProvider<UpgradeStatus, UpgradeState>(
+  UpgradeStatus.new,
+);
+
+UpgradeGuard _guard(Ref ref, String spaceId) => UpgradeGuard(
+  onFailure: (f) => ref.read(upgradeStatusProvider.notifier).failed(spaceId, f),
+  onOpened: ({required upgraded}) =>
+      ref.read(upgradeStatusProvider.notifier).opened(),
+  onDifferences: (d) =>
+      ref.read(upgradeStatusProvider.notifier).differed(spaceId, d),
+);
 
 final releasedDatabaseKeyProvider = Provider<ReleasedDatabaseKey>(
   (ref) => ReleasedDatabaseKey(),
@@ -100,6 +144,7 @@ final personalDatabaseProvider = Provider<AppDatabase>((ref) {
   final db = openEncryptedDatabase(
     ref.watch(databaseKeyStoreProvider),
     beforeOpen: lock.waitUntilFree,
+    guard: _guard(ref, personalSpaceId),
   );
   _keepJournal(ref, db, lock);
   return db;
@@ -125,6 +170,7 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
     ref.watch(databaseKeyStoreProvider),
     beforeOpen: lock.waitUntilFree,
     spaceId: spaceId,
+    guard: _guard(ref, spaceId),
   );
   _keepJournal(ref, db, lock);
   return db;

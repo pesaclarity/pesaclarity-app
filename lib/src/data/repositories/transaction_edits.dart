@@ -30,6 +30,7 @@ class DeletedTransaction {
     this.debtInstalments = const [],
     this.paidLoan = const {},
     this.paidDebt = const [],
+    this.reason,
   });
 
   /// What [toJson] wrote.
@@ -59,6 +60,7 @@ class DeletedTransaction {
           pair[0]! as int: pair[1] as int?,
       },
       paidDebt: [for (final t in list(json['paidDebt'])) t! as int],
+      reason: json['reason'] as String?,
     );
   }
 
@@ -87,6 +89,10 @@ class DeletedTransaction {
   /// Other transactions that paid that debt, which lost the link.
   final List<int> paidDebt;
 
+  /// Why it was deleted, when the person gave a reason (the balance
+  /// check's Delete asks for one), so the removal stays attributable.
+  final String? reason;
+
   /// As Recently deleted keeps it.
   Map<String, Object?> toJson() => {
     'row': row.toJson(),
@@ -100,6 +106,7 @@ class DeletedTransaction {
       for (final MapEntry(:key, :value) in paidLoan.entries) [key, value],
     ],
     'paidDebt': paidDebt,
+    if (reason != null) 'reason': reason,
   };
 }
 
@@ -340,7 +347,12 @@ class TransactionEdits {
   /// from it is taken back as Unlink does, and the other side of an own
   /// transfer is left on its own as "Remove the copy" leaves it. Returns
   /// what it was, for [restore]; null when it is gone already.
-  Future<DeletedTransaction?> delete(int id) => _db.transaction(() async {
+  ///
+  /// [reason], when given, is kept with it and shown in Recently deleted.
+  Future<DeletedTransaction?> delete(
+    int id, {
+    String? reason,
+  }) => _db.transaction(() async {
     final row = await _row(id);
     if (row == null) return null;
     final tags = [
@@ -427,6 +439,7 @@ class TransactionEdits {
       loanPayments: [...payments, ...debtPayments],
       paidLoan: paidLoan,
       paidDebt: paidDebt,
+      reason: reason,
     );
     // Kept for Recently deleted.
     await _db

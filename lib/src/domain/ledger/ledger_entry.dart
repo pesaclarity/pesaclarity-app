@@ -1,5 +1,6 @@
 import '../../core/money/money.dart';
 import '../enums.dart';
+import '../money/amount_checks.dart';
 import '../time/calendar.dart';
 
 /// Where the ids of hand payment interest entries start, below zero, so
@@ -16,11 +17,11 @@ class LedgerEntry {
     required this.id,
     required this.accountId,
     required this.occurredAt,
-    required this.amountMinor,
+    required int amountMinor,
     required this.direction,
     required this.kind,
     String? currency,
-    this.feeMinor = 0,
+    int feeMinor = 0,
     this.payeeId,
     this.categoryId,
     this.subcategoryId,
@@ -46,6 +47,8 @@ class LedgerEntry {
     this.originalAmountMinor,
     this.originalCurrency,
     this.exchangeCostMinor,
+    this.gotRateMicros,
+    this.gotRateCurrency,
     this.linkedSpaceId,
     this.heldForAccountId,
     this.placeId,
@@ -62,8 +65,8 @@ class LedgerEntry {
     this.awayHeldForAccountId,
     this.splitParts,
   }) : currency = currency ?? BaseCurrency.code,
-       assert(amountMinor >= 0, 'amountMinor is always positive'),
-       assert(feeMinor >= 0, 'feeMinor is always positive');
+       amountMinor = notNegative(amountMinor, 'amountMinor'),
+       feeMinor = notNegative(feeMinor, 'feeMinor');
 
   final int id;
   final int accountId;
@@ -165,6 +168,12 @@ class LedgerEntry {
   /// was worth, which lowers fees. Null otherwise, also when either side
   /// has no rate for its day or only an approximate one.
   final int? exchangeCostMinor;
+
+  /// The rate the person got (`transactions.fx_rate_micros`): one
+  /// [gotRateCurrency] bought this many millionths of this entry's
+  /// currency. Null when none was kept.
+  final int? gotRateMicros;
+  final String? gotRateCurrency;
 
   /// The space on the other side of money between spaces (decision 0027):
   /// for a switched payment, a side of Pay yourself, or a purchase with
@@ -438,6 +447,8 @@ class LedgerEntry {
       originalAmountMinor: originalAmountMinor,
       originalCurrency: originalCurrency,
       exchangeCostMinor: keep(exchangeCostMinor, this.exchangeCostMinor),
+      gotRateMicros: gotRateMicros,
+      gotRateCurrency: gotRateCurrency,
       linkedSpaceId: linkedSpaceId,
       heldForAccountId: heldForAccountId,
       placeId: placeId,

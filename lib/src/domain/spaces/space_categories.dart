@@ -185,7 +185,7 @@ const _added = <SpaceKind, List<CategorySeed>>{
 /// else use the full personal set.
 List<CategorySeed> categorySeedsFor(SpaceKind kind) {
   final kept = _kept[kind];
-  if (kept == null) return defaultCategories;
+  if (kept == null) return const [...defaultCategories, beggingSeed];
   return [
     for (final seed in defaultCategories)
       if (_common.contains(seed.key) || kept.contains(seed.key)) seed,

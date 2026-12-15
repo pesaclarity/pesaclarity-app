@@ -1,0 +1,107 @@
+// Takes a current database back to an older schema version, as the
+// upgrade tests know how (test/data/upgrade_every_version_test.dart): the
+// steps whose changes are known are undone and the file is stamped with
+// the old version. Every upgrade step runs on what is already there, so
+// opening the file replays every step from that version.
+import 'package:pesaclarity/src/data/database/app_database.dart';
+
+import 'begging_seed_migration_test.dart' as begging;
+import 'consulting_billing_migration_test.dart' as consulting;
+import 'interest_screens_migration_test.dart' as v66;
+import 'journal_guard_migration_test.dart' as guard;
+import 'ledger_controls_migration_test.dart' as ledger;
+import 'null_memo_guard_migration_test.dart' as v85;
+import 'schema_v87_migration_test.dart' as v87;
+import 'tax_kes_columns_migration_test.dart' as kes;
+import 'tax_obligation_amendments_test.dart' as v86;
+
+/// The statements that take the current schema back to [version].
+List<String> downgradesTo(int version) => [
+  if (version < 87) ...v87.v87Downgrades,
+  if (version < 86) ...v86.v86Downgrades,
+  if (version < 85) ...v85.v85Downgrades,
+  if (version < 84) ...kes.v84Downgrades,
+  if (version < 83) ...begging.v83Downgrades,
+  if (version < 82) ...guard.v82Downgrades,
+  if (version < 81) ...ledger.v81Downgrades,
+  if (version < 71) ...consulting.downgrades,
+  if (version >= 71 && version < 80) ...consulting.v80Downgrades,
+  if (version < 70) ...v66.downgrades(version),
+  // Versions 2 and 4 added these columns outright.
+  if (version < 4) ...[
+    'DROP INDEX transactions_counterparty',
+    'ALTER TABLE transactions DROP COLUMN counterparty_kind',
+    'ALTER TABLE transactions DROP COLUMN counterparty_value',
+    'DROP INDEX IF EXISTS categories_key',
+    'ALTER TABLE categories DROP COLUMN key',
+  ],
+  if (version < 2) ...[
+    'ALTER TABLE transactions DROP COLUMN kind',
+    'ALTER TABLE transactions DROP COLUMN fee_minor',
+  ],
+];
+
+/// Takes the open [db] back to [version] and stamps it; close it after.
+Future<void> takeBack(AppDatabase db, int version) async {
+  await db.customStatement('PRAGMA foreign_keys = OFF');
+  if (version < 4) {
+    // Triggers came long after; later steps make them again.
+    for (final r
+        in await db
+            .customSelect(
+              "SELECT name FROM sqlite_master WHERE type = 'trigger'",
+            )
+            .get()) {
+      await db.customStatement('DROP TRIGGER ${r.read<String>('name')}');
+    }
+  }
+  for (final s in downgradesTo(version)) {
+    await db.customStatement(s);
+  }
+  await db.customStatement('PRAGMA user_version = $version');
+}
+
+/// The balances [seedBalances] leaves, account by account (minor units).
+const seededBalances = [6550000, 25500];
+
+/// Two accounts with money in and out; their balances are [seededBalances].
+Future<void> seedBalances(AppDatabase db) async {
+  final bank = await db
+      .into(db.accounts)
+      .insert(
+        AccountsCompanion.insert(
+          name: 'Sample bank',
+          type: AccountType.bank,
+          openingDate: DateTime.utc(2026),
+        ),
+      );
+  final cash = await db
+      .into(db.accounts)
+      .insert(
+        AccountsCompanion.insert(
+          name: 'Cash',
+          type: AccountType.cash,
+          openingDate: DateTime.utc(2026),
+        ),
+      );
+  var day = 1;
+  for (final (account, amount, dir) in [
+    (bank, 8000000, TransactionDirection.inflow),
+    (bank, 250000, TransactionDirection.outflow),
+    (bank, 1200000, TransactionDirection.outflow),
+    (cash, 30000, TransactionDirection.inflow),
+    (cash, 4500, TransactionDirection.outflow),
+  ]) {
+    await db
+        .into(db.transactions)
+        .insert(
+          TransactionsCompanion.insert(
+            accountId: account,
+            occurredAt: DateTime.utc(2026, 2, day++),
+            amountMinor: amount,
+            direction: dir,
+            source: TransactionSource.manual,
+          ),
+        );
+  }
+}

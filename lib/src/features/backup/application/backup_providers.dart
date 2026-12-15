@@ -11,6 +11,8 @@ import '../../../core/backup/backup.dart';
 import '../../../core/integrity/integrity_attestor.dart';
 import '../../../core/network/pinned_http_client.dart';
 import '../../../core/time/clock.dart';
+import '../../../domain/storage/storage_rules.dart';
+import '../../ask/model/ask_model_controller.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../security/data/app_attest.dart';
 import '../../security/data/secure_store.dart';
@@ -23,6 +25,18 @@ import '../data/key_value_store.dart';
 import '../data/local_database_backup.dart';
 import '../data/vault_client.dart';
 import 'backup_service.dart';
+
+/// Free space where the app keeps its files, in bytes; null when unknown.
+final phoneFreeBytesProvider = Provider<Future<int?> Function()>(
+  (ref) => () async {
+    try {
+      final dir = await getApplicationSupportDirectory();
+      return await ref.read(askModelDeviceProvider).freeBytes(dir.path);
+    } on Object {
+      return null; // Unknown space never blocks a backup.
+    }
+  },
+);
 
 final backupKeyValueStoreProvider = Provider<KeyValueStore>(
   (ref) => SecureKeyValueStore(),
@@ -340,6 +354,8 @@ class BackupController extends AsyncNotifier<BackupSettings> {
     } on BackupLocationException {
       return;
     }
+    // Under 500 MB free, the backup waits for space (mockup 19).
+    if (shouldPauseForSpace(await ref.read(phoneFreeBytesProvider)())) return;
     await ref.read(backupServiceProvider).backUp([vault]);
     state = AsyncData(await _repo.load());
   }

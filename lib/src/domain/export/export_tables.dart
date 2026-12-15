@@ -387,6 +387,7 @@ String leakTypeLabel(LeakType type) => switch (type) {
   LeakType.friends => 'Friends',
   LeakType.family => 'Family',
   LeakType.fees => 'Fees',
+  LeakType.begging => 'Begging',
 };
 
 String sourceLabel(TransactionSource source) => switch (source) {

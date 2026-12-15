@@ -7,8 +7,10 @@ import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/payday_repository.dart';
+import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
+import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/plan/month_snapshot.dart';
 import '../../../domain/plan/payday.dart';
@@ -88,7 +90,16 @@ class PlanView {
     required this.debtShareBasisPoints,
     required this.hasDebt,
     this.snapshot,
+    this.markedPaid = const [],
+    this.possibleDuplicates = const {},
   });
+
+  /// Bills marked paid without a transaction, due this month (mockup 17).
+  final List<PlanPayment> markedPaid;
+
+  /// Final marked payments whose transaction turned up anyway: payment id
+  /// to transaction id. The transaction counts; the mark does not.
+  final Map<int, int> possibleDuplicates;
 
   final MonthReview review;
   final List<PlanGroupTotal> groups;
@@ -105,31 +116,40 @@ class PlanView {
 
   /// Category rows to show: frozen results for a closed month, live
   /// progress otherwise.
+  ///
+  /// Only categories the person planned something in are rows: a spending
+  /// category is never a plan item on its own, so spending with no plan
+  /// line (and a frozen row with nothing planned, which month close stored
+  /// for such spending) is left out. Stored snapshots are not changed; a
+  /// frozen row is told apart by its planned amount, since a snapshot keeps
+  /// no lines and only a person's own lines give a category a plan.
   List<CategoryRow> get categoryRows {
     final frozen = snapshot;
     if (frozen == null) {
       return [
         for (final c in review.categories)
-          CategoryRow(
-            categoryId: c.categoryId,
-            plannedMinor: c.plannedMinor,
-            actualMinor: c.actualMinor,
-            status: c.status,
-          ),
+          if (c.lines.isNotEmpty)
+            CategoryRow(
+              categoryId: c.categoryId,
+              plannedMinor: c.plannedMinor,
+              actualMinor: c.actualMinor,
+              status: c.status,
+            ),
       ];
     }
     return [
       for (final c in frozen.categories)
-        CategoryRow(
-          categoryId: c.categoryId,
-          plannedMinor: c.plannedMinor,
-          actualMinor: c.actualMinor,
-          status: c.actualMinor > c.plannedMinor
-              ? PlanStatus.over
-              : c.actualMinor >= c.plannedMinor
-              ? PlanStatus.done
-              : PlanStatus.inProgress,
-        ),
+        if (c.plannedMinor > 0)
+          CategoryRow(
+            categoryId: c.categoryId,
+            plannedMinor: c.plannedMinor,
+            actualMinor: c.actualMinor,
+            status: c.actualMinor > c.plannedMinor
+                ? PlanStatus.over
+                : c.actualMinor >= c.plannedMinor
+                ? PlanStatus.done
+                : PlanStatus.inProgress,
+          ),
     ];
   }
 }
@@ -162,7 +182,17 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
   final entries = await ref
       .watch(transactionsRepositoryProvider)
       .categoryEntries(from: month.startInstant, to: month.endInstant);
-  final review = MonthReview.of(plan, entries, journal: await readJournal(ref));
+  // Bills marked paid: matched first, so a payment whose message has come
+  // counts once, as that transaction.
+  final payments = ref.watch(planPaymentsRepositoryProvider);
+  final duplicates = await payments.matchWaiting();
+  final marked = await payments.inMonth(month);
+  final review = MonthReview.of(
+    plan,
+    entries,
+    journal: await readJournal(ref),
+    markedPaidMinor: markedPaidByCategory(plan, marked, duplicates),
+  );
   final debts = await ref.watch(debtsRepositoryProvider).debts(today: today);
   final hasDebt =
       debts.any((d) => d.balanceMinor > 0) ||
@@ -181,8 +211,33 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
     debtShareBasisPoints: share,
     hasDebt: hasDebt,
     snapshot: await repository.snapshot(month),
+    markedPaid: marked,
+    possibleDuplicates: duplicates,
   );
 });
+
+/// What [marked] adds to each category of [plan]: payments neither
+/// matched to a transaction nor found again as [duplicates].
+Map<int?, int> markedPaidByCategory(
+  MonthPlan plan,
+  Iterable<PlanPayment> marked,
+  Map<int, int> duplicates,
+) {
+  final out = <int?, int>{};
+  for (final p in marked) {
+    if (p.status == 'matched' || duplicates.containsKey(p.id)) continue;
+    final line = plan.lines
+        .where(
+          (l) =>
+              l.source == PlanLineSource.recurring &&
+              l.sourceId == p.recurringId,
+        )
+        .firstOrNull;
+    if (line == null) continue;
+    out[line.categoryId] = (out[line.categoryId] ?? 0) + p.amountMinor;
+  }
+  return out;
+}
 
 /// This month's payday and its proposed checklist, with what is ticked.
 class PaydayProposal {
@@ -202,9 +257,20 @@ class PaydayProposal {
 
   bool get isComplete => checklist.isComplete(ticked);
 
-  /// Whether to offer the checklist on Plan and Home.
+  /// Whether the payday rests only on inferred money in (audit N01): the
+  /// person must confirm it is salary before the checklist is offered.
+  bool get needsConfirmation => payday.needsConfirmation;
+
+  /// Inflows that look like salary but were not filed as such.
+  List<LedgerEntry> get candidates => payday.candidates;
+
+  /// Whether to offer the checklist on Plan and Home. Never on an inferred
+  /// payday: a loan or a large transfer must not start a payday cycle.
   bool get shouldOffer =>
-      !isDismissed && !isComplete && checklist.tasks.isNotEmpty;
+      !needsConfirmation &&
+      !isDismissed &&
+      !isComplete &&
+      checklist.tasks.isNotEmpty;
 }
 
 /// The payday autopilot: null outside the days after this month's payday.

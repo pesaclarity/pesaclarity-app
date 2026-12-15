@@ -621,4 +621,18 @@ void main() {
     );
     await snap(tester);
   });
+  // Doc 15 §D.2: obligations, KRA payments and the income-class prompt.
+  screenshot('tax-obligations', (tester) async {
+    final shop = await _open(tester);
+    await _pump(
+      tester,
+      shop,
+      _tab(const TaxScreen(), 4, root: const HomeScreen()),
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('tax-obligations')),
+      300,
+    );
+    await snap(tester);
+  });
 }

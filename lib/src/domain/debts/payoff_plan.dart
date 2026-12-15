@@ -1,3 +1,4 @@
+import '../money/amount_checks.dart';
 import '../time/calendar.dart';
 import 'debt.dart';
 import 'payoff_order.dart';
@@ -7,15 +8,15 @@ const defaultPayoffHorizonMonths = 600;
 
 /// The choices behind a payoff plan.
 class PayoffOptions {
-  const PayoffOptions({
+  PayoffOptions({
     required this.startMonth,
     this.strategy = PayoffStrategy.avalanche,
-    this.extraMonthlyMinor = 0,
+    int extraMonthlyMinor = 0,
     this.customOrder = const [],
     this.firstDebtId,
-    this.horizonMonths = defaultPayoffHorizonMonths,
-  }) : assert(extraMonthlyMinor >= 0, 'extra is never negative'),
-       assert(horizonMonths > 0, 'the horizon is at least a month');
+    int horizonMonths = defaultPayoffHorizonMonths,
+  }) : extraMonthlyMinor = notNegative(extraMonthlyMinor, 'extraMonthlyMinor'),
+       horizonMonths = positive(horizonMonths, 'horizonMonths');
 
   /// The first month with a payment.
   final YearMonth startMonth;

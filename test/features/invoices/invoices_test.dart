@@ -542,7 +542,7 @@ void main() {
       final c = ProviderContainer(overrides: overrides());
       addTearDown(c.dispose);
       await c.read(salesControllerProvider).sell([
-        const SalePart(SalePaymentMethod.credit, 1500000),
+        SalePart(SalePaymentMethod.credit, 1500000),
       ], credit: const CreditTerms(customer: 'Bidii Traders Ltd'));
       final customer = (await c.read(customersProvider.future)).single;
       final pdf = await renderStatementPdf(

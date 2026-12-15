@@ -175,7 +175,7 @@ void main() {
     final outcome = await c
         .read(salesControllerProvider)
         .sell(
-          [const SalePart(SalePaymentMethod.cash, 18000)],
+          [SalePart(SalePaymentMethod.cash, 18000)],
           lines: [
             SaleLine(
               itemId: sukuma,

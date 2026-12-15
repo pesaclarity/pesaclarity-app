@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/money/money.dart';
+import '../../../core/money/money_format.dart';
 import '../../../domain/books/business_report.dart' as report;
 import '../../../domain/books/business_report.dart' show periodText;
 import '../../../domain/tax/tax_estimate.dart';
@@ -22,6 +23,7 @@ import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/tax_providers.dart';
+import 'tax_obligations_section.dart';
 
 /// Tax: what the business may owe, as an estimate from its records and the
 /// tax pack in this app version.
@@ -54,8 +56,19 @@ class TaxScreen extends ConsumerWidget {
                   TaxKind.belowTurnover => _below(context, view, plain),
                 },
                 ..._monthByMonth(context, view, plain),
+                for (final MapEntry(key: c, value: m)
+                    in view.income.figures.needsRateMinor.entries)
+                  LabelValueRow(
+                    key: Key('tax-income-needs-rate-$c'),
+                    label: 'Income in $c',
+                    detail: 'needs a KES rate; not counted yet',
+                    value: formatMoney(Money(m, currency: c)),
+                  ),
                 const SizedBox(height: 12),
                 _Settings(view),
+                const _ConsultingWht(),
+                const TaxObligationsSection(),
+                const _Rules(),
                 const SizedBox(height: 12),
                 Text(
                   'Estimates from the tax pack in this app version, rules as '
@@ -562,4 +575,65 @@ class _CertificateDialogState extends State<_CertificateDialog> {
       ),
     ],
   );
+}
+
+/// Tax withheld on consulting invoices (mockup 09): KES counts; other
+/// currencies wait for a rate.
+class _ConsultingWht extends ConsumerWidget {
+  const _ConsultingWht();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final w = ref.watch(consultingWhtProvider).value;
+    if (w == null || (w.kesMinor == 0 && w.needsRate.isEmpty)) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      key: const Key('tax-consulting-wht'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('Withheld on your invoices'),
+        LabelValueRow(
+          label: 'In KES',
+          detail: 'a credit against income tax with its certificate',
+          value: formatMoney(Money(w.kesMinor, currency: 'KES')),
+        ),
+        for (final MapEntry(key: c, value: m) in w.needsRate.entries)
+          LabelValueRow(
+            label: 'In $c',
+            detail: 'needs a KES rate; not counted yet',
+            value: formatMoney(Money(m, currency: c)),
+          ),
+      ],
+    );
+  }
+}
+
+/// The statutory rules the estimate uses, each to verify with KRA.
+class _Rules extends ConsumerWidget {
+  const _Rules();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final rules = ref.watch(taxRulesProvider).value ?? const [];
+    if (rules.isEmpty) return const SizedBox.shrink();
+    return Column(
+      key: const Key('tax-rules'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('Rules used'),
+        for (final r in rules)
+          ListTile(
+            key: Key('tax-rule-${r.key}'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(r.name),
+            subtitle: Text(
+              '${r.value}. From ${r.effectiveFrom.day}/'
+              '${r.effectiveFrom.month}/${r.effectiveFrom.year}, '
+              'version ${r.version}. Verify with KRA.',
+            ),
+          ),
+      ],
+    );
+  }
 }
