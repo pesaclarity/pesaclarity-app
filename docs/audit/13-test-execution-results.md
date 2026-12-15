@@ -836,3 +836,18 @@ live-entry index stays held back for the owner (doc 15 §A.6).
 
 No expected financial value changed. Not yet: the conflicting ids are
 only in the app setting, not shown in Data health.
+
+## Run 46 — Categories are not plan items; Begging is a leakage (owner feedback)
+
+| Command | Result |
+|---|---|
+| `flutter test test/features/plan test/domain test/money_audit test/features/insights test/widget/app_smoke_test.dart test/widget/my_plan_test.dart test/widget/insights_test.dart test/data/app_database_test.dart test/data/payees_categories_tags_test.dart` | **all passed** after the fixes below; new: `plan_rows_test.dart` (no rows before the person plans; a made plan stays as it is; frozen rows nobody planned hidden, snapshot unchanged), Begging tests in `leakage_test.dart` and `payees_categories_tags_test.dart` |
+| `tool/check --fast` | **All checks passed**; layers 13, duplication 1105 (the budget) |
+
+Plan's by-category list shows only categories with a line the person made;
+About you no longer saves plan items. Begging is a Personal spending
+category, always a leak, its own leakage group, and never in Protect first.
+No expected financial value changed; four seeded category counts grow by
+one for the Begging seed. Existing databases only get Begging at their next
+schema upgrade (no migration was added), and recurring items About you
+saved before are kept, since nothing marks them as auto-made.
