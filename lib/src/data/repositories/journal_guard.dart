@@ -79,10 +79,12 @@ String _clash(String op, String np, String kind) =>
     "'$_sharedExchangeAccount'))";
 
 /// The same live key: source kind and id, account, memo (empty when
-/// missing).
+/// missing). The unary `+` keeps SQLite off the account index, which
+/// reads every entry of the account per posting; the source index finds
+/// the few entries of one source.
 String _sameKey(String o, String n) =>
     '$o.source_kind = $n.source_kind AND $o.source_id = $n.source_id AND '
-    "$o.account_id IS $n.account_id AND COALESCE($o.memo, '') = "
+    "+$o.account_id IS $n.account_id AND COALESCE($o.memo, '') = "
     "COALESCE($n.memo, '')";
 
 /// The version-85 guard (doc 15 §A.6 `_guardNullMemoEntries`, approved
