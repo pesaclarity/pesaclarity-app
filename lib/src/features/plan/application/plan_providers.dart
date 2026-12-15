@@ -116,31 +116,40 @@ class PlanView {
 
   /// Category rows to show: frozen results for a closed month, live
   /// progress otherwise.
+  ///
+  /// Only categories the person planned something in are rows: a spending
+  /// category is never a plan item on its own, so spending with no plan
+  /// line (and a frozen row with nothing planned, which month close stored
+  /// for such spending) is left out. Stored snapshots are not changed; a
+  /// frozen row is told apart by its planned amount, since a snapshot keeps
+  /// no lines and only a person's own lines give a category a plan.
   List<CategoryRow> get categoryRows {
     final frozen = snapshot;
     if (frozen == null) {
       return [
         for (final c in review.categories)
-          CategoryRow(
-            categoryId: c.categoryId,
-            plannedMinor: c.plannedMinor,
-            actualMinor: c.actualMinor,
-            status: c.status,
-          ),
+          if (c.lines.isNotEmpty)
+            CategoryRow(
+              categoryId: c.categoryId,
+              plannedMinor: c.plannedMinor,
+              actualMinor: c.actualMinor,
+              status: c.status,
+            ),
       ];
     }
     return [
       for (final c in frozen.categories)
-        CategoryRow(
-          categoryId: c.categoryId,
-          plannedMinor: c.plannedMinor,
-          actualMinor: c.actualMinor,
-          status: c.actualMinor > c.plannedMinor
-              ? PlanStatus.over
-              : c.actualMinor >= c.plannedMinor
-              ? PlanStatus.done
-              : PlanStatus.inProgress,
-        ),
+        if (c.plannedMinor > 0)
+          CategoryRow(
+            categoryId: c.categoryId,
+            plannedMinor: c.plannedMinor,
+            actualMinor: c.actualMinor,
+            status: c.actualMinor > c.plannedMinor
+                ? PlanStatus.over
+                : c.actualMinor >= c.plannedMinor
+                ? PlanStatus.done
+                : PlanStatus.inProgress,
+          ),
     ];
   }
 }
