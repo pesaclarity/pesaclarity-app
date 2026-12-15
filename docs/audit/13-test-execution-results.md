@@ -851,3 +851,17 @@ No expected financial value changed; four seeded category counts grow by
 one for the Begging seed. Existing databases only get Begging at their next
 schema upgrade (no migration was added), and recurring items About you
 saved before are kept, since nothing marks them as auto-made.
+
+## Run 47 — Begging on existing Personal spaces (schema v83, owner approved)
+
+| Command | Result |
+|---|---|
+| `flutter test test/data/begging_seed_migration_test.dart test/data/upgrade_every_version_test.dart test/data/app_database_test.dart test/data/payees_categories_tags_test.dart test/domain/insights` | **223 passed**: every version 1 … 82 → 83; a new Personal file has Begging; from 82 without it exactly one is added and other categories are unchanged; from 82 with the person's own "begging" there is no duplicate, it takes the begging key, transactions and plan rows are unchanged and its spending reads as a Begging leakage; a Business space is untouched; running the step twice changes nothing |
+| `flutter analyze` | **No issues found** |
+| `tool/check --fast` | **All checks passed** (163 s); layer baseline and duplication budget not grown |
+
+No expected financial value changed. The full `flutter test` and
+`tool/accessibility.sh` were deferred by the coordinator to the single
+release-candidate run, since other work is landing in the same tree. A
+person's own Begging category of a non-spending type is left as it is
+(no duplicate is added, but it does not become a leakage).
