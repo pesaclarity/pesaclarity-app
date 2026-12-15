@@ -1,0 +1,58 @@
+{
+  "invoice": "INV-2026-001",
+  "client": "Northwind Sample GmbH",
+  "period": "2026-10-01/2026-10-31",
+  "issuedOn": "2026-10-31",
+  "currency": "EUR",
+  "hours": 176,
+  "billableDays": 22,
+  "dayRate": "60.00",
+  "projects": [
+    {
+      "name": "Data platform audit",
+      "days": 10,
+      "hours": 80,
+      "fees": "600.00"
+    },
+    {
+      "name": "Reporting refresh",
+      "days": 8,
+      "hours": 64,
+      "fees": "480.00"
+    },
+    {
+      "name": "Advisory",
+      "days": 4,
+      "hours": 32,
+      "fees": "240.00"
+    }
+  ],
+  "professionalFees": "1320.00",
+  "supplierExpenses": [
+    {
+      "supplier": "Lakeside Cloud Ltd",
+      "spent": "USD 116.00",
+      "reimbursed": "EUR 109.85",
+      "basis": "on_behalf"
+    },
+    {
+      "supplier": "Meridian Docs Inc",
+      "spent": "USD 147.35",
+      "reimbursed": "EUR 139.54",
+      "basis": "on_behalf"
+    }
+  ],
+  "supplierExpensesUsd": "263.35",
+  "reimbursementBasis": "USD/EUR 0.947, typed by the consultant",
+  "reimbursement": "249.39",
+  "total": "1569.39",
+  "reference": {
+    "currency": "KES",
+    "rate": "147.34",
+    "source": "manual (consultant)",
+    "fees": "194488.80",
+    "reimbursement": "36745.12",
+    "total": "231233.92"
+  },
+  "etims": "not attached; the PDF says it is not an eTIMS tax invoice"
+}
