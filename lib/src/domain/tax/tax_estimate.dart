@@ -1,5 +1,13 @@
+import '../spaces/space.dart';
 import '../time/calendar.dart';
 import 'tax_pack.dart';
+
+/// Whether tax belongs in a space of [kind] (owner decision 2026-12-15):
+/// a business (selling or consulting) always; any other space, such as a
+/// student's or a Personal-only one, only when the person turned tax on
+/// ([TaxSettings.optedIn]). Not everyone owes tax, so the default is off.
+bool taxApplies(SpaceKind kind, TaxSettings settings) =>
+    kind == SpaceKind.business || settings.optedIn;
 
 /// How the business files, set in Tax settings.
 class TaxSettings {
@@ -7,7 +15,12 @@ class TaxSettings {
     this.company = false,
     this.vatRegistered = false,
     this.setAside,
+    this.optedIn = false,
   });
+
+  /// The person turned tax on for a space that is not a business. No
+  /// control sets it yet (no approved mockup); off unless stored.
+  final bool optedIn;
 
   /// Files as a company (the company rate), else as an individual.
   final bool company;
@@ -20,7 +33,9 @@ class TaxSettings {
     bool? company,
     bool? vatRegistered,
     BasisPoints? Function()? setAside,
+    bool? optedIn,
   }) => TaxSettings(
+    optedIn: optedIn ?? this.optedIn,
     company: company ?? this.company,
     vatRegistered: vatRegistered ?? this.vatRegistered,
     setAside: setAside == null ? this.setAside : setAside(),
@@ -30,6 +45,7 @@ class TaxSettings {
     'company': company,
     'vatRegistered': vatRegistered,
     'setAside': ?setAside,
+    if (optedIn) 'optedIn': true,
   };
 
   static TaxSettings fromJson(Map<String, Object?>? json) {
@@ -37,6 +53,7 @@ class TaxSettings {
     return TaxSettings(
       company: json?['company'] == true,
       vatRegistered: json?['vatRegistered'] == true,
+      optedIn: json?['optedIn'] == true,
       setAside: aside is num && aside > 0 && aside < 10000
           ? aside.toInt()
           : null,

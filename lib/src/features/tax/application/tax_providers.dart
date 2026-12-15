@@ -21,6 +21,7 @@ import '../../../domain/time/calendar.dart';
 import '../../books/application/books_providers.dart';
 import '../../payees/application/payee_providers.dart';
 import '../../spaces/application/business_setup_providers.dart';
+import '../../spaces/application/spaces_providers.dart';
 
 /// Where the tax pack sits in the app.
 const taxPackAsset = 'assets/tax/tax_pack.json';
@@ -54,6 +55,14 @@ final taxSettingsProvider =
     AsyncNotifierProvider<TaxSettingsController, TaxSettings>(
       TaxSettingsController.new,
     );
+
+/// Whether tax shows in the active space at all ([taxApplies]): false
+/// while the settings load, so nobody is nagged by mistake.
+final taxAppliesProvider = Provider<bool>((ref) {
+  final settings = ref.watch(taxSettingsProvider).value;
+  return settings != null &&
+      taxApplies(ref.watch(activeSpaceProvider).kind, settings);
+});
 
 /// Clients expected to keep back withholding tax, by name in lower case.
 class WithholdingClientsController extends AsyncNotifier<Set<String>> {
