@@ -136,4 +136,100 @@ void main() {
     )..where((c) => c.id.equals(fees))).getSingle();
     expect(row.incomeClass, 'professional');
   });
+
+  group('allocations checked against the canonical transaction', () {
+    Future<int> tx({
+      int minor = 900000,
+      String currency = 'KES',
+      TransactionDirection direction = TransactionDirection.outflow,
+    }) async {
+      final account = (await db.select(db.accounts).get()).first.id;
+      return db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: account,
+              occurredAt: DateTime.utc(2026, 11, 19, 9),
+              amountMinor: minor,
+              direction: direction,
+              currency: Value(currency),
+              source: TransactionSource.manual,
+            ),
+          );
+    }
+
+    test('the amount is the transaction\'s, not the caller\'s', () async {
+      final sept = await tot('2026-09', CalendarDate(2026, 10, 20), 300000);
+      final small = await tx(minor: 100000);
+      await expectLater(
+        repo.allocate(small, paymentMinor: 900000, parts: {sept: 300000}),
+        throwsStateError,
+      );
+      expect(await db.select(db.taxPaymentAllocations).get(), isEmpty);
+    });
+
+    test(
+      'another currency, money in, or a missing transaction: refused',
+      () async {
+        final sept = await tot('2026-09', CalendarDate(2026, 10, 20), 300000);
+        final usd = await tx(currency: 'USD');
+        final inflow = await tx(direction: TransactionDirection.inflow);
+        for (final t in [usd, inflow, 9999]) {
+          await expectLater(
+            repo.allocate(t, paymentMinor: 900000, parts: {sept: 1000}),
+            throwsStateError,
+            reason: 'transaction $t',
+          );
+        }
+        expect(await db.select(db.taxPaymentAllocations).get(), isEmpty);
+      },
+    );
+
+    test('a deleted transaction is refused', () async {
+      final sept = await tot('2026-09', CalendarDate(2026, 10, 20), 300000);
+      final t = await tx();
+      await db
+          .into(db.deletedTransactions)
+          .insert(
+            DeletedTransactionsCompanion.insert(
+              transactionId: Value(t),
+              occurredAt: DateTime.utc(2026, 11, 19),
+              deletedAt: at,
+              snapshot: '{}',
+            ),
+          );
+      await (db.delete(db.transactions)..where((r) => r.id.equals(t))).go();
+      await expectLater(
+        repo.allocate(t, paymentMinor: 900000, parts: {sept: 1000}),
+        throwsStateError,
+      );
+    });
+
+    test('never allocated twice past the payment', () async {
+      final sept = await tot('2026-09', CalendarDate(2026, 10, 20), 300000);
+      final oct = await tot('2026-10', CalendarDate(2026, 11, 20), 900000);
+      await repo.allocate(payment, paymentMinor: 900000, parts: {oct: 800000});
+      await expectLater(
+        repo.allocate(payment, paymentMinor: 900000, parts: {sept: 100001}),
+        throwsStateError,
+      );
+      // The same obligation twice in one call is one key: no doubling.
+      expect((await repo.allocatedByPayment())[payment], 800000);
+    });
+
+    test('an allocation its transaction no longer covers is reported and '
+        'not counted', () async {
+      final sept = await tot('2026-09', CalendarDate(2026, 10, 20), 300000);
+      await repo.allocate(payment, paymentMinor: 900000, parts: {sept: 300000});
+      // The payment is later corrected to KES 2,000.00.
+      await (db.update(db.transactions)..where((r) => r.id.equals(payment)))
+          .write(const TransactionsCompanion(amountMinor: Value(200000)));
+      final problems = await repo.allocationProblems();
+      expect(problems.single.transactionId, payment);
+      // Only what the payment holds counts: KES 1,000.00 still owed.
+      expect((await repo.open()).single.leftMinor, 100000);
+      // Nothing deleted.
+      expect(await db.select(db.taxPaymentAllocations).get(), hasLength(1));
+    });
+  });
 }

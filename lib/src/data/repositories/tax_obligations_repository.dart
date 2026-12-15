@@ -54,16 +54,17 @@ class TaxObligationsRepository {
     _db.taxObligations,
   )..orderBy([(o) => OrderingTerm.asc(o.dueOn)])).get();
 
-  /// What is allocated to each obligation.
+  /// What is allocated to each obligation, counting from each KRA payment
+  /// only what that payment still holds ([allocationProblems]).
   Future<Map<int, int>> allocatedByObligation() async {
     final out = <int, int>{};
-    for (final a in await _db.select(_db.taxPaymentAllocations).get()) {
-      out[a.obligationId] = (out[a.obligationId] ?? 0) + a.amountMinor;
+    for (final (a, counted) in await _counted()) {
+      out[a.obligationId] = (out[a.obligationId] ?? 0) + counted;
     }
     return out;
   }
 
-  /// What is allocated from each KRA payment (transaction id).
+  /// What is allocated from each KRA payment (transaction id), as kept.
   Future<Map<int, int>> allocatedByPayment() async {
     final out = <int, int>{};
     for (final a in await _db.select(_db.taxPaymentAllocations).get()) {
@@ -71,6 +72,65 @@ class TaxObligationsRepository {
     }
     return out;
   }
+
+  /// Why [transactionId] cannot pay KES tax, or null when it can: it must
+  /// be a live KES outflow in the records, not deleted.
+  Future<String?> _unfit(int transactionId) async {
+    final t = await (_db.select(
+      _db.transactions,
+    )..where((r) => r.id.equals(transactionId))).getSingleOrNull();
+    final deleted = await (_db.select(
+      _db.deletedTransactions,
+    )..where((d) => d.transactionId.equals(transactionId))).getSingleOrNull();
+    if (t == null || deleted != null) return 'is not in your records';
+    if (t.direction != TransactionDirection.outflow) return 'is not money out';
+    if (t.currency != 'KES') return 'is in ${t.currency}, not KES';
+    return null;
+  }
+
+  /// Every allocation with what of it counts: allocations from one payment
+  /// count oldest first up to the payment's amount as it is now; from a
+  /// payment that cannot pay KES tax ([_unfit]), nothing counts.
+  Future<List<(TaxPaymentAllocation, int)>> _counted() async {
+    final rows = await (_db.select(
+      _db.taxPaymentAllocations,
+    )..orderBy([(a) => OrderingTerm.asc(a.id)])).get();
+    final room = <int, int>{};
+    final out = <(TaxPaymentAllocation, int)>[];
+    for (final a in rows) {
+      if (!room.containsKey(a.transactionId)) {
+        room[a.transactionId] = await _unfit(a.transactionId) != null
+            ? 0
+            : (await (_db.select(
+                    _db.transactions,
+                  )..where((r) => r.id.equals(a.transactionId))).getSingle())
+                  .amountMinor;
+      }
+      final counted = a.amountMinor.clamp(0, room[a.transactionId]!);
+      room[a.transactionId] = room[a.transactionId]! - counted;
+      out.add((a, counted));
+    }
+    return out;
+  }
+
+  /// Allocations the canonical transaction no longer covers (edited,
+  /// deleted, another currency or direction): kept as they were, never
+  /// deleted, counted only as far as the payment holds, and listed here
+  /// so they can be put right.
+  Future<List<AllocationProblem>> allocationProblems() async => [
+    for (final (a, counted) in await _counted())
+      if (counted != a.amountMinor)
+        AllocationProblem(
+          allocationId: a.id,
+          transactionId: a.transactionId,
+          obligationId: a.obligationId,
+          keptMinor: a.amountMinor,
+          countedMinor: counted,
+          reason:
+              await _unfit(a.transactionId) ??
+              'the payment no longer covers it',
+        ),
+  ];
 
   /// Obligations with something left, oldest due first.
   Future<List<OpenObligation>> open() async {
@@ -96,6 +156,19 @@ class TaxObligationsRepository {
     required int paymentMinor,
     required Map<int, int> parts,
   }) => _db.transaction(() async {
+    // Checked against the transaction as recorded, never the caller's
+    // figure alone.
+    if (await _unfit(transactionId) case final why?) {
+      throw StateError('That payment $why');
+    }
+    final t = await (_db.select(
+      _db.transactions,
+    )..where((r) => r.id.equals(transactionId))).getSingle();
+    if (t.amountMinor != paymentMinor) {
+      throw StateError(
+        'The payment is ${t.amountMinor} in the records, not $paymentMinor',
+      );
+    }
     final used = (await allocatedByPayment())[transactionId] ?? 0;
     final total = parts.values.fold(0, (s, v) => s + v);
     if (parts.values.any((v) => v <= 0)) {
@@ -162,6 +235,25 @@ class TaxObligationsRepository {
       (_db.update(_db.categories)..where((c) => c.id.equals(id))).write(
         CategoriesCompanion(incomeClass: Value(incomeClass.name)),
       );
+}
+
+/// A tax payment allocation its transaction does not cover in full.
+class AllocationProblem {
+  const AllocationProblem({
+    required this.allocationId,
+    required this.transactionId,
+    required this.obligationId,
+    required this.keptMinor,
+    required this.countedMinor,
+    required this.reason,
+  });
+
+  final int allocationId;
+  final int transactionId;
+  final int obligationId;
+  final int keptMinor;
+  final int countedMinor;
+  final String reason;
 }
 
 final taxObligationsRepositoryProvider = Provider<TaxObligationsRepository>(
