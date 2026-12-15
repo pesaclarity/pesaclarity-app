@@ -105,6 +105,28 @@ class ConsultingJournal {
     return out;
   }
 
+  /// Everything the consulting Books could not post, with the invoice it
+  /// belongs to (null for client credit and supplier payments), so Books
+  /// and the affected invoices can say so rather than show a partial
+  /// figure as whole.
+  Future<List<({int? invoiceId, PostingGap gap})>> gaps() async {
+    if (!await eligible()) return const [];
+    final out = <({int? invoiceId, PostingGap gap})>[];
+    for (final inv in await _billing.consultingInvoices()) {
+      if (inv.status != 'issued') continue;
+      for (final g in (await _billing.booksOf(inv.id)).gaps) {
+        out.add((invoiceId: inv.id, gap: g));
+      }
+    }
+    for (final g in [
+      ...(await _billing.creditBooks()).gaps,
+      ...(await supplierBooks()).gaps,
+    ]) {
+      out.add((invoiceId: null, gap: g));
+    }
+    return out;
+  }
+
   /// On-behalf reimbursable expenses paid by a linked transaction, not
   /// rejected: their supplier side (doc 18 §8).
   Future<List<ReimbursableExpenseRecord>> _onBehalfPaid() async => [
@@ -136,8 +158,12 @@ class ConsultingJournal {
           (1000000000000 / t.fxRateMicros!).round(),
         );
       }
+      final r = await _billing.recoveryOf(e.id);
       payments.add(
         PostableSupplierPayment(
+          recovery: r == null || r.currency == e.currency
+              ? null
+              : (r.day, r.currency, r.amountMinor, r.functional),
           id: e.id,
           day: dayKey(CalendarDate.local(t.occurredAt)),
           amountMinor: e.amountMinor,

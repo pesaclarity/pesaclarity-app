@@ -1853,6 +1853,51 @@ class ConsultingBillingRepository {
     return rows.firstOrNull?.read<int>('i');
   }
 
+  /// How on-behalf expense [expenseId] is recovered, once an issued
+  /// invoice bills it: the invoice, its issue day, and what it recovers
+  /// in the invoice currency with its functional value at the invoice's
+  /// reimbursement (else fees) rate. Null while unbilled or on a draft.
+  Future<
+    ({
+      int invoiceId,
+      int day,
+      String currency,
+      int amountMinor,
+      int functional,
+    })?
+  >
+  recoveryOf(int expenseId) async {
+    final id = await expenseInvoice(expenseId);
+    if (id == null) return null;
+    final inv = await _invoice(id);
+    if (inv.status != 'issued') return null;
+    final e = await expense(expenseId);
+    final minor = e.reimbursedMinor;
+    if (minor == null) return null;
+    final base = inv.referenceCurrency ?? referenceCurrency;
+    var functional = minor;
+    if (inv.currency != base) {
+      final snap =
+          inv.reimbursementFxSnapshotId ??
+          inv.accountingFxSnapshotId ??
+          inv.fxSnapshotId;
+      if (snap == null) return null;
+      functional = convertMinor(
+        minor,
+        inv.currency,
+        base,
+        (await _fx(snap)).rateMicros,
+      );
+    }
+    return (
+      invoiceId: id,
+      day: dayKey(CalendarDate.local(inv.issuedOn)),
+      currency: inv.currency,
+      amountMinor: minor,
+      functional: functional,
+    );
+  }
+
   /// Other expenses with the same supplier, day, amount and currency: a
   /// likely second claim for one cost.
   Future<List<ReimbursableExpenseRecord>> sameExpenses({

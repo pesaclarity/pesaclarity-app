@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/money/exchange_rates.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/consulting_billing_repository.dart';
+import 'package:pesaclarity/src/data/repositories/consulting_journal.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/consulting/billing/fx_choice.dart';
@@ -547,5 +548,136 @@ void main() {
         expect(await raw(toMatch, 'KES'), 0);
       },
     );
+  });
+
+  group('reimbursement across currencies (business space)', () {
+    setUp(() => setUpSpace(SpaceKind.business));
+    tearDown(() => db.close());
+
+    const recoverable = BookAccount.fixed(
+      BookAccountKind.recoverableFromClients,
+    );
+
+    test('USD 263.35 paid, EUR 249.39 recovered: each currency clears, the '
+        'difference stays to resolve', () async {
+      final usd = await db
+          .into(db.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'Sample USD card',
+              type: AccountType.bank,
+              openingDate: DateTime.utc(2026, 10),
+              currency: const Value('USD'),
+            ),
+          );
+      final client = await repo.addClient(
+        name: 'Northwind Sample',
+        defaultCurrency: 'EUR',
+        at: at,
+      );
+      await repo.addDayRate(
+        clientId: client,
+        amountMinor: 6000,
+        currency: 'EUR',
+        effectiveFrom: CalendarDate(2026, 1, 1),
+        at: at,
+      );
+      await repo.logTime(
+        clientId: client,
+        date: CalendarDate(2026, 10, 2),
+        minutes: 480,
+        task: 'Advisory',
+        at: at,
+      );
+      // Paid at KES 129.00 per USD: one KES bought USD 0.007752.
+      final paid = await db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: usd,
+              occurredAt: DateTime.utc(2026, 10, 6, 8),
+              amountMinor: 26335,
+              currency: const Value('USD'),
+              direction: TransactionDirection.outflow,
+              source: TransactionSource.manual,
+              fxRateMicros: const Value(7752),
+              fxRateCurrency: const Value('KES'),
+            ),
+          );
+      final e = await repo.addExpense(
+        clientId: client,
+        supplier: 'Supplier A',
+        spentOn: CalendarDate(2026, 10, 6),
+        amountMinor: 26335,
+        currency: 'USD',
+        at: at,
+      );
+      await repo.approveExpense(e, amountMinor: 24939, currency: 'EUR');
+      await repo.setExpenseBasis(e, 'on_behalf');
+      await repo.linkExpensePayment(e, transactionId: paid);
+      final id = await repo.draftForPeriod(
+        clientId: client,
+        from: CalendarDate(2026, 10, 1),
+        to: CalendarDate(2026, 10, 31),
+        requestId: 'oct-usd',
+        at: at,
+        reference: 'KES',
+      );
+      await repo.confirmRates(
+        id,
+        fees: RateChoice(
+          from: 'EUR',
+          to: 'KES',
+          rateMicros: 147340000,
+          source: RateSource.manual,
+          effectiveFrom: CalendarDate(2026, 10, 31),
+        ),
+        at: at,
+      );
+      await repo.issue(id, on: CalendarDate(2026, 10, 31));
+      await journal.sync();
+      expect(await journal.unbalanced(), isEmpty);
+      expect(await raw(recoverable, 'USD'), 0);
+      expect(await raw(recoverable, 'EUR'), 0);
+      // USD 263.35 at 129.00 = KES 33,972.15 paid (one KES bought
+      // 0.007752 USD: 1/0.007752 = 128.9990); EUR 249.39 at 147.34 =
+      // KES 36,745.12 recovered.
+      final gaps = await ConsultingJournal(db).gaps();
+      expect(gaps.single.gap.source, 'expense:$e');
+      expect(await raw(recoverable, 'KES'), isNot(0));
+      expect(
+        await raw(recoverable, 'KES'),
+        3397188 - 3674512,
+        reason: 'paid less recovered, in KES, left to resolve',
+      );
+    });
+  });
+
+  group('posting gaps collected (business space)', () {
+    setUp(() => setUpSpace(SpaceKind.business));
+    tearDown(() => db.close());
+
+    test('withholding with no KES certificate amount is a gap on its '
+        'invoice', () async {
+      final id = await invoice();
+      await repo.recordPayment(
+        id,
+        on: CalendarDate(2026, 11, 20),
+        at: at,
+        paidMinor: 95000,
+        withheldMinor: 5000,
+        receivedMinor: 14000000,
+        receivedCurrency: 'KES',
+      );
+      final gaps = await ConsultingJournal(db).gaps();
+      expect(gaps.single.invoiceId, id);
+      expect(gaps.single.gap.reason, contains('certificate'));
+    });
+
+    test('a Personal space has none', () async {
+      await db.close();
+      await setUpSpace(SpaceKind.personal);
+      expect(await ConsultingJournal(db).gaps(), isEmpty);
+    });
   });
 }

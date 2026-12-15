@@ -579,6 +579,7 @@ class PostableSupplierPayment {
     required this.amountMinor,
     required this.currency,
     this.functionalMinor,
+    this.recovery,
   });
 
   final int id;
@@ -589,6 +590,11 @@ class PostableSupplierPayment {
   /// Its functional value, at the rate kept on the transaction; null when
   /// [currency] is not the functional one and no rate is kept.
   final int? functionalMinor;
+
+  /// How an issued invoice recovers it in another currency: (issue day,
+  /// invoice currency, amount, functional value). Null while unbilled or
+  /// recovered in its own currency.
+  final (int, String, int, int)? recovery;
 }
 
 /// The supplier side of on-behalf reimbursements (doc 18 §8): Dr
@@ -626,6 +632,41 @@ InvoiceBooks postSupplierPayments(
         BookLine(ConsultingBook.bank, p.currency, -p.amountMinor, -f),
       ]),
     );
+    // Recovered in another currency: on the issue day the cost moves from
+    // its own currency to the invoice's, so each clears in its currency.
+    // Whatever the two values do not explain stays on Recoverable from
+    // clients in the functional currency for the person to resolve (doc
+    // 18 §8, policy 3): never guessed as FX, never income.
+    if (p.recovery case (final day, final code, final minor, final rf)) {
+      final diff = f - rf;
+      postings.add(
+        BookPosting(day, 'expense-recovery:${p.id}', [
+          BookLine(
+            ConsultingBook.recoverableFromClients,
+            p.currency,
+            -p.amountMinor,
+            -f,
+          ),
+          BookLine(ConsultingBook.recoverableFromClients, code, minor, rf),
+          if (diff != 0)
+            BookLine(
+              ConsultingBook.recoverableFromClients,
+              functionalCurrency,
+              diff,
+              diff,
+            ),
+        ]),
+      );
+      if (diff != 0) {
+        gaps.add(
+          PostingGap(
+            'expense:${p.id}',
+            'paid $f and recovered $rf in $functionalCurrency minor units: '
+                'the difference stays on Recoverable from clients to resolve',
+          ),
+        );
+      }
+    }
   }
   return InvoiceBooks(postings, gaps);
 }
