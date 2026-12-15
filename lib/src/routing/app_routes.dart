@@ -294,6 +294,10 @@ abstract final class AppRoutes {
   static String consultingMerge(int keptId, int mergedId) =>
       '/stock/consulting/client/$keptId/merge/$mergedId';
 
+  /// A new engagement for client [clientId] (mockup 20).
+  static String consultingNewEngagement(int clientId) =>
+      '/stock/consulting/client/$clientId/new-engagement';
+
   /// An engagement's detail (mockup 06).
   static String consultingEngagement(int id) =>
       '/stock/consulting/engagement/$id';

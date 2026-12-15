@@ -57,6 +57,40 @@ class RetainerSchedulesRepository {
                 r.invoiceId.isNull(),
           ))
           .write(RetainerSchedulesCompanion(invoiceId: Value(invoiceId)));
+
+  /// Invoices already linked to a month of any retainer: an invoice
+  /// links to one month only.
+  Future<Set<int>> linkedInvoiceIds() async => {
+    for (final r in await (_db.select(
+      _db.retainerSchedules,
+    )..where((r) => r.invoiceId.isNotNull())).get())
+      r.invoiceId!,
+  };
+
+  /// Unlinks [period]'s month while its invoice is still a draft; an
+  /// issued invoice stays linked. Whether it was unlinked.
+  Future<bool> unlinkDraft(int engagementId, String period) =>
+      _db.transaction(() async {
+        final row =
+            await (_db.select(_db.retainerSchedules)..where(
+                  (r) =>
+                      r.engagementId.equals(engagementId) &
+                      r.period.equals(period),
+                ))
+                .getSingleOrNull();
+        final invoiceId = row?.invoiceId;
+        if (invoiceId == null) return false;
+        final inv = await (_db.select(
+          _db.invoices,
+        )..where((i) => i.id.equals(invoiceId))).getSingleOrNull();
+        if (inv != null && inv.status != 'draft') return false;
+        await (_db.update(_db.retainerSchedules)..where(
+              (r) =>
+                  r.engagementId.equals(engagementId) & r.period.equals(period),
+            ))
+            .write(const RetainerSchedulesCompanion(invoiceId: Value(null)));
+        return true;
+      });
 }
 
 final retainerSchedulesRepositoryProvider =

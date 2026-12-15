@@ -78,6 +78,68 @@ class ConsultingClientsRepository {
             ..orderBy([(e) => OrderingTerm.desc(e.createdAt)]))
           .get();
 
+  /// Adds engagement [name] to client [clientId] (mockup 20) with its
+  /// billing basis [unit] (`day`, `hour`, `retainer` or `fixed`) at
+  /// [rateMinor] from [effectiveFrom], all at once. The client record is
+  /// shared: nothing of it is copied but its name, as the engagement
+  /// table keeps it. Returns the engagement's id.
+  Future<int> createEngagement({
+    required int clientId,
+    required String name,
+    required String currency,
+    required int quoteMinor,
+    required int dueDays,
+    required String unit,
+    required int rateMinor,
+    required int effectiveFromKey,
+    required DateTime at,
+    int? withholdingRate,
+    int? retention,
+    int minutesPerDay = 480,
+  }) => _db.transaction(() async {
+    final client = await (_db.select(
+      _db.clients,
+    )..where((c) => c.id.equals(clientId))).getSingle();
+    final clean = name.trim();
+    if (clean.isEmpty) throw ArgumentError.value(name, 'name', 'is empty');
+    if (quoteMinor < 0 || rateMinor <= 0 || dueDays < 0) {
+      throw ArgumentError('Amounts must be more than 0');
+    }
+    if (!const {'day', 'hour', 'retainer', 'fixed'}.contains(unit)) {
+      throw ArgumentError.value(unit, 'unit');
+    }
+    final id = await _db
+        .into(_db.engagements)
+        .insert(
+          EngagementsCompanion.insert(
+            client: client.name,
+            name: clean,
+            currency: currency,
+            quoteMinor: quoteMinor,
+            dueDays: Value(dueDays),
+            withholdingRate: Value(withholdingRate),
+            retention: Value(retention),
+            clientId: Value(clientId),
+            createdAt: at,
+          ),
+        );
+    await _db
+        .into(_db.billingRates)
+        .insert(
+          BillingRatesCompanion.insert(
+            clientId: Value(clientId),
+            engagementId: Value(id),
+            unit: unit,
+            amountMinor: rateMinor,
+            currency: currency,
+            minutesPerDay: Value(minutesPerDay),
+            effectiveFrom: effectiveFromKey,
+            createdAt: at,
+          ),
+        );
+    return id;
+  });
+
   Future<EngagementRecord> engagement(int id) =>
       (_db.select(_db.engagements)..where((e) => e.id.equals(id))).getSingle();
 

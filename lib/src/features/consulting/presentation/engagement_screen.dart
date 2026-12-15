@@ -3,7 +3,6 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/time/clock.dart';
-import '../../../domain/consulting/retainer.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
@@ -14,6 +13,7 @@ import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../application/client_providers.dart';
+import 'retainer_link.dart';
 
 /// An engagement (mockup 06 A, B): budget against billed and collected in
 /// one bar, hours, and expenses to recharge with their receipts. Only
@@ -157,23 +157,12 @@ class EngagementScreen extends ConsumerWidget {
           if (v.retainer.isEmpty)
             const EmptyNote('No monthly retainer planned.'),
           for (final r in v.retainer)
-            ListTile(
-              key: Key('retainer-${r.period}'),
-              title: Text(r.period),
-              subtitle: Text(
-                [
-                  moneyText(r.amountMinor, r.currency),
-                  ?r.invoiceNumber,
-                ].join(' · '),
-              ),
-              trailing: Tag(
-                r.status.label,
-                tone: switch (r.status) {
-                  RetainerStatus.paid => Tone.success,
-                  RetainerStatus.sent => Tone.warning,
-                  RetainerStatus.planned => Tone.info,
-                },
-              ),
+            RetainerMonthRow(engagementId: e.id, month: r),
+          if (v.retainer.any((r) => r.linkedDraft))
+            const Notice(
+              RetainerLinkText.linked,
+              tone: Tone.success,
+              key: Key('retainer-linked'),
             ),
           TextButton(
             key: const Key('retainer-plan'),

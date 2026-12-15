@@ -251,7 +251,7 @@ void main() {
       () => db.select(db.retainerSchedules).get(),
     ))!;
     expect(rows.map((r) => r.amountMinor), [150000, 150000, 150000]);
-    expect(find.text('Planned'), findsNWidgets(3));
+    expect(find.text('Link invoice'), findsNWidgets(3));
 
     // Planning again with another amount keeps what is kept.
     await tester.runAsync(() async {

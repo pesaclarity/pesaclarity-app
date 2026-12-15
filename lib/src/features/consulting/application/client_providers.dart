@@ -221,6 +221,7 @@ class RetainerMonth {
     required this.currency,
     required this.status,
     this.invoiceNumber,
+    this.invoiceId,
   });
 
   final String period;
@@ -228,6 +229,12 @@ class RetainerMonth {
   final String currency;
   final RetainerStatus status;
   final String? invoiceNumber;
+
+  /// The invoice linked to the month, drafted or issued; null when none.
+  final int? invoiceId;
+
+  /// Linked to an invoice that is still a draft: it can be unlinked.
+  bool get linkedDraft => invoiceId != null && invoiceNumber == null;
 }
 
 final engagementProvider = FutureProvider.family<EngagementView, int>((
@@ -258,6 +265,7 @@ final engagementProvider = FutureProvider.family<EngagementView, int>((
         amountMinor: m.amountMinor,
         currency: m.currency,
         invoiceNumber: byId[m.invoiceId]?.number,
+        invoiceId: m.invoiceId,
         status: retainerStatus(
           hasInvoice: byId[m.invoiceId]?.number != null,
           totalMinor: byId[m.invoiceId]?.totalMinor ?? 0,
@@ -457,3 +465,125 @@ final clientEngagementsProvider =
           .watch(consultingClientsRepositoryProvider)
           .engagementsOf(clientId);
     });
+
+/// A drafted invoice that can be linked to a retainer month (mockup 21 B).
+typedef LinkableDraft = ({InvoiceRowView invoice, bool amountDiffers});
+
+/// Drafts of [engagementId]'s client in its currency that no month links
+/// yet, for the month of [period]'s amount.
+final linkableDraftsProvider =
+    FutureProvider.family<
+      List<LinkableDraft>,
+      ({int engagementId, String period})
+    >((ref, key) async {
+      final v = await ref.watch(engagementProvider(key.engagementId).future);
+      final month = v.retainer.firstWhere((m) => m.period == key.period);
+      final linked = await ref
+          .watch(retainerSchedulesRepositoryProvider)
+          .linkedInvoiceIds();
+      final rows = await ref.watch(
+        invoiceRowsProvider(v.engagement.clientId).future,
+      );
+      return [
+        for (final r in rows)
+          if (r.number == null &&
+              r.currency == v.engagement.currency &&
+              !linked.contains(r.id))
+            (invoice: r, amountDiffers: r.totalMinor != month.amountMinor),
+      ];
+    });
+
+/// Links [invoiceId], a draft, to [period]'s month (mockup 21). Linking
+/// does not issue, change or number the invoice.
+Future<void> linkRetainerInvoice(
+  WidgetRef ref,
+  int engagementId,
+  String period,
+  int invoiceId,
+) async {
+  final repo = ref.read(retainerSchedulesRepositoryProvider);
+  if ((await repo.linkedInvoiceIds()).contains(invoiceId)) {
+    throw StateError('That invoice is linked to another month');
+  }
+  await repo.linkInvoice(engagementId, period, invoiceId);
+  ref.invalidate(engagementProvider(engagementId));
+  ref.invalidate(linkableDraftsProvider);
+}
+
+/// Unlinks [period]'s month while its invoice is a draft.
+Future<bool> unlinkRetainerInvoice(
+  WidgetRef ref,
+  int engagementId,
+  String period,
+) async {
+  final done = await ref
+      .read(retainerSchedulesRepositoryProvider)
+      .unlinkDraft(engagementId, period);
+  ref.invalidate(engagementProvider(engagementId));
+  ref.invalidate(linkableDraftsProvider);
+  return done;
+}
+
+/// How an engagement bills (mockup 20 B), as `billing_rates.unit` keeps it.
+enum BillingBasis {
+  day('Day rate'),
+  hour('Hourly'),
+  retainer('Retainer'),
+  fixed('Fixed');
+
+  const BillingBasis(this.label);
+  final String label;
+}
+
+/// A monthly retainer to plan with a new engagement (mockup 20 C).
+typedef RetainerPlan = ({YearMonth from, int months, int amountMinor});
+
+/// Creates an engagement for [clientId] with its rate, and plans its
+/// retainer when one is given (mockup 20). Returns its id.
+Future<int> createEngagement(
+  WidgetRef ref, {
+  required int clientId,
+  required String name,
+  required String currency,
+  required int quoteMinor,
+  required int dueDays,
+  required BillingBasis basis,
+  required int rateMinor,
+  required CalendarDate rateFrom,
+  int? withholdingRate,
+  int? retention,
+  int minutesPerDay = 480,
+  RetainerPlan? retainer,
+}) async {
+  final id = await ref
+      .read(consultingClientsRepositoryProvider)
+      .createEngagement(
+        clientId: clientId,
+        name: name,
+        currency: currency,
+        quoteMinor: quoteMinor,
+        dueDays: dueDays,
+        unit: basis.name,
+        rateMinor: rateMinor,
+        effectiveFromKey:
+            rateFrom.year * 10000 + rateFrom.month * 100 + rateFrom.day,
+        at: ref.read(clockProvider)(),
+        withholdingRate: withholdingRate,
+        retention: retention,
+        minutesPerDay: minutesPerDay,
+      );
+  if (retainer != null) {
+    await ref
+        .read(retainerSchedulesRepositoryProvider)
+        .plan(
+          id,
+          from: retainer.from,
+          months: retainer.months,
+          amountMinor: retainer.amountMinor,
+          currency: currency,
+        );
+  }
+  ref.invalidate(clientWorkspaceProvider);
+  ref.invalidate(clientEngagementsProvider);
+  return id;
+}

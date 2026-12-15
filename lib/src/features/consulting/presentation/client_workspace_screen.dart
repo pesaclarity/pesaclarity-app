@@ -132,6 +132,14 @@ class _ClientWorkspaceScreenState extends ConsumerState<ClientWorkspaceScreen> {
                           ),
                         ),
                       ListTile(
+                        key: const Key('client-new-engagement'),
+                        leading: const Icon(Icons.add),
+                        title: const Text('New engagement'),
+                        onTap: () => context.push(
+                          AppRoutes.consultingNewEngagement(v.client.id),
+                        ),
+                      ),
+                      ListTile(
                         title: const Text('Invoices'),
                         subtitle: Text(
                           '${v.invoices} · ${v.openInvoices} open',
