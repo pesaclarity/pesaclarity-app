@@ -9,6 +9,7 @@ import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/tax_obligations_providers.dart';
+import 'tax_filing_controls.dart';
 
 /// What the obligations section says (doc 15 §D.2).
 abstract final class ObligationText {
@@ -111,13 +112,19 @@ class TaxObligationsSection extends ConsumerWidget {
               child: Text(ObligationText.keep(monthName(view.lastMonth))),
             ),
           ),
-        for (final o in view.obligations)
+        for (final o in view.obligations) ...[
           LabelValueRow(
             key: Key('tax-obligation-${o.id}'),
             label: '${ObligationText.kind(o.kind)} ${o.period}',
             value: money(o.amountMinor),
             detail: ObligationText.detail(o, money(o.leftMinor)),
           ),
+          FiledControl(
+            obligation: o,
+            name: '${ObligationText.kind(o.kind)} ${o.period}',
+          ),
+        ],
+        const InstalmentOfferCard(),
         if (open.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(
