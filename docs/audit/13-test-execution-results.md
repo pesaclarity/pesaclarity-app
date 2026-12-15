@@ -892,3 +892,16 @@ a source note, each still "Verify with KRA".
 | `tool/check --fast` | Format step failed only on another agent's uncommitted `test/money_audit/consulting_october_acceptance_test.dart`; my files format clean, the remaining steps were run one by one above |
 
 No expected value changed.
+
+## Run 47 — Release gate §1/§2: minor units, carrying value, fingerprints
+
+| Item | Result | Evidence |
+|---|---|---|
+| Minor units per currency in Books and settlement (JPY 0, KWD 3) | **Fixed.** `postInvoice` valued invoice amounts as if both currencies had two decimals; a third-currency receipt (`_thirdCurrencyValue`) did too (KWD receipt 10× too large). Both now use `convertMinor`. Journal rates checked to turn JPY lines back into their KES value | `test/domain/books/consulting_minor_units_test.dart` (JPY, KWD, journal rates), `test/money_audit/consulting_minor_units_test.dart` (JPY invoice settled in KWD: Books, Payments to match and `realisedFx` agree). Commit 80d8fa2 (landed inside a concurrent tax commit through the shared index; the change is only `books_posting.dart`, one line of `consulting_billing_repository.dart` and these two tests) |
+| Carrying value for invoices with two rates | **Fixed.** A part payment relieved applied × fees rate even when reimbursements were booked at another rate, so the last part took the difference. With two rates a part now relieves its share of the carrying value; one rate keeps doc 18 §6.4 | `two rates on one invoice: a part relieves its share of carrying`; commit 80d8fa2 |
+| Same-currency foreign settlement | **Verified.** EUR paid on a EUR invoice keeps the carrying value as its cost, no FX until conversion (doc 16 §5.1); the line-rate journal cannot hold a revaluation without an amount | `EUR received for a EUR invoice: cash at carrying value, no FX yet` |
+| Journal fingerprints | **Fixed.** `ConsultingJournal.signature` counted rows and largest ids; an edited payment, write-off, base currency or space kind left stale postings. Now a SHA-256 of every column of every source row, space kind and base currency | `test/money_audit/consulting_journal_dependencies_test.dart`; commit f6814e0 |
+| Null-memo entries outside the duplicate guard | **Blocked: schema.** Proposed v84 in doc 15 §A.6 | — |
+
+`flutter test test/money_audit test/domain/books test/domain/consulting test/data/journal_sync_test.dart test/data/journal_repository_test.dart`: 243 passed. No expected financial value changed.
+

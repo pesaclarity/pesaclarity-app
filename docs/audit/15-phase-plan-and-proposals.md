@@ -334,6 +334,48 @@ transfer rate and is not reused, so a statutory rate never rewrites it.
 Not built; the obligations keep counting non-KES apart as "needs rate"
 (`whtCreditsInKes`). Rate source and date rule: verify with KRA.
 
+**Proposal (2026-12-15, needs owner approval): supplier payment link for
+reimbursements (release gate §4, doc 18 §8 and §12 item 2).** The October
+acceptance test (`test/money_audit/consulting_october_acceptance_test.dart`)
+shows that an expense paid on the client's behalf credits Recoverable from
+clients at issue (EUR -249.39) but nothing ever debits it, because the
+supplier payment (USD 263.35 out of the bank) cannot be linked to the
+expense. After the client pays in full the account still shows EUR
+-249.39, and the bank outflow sits in a spending category, so the cost is
+counted as an expense and the recovery is left hanging. One nullable
+additive column, `reimbursable_expenses.transaction_id` (the supplier
+payment), with no backfill: the posting then replaces that transaction's
+category line with Recoverable from clients (doc 18 §8 table), and a
+USD-paid, EUR-recovered difference goes to realised FX. The skipped test
+"on behalf: Recoverable from clients clears once settled" is the
+acceptance check. Not built; no schema change made.
+
+**Proposed, not built (release gate §2, 2026-12-15) — needs owner approval.**
+Entries with no memo (every transaction, exchange, opening and balance
+entry) are outside `journal_live_duplicate_guard`, so the database does
+not refuse a second live copy of them; only the repost code keeps one per
+source. Proposed v84 step `_guardNullMemoEntries`, one transaction,
+idempotent, no row rewritten:
+
+1. `DROP TRIGGER IF EXISTS journal_live_duplicate_guard` and recreate it
+   with `COALESCE(o.memo, '') = COALESCE(n.memo, '')` and
+   `o.account_id IS n.account_id` in the join, and without
+   `n.memo IS NOT NULL`, so the key is (source kind, source id, account,
+   memo-or-empty, posting currency) for live entries.
+2. Run `journalGuardConflicts` with the same key first; if any live pair
+   already breaks it, keep the v82 trigger, record
+   `ledger.v84.journalSources` = `{indexCreated: false,
+   conflictingEntryIds}` and delete nothing.
+3. Tests: every version 1 … 83 → 84; a second live transaction entry in
+   the same currency and account is refused; a reversal before its
+   repost frees the key; rebuild twice adds nothing; existing duplicates
+   leave every row unchanged.
+
+Open question for the owner: whether one transaction may legitimately
+post two live exchange entries in one currency and account (cross-currency
+transfer and account-side entries share `source_kind = exchange`); the
+conflict check in step 2 answers it on real files before the guard is made.
+
 **Salary "No" on Home:** no schema needed (coordinator, 2026-12-14): kept
 in the space's app settings under `home.notSalary` (transaction ids),
 like `ledger.v81.journalSources`. Built in doc 13 run 37.
