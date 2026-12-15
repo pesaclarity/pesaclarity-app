@@ -12,6 +12,7 @@ import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../debts/presentation/debts_screen.dart' show monthLabel;
+import '../../documents/presentation/proof_file_field.dart';
 import '../application/plan_payment_actions.dart';
 
 /// What mockup 17 says.
@@ -26,7 +27,8 @@ abstract final class MarkPaidText {
   static const payee = 'Payee';
   static const fromPlan = 'from plan';
   static const reference = 'Reference / code (optional)';
-  static const proof = 'Proof (optional): paste the confirmation message';
+  static const proofSection = 'Proof (optional)';
+  static const proof = 'Pasted message';
   static const proofHint =
       'Pasting a confirmation message fills amount, date and code for you '
       'to check.';
@@ -40,6 +42,7 @@ abstract final class MarkPaidText {
   static String save(String money) => 'Mark paid · $money';
   static String done(String day, {required bool proof}) =>
       'Paid $day · marked by you${proof ? ' · proof attached' : ''}';
+  static const attachProof = 'Attach proof';
   static const undo = 'Undo';
   static const waiting = 'Manual, waiting for a message';
   static const matched = 'Matched to a message';
@@ -77,6 +80,7 @@ class _MarkPaidSheetState extends ConsumerState<MarkPaidSheet> {
   final _proof = TextEditingController();
   final _note = TextEditingController();
   late CalendarDate _paidOn = widget.line.dueDate!;
+  ProofFile? _file;
 
   /// Null is "an account not in the app".
   int? _accountId;
@@ -117,6 +121,7 @@ class _MarkPaidSheetState extends ConsumerState<MarkPaidSheet> {
             accountId: _accountId,
             reference: _reference.text,
             proofText: _proof.text,
+            proofFile: _file,
             note: _note.text,
           );
       navigator.pop();
@@ -198,6 +203,11 @@ class _MarkPaidSheetState extends ConsumerState<MarkPaidSheet> {
             ),
           ),
           const SizedBox(height: 16),
+          Text(
+            MarkPaidText.proofSection.toUpperCase(),
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
+          const SizedBox(height: 8),
           LabeledField(
             label: MarkPaidText.proof,
             child: TextFormField(
@@ -212,6 +222,12 @@ class _MarkPaidSheetState extends ConsumerState<MarkPaidSheet> {
           Text(
             MarkPaidText.proofHint,
             style: TextStyle(color: colors.textMuted),
+          ),
+          const SizedBox(height: 12),
+          ProofFileField(
+            key: const Key('mark-paid-file'),
+            file: _file,
+            onChanged: (f) => setState(() => _file = f),
           ),
           const SizedBox(height: 16),
           LabeledField(
@@ -340,6 +356,35 @@ class MarkedPaidRow extends ConsumerWidget {
                   child: const Text(MarkPaidText.confirmFinal),
                 ),
               ],
+              if (p.proofDocumentId != null) ...[
+                OutlinedButton(
+                  key: Key('marked-proof-view-${p.id}'),
+                  onPressed: () async {
+                    final f = await repo.proof(p.id);
+                    if (f != null && context.mounted) {
+                      await showProofViewer(context, f);
+                    }
+                  },
+                  child: const Text(ProofText.view),
+                ),
+                TextButton(
+                  key: Key('marked-proof-remove-${p.id}'),
+                  onPressed: () async {
+                    if (await confirmRemoveProof(context)) {
+                      await repo.removeProof(p.id);
+                    }
+                  },
+                  child: const Text(ProofText.remove),
+                ),
+              ] else
+                OutlinedButton(
+                  key: Key('marked-proof-attach-${p.id}'),
+                  onPressed: () async {
+                    final f = await pickProof(context, ref, photo: false);
+                    if (f != null) await repo.attachProof(p.id, f);
+                  },
+                  child: const Text(MarkPaidText.attachProof),
+                ),
               TextButton(
                 key: Key('marked-undo-${p.id}'),
                 onPressed: () async {

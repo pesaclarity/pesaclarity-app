@@ -35,6 +35,7 @@ class PlanPaymentsRepository {
     int? accountId,
     String? reference,
     String? proofText,
+    ProofFile? proofFile,
     String? note,
   }) => _db.transaction(() async {
     if (amountMinor <= 0) {
@@ -54,12 +55,21 @@ class PlanPaymentsRepository {
     final now = _clock();
     int? proof;
     final pasted = proofText?.trim();
-    if (pasted != null && pasted.isNotEmpty) {
+    var keptNote = note;
+    if (proofFile != null) {
+      // One file per payment (mockup 22): the photo or PDF is the proof
+      // document; a pasted message goes with the note so it is not lost.
+      proof = await _insertProof(proofFile, now);
+      if (pasted != null && pasted.isNotEmpty) {
+        final n = note?.trim() ?? '';
+        keptNote = [if (n.isNotEmpty) n, 'Pasted message: $pasted'].join('\n');
+      }
+    } else if (pasted != null && pasted.isNotEmpty) {
       proof = await _db
           .into(_db.documentFiles)
           .insert(
             DocumentFilesCompanion.insert(
-              kind: 'planProof',
+              kind: planProofKind,
               name: 'Confirmation message',
               mimeType: 'text/plain',
               bytes: utf8.encode(pasted),
@@ -79,11 +89,69 @@ class PlanPaymentsRepository {
             accountId: Value(accountId),
             reference: Value(clean(reference)),
             proofDocumentId: Value(proof),
-            note: Value(clean(note)),
+            note: Value(clean(keptNote)),
             createdAt: now,
           ),
         );
   });
+
+  Future<int> _insertProof(ProofFile f, DateTime at) => _db
+      .into(_db.documentFiles)
+      .insert(
+        DocumentFilesCompanion.insert(
+          kind: planProofKind,
+          name: f.name,
+          mimeType: f.mimeType,
+          bytes: f.bytes,
+          addedAt: at,
+        ),
+      );
+
+  /// The proof kept for payment [id], or null.
+  Future<ProofFile?> proof(int id) async {
+    final p = await (_db.select(
+      _db.planPayments,
+    )..where((p) => p.id.equals(id))).getSingleOrNull();
+    final doc = p?.proofDocumentId;
+    if (doc == null) return null;
+    final f = await (_db.select(
+      _db.documentFiles,
+    )..where((d) => d.id.equals(doc))).getSingleOrNull();
+    if (f == null) return null;
+    return (name: f.name, mimeType: f.mimeType, bytes: f.bytes);
+  }
+
+  /// Attaches [file] to payment [id] as its one proof: a file kept before
+  /// is deleted from the phone once the new one is in. The payment itself
+  /// does not change.
+  Future<void> attachProof(int id, ProofFile file) => _db.transaction(() async {
+    final p = await (_db.select(
+      _db.planPayments,
+    )..where((p) => p.id.equals(id))).getSingle();
+    final doc = await _insertProof(file, _clock());
+    await (_db.update(_db.planPayments)..where((r) => r.id.equals(id))).write(
+      PlanPaymentsCompanion(proofDocumentId: Value(doc)),
+    );
+    await _deleteDocument(p.proofDocumentId);
+  });
+
+  /// Removes payment [id]'s proof and deletes its file from the phone.
+  /// The payment stays marked paid.
+  Future<void> removeProof(int id) => _db.transaction(() async {
+    final p = await (_db.select(
+      _db.planPayments,
+    )..where((p) => p.id.equals(id))).getSingleOrNull();
+    if (p?.proofDocumentId == null) return;
+    await (_db.update(_db.planPayments)..where((r) => r.id.equals(id))).write(
+      const PlanPaymentsCompanion(proofDocumentId: Value(null)),
+    );
+    await _deleteDocument(p!.proofDocumentId);
+  });
+
+  Future<void> _deleteDocument(int? id) async {
+    if (id == null) return;
+    await (_db.delete(_db.documentFiles)..where((d) => d.id.equals(id))).go();
+  }
 
   /// Undoes payment [id]: kept, with `undone_at` set, so it stops counting.
   Future<void> undo(int id) =>
@@ -210,6 +278,9 @@ class PlanPaymentsRepository {
     return duplicates;
   }
 }
+
+/// The document kind of a payment's proof.
+const planProofKind = 'planProof';
 
 final planPaymentsRepositoryProvider = Provider<PlanPaymentsRepository>(
   (ref) => PlanPaymentsRepository(ref.watch(appDatabaseProvider)),

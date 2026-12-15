@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import '../time/calendar.dart';
 
 /// Where a plan item marked paid without a transaction stands (mockup 17).
@@ -69,3 +71,6 @@ class PastedConfirmation {
 
   bool get isEmpty => amountMinor == null && date == null && reference == null;
 }
+
+/// A photo or PDF kept as a payment's one proof (mockup 22).
+typedef ProofFile = ({String name, String mimeType, Uint8List bytes});
