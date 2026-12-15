@@ -437,8 +437,25 @@ post two live exchange entries in one currency and account (cross-currency
 transfer and account-side entries share `source_kind = exchange`); the
 conflict check in step 2 answers it on real files before the guard is made.
 
-**Proposed, not built (release gate §1, 2026-12-15) — needs owner
-approval: auditable tax obligation amendments.** `tax_obligations` is
+**Approved by the owner 2026-12-15 and built as schema v86**
+(`_addTaxObligationAmendments`; `TaxObligationsRepository.amend`,
+`history`, `effectiveByObligation`, `excessByObligation`;
+`test/data/tax_obligation_amendments_test.dart`). As proposed, plus
+`previous_minor` (the figure the amendment replaces) so each row reads
+from what to what on its own; a filed obligation's amendment appends the
+amended return to the reason. Data only: no approved place to show the
+history yet (mockup 09 has none).
+
+**Tax applicability (owner decision 2026-12-15):** tax shows only in a
+Business space or where the person turned it on (`taxApplies`,
+`TaxSettings.optedIn`, stored under `tax.settings`). No control sets
+`optedIn` yet; it needs an approved mockup, so Personal-only and student
+users see no tax.
+
+**Mockup 23 (posting gaps), awaiting approval:** `mockups/23-posting-gaps.png`
+from `gen23.js`.
+
+Original proposal: auditable tax obligation amendments. `tax_obligations` is
 unique on `(kind, period)` and `record` never changes a kept row (TX-11),
 so a corrected figure for a period (an amended return, a reclassified
 income line, a pack correction) has nowhere to go but a silent rewrite,

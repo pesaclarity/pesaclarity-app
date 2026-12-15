@@ -110,3 +110,11 @@ Tested in `test/money_audit/consulting_fx_rates_test.dart`:
 ## Mockup 17 (mark a plan item paid), this branch
 
 Built on v81 (doc 13 run 41): Mark paid sheet (amount, date, paid from incl. "An account not in the app", payee from plan, reference, pasted confirmation as proof, note, "What this does"), status waiting / matched / final, Match now, Confirm as final, Undo as a reversal (`undone_at`, row kept). A later message is matched and counts instead of the mark (tested, no double count). Not yet: a transaction on an in-app account at mark time (needs a link column beyond v81), file/photo proof, arrears carry-forward reading marks.
+
+## Schema v86, tax applicability, posting gaps, October on-behalf (2026-12-15)
+
+- [x] `tax_obligation_amendments` (v86): obligations never rewritten; each amendment keeps who, when, reason, previous and new figure and the amendment it supersedes; the figure owed is the latest amendment's, else the original's; a filed obligation needs the amended return; allocations past an amended-down figure are credit. Data only: mockup 09 has no history or amend control.
+- [x] Every version 1–85 → 86 with balances unchanged; an amendment chain leaves the original row byte-for-byte unchanged.
+- [x] Tax applies only to Business spaces (selling or consulting) or when the person turned it on (`TaxSettings.optedIn`); Personal-only and student users get no tax reminder, WHT certificate item, Tax card or Tax link. No control sets `optedIn` yet (no approved mockup).
+- [ ] Mockup 23 (posting gaps in Books and on the invoice): awaiting owner approval; no app UI.
+- [x] October: "on behalf: Recoverable from clients clears once settled" runs and passes with supplier payments linked by `linkExpensePayment` at KES 129.00 per USD; expected value unchanged (0).

@@ -981,3 +981,14 @@ Commands (foreground, ≤ 10 min each): `flutter test test/domain/tax test/featu
 | Mockups | `09-tax-centre.png` revised (D Mark filed, E Create instalments); new `20-create-engagement.png`, `21-retainer-invoice-link.png`, `22-mark-paid-proof.png`, awaiting approval; no app UI | `docs/audit/gen09.js`, `gen20.js`–`gen22.js`, `mockkit.js` |
 
 Commands (foreground, ≤ 10 min each): `flutter test test/data` 691 passed; `flutter test test/money_audit test/domain/books test/features/consulting test/features/balances test/features/tax` 361 passed, 1 skipped (the on-behalf test, left to the owner). `tool/check --fast`: all checks passed (layers 13 old breaks, duplication 1091 of budget 1105). No expected financial value changed.
+
+## Run 51 — Schema v86 amendments, tax applicability, mockup 23, October on-behalf
+
+| Item | Result | Evidence |
+|---|---|---|
+| `tax_obligation_amendments` | **Built** as `_addTaxObligationAmendments` (v85 → v86): additive, no backfill, CHECKs on non-blank reason and actor and amount ≥ 0, `supersedes_id` chain. `TaxObligationsRepository.amend`, `history`, `effectiveByObligation`, `excessByObligation`; `open()`, `allocate()` and the Tax screen's obligation rows use the amended figure | `test/data/tax_obligation_amendments_test.dart` (v85 file upgrades with balances and the obligation row unchanged; chain of two amendments, original untouched, newer pack never rewrites; reason required, filed needs amended return; KES 1,000.00 over-allocated after amending 3,000 → 2,000 is credit); every version 1–85 → 86 in `upgrade_every_version_test.dart` |
+| Tax applicability | Audit: Tax centre link (Manage space), Insights tax card and report section, WHT certificates (Home "Needs you", consulting home) were already Business-only; the tax reminder now goes through `taxApplies` (Business, or `TaxSettings.optedIn`). New `taxAppliesProvider`, false while loading. No new UI: opting in has no control without an approved mockup, so Personal-only stays tax-free | `test/features/tax/tax_applicability_test.dart`: rule per space kind; student/Personal-only: none; consultant: shown; turned on: shown and kept |
+| Mockup 23 | Drafted for approval | `docs/audit/mockups/23-posting-gaps.png`, `docs/audit/gen23.js` |
+| October on-behalf test | **Unskipped, passes**: both supplier payments (USD 116.00, 147.35) from a USD account at KES 129.00 per USD, linked with `linkExpensePayment`; Recoverable from clients EUR = 0 after the EUR settlement. Without a rate on the payment the supplier side is a posting gap and the test fails at -24939 | `test/money_audit/consulting_october_acceptance_test.dart` 11 passed |
+
+No expected financial value changed.
