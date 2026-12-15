@@ -17,6 +17,7 @@ import '../application/billing_providers.dart';
 import '../application/rate_providers.dart';
 import '../application/timesheet_providers.dart' show daysLabel;
 import 'invoices_screen.dart';
+import 'posting_gaps_cards.dart';
 import 'rate_picker_sheet.dart';
 
 /// A consulting invoice's totals and rates (mockup 18 A): each rate can be
@@ -219,6 +220,7 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
       body: ListView(
         padding: Layout.screenList(context),
         children: [
+          InvoiceGapsCard(invoiceId: widget.invoiceId),
           Text(
             '${inv.clientName} · $cur',
             style: theme.textTheme.bodyMedium!.copyWith(
