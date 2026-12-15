@@ -165,3 +165,16 @@ The full §1–§5 matrix, with the test, the commit and the log for each
 criterion, is in [rc/HANDOVER.md](rc/HANDOVER.md). Every criterion is met at
 `54fb30f`. The fiscal values are the owner's and were not checked against
 KRA pages (see Known limitations there).
+
+## Owner review at 827a676: corrections and the 16 criteria (2026-12-15)
+
+Four corrections are in: KRA payment evidence, supplier journal
+invalidation, exact inverse FX, and this reconciliation. See
+[rc/HANDOVER.md](rc/HANDOVER.md), "Owner review corrections". The
+original criteria 1–16 at the top of this file are reconciled there, one
+by one, against the RC matrix. Met: 3, 5, 12, 15 and 16, and 1 and 8 on
+synthetic data only. Partly or not met, deferred with reasons: 2, 4, 6
+(unknown balances: net worth), 7 (WHT receivable), 9 (traceability), 10,
+11, 13 (client profitability) and 14 (workflow efficiency). "Every
+criterion is met" in the RC section above refers to the owner brief
+§1–§5 matrix only, not to these 16.

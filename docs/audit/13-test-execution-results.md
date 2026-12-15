@@ -1088,3 +1088,17 @@ Logs are in `docs/audit/rc/logs/`.
 
 No expected financial value was changed. CI links and results are in
 [rc/HANDOVER.md](rc/HANDOVER.md).
+
+## Run RC2 — owner review corrections (2026-12-15)
+
+| Item | Value |
+|---|---|
+| Commits | `9b909a7` fix(tax), `af89b16` fix(consulting), `8e17a71` test import order |
+| Affected suites (money_audit, data, features/consulting, features/tax, domain/consulting) at `af89b16` | 1,035 passed, 0 failed |
+| `tool/check --fast` / full at `8e17a71` | `--fast`: all checks passed (73 s). Full: all checks passed (2,401 s), 5,140 passed, 0 failed, 213 skipped; accessibility 2,421 passed |
+| CI / APK | see [rc/HANDOVER.md](rc/HANDOVER.md), "Release verification status" |
+
+New tests: `test/money_audit/consulting_supplier_transaction_changes_test.dart`
+(10), `test/domain/consulting/convert_by_inverse_test.dart` (4), 4 new in
+`test/data/tax_obligations_test.dart`, and the problem shown in
+`test/features/tax/tax_test.dart`. No expected value was changed.
