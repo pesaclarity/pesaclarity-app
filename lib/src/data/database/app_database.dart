@@ -132,6 +132,7 @@ part 'app_database.g.dart';
     PlanPayments,
     TaxObligations,
     TaxPaymentAllocations,
+    TaxObligationAmendments,
     ClientMergeDismissals,
     RetainerSchedules,
   ],
@@ -140,7 +141,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 85;
+  static const latestSchemaVersion = 86;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -854,6 +855,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 85 && _at(85)) {
             await transaction(_guardNullMemoEntries);
           }
+          if (from < 86 && _at(86)) {
+            await transaction(() => _addTaxObligationAmendments(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1240,6 +1244,12 @@ class AppDatabase extends _$AppDatabase {
       conflicts: conflicts,
     );
   }
+
+  /// Version 86 (doc 15 §A.6, approved by the owner 2026-12-15): auditable
+  /// tax obligation amendments. Additive, no backfill, no row rewritten.
+  /// Safe to run twice.
+  Future<void> _addTaxObligationAmendments(Migrator m) =>
+      _createTablesIfMissing(m, [taxObligationAmendments]);
 
   /// Version 85 (doc 15 §A.6 `_guardNullMemoEntries`, approved
   /// 2026-12-15): the guard checks entries without a memo too, keyed on

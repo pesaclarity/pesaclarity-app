@@ -146,17 +146,107 @@ class TaxObligationsRepository {
   /// Obligations with something left, oldest due first.
   Future<List<OpenObligation>> open() async {
     final allocated = await allocatedByObligation();
+    final owed = await effectiveByObligation();
     return [
       for (final o in await all())
-        if (o.amountMinor - (allocated[o.id] ?? 0) > 0)
+        if (owed[o.id]! - (allocated[o.id] ?? 0) > 0)
           OpenObligation(
             id: o.id,
             period: o.period,
             dueOn: CalendarDate.local(o.dueOn),
-            leftMinor: o.amountMinor - (allocated[o.id] ?? 0),
+            leftMinor: owed[o.id]! - (allocated[o.id] ?? 0),
           ),
     ];
   }
+
+  /// What each obligation comes to now: its latest amendment's figure,
+  /// else its own (schema 86).
+  Future<Map<int, int>> effectiveByObligation() async {
+    final out = {for (final o in await all()) o.id: o.amountMinor};
+    for (final a in await _amendments()) {
+      out[a.obligationId] = a.amountMinor;
+    }
+    return out;
+  }
+
+  /// What is allocated to an obligation beyond what it comes to after an
+  /// amendment down: a credit, never deleted (doc 15 §A.6 item 3).
+  Future<Map<int, int>> excessByObligation() async {
+    final allocated = await allocatedByObligation();
+    final owed = await effectiveByObligation();
+    return {
+      for (final MapEntry(:key, :value) in allocated.entries)
+        if (value > (owed[key] ?? 0)) key: value - (owed[key] ?? 0),
+    };
+  }
+
+  /// Every amendment, oldest first (by id, which follows the chain).
+  Future<List<TaxObligationAmendment>> _amendments([int? obligationId]) {
+    final q = _db.select(_db.taxObligationAmendments)
+      ..orderBy([(a) => OrderingTerm.asc(a.id)]);
+    if (obligationId != null) {
+      q.where((a) => a.obligationId.equals(obligationId));
+    }
+    return q.get();
+  }
+
+  /// Obligation [obligationId]'s amendments in order: who, when, why, and
+  /// from what figure to what.
+  Future<List<TaxObligationAmendment>> history(int obligationId) =>
+      _amendments(obligationId);
+
+  /// Amends obligation [obligationId] to [amountMinor] (KES) with tax pack
+  /// [packVersion], by [by], for [reason]. The obligation row and every
+  /// earlier amendment stay as they are; the new row records the figure it
+  /// replaces and the amendment it supersedes. A filed obligation needs
+  /// [amendedReturn], the amended return it follows. Allocations stay on
+  /// the obligation; any past the new figure count as credit. Returns the
+  /// amendment's id.
+  Future<int> amend(
+    int obligationId, {
+    required int amountMinor,
+    required String packVersion,
+    required String reason,
+    required String by,
+    required DateTime at,
+    String? amendedReturn,
+  }) => _db.transaction(() async {
+    if (reason.trim().isEmpty) {
+      throw ArgumentError.value(reason, 'reason', 'is blank');
+    }
+    if (by.trim().isEmpty) throw ArgumentError.value(by, 'by', 'is blank');
+    if (amountMinor < 0) {
+      throw ArgumentError.value(amountMinor, 'amountMinor', 'is negative');
+    }
+    final o = await (_db.select(
+      _db.taxObligations,
+    )..where((r) => r.id.equals(obligationId))).getSingleOrNull();
+    if (o == null) throw StateError('No obligation $obligationId');
+    final ret = amendedReturn?.trim() ?? '';
+    if (o.filedAt != null && ret.isEmpty) {
+      throw StateError(
+        'A filed obligation is amended only by an amended return',
+      );
+    }
+    final chain = await _amendments(obligationId);
+    final previous = chain.isEmpty ? o.amountMinor : chain.last.amountMinor;
+    return _db
+        .into(_db.taxObligationAmendments)
+        .insert(
+          TaxObligationAmendmentsCompanion.insert(
+            obligationId: obligationId,
+            previousMinor: previous,
+            amountMinor: amountMinor,
+            packVersion: packVersion,
+            reason: ret.isEmpty
+                ? reason.trim()
+                : '${reason.trim()} (amended return $ret)',
+            amendedAt: at,
+            amendedBy: by.trim(),
+            supersedesId: Value(chain.isEmpty ? null : chain.last.id),
+          ),
+        );
+  });
 
   /// Allocates KRA payment [transactionId] of [paymentMinor] as [parts]
   /// (obligation id to amount), all or nothing. Refuses more than the

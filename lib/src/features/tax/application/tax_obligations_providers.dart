@@ -87,6 +87,7 @@ final obligationsViewProvider = FutureProvider<ObligationsView>((ref) async {
   final allocated = await repo.allocatedByObligation();
   final byPayment = await repo.allocatedByPayment();
   final kept = await repo.all();
+  final owed = await repo.effectiveByObligation();
   final last = today.yearMonth.previous;
   final entries = await ref
       .watch(transactionsRepositoryProvider)
@@ -114,7 +115,7 @@ final obligationsViewProvider = FutureProvider<ObligationsView>((ref) async {
           kind: ObligationKind.values.byName(o.kind),
           period: o.period,
           dueOn: CalendarDate.local(o.dueOn),
-          amountMinor: o.amountMinor,
+          amountMinor: owed[o.id] ?? o.amountMinor,
           allocatedMinor: allocated[o.id] ?? 0,
           packVersion: o.packVersion,
           filed: o.filedAt != null,

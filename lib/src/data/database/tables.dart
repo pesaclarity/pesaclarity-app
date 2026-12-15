@@ -2701,6 +2701,41 @@ class TaxPaymentAllocations extends Table {
   List<String> get customConstraints => ['CHECK (amount_minor > 0)'];
 }
 
+/// A correction to a kept tax obligation (doc 15 §A.6, schema 86): the
+/// obligation row is never rewritten. The figure owed is the latest
+/// amendment's, else the obligation's own; every row stays, so a period's
+/// history reads in order (who, when, why, from what to what).
+@DataClassName('TaxObligationAmendment')
+class TaxObligationAmendments extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get obligationId =>
+      integer().references(TaxObligations, #id, onDelete: KeyAction.cascade)();
+
+  /// The figure before this amendment, KES.
+  IntColumn get previousMinor => integer()();
+
+  /// The new figure, KES.
+  IntColumn get amountMinor => integer()();
+  TextColumn get packVersion => text()();
+  TextColumn get reason => text()();
+  DateTimeColumn get amendedAt => dateTime()();
+  TextColumn get amendedBy => text()();
+
+  /// The amendment this one replaces; null for the first.
+  IntColumn get supersedesId => integer().nullable().references(
+    TaxObligationAmendments,
+    #id,
+    onDelete: KeyAction.restrict,
+  )();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor >= 0)',
+    'CHECK (length(trim(reason)) > 0)',
+    'CHECK (length(trim(amended_by)) > 0)',
+  ];
+}
+
 /// Two clients the person said are not the same (mockup 05): never
 /// suggested as duplicates again. [clientA] is the lower id.
 @DataClassName('ClientMergeDismissal')
