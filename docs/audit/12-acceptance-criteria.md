@@ -118,3 +118,13 @@ Built on v81 (doc 13 run 41): Mark paid sheet (amount, date, paid from incl. "An
 - [x] Tax applies only to Business spaces (selling or consulting) or when the person turned it on (`TaxSettings.optedIn`); Personal-only and student users get no tax reminder, WHT certificate item, Tax card or Tax link. No control sets `optedIn` yet (no approved mockup).
 - [ ] Mockup 23 (posting gaps in Books and on the invoice): awaiting owner approval; no app UI.
 - [x] October: "on behalf: Recoverable from clients clears once settled" runs and passes with supplier payments linked by `linkExpensePayment` at KES 129.00 per USD; expected value unchanged (0).
+
+## Books adjustments in the journal, closed periods, invoice PDF amounts (2026-12-15)
+
+- [x] Credit sales, credit purchases, stock moves, withheld tax and loan interest adjustments are journal entries with deterministic identities `<kind>/<id>/<event>/<currency>` (e.g. `creditSale/12/sale/KES`), posted through `_JournalWrites` (v82/v85 guard, post-forward) and reposted when the fingerprint of their source tables changes. `Books.of` no longer adds them at read time; reports read them from the journal.
+- [x] A change dated in a closed month posts forward to `ClosedPeriods.postingDay` with `journal_entries.reason` naming the month and the original date; the closed month's Books are unchanged. The books read a forwarded reversal together with the entry it reverses, so the closed month keeps its figures.
+- [x] No schema change.
+- [x] Existing data: on a rich synthetic business (four months, KES and USD, every kind) the books built the old way and the new way agree on every open month and statement line; rebuilding twice adds nothing.
+- [x] Each of the five kinds added, edited and deleted inside closed October: October unchanged, the delta in the open period with its reason, trial balance zero, a further rebuild adds nothing (15 tests).
+- [x] Invoice PDF amounts show the currency's minor digits ("1,320.00"; JPY none, KWD three); October acceptance package regenerated.
+- [ ] Still read-time in `Books.of`: stock bought to sell (restock), interest paid by hand, and what was owed before the records (not in this approval).

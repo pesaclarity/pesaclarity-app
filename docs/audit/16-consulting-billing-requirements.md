@@ -206,3 +206,12 @@ the remaining money inputs are done at domain/repository level (doc 12).
 A typed rate's decimal mark is kept on `RateChoice`; the snapshot row
 stores the text as typed and the canonical rate, and nothing re-parses
 it. Storing the mark itself would need a new column (not proposed yet).
+
+**Books adjustments and the invoice PDF (2026-12-15).** The legacy credit
+sale, credit purchases, stock, withheld tax and interest adjustments now
+post once into the space journal with deterministic identities, beside
+the consulting entries and under the same guard and post-forward rule, so
+a consulting invoice and its legacy credit sale are reconciled in one
+journal (the §11 skip still applies). The invoice PDF prints every amount
+with the currency's minor digits ("1,320.00", JPY 0, KWD 3), including
+the reference-currency line.
