@@ -8,6 +8,10 @@ import '../database/database_providers.dart';
 
 /// Tax obligations, KRA payment allocations and income classes (doc 15
 /// §D.2, schema 81). Every figure is a working estimate: verify with KRA.
+/// Obligations whose due dates are unsourced: never kept (owner decision
+/// 2026-12-15, doc 15 §D).
+const unsourcedDueDates = {ObligationKind.vat, ObligationKind.income};
+
 class TaxObligationsRepository {
   TaxObligationsRepository(this._db);
 
@@ -17,6 +21,10 @@ class TaxObligationsRepository {
   /// [amountMinor] with tax pack [packVersion]. One already kept is never
   /// changed: a newer pack does not rewrite an earlier period (TX-11).
   /// Returns its id.
+  ///
+  /// VAT and income tax return obligations are refused: their due dates
+  /// are not in a source the app holds, and the owner decided (2026-12-15,
+  /// doc 15 §D) they stay "Verify with KRA" and are not kept.
   Future<int> record({
     required ObligationKind kind,
     required String period,
@@ -25,6 +33,9 @@ class TaxObligationsRepository {
     required String packVersion,
     required DateTime at,
   }) => _db.transaction(() async {
+    if (unsourcedDueDates.contains(kind)) {
+      throw ArgumentError.value(kind, 'kind', 'due date not sourced');
+    }
     if (amountMinor < 0) {
       throw ArgumentError.value(amountMinor, 'amountMinor', 'is negative');
     }

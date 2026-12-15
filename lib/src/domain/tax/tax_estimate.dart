@@ -111,9 +111,14 @@ class TaxFigures {
     required this.paidToKraMinor,
     required this.withheldMinor,
     this.costNames = const [],
+    this.needsRateMinor = const {},
   });
 
   final int incomeMinor;
+
+  /// Income in another currency than KES with no statutory rate yet, by
+  /// currency: shown as needing a rate, never counted by guess.
+  final Map<String, int> needsRateMinor;
   final int costsMinor;
 
   /// Paid to KRA from the business's accounts.

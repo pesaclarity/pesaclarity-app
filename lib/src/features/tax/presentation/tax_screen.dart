@@ -56,6 +56,14 @@ class TaxScreen extends ConsumerWidget {
                   TaxKind.belowTurnover => _below(context, view, plain),
                 },
                 ..._monthByMonth(context, view, plain),
+                for (final MapEntry(key: c, value: m)
+                    in view.income.figures.needsRateMinor.entries)
+                  LabelValueRow(
+                    key: Key('tax-income-needs-rate-$c'),
+                    label: 'Income in $c',
+                    detail: 'needs a KES rate; not counted yet',
+                    value: formatMoney(Money(m, currency: c)),
+                  ),
                 const SizedBox(height: 12),
                 _Settings(view),
                 const _ConsultingWht(),

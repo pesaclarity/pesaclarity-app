@@ -11,6 +11,7 @@ import '../../../data/repositories/tax_repository.dart';
 import '../../../domain/books/book_account.dart';
 import '../../../domain/books/books.dart';
 import '../../../domain/books/business_report.dart' show bookAccountName;
+import '../../../domain/consulting/billing/fx_choice.dart' show convertMinor;
 import '../../../domain/spaces/business_setup.dart';
 import '../../../domain/tax/kenyan_rules.dart';
 import '../../../domain/tax/tax_estimate.dart';
@@ -95,14 +96,30 @@ TaxFigures taxFigures(
   required DateTime to,
   required String currency,
   Map<int, String> categoryNames = const {},
+  Map<int, int> kesRates = const {},
 }) {
   var income = 0;
+  final needsRate = <String, int>{};
   var costs = 0;
   var paid = 0;
   var withheld = 0;
   final byCost = <BookAccount, int>{};
   for (final e in books.entries) {
-    if (e.currency != currency || e.at.isBefore(from) || !e.at.isBefore(to)) {
+    if (e.at.isBefore(from) || !e.at.isBefore(to)) continue;
+    if (e.currency != currency) {
+      // Income in another currency counts at its statutory rate (schema
+      // 84), converted exactly; without one it needs a rate.
+      final rate = e.source == JournalSource.transaction
+          ? kesRates[e.sourceId]
+          : null;
+      for (final l in e.lines) {
+        if (l.account.accountClass != BookAccountClass.income) continue;
+        if (rate != null) {
+          income -= convertMinor(l.amountMinor, e.currency, currency, rate);
+        } else {
+          needsRate[e.currency] = (needsRate[e.currency] ?? 0) - l.amountMinor;
+        }
+      }
       continue;
     }
     for (final l in e.lines) {
@@ -133,6 +150,10 @@ TaxFigures taxFigures(
     costNames: [
       for (final c in largest.take(3)) bookAccountName(c.key, categoryNames),
     ],
+    needsRateMinor: {
+      for (final MapEntry(:key, :value) in needsRate.entries)
+        if (value != 0) key: value,
+    },
   );
 }
 
@@ -223,6 +244,7 @@ final taxViewProvider = FutureProvider<TaxView>((ref) async {
   final today = CalendarDate.local(ref.watch(clockProvider)());
   final currency = BaseCurrency.code;
   final tomorrow = today.addDays(1).startInstant;
+  final kesRates = await ref.watch(taxRepositoryProvider).taxKesRates();
 
   TaxFigures figures(CalendarDate from, CalendarDate to) => taxFigures(
     books,
@@ -230,6 +252,7 @@ final taxViewProvider = FutureProvider<TaxView>((ref) async {
     to: to.startInstant,
     currency: currency,
     categoryNames: names,
+    kesRates: kesRates,
   );
 
   final year = figures(today.addDays(-365), today.addDays(1));

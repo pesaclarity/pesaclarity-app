@@ -67,7 +67,7 @@ void main() {
       final db = AppDatabase(NativeDatabase(file));
       addTearDown(db.close);
       final v = await db.customSelect('PRAGMA user_version').getSingle();
-      expect(v.read<int>('user_version'), 83);
+      expect(v.read<int>('user_version'), AppDatabase.latestSchemaVersion);
       final found = await begging(db);
       expect(found, hasLength(1));
       expect(found.single.key, 'begging');

@@ -140,7 +140,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 83;
+  static const latestSchemaVersion = 84;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -848,6 +848,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 83 && _at(83)) {
             await transaction(seedBeggingCategory);
           }
+          if (from < 84 && _at(84)) {
+            await transaction(() => _addTaxKesColumns(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1398,6 +1401,15 @@ class AppDatabase extends _$AppDatabase {
     );
     await seedDefaultCategories();
   });
+
+  /// Version 84 (doc 15 §A.6, approved 2026-12-15): the statutory KES
+  /// conversion of each transaction, all three nullable. Existing rows stay
+  /// null ("needs rate"): no rate is invented. Safe to run twice.
+  Future<void> _addTaxKesColumns(Migrator m) async {
+    await _addColumnIfMissing(m, transactions, transactions.taxKesAmountMinor);
+    await _addColumnIfMissing(m, transactions, transactions.taxKesRateMicros);
+    await _addColumnIfMissing(m, transactions, transactions.taxKesRateSource);
+  }
 
   /// Version 83 (approved by the owner 2026-12-15): Personal spaces gain
   /// the Begging spending category ([beggingSeed]). Leakage reads it by its

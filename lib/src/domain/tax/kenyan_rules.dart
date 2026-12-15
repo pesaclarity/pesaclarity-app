@@ -58,85 +58,81 @@ List<StatutoryRule> kenyanRules(TaxPack pack, CalendarDate day) {
   final from = pack.rulesAsOf;
   final v = pack.version;
   String src(String key, String fallback) => pack.sources[key] ?? fallback;
+  StatutoryRule rule(String key, String name, String value, String source) =>
+      StatutoryRule(
+        key: key,
+        name: name,
+        value: value,
+        effectiveFrom: from,
+        version: v,
+        source: source,
+      );
   final rules = [
-    StatutoryRule(
-      key: 'tot',
-      name: 'Turnover Tax on gross sales',
-      value:
-          '${rateText(pack.turnoverRate)} for yearly sales above '
+    rule(
+      'tot',
+      'Turnover Tax on gross sales',
+      '${rateText(pack.turnoverRate)} for yearly sales above '
           'KES ${_kes(pack.turnoverFromMinor)} up to '
           'KES ${_kes(pack.turnoverUpToMinor)}; not for consultancy '
           'or professional income',
-      effectiveFrom: from,
-      version: v,
-      source: src('turnoverTax', 'Income Tax Act s.12C'),
+      src('turnoverTax', 'Income Tax Act s.12C'),
     ),
-    StatutoryRule(
-      key: 'vat',
-      name: 'VAT',
-      value:
-          '${rateText(pack.vatRate)}; register from yearly sales of '
-          'KES ${_kes(pack.vatRegisterFromMinor)}',
-      effectiveFrom: from,
-      version: v,
-      source: src('vat', 'VAT Act 2013'),
+    rule(
+      'vat',
+      'VAT',
+      '${rateText(pack.vatRate)}; register from yearly sales of '
+          'KES ${_kes(pack.vatRegisterFromMinor)}. Return due date: not in '
+          'a source the app holds; verify with KRA',
+      src('vat', 'VAT Act 2013'),
     ),
-    StatutoryRule(
-      key: 'wht-professional',
-      name: 'Withholding on professional and consultancy fees (resident)',
-      value:
-          '${rateText(pack.withholdingRate)} of the fee, credited against '
+    rule(
+      'wht-professional',
+      'Withholding on professional and consultancy fees (resident)',
+      '${rateText(pack.withholdingRate)} of the fee, credited against '
           'income tax with its certificate',
-      effectiveFrom: from,
-      version: v,
-      source: src('withholding', 'Income Tax Act, Third Schedule'),
+      src('withholding', 'Income Tax Act, Third Schedule'),
     ),
-    StatutoryRule(
-      key: 'wht-professional-threshold',
-      name: 'Withholding threshold on professional fees',
-      value:
-          'None on KES ${_kes(pack.withholdingExemptMonthlyUpToMinor)} '
+    rule(
+      'wht-professional-threshold',
+      'Withholding threshold on professional fees',
+      'None on KES ${_kes(pack.withholdingExemptMonthlyUpToMinor)} '
           'or less a month to one payee',
-      effectiveFrom: from,
-      version: v,
-      source: src('withholding', 'Income Tax Act s.35'),
+      src('withholding', 'Income Tax Act s.35'),
     ),
-    StatutoryRule(
-      key: 'wht-interest',
-      name: 'Withholding on interest (resident)',
-      value: '${rateText(SavingsWithholding.residentInterest)}, final',
-      effectiveFrom: from,
-      version: v,
-      source: 'Income Tax Act, Third Schedule',
+    rule(
+      'wht-interest',
+      'Withholding on interest (resident)',
+      '${rateText(SavingsWithholding.residentInterest)}, final',
+      'Income Tax Act, Third Schedule',
     ),
-    StatutoryRule(
-      key: 'wht-sacco',
-      name: 'Withholding on SACCO dividends and interest',
-      value: rateText(SavingsWithholding.saccoDividend),
-      effectiveFrom: from,
-      version: v,
-      source: 'Income Tax Act, Third Schedule',
+    rule(
+      'wht-sacco',
+      'Withholding on SACCO dividends and interest',
+      rateText(SavingsWithholding.saccoDividend),
+      'Income Tax Act, Third Schedule',
     ),
-    StatutoryRule(
-      key: 'instalments',
-      name: 'Instalment tax',
-      value:
-          'Quarterly on the ${pack.instalmentDay}th of months '
+    rule(
+      'instalments',
+      'Instalment tax',
+      'Quarterly on the ${pack.instalmentDay}th of months '
           '${pack.instalmentMonths.join(', ')} once the year\'s tax is above '
           'KES ${_kes(pack.instalmentsFromTaxMinor)}',
-      effectiveFrom: from,
-      version: v,
-      source: src('instalments', 'Income Tax Act s.12'),
+      src('instalments', 'Income Tax Act s.12'),
     ),
-    StatutoryRule(
-      key: 'kes',
-      name: 'Currency of tax',
-      value:
-          'KES. Foreign income at the CBK rate of the day it is received; '
-          'without a rate it is shown as needing one, never dropped',
-      effectiveFrom: from,
-      version: v,
-      source: 'Tax Procedures Act (as understood; doc 15 §D.2.4)',
+    rule(
+      'income-return',
+      'Income tax return',
+      'Due date not in a source the app holds (owner decision '
+          '2026-12-15): verify with KRA. Not kept as an obligation',
+      'None held; verify with KRA',
+    ),
+    rule(
+      'kes',
+      'Currency of tax',
+      'KES. Foreign income at the KES rate you enter or confirm for each '
+          'receipt (CBK rate of the day, verify with KRA); without one it '
+          'is shown as needing a rate, never dropped',
+      'Tax Procedures Act (as understood; doc 15 §D.2.4)',
     ),
   ];
   return [

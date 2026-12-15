@@ -6,7 +6,7 @@
 //
 // No schema dumps of old releases are kept, so each fixture is the current
 // schema with synthetic records, taken back where the tests know how
-// (the steps from version 66 and the consulting steps 71–80 and the ledger steps 81 and 82 are dropped, and version 83's Begging category)
+// (the steps from version 66 and the consulting steps 71–80 and the ledger steps 81 and 82 are dropped, version 83's Begging category and version 84's KES tax columns)
 // and stamped with the old version. Every upgrade step is written to run
 // on what is already there, so this replays every step from each version.
 import 'dart:io';
@@ -23,6 +23,7 @@ import 'consulting_billing_migration_test.dart' as consulting;
 import 'interest_screens_migration_test.dart' as v66;
 import 'journal_guard_migration_test.dart' as guard;
 import 'ledger_controls_migration_test.dart' as ledger;
+import 'tax_kes_columns_migration_test.dart' as kes;
 
 void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
@@ -89,6 +90,7 @@ void main() {
       }
     }
     for (final s in [
+      if (version < 84) ...kes.v84Downgrades,
       if (version < 83) ...begging.v83Downgrades,
       if (version < 82) ...guard.v82Downgrades,
       if (version < 81) ...ledger.v81Downgrades,

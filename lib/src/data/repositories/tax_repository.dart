@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/money/money.dart';
 import '../../domain/books/books.dart';
+import '../../domain/consulting/billing/fx_choice.dart';
 import '../../domain/tax/withheld.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
@@ -33,6 +34,27 @@ abstract interface class TaxRepository {
 
   /// The costs with an eTIMS invoice.
   Future<Set<int>> etimsCosts();
+
+  /// Sets the statutory KES rate of non-KES transaction [transactionId]
+  /// (schema 84): one unit of its currency is [rateMicros] millionths of
+  /// KES, from [source] (the person's entry, or an online rate they took).
+  /// The KES amount is worked out exactly. A rate already set is never
+  /// rewritten unless [replace] says the person chose to.
+  Future<void> setTaxKesRate(
+    int transactionId, {
+    required int rateMicros,
+    required String source,
+    bool replace = false,
+  });
+
+  /// Statutory KES rates set, by transaction id. A transaction missing
+  /// here needs a rate.
+  Future<Map<int, int>> taxKesRates();
+}
+
+/// A statutory KES rate is already set and was not asked to be replaced.
+class TaxKesRateSetError extends StateError {
+  TaxKesRateSetError(int id) : super('transaction $id already has a KES rate');
 }
 
 class DriftTaxRepository implements TaxRepository {
@@ -109,6 +131,50 @@ class DriftTaxRepository implements TaxRepository {
   @override
   Future<Set<int>> etimsCosts() async => {
     for (final r in await _db.select(_db.etimsCosts).get()) r.transactionId,
+  };
+
+  @override
+  Future<void> setTaxKesRate(
+    int transactionId, {
+    required int rateMicros,
+    required String source,
+    bool replace = false,
+  }) => _db.transaction(() async {
+    final t = await (_db.select(
+      _db.transactions,
+    )..where((t) => t.id.equals(transactionId))).getSingle();
+    if (t.currency == BaseCurrency.code) {
+      throw ArgumentError.value(transactionId, 'transactionId', 'is in KES');
+    }
+    final why = source.trim();
+    if (why.isEmpty) throw ArgumentError.value(source, 'source', 'is empty');
+    if (t.taxKesRateMicros != null && !replace) {
+      throw TaxKesRateSetError(transactionId);
+    }
+    await (_db.update(
+      _db.transactions,
+    )..where((r) => r.id.equals(transactionId))).write(
+      TransactionsCompanion(
+        taxKesAmountMinor: Value(
+          convertMinor(
+            t.amountMinor,
+            t.currency,
+            BaseCurrency.code,
+            rateMicros,
+          ),
+        ),
+        taxKesRateMicros: Value(rateMicros),
+        taxKesRateSource: Value(why),
+      ),
+    );
+  });
+
+  @override
+  Future<Map<int, int>> taxKesRates() async => {
+    for (final t in await (_db.select(
+      _db.transactions,
+    )..where((t) => t.taxKesRateMicros.isNotNull())).get())
+      t.id: t.taxKesRateMicros!,
   };
 
   @override

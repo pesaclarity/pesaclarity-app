@@ -115,7 +115,7 @@ void main() {
     final db = AppDatabase(NativeDatabase(file));
     addTearDown(db.close);
     final v = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(v.read<int>('user_version'), 82);
+    expect(v.read<int>('user_version'), AppDatabase.latestSchemaVersion);
     expect(await guarded(db), isTrue);
     final r = await report(db);
     expect(r['indexCreated'], isTrue);

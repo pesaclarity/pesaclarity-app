@@ -481,6 +481,15 @@ class Transactions extends Table {
   IntColumn get fxRateMicros => integer().nullable()();
   TextColumn get fxRateCurrency =>
       text().withLength(min: 3, max: 3).nullable()();
+
+  /// Version 84 (doc 15 §A.6, approved 2026-12-15): this money in KES for
+  /// tax, at [taxKesRateMicros] (one unit of [currency] in millionths of
+  /// KES), with where the rate came from in [taxKesRateSource]. Null means
+  /// "needs rate": never guessed, never backfilled, and apart from
+  /// [fxRateMicros], the person's own rate, which it never rewrites.
+  IntColumn get taxKesAmountMinor => integer().nullable()();
+  IntColumn get taxKesRateMicros => integer().nullable()();
+  TextColumn get taxKesRateSource => text().nullable()();
   IntColumn get payeeId => integer().nullable().references(Payees, #id)();
 
   /// The other party's raw identifier, normalised by `PayeeIdentifier`, so
