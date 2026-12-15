@@ -1060,3 +1060,31 @@ Commands (foreground, ≤ 10 min each): money_audit, books, ledger, sales, tax, 
 | Screenshots | docs/audit/screenshots/tax-turn-on.png, tax-turn-on-confirm.png, tax-turn-on-on.png, tax-amendment-history.png, tax-amend-sheet.png, consulting-engagement-projects.png, invoice-certificate-amount.png | — |
 
 Commands (foreground, ≤ 10 min each): `flutter test test/money_audit test/features/tax test/features/consulting` 285 passed; `flutter test test/data` 700 passed; profile, look, backup, device warning and close screens 38 passed; `tool/check --fast` all passed (layers 13 old breaks, duplication 1091 of budget 1105). No expected financial value changed; one test's expected schema version now reads `AppDatabase.latestSchemaVersion` as the others do.
+
+## Run RC — release candidate at 54fb30f (owner brief §6)
+
+On the first pass at `51388b9`, two tests failed. Each was fixed in its own
+commit, then every check was run again on `54fb30f`.
+
+- `perf/hot_paths_benchmark_test.dart` "journal": the first sync took 33.6 s
+  against an 8 s ceiling. The v85 guard trigger searched by account, and
+  `4e2239d` keeps it on the source index.
+- `widget/about_you_test.dart`: the test still expected the plan item that
+  06875b6 removed. `54fb30f` fixes it.
+
+Logs are in `docs/audit/rc/logs/`.
+
+| Command | Result |
+|---|---|
+| `flutter analyze --fatal-infos --fatal-warnings` | No issues found |
+| `flutter test`, by top-level directory | **5,122 passed, 0 failed, 213 skipped** (1 Firefly integration, needs a server; 212 screenshot tests, run only by the screenshot and accessibility scripts) |
+| `flutter test test/money_audit` | 211 passed |
+| `tool/check` (full) | **All checks passed** (2,520 s); dependency scan: no issues (local OSV DB); Gradle scan skipped (no Android SDK) |
+| `tool/accessibility.sh` | 2,421 passed; text contrast 1,060 of 1,060 |
+| Migration tests (all `test/data/*migration*`, upgrade_every_version, upgrade_safety, upgrade_balances) | 170 passed |
+| End-to-end acceptance (October, statement_balances, closed_period_paths, equivalence) | 77 passed |
+| `tool/acceptance_package.sh` | 11 passed; JSON and reconciliation identical, PDF differs only by document ID |
+| `flutter build apk --release` | not possible locally (no Android SDK); signed APK from CI test-apk.yml |
+
+No expected financial value was changed. CI links and results are in
+[rc/HANDOVER.md](rc/HANDOVER.md).

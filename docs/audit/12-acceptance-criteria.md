@@ -158,3 +158,10 @@ Built on v81 (doc 13 run 41): Mark paid sheet (amount, date, paid from incl. "An
 - [x] 09 D shows the filed date and KRA acknowledgement on the obligation.
 - [x] 20 B: projects with the engagement rate or their own; billing uses the project rate when set, otherwise the engagement rate; existing invoice totals unchanged.
 - [x] 23 B: the certificate KES amount clears the withholding gap and the journal posts the documented amount, the difference as realised FX.
+
+## Release candidate at 54fb30f (owner brief §1–§5, 2026-12-15)
+
+The full §1–§5 matrix, with the test, the commit and the log for each
+criterion, is in [rc/HANDOVER.md](rc/HANDOVER.md). Every criterion is met at
+`54fb30f`. The fiscal values are the owner's and were not checked against
+KRA pages (see Known limitations there).
