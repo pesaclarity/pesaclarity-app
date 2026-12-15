@@ -100,7 +100,9 @@ enum BalanceSource {
 enum CategoryType { income, expense, debt, savings, tax, transfer }
 
 /// Leakage groups shown on Insights; [none] is not a leak.
-enum LeakType { none, lifestyle, friends, family, fees }
+/// Why spending is a leakage. [begging] is set from a leakage category
+/// (see `leakageCategoryKeys`), not only from the payee.
+enum LeakType { none, lifestyle, friends, family, fees, begging }
 
 /// What a payee raw identifier is: a phone number, a Buy Goods till, a
 /// paybill with its account reference, or a bank account number.

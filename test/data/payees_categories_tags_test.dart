@@ -68,11 +68,14 @@ void main() {
   group('categories', () {
     test('a new database starts with the default Kenyan set', () async {
       final all = await categories.watchAll().first;
-      expect(all, hasLength(defaultCategories.length + loanSeeds.length));
+      expect(all, hasLength(defaultCategories.length + loanSeeds.length + 1));
       final groceries = await categories.byKey('groceries');
       expect(groceries!.name, 'Groceries and household');
       expect(groceries.isDailySpending, isTrue);
       expect(await categories.byKey(uncategorisedKey), isNull);
+      // Begging is seeded beside the default set, as spending.
+      final begging = await categories.byKey(beggingSeed.key);
+      expect(begging!.type, CategoryType.expense);
     });
 
     test('seeding again adds nothing', () async {
@@ -80,8 +83,21 @@ void main() {
       await db.seedDefaultCategories();
       expect(
         await categories.watchAll().first,
-        hasLength(defaultCategories.length + loanSeeds.length),
+        hasLength(defaultCategories.length + loanSeeds.length + 1),
       );
+    });
+
+    test('spending in Begging is always a leak, whatever the payee', () async {
+      final tx = await spend(3, 50000);
+      final begging = await categories.byKey(beggingSeed.key);
+      await (db.update(db.transactions)..where((t) => t.id.equals(tx))).write(
+        TransactionsCompanion(categoryOverrideId: Value(begging!.id)),
+      );
+      final entry = await entryOf(tx);
+      expect(entry.categoryId, begging.id);
+      expect(entry.leakType, LeakType.begging);
+      // Other spending keeps the payee's leak type (none here).
+      expect((await entryOf(await spend(4, 100))).leakType, LeakType.none);
     });
 
     test('creates a category inline from a transaction', () async {

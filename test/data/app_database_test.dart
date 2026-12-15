@@ -476,7 +476,8 @@ void main() {
       final categories = await db.select(db.categories).get();
       expect(
         categories,
-        hasLength(defaultCategories.length + loanSeeds.length),
+        // Begging is seeded beside the default set on the way up.
+        hasLength(defaultCategories.length + loanSeeds.length + 1),
       );
       final mine = categories.singleWhere((c) => c.id == 1);
       expect(mine.key, isNull);
@@ -514,7 +515,7 @@ void main() {
       // Nothing lost; the categories added since come in on the way.
       expect(
         await db.select(db.categories).get(),
-        hasLength(defaultCategories.length + loanSeeds.length),
+        hasLength(defaultCategories.length + loanSeeds.length + 1),
       );
     });
 

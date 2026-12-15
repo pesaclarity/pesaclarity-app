@@ -30,8 +30,10 @@ void main() {
   });
 
   test('Personal and Something else use the full personal set', () {
-    expect(categorySeedsFor(SpaceKind.personal), defaultCategories);
-    expect(categorySeedsFor(SpaceKind.other), defaultCategories);
+    // The personal set plus Begging, a leakage category seeded beside it.
+    final personal = [...defaultCategories, beggingSeed];
+    expect(categorySeedsFor(SpaceKind.personal), personal);
+    expect(categorySeedsFor(SpaceKind.other), personal);
   });
 
   test('a business has sales, stock and wages, not betting or salary', () {
