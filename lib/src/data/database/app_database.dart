@@ -140,7 +140,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 84;
+  static const latestSchemaVersion = 85;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -851,6 +851,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 84 && _at(84)) {
             await transaction(() => _addTaxKesColumns(m));
           }
+          if (from < 85 && _at(85)) {
+            await transaction(_guardNullMemoEntries);
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1225,16 +1228,34 @@ class AppDatabase extends _$AppDatabase {
 
   /// Version 82 (doc 15 §A.6, approved 2026-12-15): the journal's
   /// duplicate-posting guard on (source, source id, currency, memo) for
-  /// live entries ([createJournalGuard]). A file whose live entries
+  /// live entries ([createJournalGuardV82]). A file whose live entries
   /// already break that key keeps them, untouched, and gets no guard: the
   /// conflicting entry ids go in the report instead.
   Future<void> _addJournalGuard() async {
+    if (!await _exists('table', journalEntries.actualTableName)) return;
+    final conflicts = await journalGuardConflictsV82(this);
+    if (conflicts.isEmpty) await createJournalGuardV82(this);
+    await _recordJournalGuard(
+      indexCreated: conflicts.isEmpty,
+      conflicts: conflicts,
+    );
+  }
+
+  /// Version 85 (doc 15 §A.6 `_guardNullMemoEntries`, approved
+  /// 2026-12-15): the guard checks entries without a memo too, keyed on
+  /// source kind, source id, account, memo (empty when missing) and
+  /// posting currency ([createJournalGuard]). Reads the journal first: if
+  /// live entries already break the new key, the v82 guard stays as it
+  /// was, no row is touched, and the ids go in the report under `v85`.
+  Future<void> _guardNullMemoEntries() async {
     if (!await _exists('table', journalEntries.actualTableName)) return;
     final conflicts = await journalGuardConflicts(this);
     if (conflicts.isEmpty) await createJournalGuard(this);
     await _recordJournalGuard(
       indexCreated: conflicts.isEmpty,
       conflicts: conflicts,
+      under: 'v85',
+      guard: 'v85 source, sourceId, account, memo or empty, currency',
     );
   }
 
@@ -1243,6 +1264,8 @@ class AppDatabase extends _$AppDatabase {
   Future<void> _recordJournalGuard({
     required bool indexCreated,
     required List<int> conflicts,
+    String? under,
+    String guard = 'v82 source, sourceId, currency, memo',
   }) async {
     if (!await _exists('table', appSettings.actualTableName)) return;
     final row = await customSelect(
@@ -1255,16 +1278,19 @@ class AppDatabase extends _$AppDatabase {
     } on FormatException {
       report = null;
     }
+    final outcome = {
+      'checkedAt': DateTime.now().toUtc().toIso8601String(),
+      'indexCreated': indexCreated,
+      'guard': guard,
+      'conflictingEntryIds': conflicts,
+    };
     await customStatement(
       'INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)',
       [
         ledgerIndexReportKey,
         jsonEncode({
           if (report is Map) ...report,
-          'checkedAt': DateTime.now().toUtc().toIso8601String(),
-          'indexCreated': indexCreated,
-          'guard': 'v82 source, sourceId, currency, memo',
-          'conflictingEntryIds': conflicts,
+          if (under == null) ...outcome else under: outcome,
         }),
       ],
     );
