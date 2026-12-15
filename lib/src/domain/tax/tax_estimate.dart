@@ -95,7 +95,9 @@ TaxKind taxKindFor({
   required bool services,
 }) {
   if (services) return TaxKind.incomeTax;
-  if (yearSalesMinor < pack.turnoverFromMinor) return TaxKind.belowTurnover;
+  // TOT is for sales above the lower line, up to and including the upper
+  // one (owner brief 2026-12-15). Verify with KRA.
+  if (yearSalesMinor <= pack.turnoverFromMinor) return TaxKind.belowTurnover;
   if (yearSalesMinor > pack.turnoverUpToMinor) return TaxKind.incomeTax;
   return TaxKind.turnover;
 }

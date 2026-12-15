@@ -145,6 +145,18 @@ class TaxObligationsRepository {
       (id: c.id, name: c.name),
   ];
 
+  /// Each income category's class, where the person gave one.
+  Future<Map<int, IncomeClass>> incomeClasses() async => {
+    for (final c
+        in await (_db.select(_db.categories)..where(
+              (c) =>
+                  c.type.equalsValue(CategoryType.income) &
+                  c.incomeClass.isNotNull(),
+            ))
+            .get())
+      c.id: IncomeClass.values.byName(c.incomeClass!),
+  };
+
   /// The person's answer for category [id].
   Future<void> setIncomeClass(int id, IncomeClass incomeClass) =>
       (_db.update(_db.categories)..where((c) => c.id.equals(id))).write(

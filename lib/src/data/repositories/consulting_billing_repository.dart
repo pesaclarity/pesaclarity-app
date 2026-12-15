@@ -2227,7 +2227,7 @@ class ConsultingBillingRepository {
     if (id == null) return null;
     final snap = await _fx(id);
     if (snap.fromCurrency != x || snap.toCurrency != base) return null;
-    return ratioRound([p.receivedMinor, snap.rateMicros], [1000000]);
+    return convertMinor(p.receivedMinor, x, base, snap.rateMicros);
   }
 
   /// Every credit movement of [clientId] (all clients when null), oldest

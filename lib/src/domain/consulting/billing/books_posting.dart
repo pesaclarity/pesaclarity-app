@@ -1,4 +1,4 @@
-import 'fx_choice.dart' show ratioRound;
+import 'fx_choice.dart' show convertMinor, ratioRound;
 
 /// The Books accounts consulting invoices post to (doc 18 §4).
 enum ConsultingBook {
@@ -263,7 +263,10 @@ InvoiceBooks postInvoice(
   final base = invoice.functionalCurrency;
   final postings = <BookPosting>[];
   final gaps = <PostingGap>[];
-  int value(int minor, int micros) => ratioRound([minor, micros], [1000000]);
+  // Functional minor units of [minor] invoice-currency units, minding
+  // each currency's own minor digits (JPY 0, KWD 3).
+  int value(int minor, int micros) =>
+      code == base ? minor : convertMinor(minor, code, base, micros);
 
   // Issue.
   final fees = value(invoice.feesMinor, invoice.accountingRateMicros);
@@ -303,12 +306,20 @@ InvoiceBooks postInvoice(
   final relieved = <int, (int, int)>{};
   final events = <(int, int, int, void Function())>[];
 
+  // One rate: a part relieves minor × the accounting rate (doc 18 §6.4).
+  // Two rates (fees and reimbursements apart): a part relieves its share
+  // of the carrying value as issued, so every part carries the same
+  // blended rate whatever it is paid against.
+  final oneRate = costRate == invoice.accountingRateMicros || owed == 0;
+
   /// Relieves [minor] of the receivable: the rest of the carrying value
-  /// when it clears it, otherwise minor × the accounting rate.
+  /// when it clears it, otherwise its share at the invoice's rate(s).
   int relieve(int minor) {
     final f = minor >= leftMinor
         ? leftCarrying
-        : value(minor, invoice.accountingRateMicros);
+        : oneRate
+        ? value(minor, invoice.accountingRateMicros)
+        : ratioRound([minor, carrying], [owed]);
     leftMinor -= minor;
     leftCarrying -= f;
     return f;
@@ -380,7 +391,9 @@ InvoiceBooks postInvoice(
               ),
           ]);
         } else if (x == code) {
-          // Same currency: no bridge, no FX.
+          // Same currency: no bridge, no FX. A foreign invoice paid in its
+          // own currency leaves the cash at the receivable's carrying value,
+          // its cost (doc 16 §5.1): FX is realised when it is converted.
           lines
             ..add(BookLine(to, code, a.appliedMinor, c))
             ..add(

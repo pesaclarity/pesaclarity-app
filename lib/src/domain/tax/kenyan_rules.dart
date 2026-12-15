@@ -1,6 +1,9 @@
 import '../time/calendar.dart';
 import 'savings_withholding.dart';
+import 'tax_obligations.dart';
 import 'tax_pack.dart';
+
+export 'tax_obligations.dart' show IncomeClass;
 
 /// One statutory figure the app works with (doc 15 §D): named, dated and
 /// versioned. None is verified against KRA: each is shown with "Verify
@@ -40,12 +43,9 @@ class StatutoryRule {
       (effectiveTo == null || !day.isAfter(effectiveTo!));
 }
 
-/// What income is, for Turnover Tax (TX-01).
-enum IncomeClass { goods, professional, rent, other }
-
-/// Whether income of [kind] can be under Turnover Tax. Management,
-/// professional and consultancy income is excluded (doc 15 §D, owner
-/// decision); rent has its own regime. Verify with KRA.
+/// Whether income of [kind] can be under Turnover Tax. Professional fees
+/// are excluded (owner brief 2026-12-15); rent has its own regime. Verify
+/// with KRA.
 bool totEligible(IncomeClass kind) => switch (kind) {
   IncomeClass.goods || IncomeClass.other => true,
   IncomeClass.professional || IncomeClass.rent => false,
@@ -63,8 +63,8 @@ List<StatutoryRule> kenyanRules(TaxPack pack, CalendarDate day) {
       key: 'tot',
       name: 'Turnover Tax on gross sales',
       value:
-          '${rateText(pack.turnoverRate)} for yearly sales from '
-          'KES ${_kes(pack.turnoverFromMinor)} to '
+          '${rateText(pack.turnoverRate)} for yearly sales above '
+          'KES ${_kes(pack.turnoverFromMinor)} up to '
           'KES ${_kes(pack.turnoverUpToMinor)}; not for consultancy '
           'or professional income',
       effectiveFrom: from,
@@ -94,10 +94,12 @@ List<StatutoryRule> kenyanRules(TaxPack pack, CalendarDate day) {
     StatutoryRule(
       key: 'wht-professional-threshold',
       name: 'Withholding threshold on professional fees',
-      value: 'KES 24,000 a month to one payee',
+      value:
+          'None on KES ${_kes(pack.withholdingExemptMonthlyUpToMinor)} '
+          'or less a month to one payee',
       effectiveFrom: from,
       version: v,
-      source: 'Income Tax Act s.35 (as understood; doc 15 §D.5)',
+      source: src('withholding', 'Income Tax Act s.35'),
     ),
     StatutoryRule(
       key: 'wht-interest',

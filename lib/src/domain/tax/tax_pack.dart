@@ -51,6 +51,7 @@ class TaxPack {
     required this.instalmentsFromTaxMinor,
     required this.kraPaybills,
     required this.kraNames,
+    this.withholdingExemptMonthlyUpToMinor = 0,
     this.sources = const {},
   });
 
@@ -74,6 +75,10 @@ class TaxPack {
   /// Withholding tax on fees paid to a resident for professional or
   /// consultancy work.
   final BasisPoints withholdingRate;
+
+  /// A resident's professional fees of this much or less a month from one
+  /// payer have no withholding (owner brief 2026-12-15). Verify with KRA.
+  final int withholdingExemptMonthlyUpToMinor;
 
   /// Yearly bands for an individual, lowest first.
   final List<TaxBand> individualBands;
@@ -153,6 +158,8 @@ class TaxPack {
       vatRate: whole(vat, 'rateBasisPoints'),
       vatRegisterFromMinor: whole(vat, 'registerFromMinor'),
       withholdingRate: whole(wht, 'residentFeesBasisPoints'),
+      withholdingExemptMonthlyUpToMinor:
+          (wht['residentFeesExemptMonthlyUpToMinor'] as num?)?.toInt() ?? 0,
       individualBands: [
         for (final b
             in (income['individualBands']! as List)

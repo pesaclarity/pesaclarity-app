@@ -5,6 +5,7 @@ import '../../../core/time/clock.dart';
 import '../../../data/repositories/tax_obligations_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/enums.dart';
+import '../../../domain/tax/kenyan_rules.dart';
 import '../../../domain/tax/tax_estimate.dart';
 import '../../../domain/tax/tax_obligations.dart';
 import '../../../domain/time/calendar.dart';
@@ -93,6 +94,18 @@ final obligationsViewProvider = FutureProvider<ObligationsView>((ref) async {
         from: today.addDays(-400).startInstant,
         to: today.addDays(1).startInstant,
       );
+  // Asked only for income categories that money came in under.
+  final unclassed = [
+    for (final c in await repo.unclassedIncome())
+      if (entries.any((e) => e.isInflow && e.categoryId == c.id)) c,
+  ];
+  // TOT only when every income class that money came in under can be
+  // under it: never professional fees or rent (owner brief 2026-12-15).
+  final classes = await repo.incomeClasses();
+  final incomeIn = {
+    for (final e in entries)
+      if (e.isInflow && classes.containsKey(e.categoryId)) e.categoryId!,
+  };
   return ObligationsView(
     obligations: [
       for (final o in kept)
@@ -119,14 +132,12 @@ final obligationsViewProvider = FutureProvider<ObligationsView>((ref) async {
             allocatedMinor: byPayment[e.id] ?? 0,
           ),
     ]..sort((a, b) => b.day.compareTo(a.day)),
-    // Asked only for income categories that money came in under.
-    unclassed: [
-      for (final c in await repo.unclassedIncome())
-        if (entries.any((e) => e.isInflow && e.categoryId == c.id)) c,
-    ],
+    unclassed: unclassed,
     lastMonth: last,
     canKeepLastMonth:
         view.kind == TaxKind.turnover &&
+        unclassed.isEmpty &&
+        incomeIn.every((id) => totEligible(classes[id]!)) &&
         !kept.any((o) => o.kind == 'tot' && o.period == '$last'),
   );
 });
