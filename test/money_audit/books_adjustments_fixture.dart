@@ -1,15 +1,19 @@
 import 'package:drift/drift.dart';
+import 'package:pesaclarity/src/data/currency/currency_service.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/debts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/quick_records_repository.dart';
 import 'package:pesaclarity/src/data/repositories/sales_repository.dart';
 import 'package:pesaclarity/src/data/repositories/stock_repository.dart';
 import 'package:pesaclarity/src/data/repositories/tax_repository.dart';
+import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/adjustment_postings.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/books/business_report.dart';
 import 'package:pesaclarity/src/domain/categories/default_categories.dart';
+import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 
 // Shared by the adjustment equivalence and closed-period tests: seeding
@@ -150,7 +154,93 @@ class AdjustmentSeed {
       );
 }
 
-/// The five kinds as the Books used to add them at read time, copied from
+extension MoreSeeds on AdjustmentSeed {
+  /// Stock bought to sell, paid by a transaction on [accountId]; returns
+  /// the transaction's id.
+  Future<int> restock(DateTime at, int minor, int accountId) async {
+    final t = await db
+        .into(db.transactions)
+        .insert(
+          TransactionsCompanion.insert(
+            accountId: accountId,
+            occurredAt: at,
+            amountMinor: minor,
+            direction: TransactionDirection.outflow,
+            source: TransactionSource.manual,
+            categoryOverrideId: Value(await costCategory()),
+          ),
+        );
+    final item = await db
+        .into(db.items)
+        .insert(ItemsCompanion.insert(kind: ItemKind.product, name: 'Stock'));
+    await db
+        .into(db.quickRecords)
+        .insert(
+          QuickRecordsCompanion.insert(
+            kind: QuickRecordKind.bought,
+            at: at,
+            amountMinor: minor,
+            method: SalePaymentMethod.cash,
+            categoryId: Value(await costCategory()),
+            itemId: Value(item),
+            transactionId: Value(t),
+          ),
+        );
+    return t;
+  }
+
+  /// A loan payment made by hand with an interest part; returns its id.
+  Future<int> handInterest(
+    DateTime at,
+    int interest, {
+    String currency = 'KES',
+  }) async {
+    final debt = await db
+        .into(db.debts)
+        .insert(
+          DebtsCompanion.insert(
+            lender: 'Lender Sample',
+            type: DebtType.bankLoan,
+            currency: Value(currency),
+            startingBalanceMinor: 0,
+          ),
+        );
+    return db
+        .into(db.loanPayments)
+        .insert(
+          LoanPaymentsCompanion.insert(
+            debtId: Value(debt),
+            paidOn: at,
+            amountMinor: interest * 4,
+            interestPartMinor: Value(interest),
+          ),
+        );
+  }
+
+  /// Money a customer owed before the records; returns the loan's id.
+  Future<int> owedToYouBefore(DateTime at, int minor) => db
+      .into(db.lentLoans)
+      .insert(
+        LentLoansCompanion.insert(
+          person: 'Customer Before',
+          amountMinor: minor,
+          lentOn: at,
+        ),
+      );
+
+  /// Money owed to a supplier before the records; returns the debt's id.
+  Future<int> owedToSupplierBefore(int minor) => db
+      .into(db.debts)
+      .insert(
+        DebtsCompanion.insert(
+          lender: 'Supplier Before',
+          type: DebtType.supplier,
+          startingBalanceMinor: minor,
+        ),
+      );
+}
+
+/// The kinds as the Books used to add them at read time, copied from
 /// `Books.of` before they moved into the journal (memo-less, as then).
 Future<List<JournalEntry>> legacyAdjustments(AppDatabase db) async {
   final categories = await db.select(db.categories).get();
@@ -166,6 +256,85 @@ Future<List<JournalEntry>> legacyAdjustments(AppDatabase db) async {
   }
 
   final out = <JournalEntry>[];
+  final categoryMap = {for (final c in categories) c.id: c};
+  // Stock bought to sell, as `Books.of` posted it from its transactions.
+  final restocks = await DriftQuickRecordsRepository(db).restockTransactions();
+  if (restocks.isNotEmpty) {
+    for (final e in await DriftTransactionsRepository(
+      db,
+      converter: await CurrencyService.storedConverter(db),
+    ).ledgerEntries(from: DateTime.utc(1970), to: DateTime.utc(9999))) {
+      if (!restocks.contains(e.id) || roleOf(e) != LedgerRole.spending) {
+        continue;
+      }
+      final category = e.categoryId;
+      final account = category != null && categoryMap.containsKey(category)
+          ? BookAccount.category(category, income: false)
+          : BookAccount.uncategorisedSpending;
+      final minor = e.isOutflow ? e.amountMinor : -e.amountMinor;
+      out.add(
+        JournalEntry(
+          source: JournalSource.restock,
+          sourceId: e.id,
+          at: e.occurredAt,
+          currency: e.currency,
+          lines: [
+            JournalLine(BookAccount.stock, minor),
+            JournalLine(account, -minor),
+          ],
+        ),
+      );
+    }
+  }
+  for (final e in await handPaymentInterest(
+    db,
+    from: DateTime.utc(1970),
+    to: DateTime.utc(9999),
+  )) {
+    final paymentId = e.handPaymentId;
+    if (paymentId == null || e.amountMinor <= 0) continue;
+    out.add(
+      JournalEntry(
+        source: JournalSource.handPayment,
+        sourceId: paymentId,
+        at: e.occurredAt,
+        currency: e.currency,
+        lines: [
+          JournalLine(interestAccount(), e.amountMinor),
+          JournalLine(BookAccount.openingBalances, -e.amountMinor),
+        ],
+      ),
+    );
+  }
+  if (business) {
+    final accounts = await DriftAccountsRepository(db)
+        .openings(betweenSpaces: true);
+    final start = accounts.isEmpty
+        ? DateTime.utc(1970)
+        : accounts
+              .map((a) => a.openingDate)
+              .reduce((a, b) => a.isBefore(b) ? a : b);
+    for (final o in await DriftQuickRecordsRepository(
+      db,
+    ).owedBefore(suppliersAt: start)) {
+      final owed = o.toYou
+          ? BookAccount.owedToYou
+          : BookAccount.owedToSuppliers;
+      final sign = o.toYou ? 1 : -1;
+      out.add(
+        JournalEntry(
+          source: JournalSource.owedBefore,
+          sourceId: o.sourceId,
+          at: o.at,
+          currency: o.currency,
+          lines: [
+            JournalLine(owed, sign * o.amountMinor),
+            JournalLine(BookAccount.openingBalances, -sign * o.amountMinor),
+          ],
+        ),
+      );
+    }
+  }
   for (final m in await DriftStockRepository(db).stockEntries()) {
     final other = switch (m.kind) {
       StockMoveKind.opening => BookAccount.openingBalances,

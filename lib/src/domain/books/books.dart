@@ -267,7 +267,7 @@ const ownerCapitalCategoryKey = 'owner_capital';
 const putIntoBusinessCategoryKey = 'put_into_business';
 
 /// A space's double-entry books: a view over its journal (decision 0018,
-/// stage 4), with what only a business keeps on top. Nothing here is
+/// stage 4), and nothing else. Nothing here is
 /// stored: the books always follow the records.
 ///
 /// The journal holds every transaction posted by its [LedgerRole], each
@@ -278,74 +278,31 @@ const putIntoBusinessCategoryKey = 'put_into_business';
 /// transfers clear through Money in transit with their fees, and money
 /// between spaces posts as what it is (decision 0027).
 ///
-/// Credit sales, credit purchases, stock, withheld tax and loan interest
-/// adjustments are journal entries (`adjustmentEntries`), so reports read
-/// them from the journal like everything else. On top of the journal only:
-/// stock bought to sell is owned until it sells, interest paid by hand,
-/// and what was owed from before the records opens with the books.
+/// What only a business keeps (stock bought to sell, owed from before the
+/// records, credit sales and purchases, stock, withheld tax) and interest
+/// paid by hand or adjusted are journal entries too (`adjustmentEntries`),
+/// so reports read only the journal.
 class Books {
   Books._(this.entries);
 
   /// The books of [journal], the space's journal entries (the stored
   /// journal in the app). Without it, the journal is posted from
   /// [history], [accounts] and [categories] as the app would store it
-  /// ([postJournal]). [history] names the transactions in [restocks].
+  /// ([postJournal]).
   factory Books.of(
     Iterable<LedgerEntry> history, {
     required Iterable<AccountOpening> accounts,
     required Map<int, BookCategory> categories,
     Iterable<JournalEntry>? journal,
-    Iterable<OwedBefore> owedBefore = const [],
-    Set<int> restocks = const {},
-    Iterable<LedgerEntry> handInterest = const [],
   }) {
-    final all = history.toList();
     final out = <JournalEntry>[
       ...journal ??
-          postJournal(accounts: accounts, history: all, categories: categories),
+          postJournal(
+            accounts: accounts,
+            history: history.toList(),
+            categories: categories,
+          ),
     ];
-    for (final e in all) {
-      // Stock bought to sell is owned until it sells, not spent.
-      if (!restocks.contains(e.id) || roleOf(e) != LedgerRole.spending) {
-        continue;
-      }
-      final category = e.categoryId;
-      final account = category != null && categories.containsKey(category)
-          ? BookAccount.category(category, income: false)
-          : BookAccount.uncategorisedSpending;
-      final minor = e.isOutflow ? e.amountMinor : -e.amountMinor;
-      out.add(
-        JournalEntry(
-          source: JournalSource.restock,
-          sourceId: e.id,
-          at: e.occurredAt,
-          currency: e.currency,
-          lines: [
-            JournalLine(BookAccount.stock, minor),
-            JournalLine(account, -minor),
-          ],
-        ),
-      );
-    }
-    // Interest paid by hand (see `handPaymentInterest`): Loan interest,
-    // paid from money outside the books, which comes in as the person's
-    // own, as an opening balance does.
-    for (final e in handInterest) {
-      final paymentId = e.handPaymentId;
-      if (paymentId == null || e.amountMinor <= 0) continue;
-      out.add(
-        JournalEntry(
-          source: JournalSource.handPayment,
-          sourceId: paymentId,
-          at: e.occurredAt,
-          currency: e.currency,
-          lines: [
-            JournalLine(loanInterestAccount(categories), e.amountMinor),
-            JournalLine(BookAccount.openingBalances, -e.amountMinor),
-          ],
-        ),
-      );
-    }
     // By time; at the same instant an opening comes first and a reported
     // balance's gap last, after the transaction that reported the balance.
     int rank(JournalSource s) => switch (s) {
@@ -364,24 +321,6 @@ class Books {
       JournalSource.consulting => 1,
       JournalSource.balanceDifference => 2,
     };
-    for (final o in owedBefore) {
-      final owed = o.toYou
-          ? BookAccount.owedToYou
-          : BookAccount.owedToSuppliers;
-      final sign = o.toYou ? 1 : -1;
-      out.add(
-        JournalEntry(
-          source: JournalSource.owedBefore,
-          sourceId: o.sourceId,
-          at: o.at,
-          currency: o.currency,
-          lines: [
-            JournalLine(owed, sign * o.amountMinor),
-            JournalLine(BookAccount.openingBalances, -sign * o.amountMinor),
-          ],
-        ),
-      );
-    }
     out.sort((a, b) {
       final byTime = a.at.compareTo(b.at);
       return byTime != 0 ? byTime : rank(a.source).compareTo(rank(b.source));

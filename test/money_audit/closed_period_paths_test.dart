@@ -254,9 +254,11 @@ void _consultingPaths() {
   }
 }
 
-// The five kinds of record the journal posts besides transactions and
+// The kinds of record the journal posts besides transactions and
 // consulting (credit sales, credit purchases, stock, withheld tax, loan
-// interest adjustments): each added, edited and deleted inside closed
+// interest adjustments, stock bought to sell, interest paid by hand, owed
+// before the records; a supplier owed before is dated at the books' start,
+// never in a closed month here): each added, edited and deleted inside closed
 // October. October's books stay exactly as closed; the change lands in the
 // open period with a reason naming October and the original date; the
 // statements still tie.
@@ -264,6 +266,7 @@ void _adjustmentPaths() {
   late AppDatabase db;
   late JournalRepository journal;
   late AdjustmentSeed seed;
+  late int bank;
   late Map<String, int> seeded;
   late Map<BookAccount, int> octoberClosed;
   late Map<BookAccount, int> openBefore;
@@ -287,7 +290,7 @@ void _adjustmentPaths() {
     await db.becomeSpace(SpaceKind.business);
     journal = JournalRepository(db, clock: () => now);
     seed = AdjustmentSeed(db);
-    await db
+    bank = await db
         .into(db.accounts)
         .insert(
           AccountsCompanion.insert(
@@ -302,6 +305,9 @@ void _adjustmentPaths() {
       'stock': await seed.stockMove(inOctober, 4500),
       'withheld tax': await seed.withheld(inOctober, 11500),
       'interest adjustment': await seed.interest(inOctober, 25000),
+      'stock bought to sell': await seed.restock(inOctober, 64000, bank),
+      'interest paid by hand': await seed.handInterest(inOctober, 4200),
+      'owed before the records': await seed.owedToYouBefore(inOctober, 56000),
     };
     await journal.rebuild();
     final b = await books();
@@ -338,8 +344,19 @@ void _adjustmentPaths() {
               (db.update(db.salePayments)..where((r) => r.id.equals(id))).write(
                 SalePaymentsCompanion(amountMinor: Value(m)),
               ),
-          delete: (id) =>
-              (db.delete(db.salePayments)..where((r) => r.id.equals(id))).go(),
+          // The credit goes with its sale: otherwise what the customer owes
+          // stays, as owed from before the records.
+          delete: (id) async {
+            final p = await (db.select(
+              db.salePayments,
+            )..where((r) => r.id.equals(id))).getSingle();
+            await (db.delete(
+              db.salePayments,
+            )..where((r) => r.id.equals(id))).go();
+            await (db.delete(
+              db.lentLoans,
+            )..where((r) => r.id.equals(p.lentLoanId!))).go();
+          },
           seededMinor: 230000,
           sign: 1,
         ),
@@ -392,6 +409,42 @@ void _adjustmentPaths() {
             db.debtInterestAdjustments,
           )..where((r) => r.id.equals(id))).go(),
           seededMinor: 25000,
+          sign: 1,
+        ),
+        'stock bought to sell': (
+          account: BookAccount.stock,
+          add: (m) => seed.restock(inOctober, m, bank),
+          edit: (id, m) =>
+              (db.update(db.transactions)..where((r) => r.id.equals(id))).write(
+                TransactionsCompanion(amountMinor: Value(m)),
+              ),
+          delete: (id) =>
+              (db.delete(db.transactions)..where((r) => r.id.equals(id))).go(),
+          seededMinor: 64000,
+          sign: 1,
+        ),
+        'interest paid by hand': (
+          account: BookAccount.openingBalances,
+          add: (m) => seed.handInterest(inOctober, m),
+          edit: (id, m) =>
+              (db.update(db.loanPayments)..where((r) => r.id.equals(id))).write(
+                LoanPaymentsCompanion(interestPartMinor: Value(m)),
+              ),
+          delete: (id) =>
+              (db.delete(db.loanPayments)..where((r) => r.id.equals(id))).go(),
+          seededMinor: 4200,
+          sign: 1,
+        ),
+        'owed before the records': (
+          account: BookAccount.owedToYou,
+          add: (m) => seed.owedToYouBefore(inOctober, m),
+          edit: (id, m) =>
+              (db.update(db.lentLoans)..where((r) => r.id.equals(id))).write(
+                LentLoansCompanion(amountMinor: Value(m)),
+              ),
+          delete: (id) =>
+              (db.delete(db.lentLoans)..where((r) => r.id.equals(id))).go(),
+          seededMinor: 56000,
           sign: 1,
         ),
       };

@@ -13,14 +13,15 @@ import 'package:pesaclarity/src/domain/time/calendar.dart';
 import '../helpers/test_app.dart';
 import 'books_adjustments_fixture.dart';
 
-// Existing data (doc 18 follow-up, owner approval 2026-12-15): credit
-// sales, credit purchases, stock, withheld tax and interest adjustments
-// moved from read-time additions in `Books.of` into the journal. On a rich
-// synthetic business (four months, two currencies, every kind of record,
-// a zero-cost stock move, ordinary transactions), the books built the old
-// way (stored journal + the old additions) and the new way (journal only)
-// agree on every statement line of every open month. Rebuilding the
-// journal again posts nothing. Synthetic data only.
+// Existing data (doc 18 follow-up, owner approvals 2026-12-15): credit
+// sales, credit purchases, stock, withheld tax, interest adjustments,
+// stock bought to sell, interest paid by hand and what was owed before
+// the records moved from read-time additions in `Books.of` into the
+// journal. On a rich synthetic business (four months, two currencies,
+// every kind of record, a zero-cost stock move, ordinary transactions),
+// the books built the old way (stored journal + the old additions) and
+// the new way (journal only) agree on every statement line of every open
+// month. Rebuilding the journal again posts nothing. Synthetic data only.
 void main() {
   late AppDatabase db;
   late JournalRepository journal;
@@ -93,6 +94,10 @@ void main() {
       );
       await seed.withheld(d(m, 28), 11500 + m);
       await seed.interest(d(m, 30), 25000 + m * 3);
+      await seed.restock(d(m, 7), 310000 + m * 17, bank);
+      await seed.handInterest(d(m, 21), 4100 + m);
+      await seed.owedToYouBefore(d(m, 2), 56000 + m);
+      await seed.owedToSupplierBefore(78000 + m);
     }
     // Another currency, a zero-cost count, and a sale at a month's edge.
     await seed.creditSale(d(9, 14), 12500, currency: 'USD');
@@ -111,7 +116,7 @@ void main() {
     await journal.rebuild();
     final stored = await journal.entries(converter: converter, live: true);
     final legacy = await legacyAdjustments(db);
-    expect(legacy, hasLength(4 * 8 + 5), reason: 'rich data');
+    expect(legacy, hasLength(4 * 12 + 5), reason: 'rich data');
     final oldBooks = booksOf([...withoutAdjustments(stored), ...legacy]);
     final newBooks = booksOf(stored);
     expect(newBooks.unbalanced, isEmpty);

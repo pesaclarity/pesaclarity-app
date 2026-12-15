@@ -1,16 +1,22 @@
 import '../../core/money/money.dart';
 import '../enums.dart';
+import '../ledger/ledger_entry.dart';
+import '../ledger/ledger_role.dart';
 import 'book_account.dart';
 import 'books.dart';
 
-/// The sources the journal posts from records other than transactions
-/// (credit sales, credit purchases, stock, withheld tax and loan interest
-/// adjustments). They used to be added to the Books at read time; they
+/// The sources the journal posts from records other than a transaction's
+/// own entry (stock bought to sell, interest paid by hand, what was owed
+/// before the records, credit sales, credit purchases, stock, withheld tax
+/// and loan interest adjustments). They used to be added to the Books at read time; they
 /// are journal entries now, each with a deterministic identity in its
 /// memo ([adjustmentIdentity]), posted once through the journal's writes
 /// so closed months, the duplicate guard and reversals apply to them as
 /// to every other entry.
 const adjustmentSources = {
+  JournalSource.restock,
+  JournalSource.handPayment,
+  JournalSource.owedBefore,
   JournalSource.creditSale,
   JournalSource.creditPurchase,
   JournalSource.stock,
@@ -36,6 +42,9 @@ List<JournalEntry> adjustmentEntries({
   Iterable<StockEntry> stock = const [],
   Iterable<WithheldTax> withheld = const [],
   Iterable<LoanInterestPosting> interestAdjustments = const [],
+  Iterable<LedgerEntry> restocks = const [],
+  Iterable<LedgerEntry> handInterest = const [],
+  Iterable<OwedBefore> owedBefore = const [],
 }) {
   JournalEntry entry(
     JournalSource source,
@@ -56,6 +65,59 @@ List<JournalEntry> adjustmentEntries({
   );
 
   return [
+    // Stock bought to sell is owned until it sells, not spent: moved from
+    // what the transaction spent to stock.
+    for (final e in restocks)
+      if (roleOf(e) == LedgerRole.spending)
+        entry(
+          JournalSource.restock,
+          e.id,
+          'restock',
+          e.occurredAt,
+          e.currency,
+          BookAccount.stock,
+          e.categoryId != null && categories.containsKey(e.categoryId)
+              ? BookAccount.category(e.categoryId!, income: false)
+              : BookAccount.uncategorisedSpending,
+          e.isOutflow ? e.amountMinor : -e.amountMinor,
+        ),
+    // Interest paid by hand: Loan interest, paid from money outside the
+    // books, which comes in as the person's own, as an opening does.
+    for (final e in handInterest)
+      if (e.handPaymentId case final id? when e.amountMinor > 0)
+        entry(
+          JournalSource.handPayment,
+          id,
+          'interest',
+          e.occurredAt,
+          e.currency,
+          loanInterestAccount(categories),
+          BookAccount.openingBalances,
+          e.amountMinor,
+        ),
+    // Owed from before the records: opens with the books.
+    for (final o in owedBefore)
+      o.toYou
+          ? entry(
+              JournalSource.owedBefore,
+              o.sourceId,
+              'owedToYou',
+              o.at,
+              o.currency,
+              BookAccount.owedToYou,
+              BookAccount.openingBalances,
+              o.amountMinor,
+            )
+          : entry(
+              JournalSource.owedBefore,
+              o.sourceId,
+              'owedToSuppliers',
+              o.at,
+              o.currency,
+              BookAccount.openingBalances,
+              BookAccount.owedToSuppliers,
+              o.amountMinor,
+            ),
     // A sale on credit: a sale when made, against what the customer owes.
     for (final c in credits)
       entry(
