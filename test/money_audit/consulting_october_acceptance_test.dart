@@ -563,27 +563,42 @@ void main() {
     expect(asAtIssue.outstandingMinor, October.totalEur);
   });
 
-  test(
-    'on behalf: Recoverable from clients clears once settled',
-    () async {
-      final ids = await seedOctober(db, at);
-      final eur = await bank('Sample EUR account', 'EUR');
-      await repo.recordPayment(
-        ids.invoice,
-        on: CalendarDate(2026, 11, 20),
-        at: at,
-        paidMinor: October.totalEur,
-        transactionId: await moneyIn(eur, October.totalEur, 'EUR', 20),
-      );
-      await journal.sync();
-      // Today it stays at EUR -249.39: the supplier payment (USD 263.35)
-      // cannot be linked to the expense, so nothing debits it (doc 18 §8).
-      expect(await raw(recoverable, 'EUR'), 0);
-    },
-    skip:
-        'Needs reimbursable_expenses.transaction_id (doc 18 §12 item 2), '
-        'proposed in doc 15 §A.6; schema change not approved',
-  );
+  test('on behalf: Recoverable from clients clears once settled', () async {
+    // Each supplier was paid from a USD account; linking the payment to
+    // its expense (linkExpensePayment, doc 18 §8) debits Recoverable from
+    // clients in USD in place of a spending line; the issue moves it to
+    // EUR at the invoice's rate, where the client's payment clears it.
+    final usd = await bank('Sample USD account', 'USD');
+    final ids = await seedOctober(db, at);
+    for (final (i, (_, day, minor)) in October.suppliers.indexed) {
+      final paid = await db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: usd,
+              occurredAt: DateTime.utc(2026, 10, day, 8),
+              amountMinor: minor,
+              currency: const Value('USD'),
+              direction: TransactionDirection.outflow,
+              source: TransactionSource.manual,
+              // Paid at KES 129.00 per USD: one KES bought USD 0.007752.
+              fxRateMicros: const Value(7752),
+              fxRateCurrency: const Value('KES'),
+            ),
+          );
+      await repo.linkExpensePayment(ids.expenses[i], transactionId: paid);
+    }
+    final eur = await bank('Sample EUR account', 'EUR');
+    await repo.recordPayment(
+      ids.invoice,
+      on: CalendarDate(2026, 11, 20),
+      at: at,
+      paidMinor: October.totalEur,
+      transactionId: await moneyIn(eur, October.totalEur, 'EUR', 20),
+    );
+    await journal.sync();
+    expect(await raw(recoverable, 'EUR'), 0);
+  });
 
   test('online rates are optional; the consultant rate wins', () async {
     final ids = await seedOctober(db, at, issue: false);
