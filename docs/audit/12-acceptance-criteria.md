@@ -135,7 +135,7 @@ Built on v81 (doc 13 run 41): Mark paid sheet (amount, date, paid from incl. "An
 - [x] 09 E Create instalments: `instalmentSchedule` (pack dates, equal shares, remainder on the last) kept as `instalment` obligations through `record`, once; a later estimate or pack never rewrites them. Offered for income tax only, for this year until its first instalment date, then the next.
 - [x] 09 controls hidden where tax does not apply (`taxAppliesProvider`: Business space, or tax turned on).
 - [x] 20 Create engagement: client (shared record), name, currency, quote, payment due days, client withholds (pack rate, verify with KRA), retention; billing basis day / hourly / retainer / fixed with rate, hours in a day and rate-from date (`billing_rates` with `engagement_id`); optional monthly retainer through `RetainerSchedulesRepository.plan`, with a preview. From the client workspace ("New engagement").
-- [ ] 20 projects with their own rate: not built. `contract_projects` needs a contract (`contract_id` not null); engagements have no project table. Needs an owner decision (create a contract per engagement, or a schema change).
+- [x] 20 projects with their own rate: built with schema 87 (`engagement_projects`, see the schema 87 section below).
 - [x] 21 Link a drafted invoice to a retainer month (`linkInvoice`): only drafts of the client in the engagement's currency not linked to another month; amount differences flagged; linking does not issue or number; "Open draft"; Unlink from the month's menu while the invoice is a draft (issued stays linked).
 - [x] 22 Proof on mark paid: Take photo / Choose PDF or image, one file per payment in `plan_payments.proof_document_id` (document in the encrypted database); View, Remove (confirmed; the payment stays paid), Attach on a marked payment; a new file replaces the old and deletes it. With a file attached, a pasted message is kept in the note so it is not lost.
 
@@ -143,7 +143,18 @@ Built on v81 (doc 13 run 41): Mark paid sheet (amount, date, paid from incl. "An
 
 - [x] 23 A: Books "Full records" lists every `ConsultingJournal.gaps()` item under "Not in the Books yet · n" (withholding without a KES certificate amount, third-currency payment without a rate, client credit without a KES value, supplier payment without a rate), each with its action; paid-vs-recovered differences under "To resolve · n"; figures marked Partial while gaps remain.
 - [x] 23 B: the affected invoice shows "Books need one thing" with the explanation.
-- [ ] 23 B certificate KES amount input: not built; no column holds the KES amount on the withholding certificate (needs a schema decision).
+- [x] 23 B certificate KES amount input: built with schema 87 (`invoice_payments.certificate_base_minor`).
 - [x] 23 C: the difference sheet shows paid, recovered and the difference, "Needs a decision", copy details for the accountant, and no posting action.
-- [ ] 24 Turn on tax (Personal spaces, stored `optedIn`, link to the Tax centre): drafted, awaiting approval (docs/audit/mockups/24-turn-on-tax.png).
-- [ ] 25 Tax obligation amendment history and Amend (reason required; amended return when filed): drafted, awaiting approval (docs/audit/mockups/25-tax-amendment-history.png).
+- [x] 24 Turn on tax (Personal spaces, stored `optedIn`, link to the Tax centre): approved and built 2026-12-15 (docs/audit/mockups/24-turn-on-tax.png).
+- [x] 25 Tax obligation amendment history and Amend (reason required; amended return when filed): approved and built 2026-12-15 (docs/audit/mockups/25-tax-amendment-history.png).
+
+## Mockups 24, 25 and schema 87 (owner approved 2026-12-15)
+
+- [x] 24: Profile › Tax in a Personal space: "Track my tax" (off: "most students and people paid only through PAYE don't need this"); turning on asks first (who needs it, who usually doesn't; Turn on tax / Not now) and stores `TaxSettings.optedIn` with the day ("On since 15 Dec 2026"); on shows "Open the Tax centre" and that Consulting spaces always show tax. Turning off asks nothing and deletes nothing.
+- [x] 25 A: each obligation has Amend and, once amended, "Changes · n" newest first: "From KES X to KES Y", who, when, the reason, and the amended return for a filed one. The obligation row is never rewritten (schema 86 amendments).
+- [x] 25 B/C: the amend sheet needs a reason (error "Add a reason so the history explains this change."), and for a filed obligation the amended return; unfiled says no amended return is needed; Save amendment stays off until valid.
+- [x] Schema 87, one migration, additive and nullable, no row changed: `engagement_projects`, `hour_entries.engagement_project_id`, `tax_obligations.kra_acknowledgement` (filed date stays `filed_at`), `invoice_payments.certificate_base_minor` (doc 15 §A.7).
+- [x] `tax.filed.<id>` acknowledgements copied into the column without loss; the settings are kept until the migration is verified.
+- [x] 09 D shows the filed date and KRA acknowledgement on the obligation.
+- [x] 20 B: projects with the engagement rate or their own; billing uses the project rate when set, otherwise the engagement rate; existing invoice totals unchanged.
+- [x] 23 B: the certificate KES amount clears the withholding gap and the journal posts the documented amount, the difference as realised FX.

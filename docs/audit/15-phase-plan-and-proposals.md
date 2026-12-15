@@ -536,6 +536,62 @@ and the journal unchanged by the upgrade, and the A.4 test plan.
 
 ---
 
+### A.7 Schema version 87 — approved 2026-12-15, built
+
+**Approval (owner, 2026-12-15):** one migration, all additive and
+nullable, no backfill guesses, no existing row changed; mockups 24 and 25
+approved for build. One step, `_addFilingRatesAndCertificates` (v86 → v87,
+`lib/src/data/database/app_database.dart`), in one transaction, safe to
+run twice:
+
+1. **Projects with their own rate without a contract.** `contract_projects`
+   keeps `contract_id NOT NULL`, and SQLite cannot drop a NOT NULL in
+   place, so changing it would need a table rebuild. The least invasive
+   additive design is a small table beside it, **`engagement_projects`**
+   (`id`, `engagement_id` → `engagements.id` on delete cascade, `name`,
+   `rate_minor` nullable with `CHECK (rate_minor IS NULL OR rate_minor >
+   0)`, `created_at`): a nullable rate on the engagement's project, null
+   meaning the engagement's rate. Plus **`hour_entries.engagement_project_id`**
+   (nullable, no foreign key, like `hour_entries.project_id`). No row is
+   written by the migration.
+   - Billing (`ConsultingBillingRepository.projectRateOn`, `logTime(...,
+     engagementProjectId:)`): an entry logged against a project snapshots
+     the project's rate when set, otherwise the engagement's day or hourly
+     `billing_rates` row in force that day, in the engagement's currency
+     and unit; an hourly rate is snapshotted as a rate for 60 minutes, so
+     invoice pricing (which reads snapshots) is unchanged. Entries without
+     a project are priced exactly as before; issued and drafted invoices
+     keep their snapshots, so their totals cannot change.
+   - Mockup 20 B: "Projects" on the Create engagement screen (day and
+     hourly bases): name and an optional own rate ("Empty: the engagement
+     rate"), Add project, remove. The time entry sheet offers the
+     engagement's projects.
+2. **Tax filing details:** **`tax_obligations.kra_acknowledgement`**
+   (nullable text). The filed date already has a column, `filed_at`
+   (set by Mark filed to the "Filed on" day), so no second date column is
+   added. The migration copies a non-blank, trimmed `acknowledgement` from
+   a readable `tax.filed.<id>` app setting into an empty column only; the
+   setting is **kept** (it also holds the history of undone filings) until
+   the migration is verified in the field. Mark filed writes both; reads
+   prefer the column. Mockup 09 D: the obligation row reads "filed 12 Jun
+   2026 · KRA ack …".
+3. **WHT certificate KES amount:** **`invoice_payments.certificate_base_minor`**
+   (nullable), on the withheld-tax row the certificate documents. When it
+   is set on a foreign-currency invoice, the Books post the withholding as
+   received in the functional currency at that amount (doc 18 §6.5, owner
+   policy: WHT credit valued at the documented amount); the receivable is
+   relieved at carrying value and the difference is realised FX (golden
+   case: certificate KES 9,695.40, FX loss KES 29.04). The gap disappears.
+   `setCertificateAmount` fills an empty amount only; a different amount
+   later is refused, never overwritten. Mockup 23 B: "KES on the
+   certificate" and Save amount on the invoice's "Books need one thing".
+
+Tests: `test/data/schema_v87_migration_test.dart` (v86 file: every value
+unchanged, acknowledgements copied, blank/unreadable settings skipped,
+settings kept, idempotent), `test/data/upgrade_every_version_test.dart`
+(1–86 → 87, balances unchanged), `test/money_audit/engagement_project_rates_test.dart`,
+`test/money_audit/wht_certificate_amount_test.dart`.
+
 ## D. Brief §5 — Fiscal and tax (Phase 3)
 
 ### D.1 Current state

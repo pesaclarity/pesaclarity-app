@@ -1024,7 +1024,7 @@ Future-dated adjustments now follow the books' "up to today" cut like every jour
 
 Found, not fixed (not these screens): the Plan screen itself overflows a row by 49 px at 2x text on a 432-point-wide phone; the proof widget test takes that one exception and fails on anything else.
 
-Open: 20's projects with their own rate (needs a contract or a schema change; owner decision).
+Open: 20's projects with their own rate (needs a contract or a schema change; owner decision). Closed in run 55 (schema 87).
 
 Commands (foreground, ≤ 10 min each): `flutter test test/features/consulting/engagement_create_link_test.dart test/features/consulting/client_workspace_test.dart test/features/plan/mark_paid_test.dart test/features/plan/plan_screen_test.dart test/features/tax/tax_test.dart test/features/tax/tax_filing_test.dart test/features/plan/mark_paid_proof_test.dart` 33 passed. `tool/check --fast`: all checks passed (layers 13 old breaks, duplication 1091 of budget 1105). No schema change; no expected financial value changed.
 
@@ -1046,3 +1046,17 @@ Commands (foreground, ≤ 10 min each): money_audit, books, ledger, sales, tax, 
 - Screenshot: docs/audit/screenshots/books-posting-gaps.png.
 - Mockups 24 (turn on tax) and 25 (amendment history) drafted with gen24.js / gen25.js; no UI built.
 - Plan screen 2× text overflow (49 px, group legend row) fixed: the legend text wraps inside its Wrap. mark_paid_proof_test no longer absorbs it; `test/features/plan` 43 passed.
+
+## Run 55 — Mockups 24 and 25 built; schema 87 (owner approved 2026-12-15)
+
+| Item | Result | Evidence |
+|---|---|---|
+| Upgrade every version → 87 | 1–86 each upgrade with both account balances unchanged, integrity ok, version 87 | `test/data/upgrade_every_version_test.dart` (86 passed) |
+| `tax.filed` migration | v86 file: every obligation column unchanged, `kra_acknowledgement` filled only from a non-blank readable setting (trimmed), blank and unreadable settings skipped, all app settings kept, a second run changes nothing; Mark filed writes the column | `test/data/schema_v87_migration_test.dart` (3) |
+| Project-rate billing | Reporting at EUR 70/day and Advisory on the engagement's EUR 60/day: October fees EUR 100.00; hourly engagement EUR 37.50; project rate 0 refused; the September invoice (EUR 165.00) and its lines identical before and after, and after a v86 → v87 upgrade | `test/money_audit/engagement_project_rates_test.dart` (4) |
+| Certificate amount | Golden EUR 1,000 at 147.34, EUR 66.00 withheld: one gap; certificate KES 9,695.40 clears it, WHT credit KES 9,695.40, realised FX loss KES 29.04, receivable EUR 934.00 (as doc 18 §6.5); a recorded amount is never overwritten; entering it on the invoice card at 2× text resolves the card | `test/money_audit/wht_certificate_amount_test.dart` (3) |
+| 24 and 25 widgets, 2× text, contrast | Turn on (Not now keeps it off; confirm turns it on with the date and the Tax centre link; off again), `textContrastGuideline` and `labeledTapTargetGuideline` met; amend unfiled (reason required, From/To row, obligation row untouched), amend filed (amended return required and listed), hidden with tax off | `test/features/tax/turn_on_and_amend_test.dart` (5) |
+| Accessibility harness | `tax-turn-on` (+ confirm, on), `tax-amendment-history` (+ amend sheet), `consulting-engagement-projects`, `invoice-certificate-amount` at 1, 1.3, 1.5, 2× light/dark and high contrast: 40 passed. A file name with hyphens breaks across lines at 2×, so the amended return sits on its own line | `test/screenshots/tax_and_rates_screens_test.dart --dart-define=ACCESSIBILITY=true` |
+| Screenshots | docs/audit/screenshots/tax-turn-on.png, tax-turn-on-confirm.png, tax-turn-on-on.png, tax-amendment-history.png, tax-amend-sheet.png, consulting-engagement-projects.png, invoice-certificate-amount.png | — |
+
+Commands (foreground, ≤ 10 min each): `flutter test test/money_audit test/features/tax test/features/consulting` 285 passed; `flutter test test/data` 700 passed; profile, look, backup, device warning and close screens 38 passed; `tool/check --fast` all passed (layers 13 old breaks, duplication 1091 of budget 1105). No expected financial value changed; one test's expected schema version now reads `AppDatabase.latestSchemaVersion` as the others do.
