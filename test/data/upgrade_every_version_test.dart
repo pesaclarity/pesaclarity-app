@@ -6,7 +6,7 @@
 //
 // No schema dumps of old releases are kept, so each fixture is the current
 // schema with synthetic records, taken back where the tests know how
-// (the steps from version 66 and the consulting steps 71–80 and the ledger steps 81 and 82 are dropped)
+// (the steps from version 66 and the consulting steps 71–80 and the ledger steps 81 and 82 are dropped, and version 83's Begging category)
 // and stamped with the old version. Every upgrade step is written to run
 // on what is already there, so this replays every step from each version.
 import 'dart:io';
@@ -18,6 +18,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/upgrade_checks.dart';
 import 'package:pesaclarity/src/data/database/upgrade_guard.dart';
 
+import 'begging_seed_migration_test.dart' as begging;
 import 'consulting_billing_migration_test.dart' as consulting;
 import 'interest_screens_migration_test.dart' as v66;
 import 'journal_guard_migration_test.dart' as guard;
@@ -88,6 +89,7 @@ void main() {
       }
     }
     for (final s in [
+      if (version < 83) ...begging.v83Downgrades,
       if (version < 82) ...guard.v82Downgrades,
       if (version < 81) ...ledger.v81Downgrades,
       if (version < 71) ...consulting.downgrades,

@@ -140,7 +140,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 82;
+  static const latestSchemaVersion = 83;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -845,6 +845,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 82 && _at(82)) {
             await transaction(_addJournalGuard);
           }
+          if (from < 83 && _at(83)) {
+            await transaction(seedBeggingCategory);
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1395,6 +1398,32 @@ class AppDatabase extends _$AppDatabase {
     );
     await seedDefaultCategories();
   });
+
+  /// Version 83 (approved by the owner 2026-12-15): Personal spaces gain
+  /// the Begging spending category ([beggingSeed]). Leakage reads it by its
+  /// key, so a category the person made with that name (any case, no key)
+  /// takes the key instead of a second row being added. Nothing else
+  /// changes, and a space that is not Personal is left alone. Safe to run
+  /// twice.
+  Future<void> seedBeggingCategory() async {
+    if (await spaceKind() != SpaceKind.personal) return;
+    final rows = await select(categories).get();
+    if (rows.any((c) => c.key == beggingSeed.key)) return;
+    final own = [
+      for (final c in rows)
+        if (c.key == null &&
+            c.type == beggingSeed.type &&
+            categoryNameKey(c.name) == categoryNameKey(beggingSeed.name))
+          c,
+    ]..sort((a, b) => a.id.compareTo(b.id));
+    if (own.isNotEmpty) {
+      await (update(categories)..where((c) => c.id.equals(own.first.id))).write(
+        CategoriesCompanion(key: Value(beggingSeed.key)),
+      );
+      return;
+    }
+    await _seedMissing([beggingSeed]);
+  }
 
   Future<void> seedDefaultCategories() async =>
       _seedMissing([...categorySeedsFor(await spaceKind()), ...loanSeeds]);
