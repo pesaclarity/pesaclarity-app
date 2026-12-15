@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
 import '../../domain/consulting/billing/books_journal.dart';
 import '../database/app_database.dart';
 import 'consulting_billing_repository.dart';
@@ -18,35 +22,38 @@ class ConsultingJournal {
 
   Future<bool> eligible() async => (await _db.spaceKind()).makesProfit;
 
-  /// A cheap fingerprint of every row the postings come from: when it is
-  /// unchanged, the postings are too.
+  /// Every table the consulting postings are read from ([wanted],
+  /// [linked], [eligible]).
+  static const dependencies = [
+    'invoices',
+    'invoice_payments',
+    'invoice_write_offs',
+    'client_credits',
+    'reimbursable_expenses',
+    'fx_snapshots',
+  ];
+
+  /// A fingerprint of everything the postings depend on: every column of
+  /// every row in [dependencies], the space kind and the base currency.
+  /// When it is unchanged the postings are too; any edit to a source row,
+  /// whatever its count or id, changes it.
   Future<String> signature() async {
-    final row = await _db
-        .customSelect(
-          "SELECT (SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) || ':' || "
-          "COALESCE(SUM(CASE WHEN status = 'issued' THEN id END), 0) "
-          'FROM invoices) AS i, '
-          "(SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) || ':' || "
-          'COALESCE(SUM(COALESCE(transaction_id, 0)), 0) '
-          'FROM invoice_payments) AS p, '
-          "(SELECT COUNT(*) || ':' || COALESCE(SUM(COALESCE(reversed_on, 0)), "
-          '0) FROM invoice_write_offs) AS w, '
-          "(SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) "
-          'FROM client_credits) AS c, '
-          "(SELECT COUNT(*) || ':' || COALESCE(MAX(id), 0) "
-          'FROM reimbursable_expenses) AS e',
-          readsFrom: {
-            _db.invoices,
-            _db.invoicePayments,
-            _db.invoiceWriteOffs,
-            _db.clientCredits,
-            _db.reimbursableExpenses,
-          },
-        )
-        .getSingle();
-    return [
-      for (final k in ['i', 'p', 'w', 'c', 'e']) row.read<String>(k),
-    ].join('|');
+    final all = StringBuffer();
+    void add(String text) => all
+      ..write(text)
+      ..write('\u0000');
+    add('kind=${(await _db.spaceKind()).name}');
+    add('base=$referenceCurrency');
+    for (final table in dependencies) {
+      add('table=$table');
+      for (final row
+          in await _db
+              .customSelect('SELECT * FROM $table ORDER BY rowid')
+              .get()) {
+        add(jsonEncode(row.data, toEncodable: (v) => '$v'));
+      }
+    }
+    return sha256.convert(utf8.encode(all.toString())).toString();
   }
 
   /// The journal entries the consulting Books want, in a fixed order.
