@@ -2,8 +2,10 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/money/exchange_rates.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/data/repositories/books_adjustments_journal.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/domain/books/adjustment_postings.dart';
+import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/business_report.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
@@ -149,5 +151,22 @@ void main() {
     ];
     expect(memos.toSet(), hasLength(memos.length));
     expect(memos, contains('creditSale/1/sale/KES'));
+  });
+
+  test('an unmarked old database open as a Business space still posts '
+      'withheld tax', () async {
+    final old = openTestDatabase();
+    addTearDown(old.close);
+    expect(await old.spaceKind(), SpaceKind.personal, reason: 'never marked');
+    await AdjustmentSeed(old).withheld(d(10, 2), 11500);
+    final j = JournalRepository(old, clock: () => DateTime.utc(2026, 12, 2));
+    Future<int> taxPosted() async =>
+        booksOf(await j.entries(live: true))
+            .balanceOf(BookAccount.tax, currency: 'KES');
+    await BooksAdjustmentsJournal.noteActiveSpace(old, SpaceKind.business);
+    expect(await taxPosted(), 11500);
+    // Marked later: still posted, once.
+    await old.becomeSpace(SpaceKind.business);
+    expect(await taxPosted(), 11500);
   });
 }

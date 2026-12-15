@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/accounts_repository.dart';
+import '../../../data/repositories/books_adjustments_journal.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/quick_records_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
@@ -41,6 +42,12 @@ final booksProvider = FutureProvider<Books>((ref) async {
             if (restocks.contains(e.id)) e,
         ];
   final categories = await ref.watch(categoriesProvider.future);
+  // Withheld tax posts by the open space's kind, as it always did, even on
+  // an older database never marked with its kind.
+  await BooksAdjustmentsJournal.noteActiveSpace(
+    db,
+    ref.watch(activeSpaceProvider).kind,
+  );
   final journal = await ref
       .watch(journalRepositoryProvider)
       .entries(converter: ref.watch(currencyConverterProvider), live: true);

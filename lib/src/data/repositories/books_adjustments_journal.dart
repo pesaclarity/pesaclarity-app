@@ -3,6 +3,7 @@ import '../../domain/books/books.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
 import '../database/app_database.dart';
+import 'app_settings_repository.dart';
 import 'debts_repository.dart';
 import 'journal_fingerprint.dart';
 import 'quick_records_repository.dart';
@@ -32,11 +33,39 @@ class BooksAdjustmentsJournal {
     'debt_interest_adjustments',
   ];
 
+  /// Where the app notes whether the open space is a Business
+  /// ([noteActiveSpace]).
+  static const activeBusinessKey = 'books.activeSpaceBusiness';
+
+  /// Notes whether the space open on this database is a Business. Withheld
+  /// tax always posted in a Business space by the open space's kind; an
+  /// older database never marked with its kind ([AppDatabase.spaceKind]
+  /// reads Personal) keeps its withheld tax this way.
+  static Future<void> noteActiveSpace(AppDatabase db, SpaceKind kind) async {
+    final settings = DriftAppSettingsRepository(db);
+    final business = kind == SpaceKind.business;
+    final before = await settings.readJson(activeBusinessKey);
+    if (before?['business'] == business) return;
+    await settings.writeJson(activeBusinessKey, {'business': business});
+  }
+
+  /// Whether withheld tax posts: the database is marked Business, or the
+  /// space open on it is one.
+  Future<bool> _business() async {
+    if (await _db.spaceKind() == SpaceKind.business) return true;
+    final noted = await DriftAppSettingsRepository(_db)
+        .readJson(activeBusinessKey);
+    return noted?['business'] == true;
+  }
+
   /// A fingerprint of everything [wanted] depends on.
   Future<String> signature() async => tablesFingerprint(
     _db,
     dependencies,
-    extra: ['kind=${(await _db.spaceKind()).name}'],
+    extra: [
+      'kind=${(await _db.spaceKind()).name}',
+      'business=${await _business()}',
+    ],
   );
 
   /// The entries wanted now, in a fixed order.
@@ -45,7 +74,7 @@ class BooksAdjustmentsJournal {
     final sales = categories
         .where((c) => c.key == salesCategoryKey)
         .firstOrNull;
-    final business = await _db.spaceKind() == SpaceKind.business;
+    final business = await _business();
     return adjustmentEntries(
       categories: {
         for (final c in categories) c.id: (key: c.key, type: c.type),
