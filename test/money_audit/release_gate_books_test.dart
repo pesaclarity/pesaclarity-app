@@ -419,4 +419,133 @@ void main() {
       expect(await repo.paymentsOf(b), hasLength(2)); // Original kept.
     });
   });
+
+  group('reimbursement end to end (business space)', () {
+    setUp(() => setUpSpace(SpaceKind.business));
+    tearDown(() => db.close());
+
+    const recoverable = BookAccount.fixed(
+      BookAccountKind.recoverableFromClients,
+    );
+
+    test(
+      'on behalf: supplier paid, invoiced, settled; never an expense',
+      () async {
+        final bank = await db
+            .into(db.accounts)
+            .insert(
+              AccountsCompanion.insert(
+                name: 'Sample Bank',
+                type: AccountType.bank,
+                openingDate: DateTime.utc(2026, 10),
+              ),
+            );
+        final spend = (await (db.select(
+          db.categories,
+        )..where((c) => c.type.equalsValue(CategoryType.expense))).get()).first;
+        final income = (await (db.select(
+          db.categories,
+        )..where((c) => c.type.equalsValue(CategoryType.income))).get()).first;
+        final client = await repo.addClient(
+          name: 'Northwind Sample',
+          defaultCurrency: 'KES',
+          at: at,
+        );
+        await repo.addDayRate(
+          clientId: client,
+          amountMinor: 5000000,
+          currency: 'KES',
+          effectiveFrom: CalendarDate(2026, 1, 1),
+          at: at,
+        );
+        await repo.logTime(
+          clientId: client,
+          date: CalendarDate(2026, 10, 2),
+          minutes: 480,
+          task: 'Advisory',
+          at: at,
+        );
+        // 1. The supplier is paid KES 10,000 from the bank, filed as spending.
+        final paid = await db
+            .into(db.transactions)
+            .insert(
+              TransactionsCompanion.insert(
+                accountId: bank,
+                occurredAt: DateTime.utc(2026, 10, 6, 8),
+                amountMinor: 1000000,
+                direction: TransactionDirection.outflow,
+                source: TransactionSource.manual,
+                categoryOverrideId: Value(spend.id),
+              ),
+            );
+        final e = await repo.addExpense(
+          clientId: client,
+          supplier: 'Supplier A',
+          spentOn: CalendarDate(2026, 10, 6),
+          amountMinor: 1000000,
+          currency: 'KES',
+          at: at,
+        );
+        await repo.approveExpense(e, amountMinor: 1000000, currency: 'KES');
+        await repo.setExpenseBasis(e, 'on_behalf');
+        await repo.linkExpensePayment(e, transactionId: paid);
+        await journal.sync();
+        expect(await journal.unbalanced(), isEmpty);
+        final cost = BookAccount.category(spend.id, income: false);
+        expect(await raw(cost, 'KES'), 0, reason: 'never an expense');
+        expect(await raw(recoverable, 'KES'), 1000000);
+        expect(await raw(BookAccount.money(bank), 'KES'), -1000000);
+        expect(await raw(toMatch, 'KES'), 0);
+
+        // 2. Invoiced with the reimbursement line: Recoverable is cleared.
+        final id = await repo.draftForPeriod(
+          clientId: client,
+          from: CalendarDate(2026, 10, 1),
+          to: CalendarDate(2026, 10, 31),
+          requestId: 'oct-reimb',
+          at: at,
+          reference: 'KES',
+        );
+        await repo.issue(id, on: CalendarDate(2026, 10, 31));
+        await journal.sync();
+        expect(await raw(recoverable, 'KES'), 0);
+        expect(await raw(BookAccount.owedToYou, 'KES'), 6000000);
+        expect((await repo.booksOf(id)).gaps, isEmpty);
+
+        // 3. Settled by a linked receipt filed as income: cash once.
+        final got = await db
+            .into(db.transactions)
+            .insert(
+              TransactionsCompanion.insert(
+                accountId: bank,
+                occurredAt: DateTime.utc(2026, 11, 20, 8),
+                amountMinor: 6000000,
+                direction: TransactionDirection.inflow,
+                source: TransactionSource.manual,
+                categoryOverrideId: Value(income.id),
+              ),
+            );
+        await repo.recordPayment(
+          id,
+          on: CalendarDate(2026, 11, 20),
+          at: at,
+          paidMinor: 6000000,
+          transactionId: got,
+        );
+        await journal.sync();
+        expect(await journal.unbalanced(), isEmpty);
+        expect(await raw(BookAccount.owedToYou, 'KES'), 0);
+        expect(await raw(recoverable, 'KES'), 0);
+        expect(await raw(BookAccount.money(bank), 'KES'), 5000000);
+        expect(
+          await raw(BookAccount.category(income.id, income: true), 'KES'),
+          0,
+        );
+        expect(await raw(cost, 'KES'), 0);
+        const fees = BookAccount.fixed(BookAccountKind.professionalFees);
+        expect(await raw(fees, 'KES'), -5000000);
+        expect(await raw(toMatch, 'KES'), 0);
+      },
+    );
+  });
 }

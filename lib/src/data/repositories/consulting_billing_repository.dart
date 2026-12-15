@@ -244,6 +244,48 @@ class ConsultingBillingRepository {
     },
   );
 
+  /// Links reimbursable expense [id] to the bank or M-Pesa payment to its
+  /// supplier [transactionId] (doc 18 §8): money out, in the expense's
+  /// currency, at least the expense's amount, and paying no other
+  /// expense. On the on-behalf basis the payment's spending is then
+  /// replaced by Recoverable from clients in the Books.
+  Future<void> linkExpensePayment(int id, {required int transactionId}) =>
+      _db.transaction(() async {
+        final e = await expense(id);
+        final t = await (_db.select(
+          _db.transactions,
+        )..where((r) => r.id.equals(transactionId))).getSingleOrNull();
+        if (t == null) throw StateError('No such transaction');
+        if (t.direction != TransactionDirection.outflow) {
+          throw StateError('The supplier payment must be money out');
+        }
+        if (t.currency != e.currency) {
+          throw StateError(
+            'The payment is in ${t.currency}; the expense in ${e.currency}',
+          );
+        }
+        final others =
+            await (_db.select(_db.reimbursableExpenses)..where(
+                  (x) =>
+                      x.transactionId.equals(transactionId) &
+                      x.id.equals(id).not(),
+                ))
+                .get();
+        final taken = others.fold(0, (s, x) => s + x.amountMinor);
+        if (taken + e.amountMinor > t.amountMinor) {
+          throw AllocationExceedsTransaction(
+            transactionId,
+            t.amountMinor,
+            taken + e.amountMinor,
+          );
+        }
+        await (_db.update(
+          _db.reimbursableExpenses,
+        )..where((x) => x.id.equals(id))).write(
+          ReimbursableExpensesCompanion(transactionId: Value(transactionId)),
+        );
+      });
+
   /// Keeps [choice] as a rate snapshot for [purpose]; [confirmed] when
   /// the person approved it.
   Future<int> _snapshot(

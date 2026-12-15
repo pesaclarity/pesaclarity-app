@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../../domain/consulting/billing/books_journal.dart';
+import '../../domain/consulting/billing/books_posting.dart';
+import '../../domain/consulting/billing/fx_choice.dart' show convertMinor;
+import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import 'consulting_billing_repository.dart';
 
@@ -88,7 +91,62 @@ class ConsultingJournal {
         ),
       );
     }
+    for (final p in (await supplierBooks()).postings) {
+      final id = int.parse(p.source.substring(p.source.indexOf(':') + 1));
+      out.addAll(
+        consultingJournalEntries(
+          p,
+          sourceId: id,
+          prefix: 'consulting/expense',
+          functionalCurrency: base,
+        ),
+      );
+    }
     return out;
+  }
+
+  /// On-behalf reimbursable expenses paid by a linked transaction, not
+  /// rejected: their supplier side (doc 18 §8).
+  Future<List<ReimbursableExpenseRecord>> _onBehalfPaid() async => [
+    for (final e in await _db.select(_db.reimbursableExpenses).get())
+      if (e.basis == 'on_behalf' &&
+          e.transactionId != null &&
+          e.status != 'rejected')
+        e,
+  ];
+
+  /// The Books for the supplier side of on-behalf reimbursements.
+  Future<InvoiceBooks> supplierBooks() async {
+    final base = referenceCurrency;
+    final payments = <PostableSupplierPayment>[];
+    for (final e in await _onBehalfPaid()) {
+      final t = await (_db.select(
+        _db.transactions,
+      )..where((r) => r.id.equals(e.transactionId!))).getSingleOrNull();
+      if (t == null) continue;
+      int? functional;
+      if (e.currency != base &&
+          t.fxRateMicros != null &&
+          t.fxRateCurrency == base) {
+        // One unit of [base] bought fxRateMicros millionths of [e.currency].
+        functional = convertMinor(
+          e.amountMinor,
+          e.currency,
+          base,
+          (1000000000000 / t.fxRateMicros!).round(),
+        );
+      }
+      payments.add(
+        PostableSupplierPayment(
+          id: e.id,
+          day: dayKey(CalendarDate.local(t.occurredAt)),
+          amountMinor: e.amountMinor,
+          currency: e.currency,
+          functionalMinor: functional,
+        ),
+      );
+    }
+    return postSupplierPayments(payments, functionalCurrency: base);
   }
 
   /// Per transaction id, what linked receipts and refunds take from its
@@ -123,6 +181,11 @@ class ConsultingJournal {
       if (t == null || c.reversesId != null || undone.contains(c.id)) continue;
       if (c.kind == 'applied' || c.kind == 'release') continue;
       add(t, c.amountMinor, c.currency);
+    }
+    // A supplier paid on the client's behalf: the payment's spending is
+    // Recoverable from clients instead (doc 18 §8), never an expense.
+    for (final e in await _onBehalfPaid()) {
+      add(e.transactionId!, -e.amountMinor, e.currency);
     }
     return out;
   }

@@ -569,3 +569,63 @@ InvoiceBooks postClientCredits(
   }
   return InvoiceBooks(postings, gaps);
 }
+
+/// A reimbursable expense on the on-behalf basis, paid to its supplier by
+/// a linked bank or M-Pesa transaction (doc 18 §8).
+class PostableSupplierPayment {
+  const PostableSupplierPayment({
+    required this.id,
+    required this.day,
+    required this.amountMinor,
+    required this.currency,
+    this.functionalMinor,
+  });
+
+  final int id;
+  final int day;
+  final int amountMinor;
+  final String currency;
+
+  /// Its functional value, at the rate kept on the transaction; null when
+  /// [currency] is not the functional one and no rate is kept.
+  final int? functionalMinor;
+}
+
+/// The supplier side of on-behalf reimbursements (doc 18 §8): Dr
+/// Recoverable from clients, Cr the bank (whose own spending line the
+/// linked transaction gives up, so the cost is never an expense too). The
+/// issue of the invoice that recovers it credits Recoverable.
+InvoiceBooks postSupplierPayments(
+  List<PostableSupplierPayment> payments, {
+  required String functionalCurrency,
+}) {
+  final postings = <BookPosting>[];
+  final gaps = <PostingGap>[];
+  for (final p in payments) {
+    final f =
+        p.functionalMinor ??
+        (p.currency == functionalCurrency ? p.amountMinor : null);
+    if (f == null) {
+      gaps.add(
+        PostingGap(
+          'expense:${p.id}',
+          'supplier paid in ${p.currency} with no rate to '
+              '$functionalCurrency on the payment: not posted',
+        ),
+      );
+      continue;
+    }
+    postings.add(
+      BookPosting(p.day, 'expense:${p.id}', [
+        BookLine(
+          ConsultingBook.recoverableFromClients,
+          p.currency,
+          p.amountMinor,
+          f,
+        ),
+        BookLine(ConsultingBook.bank, p.currency, -p.amountMinor, -f),
+      ]),
+    );
+  }
+  return InvoiceBooks(postings, gaps);
+}
