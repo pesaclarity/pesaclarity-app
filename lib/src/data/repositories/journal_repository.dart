@@ -311,12 +311,18 @@ class JournalRepository {
     var reversed = 0;
     final now = _clock();
     final writes = _JournalWrites(await _closedPeriods(), now);
+    // The memo is the entry's identity (it names the currency), and the
+    // journal refuses a second live entry with it (v82 guard): the same
+    // entry wanted twice is posted once.
+    final handled = <String?, String>{};
     for (final w in wanted) {
       final e = w.entry;
       final shape = _ratedShape(e.at, e.memo, [
         for (final (i, l) in e.lines.indexed)
           (l.account.key, l.amountMinor, e.currency, w.rates[i]),
       ]);
+      if (handled[e.memo] == shape) continue;
+      handled[e.memo] = shape;
       final stored = live.remove(e.memo) ?? const [];
       var kept = false;
       for (final s in stored) {

@@ -144,7 +144,7 @@ void main() {
 
     final db = AppDatabase(NativeDatabase(file));
     addTearDown(db.close);
-    expect(await version(db), 81);
+    expect(await version(db), AppDatabase.latestSchemaVersion);
     expect(await tables(db), containsAll(_newTables));
     for (final t in _newTables) {
       final n = await db
@@ -222,7 +222,7 @@ void main() {
 
     db = AppDatabase(NativeDatabase(file));
     addTearDown(db.close);
-    expect(await version(db), 81);
+    expect(await version(db), AppDatabase.latestSchemaVersion);
     final after = await db
         .customSelect('SELECT COUNT(*) AS n FROM journal_entries')
         .getSingle();
@@ -234,7 +234,10 @@ void main() {
         )
         .getSingle();
     final json = jsonDecode(report.read<String>('value')) as Map;
-    expect(json['indexCreated'], isFalse);
+    // Version 82's guard keys on the memo and currency too: an entry with
+    // no memo is not one of its conflicts, so the guard is made.
+    expect(json['indexCreated'], isTrue);
+    expect(json['conflictingEntryIds'], isEmpty);
     expect(json['duplicateLive'], [
       {
         'source': first['source_kind'],
@@ -253,7 +256,7 @@ void main() {
     await db.close();
     db = AppDatabase(NativeDatabase(file));
     addTearDown(db.close);
-    expect(await version(db), 81);
+    expect(await version(db), AppDatabase.latestSchemaVersion);
     expect(await snapshot(db), first);
     final cols = [
       for (final r

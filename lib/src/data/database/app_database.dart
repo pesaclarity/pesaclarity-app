@@ -12,6 +12,7 @@ import '../../domain/spaces/space_categories.dart';
 import '../repositories/billing_triggers.dart';
 import '../repositories/debt_cascade.dart';
 import '../repositories/firefly_triggers.dart';
+import '../repositories/journal_guard.dart';
 import '../repositories/journal_repository.dart';
 import '../repositories/sacco_links.dart';
 import '../repositories/share_triggers.dart';
@@ -139,7 +140,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 81;
+  static const latestSchemaVersion = 82;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -166,6 +167,8 @@ class AppDatabase extends _$AppDatabase {
       await createShareTriggers(this);
       await createAccountRateShareTriggers(this);
       await createBillingTriggers(this);
+      // A new file has no journal to check, so no report either.
+      await createJournalGuard(this);
     },
     onUpgrade: (m, from, to) async {
       // All or nothing: drift does not wrap the steps in a transaction, so
@@ -839,6 +842,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 81 && _at(81)) {
             await transaction(() => _addLedgerControls(m));
           }
+          if (from < 82 && _at(82)) {
+            await transaction(_addJournalGuard);
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1206,6 +1212,53 @@ class AppDatabase extends _$AppDatabase {
             for (final (kind, id, n) in duplicates)
               {'source': kind, 'sourceId': id, 'entries': n},
           ],
+        }),
+      ],
+    );
+  }
+
+  /// Version 82 (doc 15 §A.6, approved 2026-12-15): the journal's
+  /// duplicate-posting guard on (source, source id, currency, memo) for
+  /// live entries ([createJournalGuard]). A file whose live entries
+  /// already break that key keeps them, untouched, and gets no guard: the
+  /// conflicting entry ids go in the report instead.
+  Future<void> _addJournalGuard() async {
+    if (!await _exists('table', journalEntries.actualTableName)) return;
+    final conflicts = await journalGuardConflicts(this);
+    if (conflicts.isEmpty) await createJournalGuard(this);
+    await _recordJournalGuard(
+      indexCreated: conflicts.isEmpty,
+      conflicts: conflicts,
+    );
+  }
+
+  /// Adds the guard's outcome to [ledgerIndexReportKey], keeping what the
+  /// v81 step recorded.
+  Future<void> _recordJournalGuard({
+    required bool indexCreated,
+    required List<int> conflicts,
+  }) async {
+    if (!await _exists('table', appSettings.actualTableName)) return;
+    final row = await customSelect(
+      'SELECT value FROM app_settings WHERE key = ?',
+      variables: [const Variable(ledgerIndexReportKey)],
+    ).getSingleOrNull();
+    Object? report;
+    try {
+      report = row == null ? null : jsonDecode(row.read<String>('value'));
+    } on FormatException {
+      report = null;
+    }
+    await customStatement(
+      'INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)',
+      [
+        ledgerIndexReportKey,
+        jsonEncode({
+          if (report is Map) ...report,
+          'checkedAt': DateTime.now().toUtc().toIso8601String(),
+          'indexCreated': indexCreated,
+          'guard': 'v82 source, sourceId, currency, memo',
+          'conflictingEntryIds': conflicts,
         }),
       ],
     );
