@@ -138,3 +138,12 @@ Built on v81 (doc 13 run 41): Mark paid sheet (amount, date, paid from incl. "An
 - [ ] 20 projects with their own rate: not built. `contract_projects` needs a contract (`contract_id` not null); engagements have no project table. Needs an owner decision (create a contract per engagement, or a schema change).
 - [x] 21 Link a drafted invoice to a retainer month (`linkInvoice`): only drafts of the client in the engagement's currency not linked to another month; amount differences flagged; linking does not issue or number; "Open draft"; Unlink from the month's menu while the invoice is a draft (issued stays linked).
 - [x] 22 Proof on mark paid: Take photo / Choose PDF or image, one file per payment in `plan_payments.proof_document_id` (document in the encrypted database); View, Remove (confirmed; the payment stays paid), Attach on a marked payment; a new file replaces the old and deletes it. With a file attached, a pasted message is kept in the note so it is not lost.
+
+## Mockup 23 (posting gaps) built; 24 and 25 drafted for approval (2026-12-15)
+
+- [x] 23 A: Books "Full records" lists every `ConsultingJournal.gaps()` item under "Not in the Books yet · n" (withholding without a KES certificate amount, third-currency payment without a rate, client credit without a KES value, supplier payment without a rate), each with its action; paid-vs-recovered differences under "To resolve · n"; figures marked Partial while gaps remain.
+- [x] 23 B: the affected invoice shows "Books need one thing" with the explanation.
+- [ ] 23 B certificate KES amount input: not built; no column holds the KES amount on the withholding certificate (needs a schema decision).
+- [x] 23 C: the difference sheet shows paid, recovered and the difference, "Needs a decision", copy details for the accountant, and no posting action.
+- [ ] 24 Turn on tax (Personal spaces, stored `optedIn`, link to the Tax centre): drafted, awaiting approval (docs/audit/mockups/24-turn-on-tax.png).
+- [ ] 25 Tax obligation amendment history and Amend (reason required; amended return when filed): drafted, awaiting approval (docs/audit/mockups/25-tax-amendment-history.png).

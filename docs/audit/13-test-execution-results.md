@@ -1038,3 +1038,10 @@ Commands (foreground, ≤ 10 min each): `flutter test test/features/consulting/e
 | Closed October | add/edit/delete for stock bought to sell, interest paid by hand and a customer owed before (9 more tests, 24 in the group): October unchanged, delta forward with its reason, trial balance zero, rebuild adds nothing. A supplier owed before is dated at the books' start (an account opening), so not tested in a closed month. Deleting a credit sale now also deletes its credit in the test, as otherwise the customer's debt correctly stays as owed before | `test/money_audit/closed_period_paths_test.dart` |
 
 Commands (foreground, ≤ 10 min each): money_audit, books, ledger, sales, tax, invoices, debts 689 passed; `test/data` 696 passed; `tool/check --fast` all passed (layers 13, duplication 1091 of 1105). No expected financial value changed.
+
+## Run 54 — Mockup 23 built; mockups 24 and 25 drafted (2026-12-15)
+
+- `test/features/consulting/posting_gaps_test.dart` (3): a supplier payment without a rate is listed with Partial at 2× text; with a rate there is no gap; the difference sheet shows "KES 1,552.67 more recovered than paid" and "Needs a decision", with no posting action.
+- `flutter test test/features/consulting test/features/business_insights test/screenshots/approved_mockups_screens_test.dart --dart-define=ACCESSIBILITY=true`: 126 passed, no accessibility failures (new screen `books-posting-gaps`).
+- Screenshot: docs/audit/screenshots/books-posting-gaps.png.
+- Mockups 24 (turn on tax) and 25 (amendment history) drafted with gen24.js / gen25.js; no UI built.
