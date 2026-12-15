@@ -59,9 +59,17 @@ class DayRateView {
     required this.currency,
     required this.effectiveFrom,
     required this.minutesPerDay,
+    this.unit = 'day',
+    this.projectRate = false,
   });
 
   final int amountMinor;
+
+  /// `day` or `hour`; an hourly rate has [minutesPerDay] 60.
+  final String unit;
+
+  /// The engagement project's own rate rather than a dated rate set.
+  final bool projectRate;
   final String currency;
   final CalendarDate effectiveFrom;
   final int minutesPerDay;
@@ -136,6 +144,31 @@ final dayRateProvider =
               effectiveFrom: dayOf(r.effectiveFrom),
               minutesPerDay: r.minutesPerDay,
             );
+    });
+
+/// The rate an entry on engagement project [key].project on [key].day is
+/// priced with (schema 87): the project's own rate, else the engagement's;
+/// null when the engagement has no day or hourly rate yet.
+final projectRateProvider =
+    FutureProvider.family<DayRateView?, ({int project, CalendarDate day})>((
+      ref,
+      key,
+    ) async {
+      ref.watch(ledgerChangesProvider);
+      final repo = ref.watch(consultingBillingRepositoryProvider);
+      try {
+        final r = await repo.projectRateOn(key.project, key.day);
+        return DayRateView(
+          amountMinor: r.rate.amountMinor,
+          currency: r.rate.currency,
+          effectiveFrom: r.rate.effectiveFrom,
+          minutesPerDay: r.rate.minutesPerDay,
+          unit: r.unit,
+          projectRate: r.rateId == null,
+        );
+      } on StateError {
+        return null;
+      }
     });
 
 /// Changes to the timesheet.

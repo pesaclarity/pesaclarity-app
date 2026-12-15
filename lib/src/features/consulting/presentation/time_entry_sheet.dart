@@ -64,7 +64,13 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
     final theme = Theme.of(context);
     final clients = ref.watch(consultingClientsProvider).value ?? const [];
     final client = _client ?? clients.firstOrNull?.id;
-    final rate = client == null
+    final project = _project;
+    // A project with its own rate is priced at it (as the entry is saved).
+    final rate = project != null
+        ? ref
+              .watch(projectRateProvider((project: project, day: widget.day)))
+              .value
+        : client == null
         ? null
         : ref.watch(dayRateProvider((client: client, day: widget.day))).value;
     final engagements =
@@ -183,16 +189,26 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
         Text('RATE', style: theme.textTheme.labelMedium),
         const SizedBox(height: 4),
         if (rate == null)
-          const Text('No day rate set for this client on this date.')
+          Text(
+            project != null
+                ? 'No day or hourly rate set for this engagement yet.'
+                : 'No day rate set for this client on this date.',
+          )
         else ...[
           Text(
-            '${formatMoney(Money(rate.amountMinor, currency: rate.currency), alwaysShowMinorUnits: true)} / day',
+            '${formatMoney(Money(rate.amountMinor, currency: rate.currency), alwaysShowMinorUnits: true)} / ${rate.unit}',
+            key: const Key('entry-rate'),
             style: theme.textTheme.titleMedium,
           ),
           Text(
-            'From rate set ${shortDate(rate.effectiveFrom)} '
-            '${rate.effectiveFrom.year} · '
-            '${hoursText(rate.minutesPerDay)}h day · read-only',
+            rate.projectRate
+                ? "The project's own rate · read-only"
+                : rate.unit == 'hour'
+                ? 'From rate set ${shortDate(rate.effectiveFrom)} '
+                      '${rate.effectiveFrom.year} · hourly · read-only'
+                : 'From rate set ${shortDate(rate.effectiveFrom)} '
+                      '${rate.effectiveFrom.year} · '
+                      '${hoursText(rate.minutesPerDay)}h day · read-only',
           ),
           if (minutes != null && _billable)
             Text(

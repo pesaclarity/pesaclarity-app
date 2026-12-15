@@ -6,6 +6,7 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/consulting_billing_repository.dart';
+import 'package:pesaclarity/src/data/repositories/consulting_clients_repository.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/consulting/application/timesheet_providers.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/timesheet_screen.dart';
@@ -131,6 +132,51 @@ void main() {
       await settleFrames(tester);
       expect(find.text('Stakeholder interviews'), findsOneWidget);
       expect(find.text('TUE 1 DEC · 4.5H'), findsOneWidget);
+    });
+
+    testAppWidgets('a project with its own rate shows that rate', (
+      tester,
+    ) async {
+      final client = await sampleWeek(tester, db, now);
+      await tester.runAsync(
+        () => ConsultingClientsRepository(db).createEngagement(
+          clientId: client,
+          name: 'Q4 advisory',
+          currency: 'EUR',
+          quoteMinor: 480000,
+          dueDays: 15,
+          unit: 'day',
+          rateMinor: 6000,
+          effectiveFromKey: 20261001,
+          at: now,
+          projects: const [
+            (name: 'Advisory', rateMinor: null),
+            (name: 'Reporting', rateMinor: 7000),
+          ],
+        ),
+      );
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('timesheet-add')));
+      await settleFrames(tester);
+      await tester.tap(find.byKey(const Key('entry-engagement')));
+      await settleFrames(tester);
+      await tester.tap(find.text('Q4 advisory').last);
+      await settleFrames(tester);
+      Future<void> pick(String project) async {
+        await tester.tap(find.byKey(const Key('entry-project')));
+        await settleFrames(tester);
+        await tester.tap(find.text(project).last);
+        await settleFrames(tester);
+      }
+
+      await tester.tap(find.byKey(const Key('entry-4h')));
+      await pick('Reporting');
+      expect(find.text('EUR 70.00 / day'), findsOneWidget);
+      expect(find.text("The project's own rate · read-only"), findsOneWidget);
+      expect(find.text('This entry: EUR 35.00'), findsOneWidget);
+      await pick('Advisory');
+      expect(find.text('EUR 60.00 / day'), findsOneWidget);
+      expect(find.text('This entry: EUR 30.00'), findsOneWidget);
     });
 
     testAppWidgets('a running timer shows, is left out, and stops', (
