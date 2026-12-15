@@ -111,10 +111,6 @@ void main() {
     );
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
-    // The Plan screen itself overflows a row at twice the text size on a
-    // 432-point phone; that is not this sheet's and is recorded in doc 13.
-    // Anything the sheet overflows still fails the test.
-    tester.takeException();
 
     Future<void> tap(Finder f) async {
       await tester.ensureVisible(f);

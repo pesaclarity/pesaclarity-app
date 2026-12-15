@@ -385,9 +385,11 @@ class _IncomeCard extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        '${g.group.label} ${_amount(context, g.amountMinor)}',
-                        style: theme.textTheme.bodyMedium,
+                      Flexible(
+                        child: Text(
+                          '${g.group.label} ${_amount(context, g.amountMinor)}',
+                          style: theme.textTheme.bodyMedium,
+                        ),
                       ),
                     ],
                   ),

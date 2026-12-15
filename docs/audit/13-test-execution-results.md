@@ -1045,3 +1045,4 @@ Commands (foreground, ≤ 10 min each): money_audit, books, ledger, sales, tax, 
 - `flutter test test/features/consulting test/features/business_insights test/screenshots/approved_mockups_screens_test.dart --dart-define=ACCESSIBILITY=true`: 126 passed, no accessibility failures (new screen `books-posting-gaps`).
 - Screenshot: docs/audit/screenshots/books-posting-gaps.png.
 - Mockups 24 (turn on tax) and 25 (amendment history) drafted with gen24.js / gen25.js; no UI built.
+- Plan screen 2× text overflow (49 px, group legend row) fixed: the legend text wraps inside its Wrap. mark_paid_proof_test no longer absorbs it; `test/features/plan` 43 passed.
