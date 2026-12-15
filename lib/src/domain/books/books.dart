@@ -1,4 +1,3 @@
-import '../../core/money/money.dart';
 import '../categories/default_categories.dart';
 import '../enums.dart';
 import '../ledger/balances.dart';
@@ -279,12 +278,11 @@ const putIntoBusinessCategoryKey = 'put_into_business';
 /// transfers clear through Money in transit with their fees, and money
 /// between spaces posts as what it is (decision 0027).
 ///
-/// On top of the journal: a sale on credit counts as a sale when it is
-/// made, against what the customer owes, and their payment later clears
-/// it; stock or a cost bought on credit works the same way with suppliers;
-/// stock bought to sell is owned until it sells; what was owed from before
-/// the records opens with the books; and tax a client withheld comes off
-/// what they owe.
+/// Credit sales, credit purchases, stock, withheld tax and loan interest
+/// adjustments are journal entries (`adjustmentEntries`), so reports read
+/// them from the journal like everything else. On top of the journal only:
+/// stock bought to sell is owned until it sells, interest paid by hand,
+/// and what was owed from before the records opens with the books.
 class Books {
   Books._(this.entries);
 
@@ -297,14 +295,9 @@ class Books {
     required Iterable<AccountOpening> accounts,
     required Map<int, BookCategory> categories,
     Iterable<JournalEntry>? journal,
-    Iterable<CreditSale> credits = const [],
-    Iterable<CreditPurchase> purchases = const [],
     Iterable<OwedBefore> owedBefore = const [],
-    Iterable<StockEntry> stock = const [],
     Set<int> restocks = const {},
-    Iterable<WithheldTax> withheld = const [],
     Iterable<LedgerEntry> handInterest = const [],
-    Iterable<LoanInterestPosting> interestAdjustments = const [],
   }) {
     final all = history.toList();
     final out = <JournalEntry>[
@@ -334,9 +327,6 @@ class Books {
         ),
       );
     }
-    for (final m in stock) {
-      out.add(_stockEntry(m));
-    }
     // Interest paid by hand (see `handPaymentInterest`): Loan interest,
     // paid from money outside the books, which comes in as the person's
     // own, as an opening balance does.
@@ -350,43 +340,8 @@ class Books {
           at: e.occurredAt,
           currency: e.currency,
           lines: [
-            JournalLine(_loanInterestAccount(categories), e.amountMinor),
+            JournalLine(loanInterestAccount(categories), e.amountMinor),
             JournalLine(BookAccount.openingBalances, -e.amountMinor),
-          ],
-        ),
-      );
-    }
-    // A loan's dated interest adjustment: Dr Loan interest, Cr Borrowed.
-    // Repayments are untouched; only a higher lender balance is interest.
-    for (final a in interestAdjustments) {
-      if (a.amountMinor <= 0) continue;
-      out.add(
-        JournalEntry(
-          source: JournalSource.interestAdjustment,
-          sourceId: a.id,
-          at: a.at,
-          currency: a.currency,
-          memo: a.reason,
-          lines: [
-            JournalLine(_loanInterestAccount(categories), a.amountMinor),
-            JournalLine(BookAccount.borrowed, -a.amountMinor),
-          ],
-        ),
-      );
-    }
-    for (final c in credits) {
-      out.add(
-        JournalEntry(
-          source: JournalSource.creditSale,
-          sourceId: c.paymentId,
-          at: c.at,
-          currency: c.currency,
-          lines: [
-            JournalLine(BookAccount.owedToYou, c.amountMinor),
-            JournalLine(
-              BookAccount.category(c.salesCategoryId, income: true),
-              -c.amountMinor,
-            ),
           ],
         ),
       );
@@ -409,25 +364,6 @@ class Books {
       JournalSource.consulting => 1,
       JournalSource.balanceDifference => 2,
     };
-    for (final p in purchases) {
-      out.add(
-        JournalEntry(
-          source: JournalSource.creditPurchase,
-          sourceId: p.recordId,
-          at: p.at,
-          currency: p.currency,
-          lines: [
-            JournalLine(
-              p.toStock
-                  ? BookAccount.stock
-                  : BookAccount.category(p.categoryId, income: false),
-              p.amountMinor,
-            ),
-            JournalLine(BookAccount.owedToSuppliers, -p.amountMinor),
-          ],
-        ),
-      );
-    }
     for (final o in owedBefore) {
       final owed = o.toYou
           ? BookAccount.owedToYou
@@ -442,20 +378,6 @@ class Books {
           lines: [
             JournalLine(owed, sign * o.amountMinor),
             JournalLine(BookAccount.openingBalances, -sign * o.amountMinor),
-          ],
-        ),
-      );
-    }
-    for (final w in withheld) {
-      out.add(
-        JournalEntry(
-          source: JournalSource.withheld,
-          sourceId: w.sourceId,
-          at: w.at,
-          currency: w.currency,
-          lines: [
-            JournalLine(BookAccount.tax, w.amountMinor),
-            JournalLine(BookAccount.owedToYou, -w.amountMinor),
           ],
         ),
       );
@@ -542,28 +464,9 @@ class Books {
       totalOf(BookAccountClass.expense, currency: currency, from: from, to: to);
 }
 
-/// Posts one stock move.
-JournalEntry _stockEntry(StockEntry m) {
-  final other = switch (m.kind) {
-    StockMoveKind.opening => BookAccount.openingBalances,
-    StockMoveKind.sold => BookAccount.costOfSales,
-    StockMoveKind.counted when m.reason == CountReason.miscounted =>
-      BookAccount.balanceDifferences,
-    StockMoveKind.counted || StockMoveKind.restocked => BookAccount.stockLosses,
-  };
-  final cost = m.up ? m.costMinor : -m.costMinor;
-  return JournalEntry(
-    source: JournalSource.stock,
-    sourceId: m.moveId,
-    at: m.at,
-    currency: BaseCurrency.code,
-    lines: [JournalLine(BookAccount.stock, cost), JournalLine(other, -cost)],
-  );
-}
-
 /// Where a loan repayment's interest posts: the Loan interest category,
 /// or Uncategorised spending when the space has none.
-BookAccount _loanInterestAccount(Map<int, BookCategory> categories) {
+BookAccount loanInterestAccount(Map<int, BookCategory> categories) {
   for (final MapEntry(:key, :value) in categories.entries) {
     if (value.key == loanInterestCategoryKey) {
       return BookAccount.category(key, income: false);
@@ -678,7 +581,7 @@ JournalEntry postEntry(
         // The interest part is spending under Loan interest (audit
         // PF-02); only the rest comes off what is owed.
         final interest = interestOf(e);
-        if (interest > 0) outTo(_loanInterestAccount(categories), interest);
+        if (interest > 0) outTo(loanInterestAccount(categories), interest);
         if (amount > interest) outTo(BookAccount.borrowed, amount - interest);
       }
     case LedgerRole.awaitingPayee:

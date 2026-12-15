@@ -3,18 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/accounts_repository.dart';
-import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/quick_records_repository.dart';
-import '../../../data/repositories/sales_repository.dart';
-import '../../../data/repositories/stock_repository.dart';
-import '../../../data/repositories/tax_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/books.dart';
 import '../../../domain/ledger/balances.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/spaces/space.dart';
-import '../../../domain/spaces/space_categories.dart';
 import '../../../domain/time/calendar.dart';
 import '../../currency/application/currency_controller.dart';
 import '../../payees/application/payee_providers.dart';
@@ -46,7 +41,6 @@ final booksProvider = FutureProvider<Books>((ref) async {
             if (restocks.contains(e.id)) e,
         ];
   final categories = await ref.watch(categoriesProvider.future);
-  final sales = categories.where((c) => c.key == salesCategoryKey).firstOrNull;
   final journal = await ref
       .watch(journalRepositoryProvider)
       .entries(converter: ref.watch(currencyConverterProvider), live: true);
@@ -58,23 +52,11 @@ final booksProvider = FutureProvider<Books>((ref) async {
       for (final e in journal)
         if (e.at.isBefore(to)) e,
     ],
-    credits: sales == null
-        ? const []
-        : await ref
-              .watch(salesRepositoryProvider)
-              .creditSales(salesCategoryId: sales.id),
-    purchases: await ref
-        .watch(quickRecordsRepositoryProvider)
-        .creditPurchases(),
     // Only a business keeps customers and suppliers in its books.
     owedBefore: ref.watch(activeSpaceProvider).kind == SpaceKind.business
         ? await ref
               .watch(quickRecordsRepositoryProvider)
               .owedBefore(suppliersAt: _booksStart(accounts))
-        : const [],
-    stock: await ref.watch(stockRepositoryProvider).stockEntries(),
-    withheld: ref.watch(activeSpaceProvider).kind == SpaceKind.business
-        ? await ref.watch(taxRepositoryProvider).bookEntries()
         : const [],
     restocks: restocks,
     handInterest: await handPaymentInterest(
@@ -82,7 +64,6 @@ final booksProvider = FutureProvider<Books>((ref) async {
       from: DateTime.utc(1970),
       to: to,
     ),
-    interestAdjustments: await DriftDebtsRepository(db).interestPostings(),
   );
 });
 

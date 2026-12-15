@@ -1,0 +1,153 @@
+import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pesaclarity/src/core/money/exchange_rates.dart';
+import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
+import 'package:pesaclarity/src/domain/books/adjustment_postings.dart';
+import 'package:pesaclarity/src/domain/books/business_report.dart';
+import 'package:pesaclarity/src/domain/spaces/space.dart';
+import 'package:pesaclarity/src/domain/time/calendar.dart';
+
+import '../helpers/test_app.dart';
+import 'books_adjustments_fixture.dart';
+
+// Existing data (doc 18 follow-up, owner approval 2026-12-15): credit
+// sales, credit purchases, stock, withheld tax and interest adjustments
+// moved from read-time additions in `Books.of` into the journal. On a rich
+// synthetic business (four months, two currencies, every kind of record,
+// a zero-cost stock move, ordinary transactions), the books built the old
+// way (stored journal + the old additions) and the new way (journal only)
+// agree on every statement line of every open month. Rebuilding the
+// journal again posts nothing. Synthetic data only.
+void main() {
+  late AppDatabase db;
+  late JournalRepository journal;
+  late Map<int, String> names;
+  const converter = CurrencyConverter(base: 'KES', ownRates: {'USD': 0.0077});
+  DateTime d(int m, int day, [int h = 10]) => DateTime.utc(2026, m, day, h);
+
+  setUp(() async {
+    db = openTestDatabase();
+    await db.becomeSpace(SpaceKind.business);
+    journal = JournalRepository(db, clock: () => DateTime.utc(2026, 12, 2, 9));
+    final bank = await db
+        .into(db.accounts)
+        .insert(
+          AccountsCompanion.insert(
+            name: 'Sample Bank',
+            type: AccountType.bank,
+            openingDate: DateTime.utc(2026, 8),
+          ),
+        );
+    final seed = AdjustmentSeed(db);
+    final sales = await seed.salesCategory();
+    final cost = await seed.costCategory();
+    for (var m = 8; m <= 11; m++) {
+      await db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: bank,
+              occurredAt: d(m, 3),
+              amountMinor: 4000000 + m * 1000,
+              direction: TransactionDirection.inflow,
+              source: TransactionSource.manual,
+              categoryOverrideId: Value(sales),
+            ),
+          );
+      await db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: bank,
+              occurredAt: d(m, 18),
+              amountMinor: 120000 + m * 7,
+              direction: TransactionDirection.outflow,
+              source: TransactionSource.manual,
+              categoryOverrideId: Value(cost),
+            ),
+          );
+      await seed.creditSale(d(m, 5), 230000 + m * 11);
+      await seed.creditPurchase(d(m, 9), 87000 + m * 13);
+      await seed.stockMove(
+        d(m, 1),
+        500000,
+        kind: StockMoveKind.opening,
+        quantityMilli: 10000,
+        reason: null,
+      );
+      await seed.stockMove(
+        d(m, 20),
+        45000,
+        kind: StockMoveKind.sold,
+        reason: null,
+      );
+      await seed.stockMove(d(m, 25), 3000 + m);
+      await seed.stockMove(
+        d(m, 26),
+        1200,
+        quantityMilli: 500,
+        reason: CountReason.miscounted,
+      );
+      await seed.withheld(d(m, 28), 11500 + m);
+      await seed.interest(d(m, 30), 25000 + m * 3);
+    }
+    // Another currency, a zero-cost count, and a sale at a month's edge.
+    await seed.creditSale(d(9, 14), 12500, currency: 'USD');
+    await seed.withheld(d(10, 2), 625, currency: 'USD');
+    await seed.interest(d(11, 12), 900, currency: 'USD');
+    await seed.stockMove(d(10, 12), 0);
+    await seed.creditSale(DateTime.utc(2026, 10, 31, 23, 59, 59), 1000);
+    names = {
+      for (final c in await db.select(db.categories).get()) c.id: c.name,
+    };
+  });
+  tearDown(() => db.close());
+
+  test('old and new books agree on every open month and statement '
+      'line', () async {
+    await journal.rebuild();
+    final stored = await journal.entries(converter: converter, live: true);
+    final legacy = await legacyAdjustments(db);
+    expect(legacy, hasLength(4 * 8 + 5), reason: 'rich data');
+    final oldBooks = booksOf([...withoutAdjustments(stored), ...legacy]);
+    final newBooks = booksOf(stored);
+    expect(newBooks.unbalanced, isEmpty);
+    // Each journal entry stands for exactly one old addition.
+    expect(
+      newBooks.entries.where((e) => adjustmentSources.contains(e.source)),
+      hasLength(legacy.where((e) => e.lines.isNotEmpty).length),
+    );
+    var compared = 0;
+    for (var m = 8; m <= 12; m++) {
+      final period = ReportPeriod(
+        CalendarDate(2026, m, 1),
+        CalendarDate(m == 12 ? 2027 : 2026, m == 12 ? 1 : m + 1, 1),
+        'month $m',
+      );
+      for (final currency in ['KES', 'USD']) {
+        final before = statementLines(oldBooks, period, currency, names);
+        final after = statementLines(newBooks, period, currency, names);
+        expect(after, before, reason: '$currency month $m');
+        compared += before.length;
+      }
+    }
+    expect(compared, greaterThan(100));
+  });
+
+  test('rebuilding the journal again adds nothing', () async {
+    await journal.rebuild();
+    final count = (await db.select(db.journalEntries).get()).length;
+    expect((await journal.rebuild()).changed, isFalse);
+    expect((await JournalRepository(db).rebuild()).changed, isFalse);
+    expect((await journal.sync()).changed, isFalse);
+    expect((await db.select(db.journalEntries).get()).length, count);
+    // Every adjustment has its identity, once.
+    final memos = [
+      for (final e in await journal.entries(live: true))
+        if (adjustmentSources.contains(e.source)) e.memo,
+    ];
+    expect(memos.toSet(), hasLength(memos.length));
+    expect(memos, contains('creditSale/1/sale/KES'));
+  });
+}

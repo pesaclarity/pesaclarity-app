@@ -1,13 +1,10 @@
-import 'dart:convert';
-
-import 'package:crypto/crypto.dart';
-
 import '../../domain/consulting/billing/books_journal.dart';
 import '../../domain/consulting/billing/books_posting.dart';
 import '../../domain/consulting/billing/fx_choice.dart' show convertMinor;
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import 'consulting_billing_repository.dart';
+import 'journal_fingerprint.dart';
 
 /// What the space journal takes from consulting billing (doc 18): the
 /// Books of every issued consulting invoice and of client credits, as
@@ -40,24 +37,11 @@ class ConsultingJournal {
   /// every row in [dependencies], the space kind and the base currency.
   /// When it is unchanged the postings are too; any edit to a source row,
   /// whatever its count or id, changes it.
-  Future<String> signature() async {
-    final all = StringBuffer();
-    void add(String text) => all
-      ..write(text)
-      ..write('\u0000');
-    add('kind=${(await _db.spaceKind()).name}');
-    add('base=$referenceCurrency');
-    for (final table in dependencies) {
-      add('table=$table');
-      for (final row
-          in await _db
-              .customSelect('SELECT * FROM $table ORDER BY rowid')
-              .get()) {
-        add(jsonEncode(row.data, toEncodable: (v) => '$v'));
-      }
-    }
-    return sha256.convert(utf8.encode(all.toString())).toString();
-  }
+  Future<String> signature() async => tablesFingerprint(
+    _db,
+    dependencies,
+    extra: ['kind=${(await _db.spaceKind()).name}', 'base=$referenceCurrency'],
+  );
 
   /// The journal entries the consulting Books want, in a fixed order.
   Future<List<ConsultingJournalEntry>> wanted() async {

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 
 import '../../core/money/exchange_rates.dart';
+import '../../domain/books/adjustment_postings.dart';
 import '../../domain/books/book_account.dart';
 import '../../domain/books/books.dart';
 import '../../domain/books/journal.dart';
@@ -24,6 +25,7 @@ import '../database/database_providers.dart';
 import 'accounts_repository.dart';
 import 'app_settings_repository.dart';
 import 'balance_records_repository.dart';
+import 'books_adjustments_journal.dart';
 import 'consulting_journal.dart';
 import 'fuliza_tracking.dart';
 import 'split_repository.dart';
@@ -227,6 +229,7 @@ class JournalRepository {
       )..where((d) => d.accountId.isIn(dirty))).go();
     }
     if (consulting) done = done + await _postConsulting();
+    if (await _adjustmentsChanged()) done = done + await _postAdjustments();
     return done;
   });
 
@@ -236,8 +239,30 @@ class JournalRepository {
     await _consultingChanged();
     final done = await _repost(null);
     await _db.delete(_db.journalDirty).go();
-    return done + await _postConsulting();
+    await _adjustmentsChanged();
+    return done + await _postConsulting() + await _postAdjustments();
   });
+
+  /// The fingerprint of what the adjustment entries are read from, as last
+  /// posted in this repository.
+  String? _seenAdjustments;
+
+  /// Whether the records behind the adjustment entries changed since they
+  /// were last posted here.
+  Future<bool> _adjustmentsChanged() async {
+    final signature = await BooksAdjustmentsJournal(_db).signature();
+    if (signature == _seenAdjustments) return false;
+    _seenAdjustments = signature;
+    return true;
+  }
+
+  /// Posts the credit sales, credit purchases, stock, withheld tax and
+  /// interest adjustments once each, by identity (see [_postKeyed]).
+  Future<JournalSync> _postAdjustments() async =>
+      _postKeyed(adjustmentSources, [
+        for (final e in await BooksAdjustmentsJournal(_db).wanted())
+          (e, List<int?>.filled(e.lines.length, null)),
+      ]);
 
   /// The consulting rows' fingerprint as last posted, in this repository.
   String? _seenConsulting;
@@ -303,8 +328,24 @@ class JournalRepository {
     final wanted = await books.eligible()
         ? await books.wanted()
         : const <ConsultingJournalEntry>[];
+    return _postKeyed(
+      {JournalSource.consulting},
+      [for (final w in wanted) (w.entry, w.rates)],
+    );
+  }
+
+  /// Posts [wanted] (each entry with its lines' own rates), keyed by memo
+  /// (the entry's identity), against the live entries of [sources]: an
+  /// entry whose identity and shape are already live is kept; one that
+  /// changed is reversed and posted again, dated as its event (forward
+  /// when its month is closed); one no longer wanted is reversed. Nothing
+  /// is deleted.
+  Future<JournalSync> _postKeyed(
+    Set<JournalSource> sources,
+    List<(JournalEntry, List<int?>)> wanted,
+  ) async {
     final live = <String, List<_Stored>>{};
-    for (final s in await _liveConsulting()) {
+    for (final s in await _liveKeyed(sources)) {
       (live[s.row.memo ?? ''] ??= []).add(s);
     }
     var posted = 0;
@@ -315,11 +356,10 @@ class JournalRepository {
     // journal refuses a second live entry with it (v82 guard): the same
     // entry wanted twice is posted once.
     final handled = <String?, String>{};
-    for (final w in wanted) {
-      final e = w.entry;
+    for (final (e, rates) in wanted) {
       final shape = _ratedShape(e.at, e.memo, [
         for (final (i, l) in e.lines.indexed)
-          (l.account.key, l.amountMinor, e.currency, w.rates[i]),
+          (l.account.key, l.amountMinor, e.currency, rates[i]),
       ]);
       if (handled[e.memo] == shape) continue;
       handled[e.memo] = shape;
@@ -334,7 +374,7 @@ class JournalRepository {
         }
       }
       if (kept) continue;
-      writes.postRated(e, w.rates, now);
+      writes.postRated(e, rates, now);
       posted++;
     }
     for (final gone in live.values.expand((s) => s)) {
@@ -345,10 +385,11 @@ class JournalRepository {
     return JournalSync(posted: posted, reversed: reversed);
   }
 
-  /// Live consulting entries, each shaped with its postings' own rates.
-  Future<List<_Stored>> _liveConsulting() async => [
+  /// Live entries of [sources], each shaped with its postings' own rates.
+  Future<List<_Stored>> _liveKeyed(Set<JournalSource> sources) async => [
     for (final (row, lines) in await _withPostings(
-      "$_liveOnly AND j.source_kind = '${JournalSource.consulting.name}'",
+      '$_liveOnly AND j.source_kind IN '
+      "(${[for (final s in sources) "'${s.name}'"].join(', ')})",
     ))
       _Stored(
         row,
@@ -479,8 +520,11 @@ class JournalRepository {
 
     final byKey = <(JournalSource, int), List<_Stored>>{};
     for (final s in await _live(accountIds)) {
-      // Consulting entries are posted apart ([_postConsulting]).
-      if (s.row.sourceKind == JournalSource.consulting) continue;
+      // Consulting and adjustment entries are posted apart ([_postKeyed]).
+      if (s.row.sourceKind == JournalSource.consulting ||
+          adjustmentSources.contains(s.row.sourceKind)) {
+        continue;
+      }
       (byKey[(s.row.sourceKind, s.row.sourceId)] ??= []).add(s);
     }
     var posted = 0;
@@ -543,6 +587,31 @@ class JournalRepository {
     )..where((c) => c.reopenedAt.isNull())).get())
       c.period,
   });
+
+  /// What the journal says now, from [all] its entries: those neither
+  /// reversed nor reversals, except that a reversal posted forward out of
+  /// a closed month keeps the entry it reverses, so the closed month still
+  /// reads as it was closed and the change lands where it was posted.
+  static List<(JournalEntryRow, List<Posting>)> _currentOf(
+    List<(JournalEntryRow, List<Posting>)> all,
+  ) {
+    final at = {for (final (row, _) in all) row.id: row.occurredAt};
+    final reversedAt = <int, DateTime>{
+      for (final (row, _) in all) ?row.reverses: row.occurredAt,
+    };
+    return [
+      for (final e in all)
+        if (switch (e.$1) {
+          JournalEntryRow(reverses: final id?) =>
+            at[id] != null && !at[id]!.isAtSameMomentAs(e.$1.occurredAt),
+          final row => switch (reversedAt[row.id]) {
+            null => true,
+            final r => !r.isAtSameMomentAs(row.occurredAt),
+          },
+        })
+          e,
+    ];
+  }
 
   /// Entries (`j`) that are neither reversed nor reversals.
   static const _liveOnly =
@@ -656,10 +725,9 @@ class JournalRepository {
     bool live = false,
   }) async {
     await sync();
+    final all = await _withPostings(null);
     final byEntry = [
-      for (final (row, postings) in await _withPostings(
-        live ? _liveOnly : null,
-      ))
+      for (final (row, postings) in live ? _currentOf(all) : all)
         if (postings.isNotEmpty) (row, postings),
     ];
     final got = converter == null
@@ -689,8 +757,12 @@ class JournalRepository {
         },
         _ => null,
       };
+      // Adjustment entries keep their own currency, as the books always
+      // read them.
+      final own = adjustmentSources.contains(row.sourceKind);
       int? inBase(int minor) {
         if (converter == null || currency == converter.base) return minor;
+        if (own) return null;
         return converter
             .convert(
               minor,
@@ -777,8 +849,14 @@ class JournalRepository {
   /// The journal's balances, after a [sync] (see [entries]), and what each
   /// transaction posted ([JournalBalances.partsOf]), including those that
   /// posted nothing.
+  ///
+  /// Adjustment entries (credit sales, stock and the like) are left out:
+  /// they are for the books, which read [entries].
   Future<JournalBalances> read({CurrencyConverter? converter}) async {
-    final all = await entries(converter: converter);
+    final all = [
+      for (final e in await entries(converter: converter))
+        if (!adjustmentSources.contains(e.source)) e,
+    ];
     final j = _db.journalEntries;
     final posted =
         await (_db.selectOnly(j, distinct: true)

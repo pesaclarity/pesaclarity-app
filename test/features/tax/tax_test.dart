@@ -37,6 +37,8 @@ void main() {
 
   setUp(() async {
     db = openTestDatabase();
+    // The database is the business space the overrides open.
+    await db.becomeSpace(SpaceKind.business);
     mpesa = await db
         .into(db.accounts)
         .insert(

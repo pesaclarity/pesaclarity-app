@@ -7,6 +7,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/debts_repository.dart';
+import 'package:pesaclarity/src/domain/books/adjustment_postings.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/debts/loan_reconciliation.dart';
@@ -84,8 +85,10 @@ void main() {
       const [],
       accounts: const [],
       categories: const {},
-      journal: const [],
-      interestAdjustments: [posting],
+      journal: adjustmentEntries(
+        categories: const {},
+        interestAdjustments: [posting],
+      ),
     );
     final e = books.entries.single;
     expect(e.source, JournalSource.interestAdjustment);
