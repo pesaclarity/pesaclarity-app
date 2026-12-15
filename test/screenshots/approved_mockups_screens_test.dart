@@ -23,6 +23,7 @@ import 'package:pesaclarity/src/domain/tax/tax_obligations.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/engagement_screen.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/new_engagement_screen.dart';
+import 'package:pesaclarity/src/features/consulting/presentation/posting_gaps_cards.dart';
 import 'package:pesaclarity/src/features/documents/application/document_providers.dart';
 import 'package:pesaclarity/src/features/plan/presentation/plan_screen.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
@@ -30,6 +31,7 @@ import 'package:pesaclarity/src/features/tax/presentation/tax_screen.dart';
 
 import '../domain/fixtures.dart';
 import '../features/consulting/invoices_test.dart' show sampleInvoices;
+import '../features/consulting/posting_gaps_test.dart' show seedGaps;
 import '../helpers/test_app.dart';
 import 'harness.dart';
 import 'personal_review_screens_test.dart' show seedRent;
@@ -224,6 +226,28 @@ void main() {
     await tester.tap(mark);
     await settleFrames(tester);
     await _tap(tester, find.byKey(const Key('proof-choose')));
+    await snap(tester);
+  });
+
+  // Mockup 23: a supplier payment in USD with no rate to KES.
+  screenshot('books-posting-gaps', (tester) async {
+    final db = (await tester.runAsync(() => seedGaps(withRate: false)))!;
+    await tester.pumpWidget(
+      consulting(
+        db,
+        Scaffold(
+          appBar: AppBar(title: const Text('Full records')),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: const [BooksGapsSection()],
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await settleFrames(tester);
     await snap(tester);
   });
 }
