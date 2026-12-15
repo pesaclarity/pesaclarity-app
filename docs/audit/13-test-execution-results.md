@@ -1008,3 +1008,22 @@ Test setup changes, no expected value changed: `sales_summary_test` and `loan_ch
 Commands (foreground, ≤ 10 min each): `flutter test test/money_audit test/domain/books test/features/books test/domain/ledger test/domain/sales test/core/money_format_test.dart` 595 passed; `flutter test test/data` 696 passed; `flutter test test/features/sales test/features/tax test/features/invoices test/domain/tax test/features/debts test/features/books test/features/consulting` all passed except the other agent's uncommitted `engagement_create_link_test.dart`. `tool/check --fast`: all checks passed (layers 13 old breaks, duplication 1091 of budget 1105). No expected financial value changed.
 
 Open: stock bought to sell (restock), interest paid by hand and what was owed before the records are still added at read time (not in this approval). Future-dated adjustments now follow the books' "up to today" cut like every journal entry.
+
+## Run 53 — Mockups 09 D/E, 20, 21, 22 built (owner approved 2026-12-15)
+
+| Item | Result | Evidence |
+|---|---|---|
+| 09 D Mark filed, Undo with history | **Built**: `TaxFilingRepository` (`lib/src/data/repositories/tax_filing_repository.dart`), `FiledControl` | `test/features/tax/tax_filing_test.dart` (filed date set, amount unchanged, acknowledgement kept, undo kept in history) |
+| 09 E Create instalments | **Built**: `instalmentOfferProvider`, `TaxFilingActions.createInstalments`, `InstalmentOfferCard` | same file: 2027-04/06/09/12 at KES 71,650 each (total 286,600), offered once, a later different offer rewrites nothing; at 2x text |
+| 09 gating | `taxAppliesProvider` hides both controls when tax is off | `lib/src/features/tax/presentation/tax_filing_controls.dart` |
+| 20 Create engagement | **Built**: `NewEngagementScreen`, `ConsultingClientsRepository.createEngagement`, route `consulting/client/:id/new-engagement` | `test/features/consulting/engagement_create_link_test.dart` (engagement row, day rate 60.00 EUR 480 min from 27 Nov, six retainer months; name required); at 2x text |
+| 21 Link draft to a retainer month | **Built**: `RetainerMonthRow`, link sheet, `linkableDraftsProvider`, `RetainerSchedulesRepository.linkedInvoiceIds`/`unlinkDraft` | same file (draft offered, issued not; amount differs; linked stays draft; second month offers nothing; unlink); `client_workspace_test` now expects "Link invoice" on unlinked months |
+| 22 Proof on mark paid | **Built**: `ProofFileField`, viewer, remove confirmation; `PlanPaymentsRepository.attachProof`/`removeProof`/`proof` | `test/features/plan/mark_paid_proof_test.dart` (one file per payment, replace deletes the old, remove keeps the payment paid; sheet flow at 2x text) |
+| Accessibility | `test/screenshots/approved_mockups_screens_test.dart` with `ACCESSIBILITY=true` (the tool/accessibility.sh run, limited to these screens): 48 checks pass at 1, 1.3, 1.5 and 2x, light, dark and high contrast; text contrast 20 of 20 screens pass. Labels shortened where a floating label was cut at 2x | — |
+| Screenshots | `docs/audit/screenshots/tax-mark-filed.png`, `tax-create-instalments.png`, `consulting-new-engagement.png`, `consulting-retainer-link.png`, `plan-mark-paid-proof.png` | — |
+
+Found, not fixed (not these screens): the Plan screen itself overflows a row by 49 px at 2x text on a 432-point-wide phone; the proof widget test takes that one exception and fails on anything else.
+
+Open: 20's projects with their own rate (needs a contract or a schema change; owner decision).
+
+Commands (foreground, ≤ 10 min each): `flutter test test/features/consulting/engagement_create_link_test.dart test/features/consulting/client_workspace_test.dart test/features/plan/mark_paid_test.dart test/features/plan/plan_screen_test.dart test/features/tax/tax_test.dart test/features/tax/tax_filing_test.dart test/features/plan/mark_paid_proof_test.dart` 33 passed. `tool/check --fast`: all checks passed (layers 13 old breaks, duplication 1091 of budget 1105). No schema change; no expected financial value changed.

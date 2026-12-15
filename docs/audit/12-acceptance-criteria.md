@@ -128,3 +128,13 @@ Built on v81 (doc 13 run 41): Mark paid sheet (amount, date, paid from incl. "An
 - [x] Each of the five kinds added, edited and deleted inside closed October: October unchanged, the delta in the open period with its reason, trial balance zero, a further rebuild adds nothing (15 tests).
 - [x] Invoice PDF amounts show the currency's minor digits ("1,320.00"; JPY none, KWD three); October acceptance package regenerated.
 - [ ] Still read-time in `Books.of`: stock bought to sell (restock), interest paid by hand, and what was owed before the records (not in this approval).
+
+## Mockups 09 D/E, 20, 21, 22 (owner approved 2026-12-15), no schema change
+
+- [x] 09 D Mark filed: filed on, optional KRA acknowledgement and proof; sets `filed_at` only through `TaxObligationsRepository.markFiled`, amount unchanged; Undo clears it and the undone filing is kept in its history (app setting `tax.filed.<id>`; the proof is an encrypted document of kind `taxFiledProof.<id>`).
+- [x] 09 E Create instalments: `instalmentSchedule` (pack dates, equal shares, remainder on the last) kept as `instalment` obligations through `record`, once; a later estimate or pack never rewrites them. Offered for income tax only, for this year until its first instalment date, then the next.
+- [x] 09 controls hidden where tax does not apply (`taxAppliesProvider`: Business space, or tax turned on).
+- [x] 20 Create engagement: client (shared record), name, currency, quote, payment due days, client withholds (pack rate, verify with KRA), retention; billing basis day / hourly / retainer / fixed with rate, hours in a day and rate-from date (`billing_rates` with `engagement_id`); optional monthly retainer through `RetainerSchedulesRepository.plan`, with a preview. From the client workspace ("New engagement").
+- [ ] 20 projects with their own rate: not built. `contract_projects` needs a contract (`contract_id` not null); engagements have no project table. Needs an owner decision (create a contract per engagement, or a schema change).
+- [x] 21 Link a drafted invoice to a retainer month (`linkInvoice`): only drafts of the client in the engagement's currency not linked to another month; amount differences flagged; linking does not issue or number; "Open draft"; Unlink from the month's menu while the invoice is a draft (issued stays linked).
+- [x] 22 Proof on mark paid: Take photo / Choose PDF or image, one file per payment in `plan_payments.proof_document_id` (document in the encrypted database); View, Remove (confirmed; the payment stays paid), Attach on a marked payment; a new file replaces the old and deletes it. With a file attached, a pasted message is kept in the note so it is not lost.
