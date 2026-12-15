@@ -6,6 +6,7 @@ import 'package:pesaclarity/src/data/repositories/books_adjustments_journal.dart
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/domain/books/adjustment_postings.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
+import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/books/business_report.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
@@ -99,6 +100,19 @@ void main() {
       await seed.owedToYouBefore(d(m, 2), 56000 + m);
       await seed.owedToSupplierBefore(78000 + m);
     }
+    // Stock bought to sell in dollars, from a dollar account.
+    final dollars = await db
+        .into(db.accounts)
+        .insert(
+          AccountsCompanion.insert(
+            name: 'Sample Dollar Account',
+            type: AccountType.bank,
+            currency: const Value('USD'),
+            openingDate: DateTime.utc(2026, 8),
+          ),
+        );
+    await seed.restock(d(9, 16), 41250, dollars, currency: 'USD');
+    await seed.restock(d(11, 4), 9999, dollars, currency: 'USD');
     // Another currency, a zero-cost count, and a sale at a month's edge.
     await seed.creditSale(d(9, 14), 12500, currency: 'USD');
     await seed.withheld(d(10, 2), 625, currency: 'USD');
@@ -115,8 +129,8 @@ void main() {
       'line', () async {
     await journal.rebuild();
     final stored = await journal.entries(converter: converter, live: true);
-    final legacy = await legacyAdjustments(db);
-    expect(legacy, hasLength(4 * 12 + 5), reason: 'rich data');
+    final legacy = await legacyAdjustments(db, converter: converter);
+    expect(legacy, hasLength(4 * 12 + 7), reason: 'rich data');
     final oldBooks = booksOf([...withoutAdjustments(stored), ...legacy]);
     final newBooks = booksOf(stored);
     expect(newBooks.unbalanced, isEmpty);
@@ -125,6 +139,15 @@ void main() {
       newBooks.entries.where((e) => adjustmentSources.contains(e.source)),
       hasLength(legacy.where((e) => e.lines.isNotEmpty).length),
     );
+    // Dollar stock bought to sell converts as its transaction does, on
+    // both ways (USD 412.50 at the converter's rate).
+    List<String> restocks(Books b) => [
+      for (final e in b.entries)
+        if (e.source == JournalSource.restock && e.lines.isNotEmpty)
+          '${e.sourceId} ${e.currency} ${e.lines.first.amountMinor}',
+    ]..sort();
+    expect(restocks(newBooks), restocks(oldBooks));
+    expect(restocks(newBooks), contains(endsWith('KES 5357143')));
     var compared = 0;
     for (var m = 8; m <= 12; m++) {
       final period = ReportPeriod(

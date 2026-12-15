@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart';
+import 'package:pesaclarity/src/core/money/exchange_rates.dart';
 import 'package:pesaclarity/src/data/currency/currency_service.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
@@ -157,7 +158,12 @@ class AdjustmentSeed {
 extension MoreSeeds on AdjustmentSeed {
   /// Stock bought to sell, paid by a transaction on [accountId]; returns
   /// the transaction's id.
-  Future<int> restock(DateTime at, int minor, int accountId) async {
+  Future<int> restock(
+    DateTime at,
+    int minor,
+    int accountId, {
+    String currency = 'KES',
+  }) async {
     final t = await db
         .into(db.transactions)
         .insert(
@@ -167,6 +173,7 @@ extension MoreSeeds on AdjustmentSeed {
             amountMinor: minor,
             direction: TransactionDirection.outflow,
             source: TransactionSource.manual,
+            currency: Value(currency),
             categoryOverrideId: Value(await costCategory()),
           ),
         );
@@ -181,6 +188,7 @@ extension MoreSeeds on AdjustmentSeed {
             at: at,
             amountMinor: minor,
             method: SalePaymentMethod.cash,
+            currency: Value(currency),
             categoryId: Value(await costCategory()),
             itemId: Value(item),
             transactionId: Value(t),
@@ -242,7 +250,13 @@ extension MoreSeeds on AdjustmentSeed {
 
 /// The kinds as the Books used to add them at read time, copied from
 /// `Books.of` before they moved into the journal (memo-less, as then).
-Future<List<JournalEntry>> legacyAdjustments(AppDatabase db) async {
+///
+/// [converter] is the app's converter, which the old books read stock
+/// bought to sell with (`transactionsRepositoryProvider`).
+Future<List<JournalEntry>> legacyAdjustments(
+  AppDatabase db, {
+  CurrencyConverter? converter,
+}) async {
   final categories = await db.select(db.categories).get();
   final sales = categories.where((c) => c.key == 'sales').firstOrNull;
   final business = await db.spaceKind() == SpaceKind.business;
@@ -262,7 +276,7 @@ Future<List<JournalEntry>> legacyAdjustments(AppDatabase db) async {
   if (restocks.isNotEmpty) {
     for (final e in await DriftTransactionsRepository(
       db,
-      converter: await CurrencyService.storedConverter(db),
+      converter: converter ?? await CurrencyService.storedConverter(db),
     ).ledgerEntries(from: DateTime.utc(1970), to: DateTime.utc(9999))) {
       if (!restocks.contains(e.id) || roleOf(e) != LedgerRole.spending) {
         continue;

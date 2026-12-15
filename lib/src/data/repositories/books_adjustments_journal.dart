@@ -4,7 +4,6 @@ import '../../domain/ledger/ledger_entry.dart';
 import '../../domain/ledger/ledger_role.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
-import '../currency/currency_service.dart';
 import '../database/app_database.dart';
 import 'accounts_repository.dart';
 import 'app_settings_repository.dart';
@@ -88,9 +87,10 @@ class BooksAdjustmentsJournal {
   Future<List<LedgerEntry>> _restockEntries() async {
     final ids = await DriftQuickRecordsRepository(_db).restockTransactions();
     if (ids.isEmpty) return const [];
+    // In each transaction's own currency: the books convert them when
+    // read, as they convert transactions (see `JournalRepository.entries`).
     return DriftTransactionsRepository(
       _db,
-      converter: await CurrencyService.storedConverter(_db),
     ).ledgerEntries(from: DateTime.utc(1970), to: DateTime.utc(9999), ids: ids);
   }
 

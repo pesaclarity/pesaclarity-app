@@ -751,15 +751,18 @@ class JournalRepository {
       // side in its account's currency converts at the day's rates.
       final record = switch (row.sourceKind) {
         JournalSource.transaction ||
-        JournalSource.exchange => switch (got[row.sourceId]) {
+        JournalSource.exchange ||
+        JournalSource.restock => switch (got[row.sourceId]) {
           final t? when t.currency == currency => t,
           _ => null,
         },
         _ => null,
       };
       // Adjustment entries keep their own currency, as the books always
-      // read them.
-      final own = adjustmentSources.contains(row.sourceKind);
+      // read them; stock bought to sell converts as its transaction does.
+      final own =
+          adjustmentSources.contains(row.sourceKind) &&
+          row.sourceKind != JournalSource.restock;
       int? inBase(int minor) {
         if (converter == null || currency == converter.base) return minor;
         if (own) return null;
