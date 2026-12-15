@@ -323,6 +323,17 @@ to the owner:
   handled in the same run, so a repost neither throws nor double-posts.
   Not yet: surfacing `conflictingEntryIds` in Data health.
 
+**Proposal (2026-12-15, needs owner approval): KES conversion for tax
+(§D.2.4).** Statutory conversion to KES needs, per non-KES receipt, the
+KES amount and the rate used: two nullable additive columns on
+`transactions`, `tax_kes_amount_minor` and `tax_kes_rate_micros`, plus
+`tax_kes_rate_source` (text, e.g. "CBK, day of receipt"). No backfill:
+existing foreign receipts show "needs rate" until the person enters or
+confirms one (D6). The existing `fx_rate_micros` is the person's own
+transfer rate and is not reused, so a statutory rate never rewrites it.
+Not built; the obligations keep counting non-KES apart as "needs rate"
+(`whtCreditsInKes`). Rate source and date rule: verify with KRA.
+
 **Salary "No" on Home:** no schema needed (coordinator, 2026-12-14): kept
 in the space's app settings under `home.notSalary` (transaction ids),
 like `ledger.v81.journalSources`. Built in doc 13 run 37.

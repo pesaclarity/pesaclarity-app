@@ -865,3 +865,30 @@ No expected financial value changed. The full `flutter test` and
 release-candidate run, since other work is landing in the same tree. A
 person's own Begging category of a non-spending type is left as it is
 (no duplicate is added, but it does not become a leakage).
+
+## Run 48 — Fiscal values from the owner brief (§3)
+
+Sources: kra.go.ke and kenyalaw.org (Cap 470 @2026-07-01) were **not
+reachable** (agent proxy 403); the owner's verified values of 2026-12-15
+are encoded in `assets/tax/tax_pack.json` from `rulesAsOf` 2026-07-01 with
+a source note, each still "Verify with KRA".
+
+| Item | Result |
+|---|---|
+| TOT eligibility + income class | Done: `totEligibility` (above KES 1M, up to and incl. KES 25M; professional and rent excluded; unclassed asked). `taxKindFor` fixed: exactly KES 1M was TOT, now below the band. Keeping last month's TOT needs every income class money came in under to be TOT-eligible and none unclassed |
+| VAT 16%, KES 5M line | Done as rules (`vatMustRegister`, `vatOnSupplies`). VAT obligation not kept: the VAT due date is in no source here |
+| Instalments | Schedule computed from the pack's sourced dates and line (`instalmentSchedule`); not kept: no approved control in mockup 09 to create them |
+| Ordinary income tax | Amount from the pack's sourced bands (existing `incomeTax`); return due date in no source; not kept |
+| KES conversion | Blocked: needs columns; proposal in doc 15 §A.6 |
+| Resident WHT 5%, KES 24,000 monthly exemption | Done: `residentProfessionalWht`, pack field `residentFeesExemptMonthlyUpToMinor` |
+| Mark filed | Not built: mockup 09 shows "Filed" but no mark-filed control |
+
+| Command | Result |
+|---|---|
+| `flutter test test/domain test/features/tax test/data/tax_obligations_test.dart` | **1633 passed** (new `test/domain/tax/tax_obligation_rules_test.dart`) |
+| `flutter analyze --fatal-infos --fatal-warnings` | **No issues found** |
+| `dart tool/layers.dart` / `dart tool/duplication.dart` | 13 baseline breaks; 1105 lines (budget) |
+| `flutter test test/core test/config` | **156 passed** |
+| `tool/check --fast` | Format step failed only on another agent's uncommitted `test/money_audit/consulting_october_acceptance_test.dart`; my files format clean, the remaining steps were run one by one above |
+
+No expected value changed.
