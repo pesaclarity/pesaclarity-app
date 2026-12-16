@@ -134,7 +134,7 @@ void main() {
   group('a step that fails rolls the whole upgrade back', () {
     // From version 1 every step runs; these span the old, consulting,
     // ledger and final steps.
-    for (final step in [2, 35, 66, 71, 80, 82, 85, 87, 88, 89]) {
+    for (final step in [2, 35, 66, 71, 80, 82, 85, 87, 88, 89, 90]) {
       test('failing at step $step: old version, readable, retried', () async {
         final file = await oldFile(1);
         final before = rawState(file);

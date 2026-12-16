@@ -1407,6 +1407,12 @@ class HourEntries extends Table {
 
   /// When a running timer started; null when none runs.
   DateTimeColumn get timerStartedAt => dateTime().nullable()();
+
+  /// Version 90 (doc 07 V3): when the work started and ended, optional
+  /// context only; [minutes] stays what is billed. The app keeps
+  /// `ended_at > started_at` (SQLite cannot add a CHECK by ALTER).
+  DateTimeColumn get startedAt => dateTime().nullable()();
+  DateTimeColumn get endedAt => dateTime().nullable()();
   DateTimeColumn get approvedAt => dateTime().nullable()();
 
   /// The rate it was priced with, as a snapshot: later rate changes never

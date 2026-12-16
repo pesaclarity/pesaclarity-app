@@ -145,7 +145,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 89;
+  static const latestSchemaVersion = 90;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -877,6 +877,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 89 && _at(89)) {
             await transaction(() => _addImports(m));
           }
+          if (from < 90 && _at(90)) {
+            await transaction(() => _addWorkTimes(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1262,6 +1265,14 @@ class AppDatabase extends _$AppDatabase {
       indexCreated: conflicts.isEmpty,
       conflicts: conflicts,
     );
+  }
+
+  /// Version 90 (doc 07 V3, approved by the owner 2026-12-16): optional
+  /// start and end times on time entries. Additive and nullable; minutes
+  /// stay authoritative and no row is rewritten. Safe to run twice.
+  Future<void> _addWorkTimes(Migrator m) async {
+    await _addColumnIfMissing(m, hourEntries, hourEntries.startedAt);
+    await _addColumnIfMissing(m, hourEntries, hourEntries.endedAt);
   }
 
   /// Version 89 (doc 07 V2, approved by the owner 2026-12-16): import
