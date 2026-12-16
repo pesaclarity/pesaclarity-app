@@ -87,7 +87,7 @@ Future<Widget> _review(WidgetTester tester) async {
   return ProviderScope(
     overrides: [
       appDatabaseProvider.overrideWithValue(db),
-      clockProvider.overrideWithValue(() => eat(2026, 11, 20, 12)),
+      clockProvider.overrideWithValue(() => eat(2026, 11, 20)),
     ],
     child: shotApp(const LeakageReviewScreen()),
   );
