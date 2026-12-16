@@ -11,16 +11,15 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../application/ask_bar_setting.dart';
-import '../application/ask_settings.dart';
 import 'ask_strings.dart';
 
 // Ask's ways in: the Ask bar above the tabs, the Ask button in Home's top
 // bar, and "Ask about" links. Each checks Show Ask itself, so a screen only
 // places them.
 
-/// Whether Ask's ways in show in the open space (Show Ask).
+/// Whether Ask's ways in show: the one app-wide Show Ask (D-2).
 final askShownProvider = Provider<bool>(
-  (ref) => ref.watch(askSettingsProvider).value?.show ?? true,
+  (ref) => ref.watch(showAskBarProvider).value ?? false,
 );
 
 /// Whether the Ask bar has slid away on a scrolled screen, so the top-bar
@@ -167,7 +166,7 @@ class AskBarScope extends ConsumerStatefulWidget {
   final String route;
 
   /// Off, the bar does not show, as on Activity without filters. Nor does
-  /// it unless the person turned on Show Ask bar in Profile.
+  /// it unless the person turned on Show Ask in Settings.
   final bool enabled;
 
   /// Space around the bar: a soft fade above it, a little below.
@@ -201,10 +200,7 @@ class _AskBarScopeState extends ConsumerState<AskBarScope> {
 
   @override
   Widget build(BuildContext context) {
-    final shown =
-        widget.enabled &&
-        ref.watch(askShownProvider) &&
-        (ref.watch(showAskBarProvider).value ?? false);
+    final shown = widget.enabled && ref.watch(askShownProvider);
     final space = ref.watch(activeSpaceProvider);
     final label =
         widget.label ??

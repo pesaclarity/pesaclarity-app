@@ -43,7 +43,7 @@ abstract final class AskStrings {
   static const deleteAllQuestion = 'Delete all conversations?';
   static const deleteConversationBody =
       'This conversation goes from this phone.';
-  static const settings = 'Ask settings';
+  static const settings = 'AI assistant';
   static const renameTitle = 'Rename conversation';
   static const save = 'Save';
   static const cancel = 'Cancel';

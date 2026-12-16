@@ -12,7 +12,6 @@ import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/activity/presentation/activity_screen.dart';
 import 'package:pesaclarity/src/features/ask/application/ask_bar_setting.dart';
 import 'package:pesaclarity/src/features/ask/application/ask_providers.dart';
-import 'package:pesaclarity/src/features/ask/application/ask_settings.dart';
 import 'package:pesaclarity/src/features/ask/presentation/ask_conversations_screen.dart';
 import 'package:pesaclarity/src/features/ask/presentation/ask_entry.dart';
 import 'package:pesaclarity/src/features/ask/presentation/ask_screen.dart';
@@ -206,7 +205,8 @@ void main() {
     await tester.tap(find.byKey(const Key('ask-show')));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
-    expect(c.read(askSettingsProvider).value!.show, isFalse);
+    // The one app-wide Show Ask (D-2).
+    expect(c.read(showAskBarProvider).value, isFalse);
     expect(find.textContaining('not in backups'), findsOneWidget);
   });
 
@@ -226,9 +226,11 @@ void main() {
         ),
       ),
     );
-    // Off until turned on in Profile; the top-bar button stays.
+    // One Show Ask (D-2): off hides every way in.
+    await c.read(showAskBarProvider.notifier).set(false);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('ask-bar')), findsNothing);
-    expect(find.byKey(const Key('home-ask')), findsOneWidget);
+    expect(find.byKey(const Key('home-ask')), findsNothing);
     await c.read(showAskBarProvider.notifier).set(true);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ask-bar')), findsOneWidget);
@@ -240,9 +242,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(c.read(askBarAwayProvider), isFalse);
 
-    await c
-        .read(askSettingsProvider.notifier)
-        .save(const AskSettings(show: false));
+    await c.read(showAskBarProvider.notifier).set(false);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('ask-bar')), findsNothing);
     expect(find.byKey(const Key('home-ask')), findsNothing);
@@ -296,11 +296,11 @@ void main() {
     expect(material.color, colors.floating);
   });
 
-  testAppWidgets('with Show Ask bar off, the list keeps no room for it', (
+  testAppWidgets('with Show Ask off, the list keeps no room for it', (
     tester,
   ) async {
     double? given;
-    await pumpAsk(
+    final c = await pumpAsk(
       tester,
       db,
       location: '/home',
@@ -311,6 +311,8 @@ void main() {
         },
       ),
     );
+    await c.read(showAskBarProvider.notifier).set(false);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('ask-bar')), findsNothing);
     expect(given, Layout.tabEnd(tester.element(find.byType(AskBarScope))));
   });
