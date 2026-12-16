@@ -7,9 +7,10 @@ import 'package:ujumbe/ujumbe.dart';
 
 import '../fixtures.dart';
 
-// Characterisation tests for docs/audit/experience/02-mpesa-reconciliation-
-// rca.md. They pin what the code does TODAY, so the root-cause analysis is
-// backed by a reproduction; they do not fix anything. Anonymised, synthetic
+// Tests for docs/audit/experience/02-mpesa-reconciliation-rca.md. RCA-1
+// now asserts the corrected split between the current gap and earlier
+// differences (08 M1/M2); RCA-3's KCB test still characterises today's
+// parser until the owner supplies a redacted sample. Anonymised, synthetic
 // messages and amounts only: receipts, names and balances are invented.
 
 const _mpesa = 41;
@@ -90,14 +91,37 @@ void main() {
       expect(gap.hints.first.cause, GapCause.missed);
     });
 
-    test('but needsALook stays true forever, which NeedsYouCard uses for '
-        '"Book balance is off" above Safe to spend', () {
+    test('the earlier gap is history, not a current warning', () {
       final check = checkAccount(_opening, entries);
-      // BalancesOverview.off (status == off) would be empty, so the amber
-      // BalanceWarningLine hides; BalancesOverview.needALook and
-      // NeedsYouCard (needs_you_card.dart) read needsALook instead.
-      expect(check.needsALook, isTrue);
+      // M1: the gap stays listed for the balance check, but nothing about
+      // today's balance is off, so Home has nothing to warn about.
+      expect(check.currentGap, isNull);
+      expect(check.earlierGaps, hasLength(1));
+      expect(check.earlierGaps.single.to.id, 3);
       expect(check.status, isNot(BalanceStatus.off));
+      expect(check.sinceLastCheckpoint, isEmpty);
+    });
+
+    test('a latest checkpoint that is off is the current gap', () {
+      // M2: the 15 Nov balance is KES 500 short of what the entries say.
+      final off = [
+        ...entries.take(4),
+        _e(
+          5,
+          kes(1000),
+          at: eat(2026, 11, 15, 9),
+          balance: kes(3300),
+          kind: TransactionKind.received,
+          direction: TransactionDirection.inflow,
+        ),
+        _e(6, kes(100), at: eat(2026, 11, 16, 9)),
+      ];
+      final check = checkAccount(_opening, off);
+      expect(check.status, BalanceStatus.off);
+      expect(check.currentGap!.to.id, 5);
+      expect(check.currentGap!.gapMinor, -kes(500));
+      expect(check.earlierGaps.single.to.id, 3);
+      expect(check.sinceLastCheckpoint.map((e) => e.id), [6]);
     });
   });
 

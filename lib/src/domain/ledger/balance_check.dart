@@ -21,7 +21,9 @@ enum GapCause {
   /// A Fuliza draw or its fee explains the gap.
   fuliza,
 
-  /// Nothing recorded explains it: probably a message that never arrived.
+  /// Not explained by any message the app read: a message it could not
+  /// read, one that never arrived, or a payment not recorded. The app does
+  /// not assume which.
   missed,
 
   /// The balance was read or typed while checking a message and does not
@@ -126,6 +128,7 @@ class AccountCheck {
     required this.gaps,
     this.lastReported,
     this.lastCounted,
+    this.sinceLastCheckpoint = const [],
   });
 
   final AccountOpening account;
@@ -143,7 +146,26 @@ class AccountCheck {
   /// The newest gap, which sets the badge.
   BalanceGap? get latestGap => gaps.isEmpty ? null : gaps.last;
 
+  /// Whether any gap was ever found, current or earlier. For the balance
+  /// check and the books; Home warns on [currentGap] only.
   bool get needsALook => gaps.isNotEmpty;
+
+  /// Entries after [lastReported], which the shown balance adds to it.
+  final List<LedgerEntry> sinceLastCheckpoint;
+
+  /// The gap that ends at the latest reported balance, so today's balance
+  /// does not follow from the one before; null when it does.
+  BalanceGap? get currentGap => status == BalanceStatus.off ? latestGap : null;
+
+  /// Gaps before the latest reported balance. They do not affect today's
+  /// balance, which the later message sets.
+  List<BalanceGap> get earlierGaps {
+    final current = currentGap;
+    return [
+      for (final g in gaps)
+        if (!identical(g, current)) g,
+    ];
+  }
 }
 
 /// Walks [account]'s checkpoints in [entries] and finds where two reported
@@ -268,6 +290,12 @@ AccountCheck checkAccount(
     gaps: gaps,
     lastReported: last,
     lastCounted: lastCounted,
+    sinceLastCheckpoint: last == null
+        ? const []
+        : [
+            for (final x in own)
+              if (_chronological(x, last) > 0) x,
+          ],
   );
 }
 
