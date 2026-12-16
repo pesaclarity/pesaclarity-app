@@ -12,11 +12,13 @@ import 'journal_guard_migration_test.dart' as guard;
 import 'ledger_controls_migration_test.dart' as ledger;
 import 'null_memo_guard_migration_test.dart' as v85;
 import 'schema_v87_migration_test.dart' as v87;
+import 'schema_v88_vendors_test.dart' as v88;
 import 'tax_kes_columns_migration_test.dart' as kes;
 import 'tax_obligation_amendments_test.dart' as v86;
 
 /// The statements that take the current schema back to [version].
 List<String> downgradesTo(int version) => [
+  if (version < 88) ...v88.v88Downgrades,
   if (version < 87) ...v87.v87Downgrades,
   if (version < 86) ...v86.v86Downgrades,
   if (version < 85) ...v85.v85Downgrades,

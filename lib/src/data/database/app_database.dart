@@ -136,13 +136,14 @@ part 'app_database.g.dart';
     EngagementProjects,
     ClientMergeDismissals,
     RetainerSchedules,
+    Vendors,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 87;
+  static const latestSchemaVersion = 88;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -868,6 +869,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 87 && _at(87)) {
             await transaction(() => _addFilingRatesAndCertificates(m));
           }
+          if (from < 88 && _at(88)) {
+            await transaction(() => _addVendors(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1252,6 +1256,19 @@ class AppDatabase extends _$AppDatabase {
     await _recordJournalGuard(
       indexCreated: conflicts.isEmpty,
       conflicts: conflicts,
+    );
+  }
+
+  /// Version 88 (doc 07 V1, approved by the owner 2026-12-16): vendors and
+  /// the reimbursable expense's optional vendor. Additive and nullable; no
+  /// backfill, no row rewritten. Safe to run twice.
+  Future<void> _addVendors(Migrator m) async {
+    await _createTablesIfMissing(m, [vendors]);
+    await _createIndexIfMissing(m, vendorsName);
+    await _addColumnIfMissing(
+      m,
+      reimbursableExpenses,
+      reimbursableExpenses.vendorId,
     );
   }
 

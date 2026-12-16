@@ -2245,6 +2245,38 @@ class BillingRates extends Table {
   ];
 }
 
+/// A supplier the business pays (version 88, doc 07 V1, approved by the
+/// owner 2026-12-16): software, cloud, a subcontractor. Free-text supplier
+/// names stay on the older rows; `vendor_id` links them here.
+@DataClassName('VendorRecord')
+@TableIndex(name: 'vendors_name', columns: {#name})
+class Vendors extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text().withLength(min: 1, max: 120)();
+
+  /// `software`, `cloud`, `subcontractor` or `other`; null when not said.
+  TextColumn get kind => text().nullable()();
+
+  /// KRA PIN, same shape as a client's.
+  TextColumn get kraPin => text().nullable()();
+  TextColumn get email => text().nullable()();
+  TextColumn get phone => text().nullable()();
+  TextColumn get website => text().nullable()();
+  TextColumn get defaultCurrency =>
+      text().withLength(min: 3, max: 3).nullable()();
+  TextColumn get notes => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get archivedAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (kra_pin IS NULL OR kra_pin GLOB '[AP][0-9][0-9][0-9][0-9][0-9]"
+        "[0-9][0-9][0-9][0-9][A-Z]')",
+    'CHECK (kind IS NULL OR kind IN '
+        "('software', 'cloud', 'subcontractor', 'other'))",
+  ];
+}
+
 /// An expense the client will reimburse, kept in its original currency.
 /// Recoveries are not revenue.
 @DataClassName('ReimbursableExpenseRecord')
@@ -2260,6 +2292,14 @@ class ReimbursableExpenses extends Table {
   IntColumn get engagementId => integer().nullable()();
   TextColumn get supplier => text()();
   TextColumn get supplierReference => text().nullable()();
+
+  /// Version 88: an optional link to a vendor; [supplier] stays what was
+  /// written.
+  IntColumn get vendorId => integer().nullable().references(
+    Vendors,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
 
   /// `yyyymmdd` on the supplier's document.
   IntColumn get spentOn => integer()();
