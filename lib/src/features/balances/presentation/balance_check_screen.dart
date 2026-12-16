@@ -132,10 +132,17 @@ class _Body extends ConsumerWidget {
     final colors = PesaColors.of(context);
     final today = CalendarDate.local(ref.watch(clockProvider)());
     String name(int id) => overview.byId(id)?.account.name ?? 'Account';
-    final gaps = [
+    // Today's differences first; earlier ones are listed apart, as they
+    // do not change what the latest message says the account holds.
+    final current = [
       for (final a in overview.accounts)
-        for (final g in a.check.gaps.reversed) (a, g),
+        if (a.check.currentGap case final g?) (a, g),
     ];
+    final earlier = [
+      for (final a in overview.accounts)
+        for (final g in a.check.earlierGaps.reversed) (a, g),
+    ];
+    final gaps = [...current, ...earlier];
     final fixes = [for (final (_, g) in gaps) ?g.hints.first.fix];
     final month = today.yearMonth;
     final leaks = [
@@ -196,7 +203,12 @@ class _Body extends ConsumerWidget {
             ),
           ),
         ],
-        for (final (account, gap) in gaps) ...[
+        for (final (i, (account, gap)) in gaps.indexed) ...[
+          if (i == current.length)
+            const SectionLabel(
+              BalanceText.earlierDifferences,
+              key: Key('balance-check-earlier'),
+            ),
           SectionLabel(
             gapHeading(context, gap, account.account.name).toUpperCase(),
           ),

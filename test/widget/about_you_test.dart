@@ -159,13 +159,13 @@ void main() {
       await pump(tester);
       expect(find.byKey(const Key('home-about-you')), findsNothing);
 
-      await tester.tap(find.byTooltip('Profile'));
+      await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
       await tapText(tester, 'About you');
       expect(find.text('Which best describes you now?'), findsOneWidget);
       await tester.tap(find.byKey(const Key('about-skip-all')));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(AppBar, 'Profile'), findsOneWidget);
+      expect(find.widgetWithText(AppBar, 'Settings'), findsOneWidget);
     },
   );
 }

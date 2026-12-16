@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import '../../core/perf/startup_timeline.dart';
 import '../../domain/books/books.dart';
 import '../../domain/categories/default_categories.dart';
+import '../../domain/categories/system_categories.dart';
 import '../../domain/enums.dart';
 import '../../domain/people/reminder_text.dart';
 import '../../domain/spaces/space.dart';
@@ -136,13 +137,22 @@ part 'app_database.g.dart';
     EngagementProjects,
     ClientMergeDismissals,
     RetainerSchedules,
+    Vendors,
+    ImportBatches,
+    ImportRows,
+    CategoryMerges,
+    CategoryMergeMoves,
+    SpendingPriorities,
+    LeakageAssessments,
+    LeakageEvents,
+    BudgetRevisions,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 87;
+  static const latestSchemaVersion = 92;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -197,7 +207,13 @@ class AppDatabase extends _$AppDatabase {
             await m.addColumn(transactions, transactions.feeMinor);
           }
           if (from < 3 && _at(3)) {
-            await m.alterTable(TableMigration(budgetSnapshots));
+            await m.alterTable(
+              TableMigration(
+                budgetSnapshots,
+                // Added by version 91; not in the old table yet.
+                newColumns: [budgetSnapshots.originalPlannedMinor],
+              ),
+            );
           }
           if (from < 4 && _at(4)) {
             await m.addColumn(categories, categories.key);
@@ -868,6 +884,21 @@ class AppDatabase extends _$AppDatabase {
           if (from < 87 && _at(87)) {
             await transaction(() => _addFilingRatesAndCertificates(m));
           }
+          if (from < 88 && _at(88)) {
+            await transaction(() => _addVendors(m));
+          }
+          if (from < 89 && _at(89)) {
+            await transaction(() => _addImports(m));
+          }
+          if (from < 90 && _at(90)) {
+            await transaction(() => _addWorkTimes(m));
+          }
+          if (from < 91 && _at(91)) {
+            await transaction(() => _addCategoryControls(m));
+          }
+          if (from < 92 && _at(92)) {
+            await transaction(() => _addIntelligenceTables(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1255,6 +1286,80 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  /// Version 91 (intelligence SC-1, SC-2, SC-3, SC-8 and SC-9's column,
+  /// approved by the owner 2026-12-16): archive, order and system flag on
+  /// categories, a cost type on transaction parts, and the original planned
+  /// amount on budget snapshots. Additive; the only backfill marks keyed
+  /// system seeds (user categories, with no key, are untouched). Safe to run
+  /// twice.
+  Future<void> _addCategoryControls(Migrator m) async {
+    await _addColumnIfMissing(m, categories, categories.archivedAt);
+    await _addColumnIfMissing(m, categories, categories.position);
+    await _addColumnIfMissing(m, categories, categories.isSystem);
+    await _addColumnIfMissing(m, transactionParts, transactionParts.costType);
+    await _addColumnIfMissing(
+      m,
+      budgetSnapshots,
+      budgetSnapshots.originalPlannedMinor,
+    );
+    await _markSystemCategories();
+  }
+
+  /// Version 92 (intelligence SC-5, SC-6, SC-7, SC-9, approved by the owner
+  /// 2026-12-16): category merges with undo, spending priorities, leakage
+  /// assessments and their events, and budget revisions. New tables only;
+  /// empty means "not assessed" and "unclassified". Safe to run twice.
+  Future<void> _addIntelligenceTables(Migrator m) => _createTablesIfMissing(m, [
+    categoryMerges,
+    categoryMergeMoves,
+    spendingPriorities,
+    leakageAssessments,
+    leakageEvents,
+    budgetRevisions,
+  ]);
+
+  /// Flags keyed system seeds ([isSystemCategory]); a no-op before version
+  /// 91's column exists, so the historic seeding steps can call it.
+  Future<void> _markSystemCategories() async {
+    final columns = await customSelect('PRAGMA table_info(categories)')
+        .map((row) => row.read<String>('name'))
+        .get();
+    if (!columns.contains('is_system')) return;
+    final keys = systemCategoryKeys.map((k) => "'$k'").join(', ');
+    final types = systemCategoryTypes.map((t) => "'${t.name}'").join(', ');
+    await customStatement(
+      'UPDATE categories SET is_system = 1 WHERE is_system = 0 AND '
+      'key IS NOT NULL AND (key IN ($keys) OR type IN ($types))',
+    );
+  }
+
+  /// Version 90 (doc 07 V3, approved by the owner 2026-12-16): optional
+  /// start and end times on time entries. Additive and nullable; minutes
+  /// stay authoritative and no row is rewritten. Safe to run twice.
+  Future<void> _addWorkTimes(Migrator m) async {
+    await _addColumnIfMissing(m, hourEntries, hourEntries.startedAt);
+    await _addColumnIfMissing(m, hourEntries, hourEntries.endedAt);
+  }
+
+  /// Version 89 (doc 07 V2, approved by the owner 2026-12-16): import
+  /// batches and their rows. Two new tables; nothing existing changes.
+  /// Safe to run twice.
+  Future<void> _addImports(Migrator m) =>
+      _createTablesIfMissing(m, [importBatches, importRows]);
+
+  /// Version 88 (doc 07 V1, approved by the owner 2026-12-16): vendors and
+  /// the reimbursable expense's optional vendor. Additive and nullable; no
+  /// backfill, no row rewritten. Safe to run twice.
+  Future<void> _addVendors(Migrator m) async {
+    await _createTablesIfMissing(m, [vendors]);
+    await _createIndexIfMissing(m, vendorsName);
+    await _addColumnIfMissing(
+      m,
+      reimbursableExpenses,
+      reimbursableExpenses.vendorId,
+    );
+  }
+
   /// Version 87 (doc 15 §A.7, approved by the owner 2026-12-15), all
   /// additive and nullable, no row's existing value changed: engagement
   /// projects with an optional own rate, the hour entry's engagement
@@ -1501,32 +1606,97 @@ class AppDatabase extends _$AppDatabase {
   /// twice.
   Future<void> seedBeggingCategory() async {
     if (await spaceKind() != SpaceKind.personal) return;
-    final rows = await select(categories).get();
+    // Plain columns: this step runs before later columns exist.
+    final rows = [
+      for (final r in await customSelect(
+        'SELECT id, key, name, type FROM categories',
+      ).get())
+        (
+          id: r.read<int>('id'),
+          key: r.read<String?>('key'),
+          name: r.read<String>('name'),
+          type: r.read<String>('type'),
+        ),
+    ];
     if (rows.any((c) => c.key == beggingSeed.key)) return;
     final own = [
       for (final c in rows)
         if (c.key == null &&
-            c.type == beggingSeed.type &&
+            c.type == beggingSeed.type.name &&
             categoryNameKey(c.name) == categoryNameKey(beggingSeed.name))
           c,
     ]..sort((a, b) => a.id.compareTo(b.id));
     if (own.isNotEmpty) {
-      await (update(categories)..where((c) => c.id.equals(own.first.id))).write(
-        CategoriesCompanion(key: Value(beggingSeed.key)),
+      await customUpdate(
+        'UPDATE categories SET key = ? WHERE id = ?',
+        variables: [Variable(beggingSeed.key), Variable(own.first.id)],
+        updates: {categories},
       );
       return;
     }
     await _seedMissing([beggingSeed]);
   }
 
-  Future<void> seedDefaultCategories() async =>
-      _seedMissing([...categorySeedsFor(await spaceKind()), ...loanSeeds]);
+  /// Adds the space kind's default categories missing by key or name.
+  /// A space that started with Custom categories ([categoriesTemplateKey])
+  /// gets system categories only, so no upgrade re-seeds defaults over it.
+  Future<void> seedDefaultCategories() async {
+    final seeds = [...categorySeedsFor(await spaceKind()), ...loanSeeds];
+    await _seedMissing(
+      await _customStart()
+          ? [
+              for (final s in seeds)
+                if (isSystemCategory(s.key, s.type)) s,
+            ]
+          : seeds,
+    );
+  }
+
+  /// Records how a new space's categories start. Custom keeps only system
+  /// categories, and only those no record uses are removed; a new space has
+  /// none in use.
+  Future<void> chooseCategoryTemplate({required bool custom}) => transaction(
+    () async {
+      await customStatement(
+        'INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)',
+        [
+          categoriesTemplateKey,
+          '{"template":"${custom ? 'custom' : 'default'}"}',
+        ],
+      );
+      if (!custom) return;
+      await customStatement(
+        'DELETE FROM categories WHERE is_system = 0 AND id NOT IN ('
+        'SELECT category_override_id FROM transactions WHERE '
+        'category_override_id IS NOT NULL UNION '
+        'SELECT auto_category_id FROM transactions WHERE '
+        'auto_category_id IS NOT NULL UNION '
+        'SELECT default_category_id FROM payees WHERE '
+        'default_category_id IS NOT NULL UNION '
+        'SELECT category_id FROM budget_items WHERE category_id IS NOT NULL '
+        'UNION SELECT category_id FROM recurring WHERE category_id IS NOT NULL '
+        'UNION SELECT parent_id FROM categories WHERE parent_id IS NOT NULL)',
+      );
+    },
+  );
+
+  Future<bool> _customStart() async {
+    if (!await _exists('table', 'app_settings')) return false;
+    final row = await customSelect(
+      'SELECT value FROM app_settings WHERE key = ?',
+      variables: const [Variable(categoriesTemplateKey)],
+    ).getSingleOrNull();
+    return row?.read<String>('value').contains('custom') ?? false;
+  }
 
   /// Adds those of [seeds] missing by key or name.
   Future<void> _seedMissing(List<CategorySeed> seeds) async {
-    final existing = await select(categories).get();
+    // Only key and name: historic steps run before later columns exist.
+    final existing = await customSelect('SELECT key, name FROM categories')
+        .get();
     for (final seed in missingSeeds([
-      for (final c in existing) (key: c.key, name: c.name),
+      for (final c in existing)
+        (key: c.read<String?>('key'), name: c.read<String>('name')),
     ], seeds)) {
       await into(categories).insert(
         CategoriesCompanion.insert(
@@ -1537,5 +1707,6 @@ class AppDatabase extends _$AppDatabase {
         ),
       );
     }
+    await _markSystemCategories();
   }
 }

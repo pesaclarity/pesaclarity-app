@@ -16,6 +16,7 @@ import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/payee_actions.dart';
 import '../application/payee_providers.dart';
+import '../application/system_category_providers.dart';
 
 /// What the person picked in [pickCategory].
 sealed class CategoryChoice {
@@ -202,6 +203,8 @@ class _CategoryPickerState extends ConsumerState<CategoryPicker> {
     // Fuliza repayment only for people who use Fuliza and track it, or
     // when it is the one already chosen.
     final fuliza = fulizaShown(ref, orElse: false);
+    // System categories wait until used or their feature is on.
+    final hidden = ref.watch(hiddenSystemCategoryIdsProvider);
     final all = [
       for (final c
           in ref.watch(categoryInfosProvider).value ?? const <CategoryInfo>[])
@@ -209,7 +212,8 @@ class _CategoryPickerState extends ConsumerState<CategoryPicker> {
             (!widget.topLevelOnly || c.parentId == null) &&
             (fuliza ||
                 c.key != fulizaRepaymentCategoryKey ||
-                c.id == widget.selectedId))
+                c.id == widget.selectedId) &&
+            (!hidden.contains(c.id) || c.id == widget.selectedId))
           c,
     ];
     final rawUsage = ref.watch(categoryUsageProvider).value ?? const {};

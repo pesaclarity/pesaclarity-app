@@ -148,8 +148,10 @@ final categorySuggesterProvider = Provider<CategorySuggester?>((ref) {
   return CategorySuggester(
     categoriser: loaded.categoriser,
     categories: [
+      // An archived (or merged) category takes no new suggestions.
       for (final c in categories)
-        CategoryOption(id: c.id, key: c.key, type: c.type),
+        if (c.archivedAt == null)
+          CategoryOption(id: c.id, key: c.key, type: c.type),
     ],
     corrections: corrections,
     similarPayees: switch (similar) {

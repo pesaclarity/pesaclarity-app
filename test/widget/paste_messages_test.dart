@@ -142,7 +142,7 @@ void main() {
     await tapText(tester, 'See your money');
     await tapText(tester, 'Go to Home');
 
-    await tester.tap(find.byTooltip('Profile'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     await tapText(tester, 'My accounts');
     await scrollTo(tester, find.byKey(const Key('accounts-paste')));
@@ -170,7 +170,7 @@ void main() {
     await pumpApp(tester, db: db);
     await finishOnboarding(tester);
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Profile'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     await tapText(tester, 'My accounts');
     expect(find.byKey(const Key('accounts-paste')), findsNothing);

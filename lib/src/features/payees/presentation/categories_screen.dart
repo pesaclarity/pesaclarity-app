@@ -17,8 +17,11 @@ import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../insights/application/insights_providers.dart';
+import '../application/category_restructure_providers.dart';
 import '../application/payee_actions.dart';
 import '../application/payee_providers.dart';
+import '../application/system_category_providers.dart';
+import 'category_restructure_screen.dart';
 
 /// Profile › Categories: every top-level category by type, with how many
 /// subcategories each has. Each opens [CategoryScreen].
@@ -46,6 +49,27 @@ class CategoriesScreen extends ConsumerWidget {
     for (final c in all) {
       if (c.parentId case final p?) subs[p] = (subs[p] ?? 0) + 1;
     }
+    final system = ref.watch(systemCategoryIdsProvider);
+    final hidden = ref.watch(hiddenSystemCategoryIdsProvider);
+    final offered = ref.watch(restructureOfferedProvider).value ?? false;
+    Widget tile(CategoryInfo c) => ListTile(
+      key: Key('categories-${c.id}'),
+      title: Text(c.name),
+      subtitle: switch (subs[c.id]) {
+        null => null,
+        1 => const Text('1 subcategory'),
+        final n => Text('$n subcategories'),
+      },
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.go(AppRoutes.category(c.id)),
+    );
+    final shownSystem = [
+      for (final c in all)
+        if (system.contains(c.id) &&
+            !hidden.contains(c.id) &&
+            c.parentId == null)
+          c,
+    ];
     return Scaffold(
       appBar: appBar,
       body: ListView(
@@ -56,29 +80,57 @@ class CategoriesScreen extends ConsumerWidget {
             style: Theme.of(context).textTheme.bodyLarge!
                 .copyWith(color: colors.textMuted),
           ),
+          if (offered)
+            Card(
+              key: const Key('categories-restructure'),
+              child: ListTile(
+                leading: const Icon(Icons.account_tree_outlined),
+                title: const Text('New category structure'),
+                subtitle: const Text(
+                  'Fewer top-level categories with subcategories. Preview '
+                  'first; nothing is deleted.',
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const CategoryRestructureScreen(),
+                  ),
+                ),
+              ),
+            ),
           for (final type in CategoryType.values)
-            if (all.any((c) => c.type == type && c.parentId == null)) ...[
+            if (all.any(
+              (c) =>
+                  c.type == type &&
+                  c.parentId == null &&
+                  !system.contains(c.id),
+            )) ...[
               SectionLabel(categoryTypeLabel(type)),
               Card(
                 child: Column(
                   children: [
                     for (final c in all)
-                      if (c.type == type && c.parentId == null)
-                        ListTile(
-                          key: Key('categories-${c.id}'),
-                          title: Text(c.name),
-                          subtitle: switch (subs[c.id]) {
-                            null => null,
-                            1 => const Text('1 subcategory'),
-                            final n => Text('$n subcategories'),
-                          },
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => context.go(AppRoutes.category(c.id)),
-                        ),
+                      if (c.type == type &&
+                          c.parentId == null &&
+                          !system.contains(c.id))
+                        tile(c),
                   ],
                 ),
               ),
             ],
+          if (shownSystem.isNotEmpty)
+            Card(
+              key: const Key('categories-system'),
+              child: ExpansionTile(
+                leading: const Icon(Icons.lock_outline),
+                title: const Text('System'),
+                subtitle: const Text(
+                  'Used by the app to keep the numbers right. Rename them; '
+                  'they cannot be deleted or retyped. Each shows once used.',
+                ),
+                children: [for (final c in shownSystem) tile(c)],
+              ),
+            ),
         ],
       ),
     );

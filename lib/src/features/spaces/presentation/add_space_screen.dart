@@ -28,6 +28,7 @@ class _AddSpaceScreenState extends ConsumerState<AddSpaceScreen> {
   var _tills = <String>[];
   var _paybills = <String>[];
   var _pochi = false;
+  var _defaults = true;
 
   @override
   void initState() {
@@ -53,6 +54,7 @@ class _AddSpaceScreenState extends ConsumerState<AddSpaceScreen> {
           tills: business ? _tills : const [],
           paybills: business ? _paybills : const [],
           pochi: business && _pochi,
+          customCategories: !_defaults,
         );
     // The new space reads no messages until its accounts are picked. A
     // business then says what it sells and starts its records (underneath).
@@ -109,6 +111,22 @@ class _AddSpaceScreenState extends ConsumerState<AddSpaceScreen> {
                     ],
                   ],
                 ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Text('Categories', style: groupLabel),
+            const SizedBox(height: Layout.cardGap),
+            Card(
+              child: SwitchListTile.adaptive(
+                key: const Key('space-default-categories'),
+                title: const Text('Default categories'),
+                subtitle: Text(
+                  _defaults
+                      ? 'Start with the usual categories for this kind'
+                      : 'Custom: start with system categories only',
+                ),
+                value: _defaults,
+                onChanged: (v) => setState(() => _defaults = v),
               ),
             ),
             const SizedBox(height: 20),

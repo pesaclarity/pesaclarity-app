@@ -2,13 +2,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../domain/spaces/business_setup.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/pressable.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/presentation/add_transaction_sheet.dart';
+import '../../consulting/presentation/consulting_add_menu.dart';
 import '../../sales/presentation/records_sheets.dart';
+import '../../spaces/application/business_setup_providers.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../../statements/application/statement_import_available.dart';
 
@@ -77,7 +80,8 @@ Future<void> showAddMenu(BuildContext context, {bool business = false}) async {
 
 enum _AddChoice { manual, import, payYourself, putMoneyIn }
 
-/// The one round button, beside the tab bar on every tab: Sell in a
+/// The one round button, beside the tab bar on every tab: the consulting
+/// Add sheet in a business that sells services, Sell in any other
 /// business, add a transaction (or import a statement) everywhere else.
 /// Solid red with a white +, so it reads as the main action.
 class MainAddButton extends ConsumerWidget {
@@ -89,9 +93,15 @@ class MainAddButton extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
     final business = ref.watch(activeSpaceProvider).kind == SpaceKind.business;
+    // Read exactly as the shell does, so the tabs and this button agree.
+    final services =
+        business &&
+        ref.watch(businessSetupProvider).value?.sells == BusinessSells.services;
     final canImport = ref.watch(canImportStatementsProvider);
     // Without a PDF engine (the F-Droid build) there is only one choice.
-    final tooltip = business
+    final tooltip = services
+        ? 'Add'
+        : business
         ? 'Sell'
         : canImport
         ? 'Add or import'
@@ -113,7 +123,9 @@ class MainAddButton extends ConsumerWidget {
             shadowColor: const Color(0x40000000),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: () => business
+              onTap: () => services
+                  ? showConsultingAddMenu(context)
+                  : business
                   ? context.push(AppRoutes.sell)
                   : canImport
                   ? showAddMenu(context)

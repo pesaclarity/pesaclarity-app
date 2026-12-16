@@ -133,7 +133,9 @@ void main() {
       from: DateTime.utc(2026, 3),
       to: DateTime.utc(2026, 4),
     );
-    expect(leak.beggingMinor, 20000);
+    // Begging stays leakage (owner, 2026-12-16): confirmed by the category.
+    expect(leak.totalMinor, 20000);
+    expect(leak.confirmedByCategoryMinor, 20000);
   });
 
   test('a Business space is untouched', () async {

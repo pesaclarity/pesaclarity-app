@@ -48,9 +48,9 @@ void main() {
       ],
     );
     await finishOnboarding(tester);
-    await tester.tap(find.byTooltip('Profile'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tapText(tester, 'Import a statement');
+    await tapText(tester, 'Import statement');
     expect(find.text('Fill gaps from a statement'), findsOneWidget);
   }
 
@@ -202,9 +202,10 @@ void _withoutEngineTests() {
       overrides: [pdfTextExtractorProvider.overrideWithValue(null)],
     );
     await finishOnboarding(tester);
-    await tester.tap(find.byTooltip('Profile'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Import a statement'), findsNothing);
+    await scrollTo(tester, find.text('Backup and restore'));
+    expect(find.text('Import statement'), findsNothing);
     expect(find.text('Backup and restore'), findsOneWidget);
   });
 }

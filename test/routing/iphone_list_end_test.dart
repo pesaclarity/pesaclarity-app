@@ -161,7 +161,7 @@ Future<void> _open(
     overrides: [
       launchGateProvider.overrideWithValue(const AsyncData(true)),
       clockProvider.overrideWithValue(() => scenarioNow),
-      if (askBar) askBarOn,
+      askBar ? askBarOn : askBarOff,
       activeSpaceProvider.overrideWith((ref) => ref.watch(_openSpace)),
       businessSetupProvider.overrideWith(_Products.new),
       leadGoalProvider.overrideWith(

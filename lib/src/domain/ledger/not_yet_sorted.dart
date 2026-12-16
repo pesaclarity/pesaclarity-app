@@ -12,7 +12,7 @@ typedef MessageToCheck = ({int? amountMinor, String? currency});
 /// Two things count: money in from people not named yet (their amounts are
 /// known) and messages waiting to be checked (their amount counts only when
 /// the reader reads one). Balance gaps are left out on purpose: they have
-/// their own warning on Home, `BalanceWarningLine`.
+/// their own row in Home's Financial health.
 class NotYetSorted {
   const NotYetSorted({
     this.amountMinor = 0,

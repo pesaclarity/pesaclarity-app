@@ -34,6 +34,7 @@ class LedgerEntry {
     this.source = TransactionSource.sms,
     this.payeeName,
     this.leakType = LeakType.none,
+    this.inLeakageCategory = false,
     this.tagIds = const {},
     this.counterpartyName,
     this.counterpartyKind,
@@ -140,6 +141,10 @@ class LedgerEntry {
 
   /// The payee's leak type; a category override does not change it.
   final LeakType leakType;
+
+  /// Whether it is filed in a leakage category (Begging): the person's
+  /// standing choice that such spending is confirmed leakage (12 §8).
+  final bool inLeakageCategory;
 
   /// Tags the user put on this transaction.
   final Set<int> tagIds;
@@ -434,6 +439,7 @@ class LedgerEntry {
       source: source,
       payeeName: payeeName,
       leakType: leakType,
+      inLeakageCategory: inLeakageCategory,
       tagIds: tagIds,
       counterpartyName: counterpartyName,
       counterpartyKind: counterpartyKind,

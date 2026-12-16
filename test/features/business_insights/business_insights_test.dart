@@ -361,7 +361,7 @@ void main() {
     // A white card's figure, so a plain number.
     expect(profit('3,700'), findsOneWidget);
     expect(find.textContaining('Sales 7,200 · costs 3,500'), findsOneWidget);
-    expect(find.text('How people pay'), findsOneWidget);
+    expect(find.text('Payment methods'), findsOneWidget);
     expect(find.text('On credit'), findsOneWidget);
     expect(find.text('Sukuma'), findsOneWidget);
     expect(find.text('300 bunches · profit 15 / bunch'), findsOneWidget);

@@ -107,6 +107,12 @@ class _TimesheetScreenState extends ConsumerState<TimesheetScreen> {
             )
           else ...[
             IconButton(
+              key: const Key('timesheet-calendar'),
+              tooltip: 'Calendar',
+              icon: const Icon(Icons.calendar_month_outlined),
+              onPressed: () => context.push(AppRoutes.consultingCalendar),
+            ),
+            IconButton(
               key: const Key('timesheet-home'),
               tooltip: 'Consulting overview',
               icon: const Icon(Icons.dashboard_outlined),
@@ -180,7 +186,7 @@ class _TimesheetScreenState extends ConsumerState<TimesheetScreen> {
                 : const LoadingView(inList: true)
           else ...[
             for (final e in entries)
-              if (e.running) _Running(e, now: now),
+              if (e.running) RunningTimerCard(e, now: now),
             if (_month)
               _MonthTotals(entries, month: YearMonth(_day.year, _day.month))
             else
@@ -381,8 +387,9 @@ class _BulkEditSheetState extends ConsumerState<_BulkEditSheet> {
   }
 }
 
-class _Running extends ConsumerWidget {
-  const _Running(this.entry, {required this.now});
+/// The running timer with its clock and Stop.
+class RunningTimerCard extends ConsumerWidget {
+  const RunningTimerCard(this.entry, {super.key, required this.now});
   final EntryView entry;
   final DateTime now;
 

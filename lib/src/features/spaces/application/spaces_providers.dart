@@ -8,6 +8,7 @@ import '../../../data/database/database_providers.dart';
 import '../../../data/database/space_databases.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
+import '../../../data/repositories/category_template_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/income/income_sources.dart';
@@ -18,6 +19,7 @@ import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
 import '../../income/application/income_providers.dart';
 import '../../payees/application/payee_providers.dart';
+import '../../tax/application/tax_providers.dart';
 
 /// Every space on this phone, Personal first, kept in Personal's database.
 class SpacesController extends AsyncNotifier<List<Space>> {
@@ -37,6 +39,7 @@ class SpacesController extends AsyncNotifier<List<Space>> {
     List<String> tills = const [],
     List<String> paybills = const [],
     bool pochi = false,
+    bool customCategories = false,
   }) async {
     final clean = name.trim();
     if (clean.isEmpty) throw ArgumentError.value(name, 'name', 'is empty');
@@ -56,6 +59,22 @@ class SpacesController extends AsyncNotifier<List<Space>> {
     await _save(next);
     await ref.read(activeSpaceIdProvider.notifier).switchTo(id);
     await ref.read(appDatabaseProvider).becomeSpace(kind);
+    // Default or Custom categories (16 §2): recorded so no later upgrade
+    // re-seeds defaults over a custom start, which keeps system ones only.
+    await ref
+        .read(appDatabaseProvider)
+        .chooseCategoryTemplate(custom: customCategories);
+    // The default template (06; owner approved 2026-12-16): new spaces only.
+    if (!customCategories) {
+      await CategoryTemplateRepository(
+        ref.read(appDatabaseProvider),
+        clock: ref.read(clockProvider),
+      ).applyToNewSpace();
+    }
+    // A new space starts with Tax computation off, business too (D-1).
+    await TaxSettingsController.startOff(
+      ref.read(appSettingsRepositoryProvider),
+    );
     // How money comes in, so a business plans week by week and a farm by
     // how long the money lasts, from the first day.
     final sources = switch (kind) {

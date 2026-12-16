@@ -200,14 +200,14 @@ class DocumentSettingsScreen extends ConsumerWidget {
               ),
               ListTile(
                 key: const Key('documents-pay'),
-                title: const Text('How to pay'),
+                title: const Text('Payment details'),
                 subtitle: Text(
                   s.payLine ?? 'Till or Paybill, and bank',
                   style: muted,
                 ),
                 trailing: const TrailingLink('Edit'),
                 onTap: () async {
-                  final v = await _fields(context, 'How to pay', [
+                  final v = await _fields(context, 'Payment details', [
                     _Field(
                       'Till or Paybill',
                       s.till,

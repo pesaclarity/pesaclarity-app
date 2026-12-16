@@ -1,6 +1,5 @@
-// Home's "Needs you" (mockup 01 A/B) on the synthetic balances scenario:
-// money in to sort and a book balance that is off, each with its action;
-// and the salary question, which files nothing until answered.
+// The salary question from Home's Financial health, which files nothing
+// until answered. Home's layout is in financial_health_test.dart.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,33 +10,14 @@ import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/features/home/presentation/needs_you_card.dart';
 import 'package:pesaclarity/src/features/plan/application/salary_confirmation.dart';
-import 'package:pesaclarity/src/routing/app_routes.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../../domain/fixtures.dart';
 import '../../helpers/test_app.dart';
-import '../balances/balances_harness.dart';
 
 void main() {
   late AppDatabase db;
   setUp(() => db = openTestDatabase());
-
-  testAppWidgets('lists what needs the person first, each with an action', (
-    tester,
-  ) async {
-    await tester.runAsync(() => seedScenario(db));
-    await pumpBalances(tester, db, AppRoutes.home);
-    expect(find.byKey(const Key('home-needs-you')), findsOneWidget);
-    expect(find.byKey(const Key('needs-you-sort')), findsOneWidget);
-    expect(find.text('Book balance is off'), findsOneWidget);
-    expect(find.byKey(const Key('needs-you-balance')), findsOneWidget);
-    expect(find.byKey(const Key('home-all-sorted')), findsNothing);
-    // It sits above Safe to spend.
-    expect(
-      tester.getTopLeft(find.byKey(const Key('home-needs-you'))).dy,
-      lessThan(tester.getTopLeft(find.byKey(const Key('home-safe'))).dy),
-    );
-  });
 
   testAppWidgets('yes files the money in as salary; nothing before', (
     tester,

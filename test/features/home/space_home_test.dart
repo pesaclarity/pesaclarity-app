@@ -12,6 +12,7 @@ import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/spaces/space_summary.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/business_insights/application/business_report_providers.dart';
+import 'package:pesaclarity/src/features/consulting/presentation/consulting_home_screen.dart';
 import 'package:pesaclarity/src/features/home/application/cash_flow_forecast_provider.dart';
 import 'package:pesaclarity/src/features/home/application/health_index_provider.dart';
 import 'package:pesaclarity/src/features/home/application/safe_to_spend_provider.dart';
@@ -52,6 +53,7 @@ void main() {
       SalePaymentMethod.credit: 115000,
     },
     List<WaitingPayment> waiting = const [],
+    bool settle = true,
   }) async {
     // Tall enough for the whole of Today.
     tester.view.physicalSize = const Size(800, 2400);
@@ -116,37 +118,18 @@ void main() {
         child: MaterialApp(theme: AppTheme.light, home: const HomeScreen()),
       ),
     );
-    await tester.pumpAndSettle();
+    // Consulting Home loads from a database this harness does not have.
+    settle ? await tester.pumpAndSettle() : await tester.pump();
   }
 
-  testWidgets('a services business leads with profit, not safe to spend', (
+  testWidgets('a consulting business opens Consulting Home, not Today', (
     tester,
   ) async {
-    await pumpBusiness(tester, BusinessSells.services);
-    for (final quick in ['Got paid', 'Spent', 'Log hours', 'Billed']) {
-      expect(find.text(quick), findsOneWidget);
-    }
-    // The cash book is a row on Today, above More ways to record.
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('quick-money')),
-        matching: find.text('Money'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      tester.getTopLeft(find.byKey(const Key('quick-money'))).dy,
-      lessThan(tester.getTopLeft(find.byKey(const Key('quick-more'))).dy),
-    );
-
-    expect(find.text('Vegetable stall'), findsOneWidget);
-    expect(find.text('Profit this month'), findsOneWidget);
-    expect(find.text('KES 8,300'), findsOneWidget);
-    expect(find.text('Sales 24,500 · costs 16,200'), findsOneWidget);
-    expect(find.text('Stock and supplies'), findsOneWidget);
-    expect(find.byKey(const Key('space-paid-yourself')), findsOneWidget);
+    // Decision 3: a services business's Home tab is Consulting Home.
+    await pumpBusiness(tester, BusinessSells.services, settle: false);
+    expect(find.byType(ConsultingHomeScreen), findsOneWidget);
     expect(find.text('Safe to spend today'), findsNothing);
-    expect(find.text('Runway at this pace'), findsNothing);
+    expect(find.text('Sales today'), findsNothing);
   });
 
   testWidgets('a business that sells products leads with sales today', (

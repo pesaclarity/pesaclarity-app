@@ -8,6 +8,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../theme/layout.dart';
 import '../../spaces/application/spaces_providers.dart';
+import '../application/ask_bar_setting.dart';
 import '../application/ask_providers.dart';
 import '../application/ask_settings.dart';
 import 'ask_model_card.dart';
@@ -42,8 +43,9 @@ class AskSettingsScreen extends ConsumerWidget {
                 key: const Key('ask-show'),
                 title: const Text(AskStrings.showAsk),
                 subtitle: const Text(AskStrings.showAskDetail),
-                value: settings.show,
-                onChanged: (v) => controller.save(settings.copyWith(show: v)),
+                // The one app-wide Show Ask (D-2), the same as in Settings.
+                value: ref.watch(showAskBarProvider).value ?? false,
+                onChanged: (v) => ref.read(showAskBarProvider.notifier).set(v),
               ),
               SwitchListTile.adaptive(
                 key: const Key('ask-save'),

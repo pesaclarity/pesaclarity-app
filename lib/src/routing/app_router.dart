@@ -25,10 +25,14 @@ import '../features/business_insights/presentation/full_records_screen.dart';
 import '../features/business_insights/presentation/insights_tab.dart';
 import '../features/business_insights/presentation/make_report_screen.dart';
 import '../features/close/presentation/close_day_screen.dart';
+import '../features/consulting/application/import_providers.dart';
 import '../features/consulting/presentation/client_workspace_screen.dart';
+import '../features/consulting/presentation/clients_list_screen.dart';
 import '../features/consulting/presentation/consulting_home_screen.dart';
+import '../features/consulting/presentation/consulting_more_screen.dart';
 import '../features/consulting/presentation/engagement_screen.dart';
 import '../features/consulting/presentation/expenses_screen.dart';
+import '../features/consulting/presentation/import_screen.dart';
 import '../features/consulting/presentation/invoice_rates_screen.dart';
 import '../features/consulting/presentation/invoice_template_screen.dart';
 import '../features/consulting/presentation/invoices_screen.dart';
@@ -39,6 +43,8 @@ import '../features/consulting/presentation/package_screen.dart';
 import '../features/consulting/presentation/reconciliation_screen.dart';
 import '../features/consulting/presentation/time_to_invoice_screen.dart';
 import '../features/consulting/presentation/timesheet_screen.dart';
+import '../features/consulting/presentation/vendors_screen.dart';
+import '../features/consulting/presentation/work_calendar_screen.dart';
 import '../features/contracts/presentation/contract_invoice_screen.dart';
 import '../features/contracts/presentation/contract_screen.dart';
 import '../features/contracts/presentation/job_screen.dart';
@@ -52,6 +58,7 @@ import '../features/documents/presentation/document_settings_screen.dart';
 import '../features/firefly/presentation/firefly_screen.dart';
 import '../features/goals/presentation/goals_screen.dart';
 import '../features/home/presentation/home_screen.dart';
+import '../features/home/presentation/reported_issues_screens.dart';
 import '../features/home/presentation/things_to_sort_screen.dart';
 import '../features/hours/presentation/hours_screen.dart';
 import '../features/income/presentation/income_sources_screen.dart';
@@ -267,6 +274,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: AppRoutes.home,
                 builder: (context, state) => const HomeScreen(),
                 routes: [
+                  AppRoute(
+                    path: 'calculation',
+                    builder: (context, state) => const CalculationScreen(),
+                  ),
+                  AppRoute(
+                    path: 'issues',
+                    builder: (context, state) => const IssuesScreen(),
+                    routes: [
+                      AppRoute(
+                        path: ':id',
+                        builder: (context, state) =>
+                            IssueScreen(issueId: state.pathParameters['id']!),
+                      ),
+                    ],
+                  ),
                   AppRoute(
                     path: 'review',
                     builder: (context, state) => const ReviewInboxScreen(),
@@ -595,9 +617,28 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               AppRoute(
                 path: AppRoutes.insights,
-                builder: (context, state) =>
-                    InsightsTab(show: state.uri.queryParameters['show']),
+                builder: (context, state) => ForServices(
+                  services: const ConsultingMoreScreen(),
+                  other: InsightsTab(show: state.uri.queryParameters['show']),
+                ),
                 routes: [
+                  AppRoute(
+                    path: 'overview',
+                    builder: (context, state) =>
+                        InsightsTab(show: state.uri.queryParameters['show']),
+                  ),
+                  AppRoute(
+                    path: 'vendors',
+                    builder: (context, state) => const VendorsScreen(),
+                  ),
+                  AppRoute(
+                    path: 'import',
+                    builder: (context, state) => ImportScreen(
+                      target: state.uri.queryParameters['target'] == 'vendors'
+                          ? ImportTarget.vendors
+                          : ImportTarget.clients,
+                    ),
+                  ),
                   AppRoute(
                     path: 'records',
                     builder: (context, state) => const FullRecordsScreen(),
@@ -625,7 +666,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               AppRoute(
                 path: AppRoutes.money,
                 builder: (context, state) => const ForServices(
-                  services: InvoicesScreen(),
+                  services: ConsultingInvoicesScreen(),
                   other: MoneyScreen(),
                 ),
                 routes: [
@@ -641,7 +682,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               AppRoute(
                 path: AppRoutes.people,
-                builder: (context, state) => const PeopleScreen(),
+                builder: (context, state) => const ForServices(
+                  services: ClientsListScreen(),
+                  other: PeopleScreen(),
+                ),
                 routes: [
                   AppRoute(
                     path: 'customer',
@@ -777,6 +821,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   AppRoute(
                     path: 'consulting/timesheet',
                     builder: (context, state) => const TimesheetScreen(),
+                  ),
+                  AppRoute(
+                    path: 'consulting/calendar',
+                    builder: (context, state) => const WorkCalendarScreen(),
                   ),
                   AppRoute(
                     path: 'consulting/expenses',

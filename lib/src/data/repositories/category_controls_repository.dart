@@ -1,0 +1,197 @@
+import 'package:drift/drift.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../database/app_database.dart';
+import '../database/database_providers.dart';
+
+/// Why a category change was refused.
+class CategoryChangeRefused implements Exception {
+  const CategoryChangeRefused(this.reason);
+
+  final String reason;
+
+  @override
+  String toString() => 'CategoryChangeRefused: $reason';
+}
+
+/// Archive, order, move and merge categories (versions 91 and 92: SC-1,
+/// SC-2, SC-3, SC-5). System categories are protected: they cannot be
+/// archived, moved under another or merged away. Records keep their history:
+/// nothing here posts to the journal, and month-end snapshots are left as
+/// they were frozen.
+class CategoryControlsRepository {
+  CategoryControlsRepository(this._db);
+
+  final AppDatabase _db;
+
+  /// Columns that name a category and move with a merge, as
+  /// `table.column`.
+  static const _moving = [
+    ('transactions', 'category_override_id'),
+    ('transactions', 'auto_category_id'),
+    ('payees', 'default_category_id'),
+    ('budget_items', 'category_id'),
+    ('recurring', 'category_id'),
+    ('transaction_parts', 'category_id'),
+    ('bill_parts', 'category_id'),
+    ('quick_records', 'category_id'),
+    // The person's choices per payee, so suggestions follow (keyed by text:
+    // moved by rowid).
+    ('category_corrections', 'category_id'),
+    // Its subcategories follow it.
+    ('categories', 'parent_id'),
+  ];
+
+  /// The row id column of [table].
+  static String _idOf(String table) =>
+      table == 'category_corrections' ? 'rowid' : 'id';
+
+  Future<Category> _get(int id) async {
+    final c = await (_db.select(
+      _db.categories,
+    )..where((c) => c.id.equals(id))).getSingleOrNull();
+    if (c == null) throw const CategoryChangeRefused('No such category');
+    return c;
+  }
+
+  /// Archives [id]: kept with its records, not offered for new ones.
+  Future<void> archive(int id, {required DateTime at}) async {
+    final c = await _get(id);
+    if (c.isSystem) {
+      throw const CategoryChangeRefused('A system category stays in use');
+    }
+    await (_db.update(_db.categories)..where((x) => x.id.equals(id))).write(
+      CategoriesCompanion(archivedAt: Value(at)),
+    );
+  }
+
+  Future<void> restore(int id) =>
+      (_db.update(_db.categories)..where((x) => x.id.equals(id))).write(
+        const CategoriesCompanion(archivedAt: Value(null)),
+      );
+
+  /// Puts [ids] in this order among their siblings.
+  Future<void> reorder(List<int> ids) => _db.transaction(() async {
+    for (var i = 0; i < ids.length; i++) {
+      await (_db.update(_db.categories)..where((x) => x.id.equals(ids[i])))
+          .write(CategoriesCompanion(position: Value(i)));
+    }
+  });
+
+  /// Makes [id] a subcategory of [parentId], or top level with null. One
+  /// level only; a subcategory takes its parent's type.
+  Future<void> move(int id, int? parentId) => _db.transaction(() async {
+    final c = await _get(id);
+    if (parentId == null) {
+      await _setParent(id, null);
+      return;
+    }
+    if (c.isSystem) {
+      throw const CategoryChangeRefused('A system category stays top level');
+    }
+    final parent = await _get(parentId);
+    if (parent.id == id || parent.parentId != null) {
+      throw const CategoryChangeRefused('One level of subcategories only');
+    }
+    if (parent.type != c.type) {
+      throw const CategoryChangeRefused('A subcategory takes its parent type');
+    }
+    final children = await (_db.select(
+      _db.categories,
+    )..where((x) => x.parentId.equals(id))).get();
+    if (children.isNotEmpty) {
+      throw const CategoryChangeRefused('It has subcategories of its own');
+    }
+    await _setParent(id, parentId);
+  });
+
+  Future<void> _setParent(int id, int? parentId) =>
+      (_db.update(_db.categories)..where((x) => x.id.equals(id))).write(
+        CategoriesCompanion(parentId: Value(parentId)),
+      );
+
+  /// Merges [fromId] into [intoId]: every record naming [fromId] moves to
+  /// [intoId] and [fromId] is archived. Kept for [undoMerge]. Returns the
+  /// merge id.
+  Future<int> merge(int fromId, int intoId, {required DateTime at}) =>
+      _db.transaction(() async {
+        final from = await _get(fromId);
+        final into = await _get(intoId);
+        if (fromId == intoId) {
+          throw const CategoryChangeRefused('Choose another category');
+        }
+        if (from.isSystem) {
+          throw const CategoryChangeRefused('A system category stays');
+        }
+        if (from.type != into.type) {
+          throw const CategoryChangeRefused('Both must be the same type');
+        }
+        final mergeId = await _db
+            .into(_db.categoryMerges)
+            .insert(
+              CategoryMergesCompanion.insert(
+                fromId: fromId,
+                intoId: intoId,
+                fromName: from.name,
+                mergedAt: at,
+              ),
+            );
+        for (final (table, column) in _moving) {
+          final rows = await _db
+              .customSelect(
+                'SELECT ${_idOf(table)} AS id FROM $table WHERE $column = ?',
+                variables: [Variable(fromId)],
+              )
+              .get();
+          for (final r in rows) {
+            await _db
+                .into(_db.categoryMergeMoves)
+                .insert(
+                  CategoryMergeMovesCompanion.insert(
+                    mergeId: mergeId,
+                    tableName_: '$table.$column',
+                    rowId: r.read<int>('id'),
+                  ),
+                );
+          }
+          await _db.customStatement(
+            'UPDATE $table SET $column = ? WHERE $column = ?',
+            [intoId, fromId],
+          );
+        }
+        await (_db.update(_db.categories)..where((x) => x.id.equals(fromId)))
+            .write(CategoriesCompanion(archivedAt: Value(at)));
+        return mergeId;
+      });
+
+  /// Undoes [mergeId]: exactly the records it moved go back, and the merged
+  /// category is restored. Records changed since keep their new category.
+  Future<void> undoMerge(int mergeId, {required DateTime at}) =>
+      _db.transaction(() async {
+        final m = await (_db.select(
+          _db.categoryMerges,
+        )..where((x) => x.id.equals(mergeId))).getSingleOrNull();
+        if (m == null || m.undoneAt != null) return;
+        final moves = await (_db.select(
+          _db.categoryMergeMoves,
+        )..where((x) => x.mergeId.equals(mergeId))).get();
+        for (final move in moves) {
+          final [table, column] = move.tableName_.split('.');
+          if (!_moving.contains((table, column))) continue;
+          await _db.customStatement(
+            'UPDATE $table SET $column = ? '
+            'WHERE ${_idOf(table)} = ? AND $column = ?',
+            [m.fromId, move.rowId, m.intoId],
+          );
+        }
+        await (_db.update(_db.categories)..where((x) => x.id.equals(m.fromId)))
+            .write(const CategoriesCompanion(archivedAt: Value(null)));
+        await (_db.update(_db.categoryMerges)
+              ..where((x) => x.id.equals(mergeId)))
+            .write(CategoryMergesCompanion(undoneAt: Value(at)));
+      });
+}
+
+final categoryControlsRepositoryProvider = Provider<CategoryControlsRepository>(
+  (ref) => CategoryControlsRepository(ref.watch(appDatabaseProvider)),
+);

@@ -21,6 +21,7 @@ class ConsultingHomeView {
     required this.recharge,
     required this.unmatched,
     required this.reported,
+    this.received = const {},
   });
 
   /// Outstanding by currency, then by age.
@@ -40,6 +41,9 @@ class ConsultingHomeView {
 
   /// Invoices the client says are paid, still to confirm.
   final int reported;
+
+  /// Received from clients this month, per currency.
+  final Map<String, int> received;
 }
 
 OwedAge _age(InvoiceRowView r) {
@@ -85,6 +89,7 @@ final consultingHomeProvider = FutureProvider<ConsultingHomeView>((ref) async {
     recharge: recharge,
     unmatched: recon.unmatched.length,
     reported: recon.reported.length,
+    received: await repo.receivedBetween(today.yearMonth.firstDay, today),
   );
 });
 

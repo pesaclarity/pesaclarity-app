@@ -12,13 +12,16 @@ import '../../../domain/books/book_account.dart';
 import '../../../domain/books/books.dart';
 import '../../../domain/books/business_report.dart' show bookAccountName;
 import '../../../domain/consulting/billing/fx_choice.dart' show convertMinor;
+import '../../../domain/documents/invoice.dart' show Withholding;
 import '../../../domain/spaces/business_setup.dart';
+import '../../../domain/spaces/space.dart';
 import '../../../domain/tax/kenyan_rules.dart';
 import '../../../domain/tax/tax_estimate.dart';
 import '../../../domain/tax/tax_pack.dart';
 import '../../../domain/tax/withheld.dart';
 import '../../../domain/time/calendar.dart';
 import '../../books/application/books_providers.dart';
+import '../../invoices/application/invoice_providers.dart';
 import '../../payees/application/payee_providers.dart';
 import '../../spaces/application/business_setup_providers.dart';
 import '../../spaces/application/spaces_providers.dart';
@@ -39,11 +42,41 @@ class TaxSettingsController extends AsyncNotifier<TaxSettings> {
   static const settingsKey = 'tax.settings';
 
   @override
-  Future<TaxSettings> build() async => TaxSettings.fromJson(
-    await ref.watch(appSettingsRepositoryProvider).readJson(settingsKey),
-  );
+  Future<TaxSettings> build() async {
+    final repo = ref.watch(appSettingsRepositoryProvider);
+    final stored = TaxSettings.fromJson(await repo.readJson(settingsKey));
+    // D-1 upgrade, once: a business space from before D-1 kept tax on, so
+    // it is written as on from today. Idempotent: the choice is then kept.
+    if (!stored.decided &&
+        ref.watch(activeSpaceProvider).kind == SpaceKind.business) {
+      final kept = stored.copyWith(
+        optedIn: true,
+        optedInOn: () =>
+            stored.optedInOn ??
+            CalendarDate.local(ref.read(clockProvider)()).toString(),
+        decided: true,
+      );
+      await repo.writeJson(settingsKey, kept.toJson());
+      return kept;
+    }
+    return stored;
+  }
+
+  /// Marks a new space's Tax computation as chosen: off (D-1).
+  static Future<void> startOff(AppSettingsRepository repo) async {
+    final stored = TaxSettings.fromJson(await repo.readJson(settingsKey));
+    if (stored.decided) return;
+    await repo.writeJson(settingsKey, stored.copyWith(decided: true).toJson());
+  }
 
   Future<void> save(TaxSettings next) async {
+    // Let a first load (and its D-1 upgrade write) finish, so it cannot
+    // land after this save and undo it.
+    try {
+      await future;
+    } on Object {
+      // A failed load does not stop the save.
+    }
     await ref
         .read(appSettingsRepositoryProvider)
         .writeJson(settingsKey, next.toJson());
@@ -64,30 +97,34 @@ final taxAppliesProvider = Provider<bool>((ref) {
       taxApplies(ref.watch(activeSpaceProvider).kind, settings);
 });
 
-/// Clients expected to keep back withholding tax, by name in lower case.
+/// Clients expected to keep back withholding tax, by name in lower case:
+/// those whose remembered withholding is not none, read from the one
+/// source of truth ([clientWithholdingProvider], D-5).
 class WithholdingClientsController extends AsyncNotifier<Set<String>> {
-  static const settingsKey = 'tax.withholdingClients';
+  /// The older key, now folded into the invoices' map.
+  static const settingsKey = ClientWithholdingController.legacyKey;
 
   @override
-  Future<Set<String>> build() async {
-    final json = await ref
-        .watch(appSettingsRepositoryProvider)
-        .readJson(settingsKey);
-    final names = json?['names'];
-    return {
-      if (names is List)
-        for (final n in names) '$n'.toLowerCase(),
-    };
-  }
+  Future<Set<String>> build() async => {
+    for (final MapEntry(:key, :value) in (await ref.watch(
+      clientWithholdingProvider.future,
+    )).entries)
+      if (value != Withholding.none) key,
+  };
 
   Future<void> expect(String client, {required bool withholds}) async {
     final key = client.trim().toLowerCase();
-    final next = {...?state.value};
-    withholds ? next.add(key) : next.remove(key);
-    await ref.read(appSettingsRepositoryProvider).writeJson(settingsKey, {
-      'names': next.toList()..sort(),
-    });
-    state = AsyncData(next);
+    final known = (await ref.read(clientWithholdingProvider.future))[key];
+    // Keeping "on top" when it still withholds; none when it does not.
+    final next = withholds
+        ? (known == null || known == Withholding.none
+              ? Withholding.deducts
+              : known)
+        : Withholding.none;
+    await ref.read(clientWithholdingProvider.notifier).remember(key, next);
+    final current = {...?state.value};
+    withholds ? current.add(key) : current.remove(key);
+    state = AsyncData(current);
   }
 }
 

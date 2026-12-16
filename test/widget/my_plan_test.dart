@@ -60,6 +60,7 @@ Category _category(int id, String name) => Category(
   name: name,
   type: CategoryType.expense,
   isDailySpending: false,
+  isSystem: false,
 );
 
 void main() {
