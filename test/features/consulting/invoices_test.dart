@@ -111,6 +111,31 @@ void main() {
     expect(find.text('EUR 1,320.00'), findsOneWidget);
   });
 
+  testAppWidgets('search, client and period filters with totals per '
+      'currency', (tester) async {
+    await sampleInvoices(tester, db, now);
+    await pump(tester);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('invoices-total-EUR')),
+        matching: find.text('EUR 2,760.00'),
+      ),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byKey(const Key('invoices-search')), 'zzz');
+    await settleFrames(tester);
+    expect(find.text('No invoices here.'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('invoices-search')), '');
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('invoices-filters')));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('invoice-filter-period-thisMonth')));
+    await tester.tap(find.byKey(const Key('invoice-filter-apply')));
+    await settleFrames(tester);
+    // September and October services are not this month (November).
+    expect(find.text('No invoices here.'), findsOneWidget);
+  });
+
   testAppWidgets('a part payment with withholding leaves the rest', (
     tester,
   ) async {

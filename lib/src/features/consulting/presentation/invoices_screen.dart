@@ -18,9 +18,11 @@ import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/marks.dart';
+import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
+import '../application/invoice_filter.dart';
 import '../application/invoice_providers.dart';
 
 String _money(int minor, String code) =>
@@ -56,16 +58,15 @@ class ConsultingInvoicesScreen extends ConsumerStatefulWidget {
 
 class _ConsultingInvoicesScreenState
     extends ConsumerState<ConsultingInvoicesScreen> {
-  InvoiceStatus? _filter;
+  var _f = const InvoiceFilter();
 
   @override
   Widget build(BuildContext context) {
     final loaded = ref.watch(invoiceRowsProvider(widget.clientId));
     final rows = loaded.value;
-    final shown = [
-      for (final r in rows ?? const <InvoiceRowView>[])
-        if (_filter == null || r.status == _filter) r,
-    ];
+    final today = CalendarDate.local(ref.watch(clockProvider)());
+    final shown = _f.apply(rows ?? const <InvoiceRowView>[], today);
+    final totals = invoiceTotals(shown);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Invoices'),
@@ -101,6 +102,37 @@ class _ConsultingInvoicesScreenState
           : ListView(
               padding: Layout.screenList(context),
               children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        key: const Key('invoices-search'),
+                        decoration: const InputDecoration(
+                          hintText: 'Search invoices',
+                          prefixIcon: Icon(Icons.search),
+                        ),
+                        onChanged: (v) =>
+                            setState(() => _f = _f.copyWith(query: v)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      key: const Key('invoices-filters'),
+                      tooltip: 'Filters',
+                      isSelected: _f.narrowed,
+                      icon: const Icon(Icons.tune),
+                      onPressed: () async {
+                        final next = await showInvoiceFilterSheet(
+                          context,
+                          rows,
+                          _f,
+                        );
+                        if (next != null) setState(() => _f = next);
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -117,12 +149,31 @@ class _ConsultingInvoicesScreenState
                       ChoiceChip(
                         key: Key('invoices-filter-${s?.name ?? 'all'}'),
                         label: Text(label),
-                        selected: _filter == s,
-                        onSelected: (_) => setState(() => _filter = s),
+                        selected: _f.status == s,
+                        onSelected: (_) =>
+                            setState(() => _f = _f.copyWith(status: () => s)),
                       ),
                   ],
                 ),
                 const SizedBox(height: 12),
+                if (totals.isNotEmpty)
+                  Card(
+                    key: const Key('invoices-totals'),
+                    child: Column(
+                      children: [
+                        for (final t in totals.entries)
+                          ListTile(
+                            key: Key('invoices-total-${t.key}'),
+                            title: Text(t.key),
+                            subtitle: Text(
+                              '${_money(t.value.outstandingMinor, t.key)} '
+                              'outstanding',
+                            ),
+                            trailing: Text(_money(t.value.totalMinor, t.key)),
+                          ),
+                      ],
+                    ),
+                  ),
                 if (shown.isEmpty)
                   const EmptyNote('No invoices here.')
                 else
@@ -1026,6 +1077,97 @@ class SettlementPanel extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Client, currency and period for the invoice list (mockup 07 B).
+/// Returns the new filter, or null when dismissed.
+Future<InvoiceFilter?> showInvoiceFilterSheet(
+  BuildContext context,
+  List<InvoiceRowView> rows,
+  InvoiceFilter current,
+) => showAppSheet<InvoiceFilter>(
+  context: context,
+  builder: (_) => _FilterSheet(rows: rows, current: current),
+);
+
+class _FilterSheet extends StatefulWidget {
+  const _FilterSheet({required this.rows, required this.current});
+
+  final List<InvoiceRowView> rows;
+  final InvoiceFilter current;
+
+  @override
+  State<_FilterSheet> createState() => _FilterSheetState();
+}
+
+class _FilterSheetState extends State<_FilterSheet> {
+  late var _f = widget.current;
+
+  @override
+  Widget build(BuildContext context) {
+    final clients = {for (final r in widget.rows) r.clientName}.toList()
+      ..sort();
+    final currencies = {for (final r in widget.rows) r.currency}.toList()
+      ..sort();
+    Widget chips<T>(
+      String key,
+      List<(T?, String)> options,
+      T? selected,
+      void Function(T?) pick,
+    ) => Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final (v, label) in options)
+          ChoiceChip(
+            key: Key('invoice-filter-$key-${v is Enum ? v.name : v ?? 'all'}'),
+            label: Text(label),
+            selected: selected == v,
+            onSelected: (_) => setState(() => pick(v)),
+          ),
+      ],
+    );
+    return SheetBody(
+      title: 'Filters',
+      children: [
+        const SectionLabel('CLIENT'),
+        chips<String>(
+          'client',
+          [(null, 'All'), for (final c in clients) (c, c)],
+          _f.client,
+          (v) => _f = _f.copyWith(client: () => v),
+        ),
+        const SectionLabel('CURRENCY'),
+        chips<String>(
+          'currency',
+          [(null, 'All'), for (final c in currencies) (c, c)],
+          _f.currency,
+          (v) => _f = _f.copyWith(currency: () => v),
+        ),
+        const SectionLabel('PERIOD'),
+        chips<InvoicePeriod>(
+          'period',
+          const [
+            (InvoicePeriod.all, 'All'),
+            (InvoicePeriod.thisMonth, 'This month'),
+            (InvoicePeriod.last3Months, 'Last 3 months'),
+            (InvoicePeriod.thisYear, 'This year'),
+          ],
+          _f.period,
+          (v) => _f = _f.copyWith(period: v ?? InvoicePeriod.all),
+        ),
+        const SizedBox(height: 16),
+        SizedBox(
+          height: Layout.minTouch,
+          child: FilledButton(
+            key: const Key('invoice-filter-apply'),
+            onPressed: () => Navigator.of(context).pop(_f),
+            child: const Text('Show invoices'),
+          ),
+        ),
+      ],
     );
   }
 }
