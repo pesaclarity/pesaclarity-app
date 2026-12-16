@@ -7,6 +7,8 @@ import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
+import '../../../shared/widgets/beside_or_under.dart';
+import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -235,8 +237,26 @@ class _LeakageEvidenceScreenState extends ConsumerState<LeakageEvidenceScreen> {
               ),
               for (final e in f.evidence)
                 ListTile(
-                  title: Text(
-                    [?e.receiptNo, formatTime(e.occurredAt)].join(' · '),
+                  // The amount moves under the receipt at larger text, where
+                  // the receipt number would otherwise break.
+                  title: BesideOrUnder(
+                    gap: 12,
+                    leadMinWidth: RowName.widestWord(
+                      context,
+                      [?e.receiptNo, formatTime(e.occurredAt)].join(' · '),
+                      Theme.of(context).textTheme.bodyLarge,
+                    ),
+                    lead: Text(
+                      [?e.receiptNo, formatTime(e.occurredAt)].join(' · '),
+                    ),
+                    end: Text(
+                      money(f.rule == 'R1' ? e.amountMinor : e.feeMinor),
+                      style: TextStyle(
+                        fontWeight: counted.containsKey(e.id)
+                            ? FontWeight.w700
+                            : null,
+                      ),
+                    ),
                   ),
                   subtitle: Text(
                     [
@@ -244,14 +264,6 @@ class _LeakageEvidenceScreenState extends ConsumerState<LeakageEvidenceScreen> {
                       shortDate(CalendarDate.local(e.occurredAt)),
                       if (f.rule != 'R1') 'fee ${money(e.feeMinor)}',
                     ].join(' · '),
-                  ),
-                  trailing: Text(
-                    money(f.rule == 'R1' ? e.amountMinor : e.feeMinor),
-                    style: TextStyle(
-                      fontWeight: counted.containsKey(e.id)
-                          ? FontWeight.w700
-                          : null,
-                    ),
                   ),
                 ),
             ],
