@@ -89,7 +89,7 @@ class ProfileScreen extends ConsumerWidget {
     final payees = ListTile(
       leading: const RowIcon(Icons.people_outline),
       title: const Text('Payees'),
-      subtitle: const Text('Names, categories and leak types'),
+      subtitle: const Text('Names and categories'),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.go(AppRoutes.payees),
     );
