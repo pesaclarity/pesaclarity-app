@@ -25,6 +25,7 @@ import '../mappers/account_mappers.dart';
 import '../mappers/category_mappers.dart';
 import '../mappers/payee_mappers.dart';
 import '../mappers/transaction_mappers.dart';
+import 'ledger_change_gate.dart';
 import 'message_links.dart';
 import 'message_twins_store.dart';
 import 'own_moves.dart';
@@ -36,6 +37,8 @@ import 'split_repository.dart';
 
 export '../../domain/ledger/transaction_detail.dart';
 export '../../domain/ledger/transaction_info.dart';
+export 'ledger_change_gate.dart'
+    show LedgerChangeGate, ledgerChangeGateProvider;
 export 'own_moves.dart' show moveEntryOf;
 
 /// The ledger of transactions from SMS, statements and manual entry.
@@ -1539,11 +1542,15 @@ Stream<void> ledgerTableUpdates(AppDatabase db) => db.tableUpdates(
 );
 
 /// Counts changes to the ledger, so providers that read it with one-off
-/// queries can watch this and recompute.
+/// queries can watch this and recompute. While a long run of writes holds
+/// the [LedgerChangeGate], such as a large inbox being read, it counts one
+/// change when the run ends.
 final ledgerChangesProvider = StreamProvider<int>((ref) async* {
   var count = 0;
-  await for (final _
-      in ref.watch(transactionsRepositoryProvider).watchChanges()) {
+  final gate = ref.watch(ledgerChangeGateProvider);
+  await for (final _ in gate.gate(
+    ref.watch(transactionsRepositoryProvider).watchChanges(),
+  )) {
     yield ++count;
   }
 });
