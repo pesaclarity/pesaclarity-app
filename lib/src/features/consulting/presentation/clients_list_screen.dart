@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
-import '../../../data/repositories/consulting_clients_repository.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/marks.dart';
