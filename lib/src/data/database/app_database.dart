@@ -137,13 +137,15 @@ part 'app_database.g.dart';
     ClientMergeDismissals,
     RetainerSchedules,
     Vendors,
+    ImportBatches,
+    ImportRows,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 88;
+  static const latestSchemaVersion = 89;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -872,6 +874,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 88 && _at(88)) {
             await transaction(() => _addVendors(m));
           }
+          if (from < 89 && _at(89)) {
+            await transaction(() => _addImports(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1258,6 +1263,12 @@ class AppDatabase extends _$AppDatabase {
       conflicts: conflicts,
     );
   }
+
+  /// Version 89 (doc 07 V2, approved by the owner 2026-12-16): import
+  /// batches and their rows. Two new tables; nothing existing changes.
+  /// Safe to run twice.
+  Future<void> _addImports(Migrator m) =>
+      _createTablesIfMissing(m, [importBatches, importRows]);
 
   /// Version 88 (doc 07 V1, approved by the owner 2026-12-16): vendors and
   /// the reimbursable expense's optional vendor. Additive and nullable; no

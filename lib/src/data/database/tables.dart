@@ -2846,3 +2846,58 @@ class RetainerSchedules extends Table {
   @override
   List<String> get customConstraints => ['CHECK (amount_minor > 0)'];
 }
+
+/// One import of clients or vendors from a CSV or Excel file (version 89,
+/// doc 07 V2, approved by the owner 2026-12-16). Committed in one
+/// transaction; undone exactly from its rows.
+@DataClassName('ImportBatchRecord')
+class ImportBatches extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// `clients` or `vendors`.
+  TextColumn get target => text()();
+  TextColumn get fileName => text()();
+
+  /// SHA-256 of the file, to say when the same file comes again.
+  TextColumn get fileHash => text()();
+
+  /// `csv` or `xlsx`.
+  TextColumn get format => text()();
+
+  /// Field name to column index, as JSON.
+  TextColumn get mappingJson => text()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get committedAt => dateTime().nullable()();
+  IntColumn get added => integer().withDefault(const Constant(0))();
+  IntColumn get merged => integer().withDefault(const Constant(0))();
+  IntColumn get skipped => integer().withDefault(const Constant(0))();
+  IntColumn get failed => integer().withDefault(const Constant(0))();
+  DateTimeColumn get undoneAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (target IN ('clients', 'vendors'))",
+    "CHECK (format IN ('csv', 'xlsx'))",
+  ];
+}
+
+/// What one row of an import did. [beforeJson] keeps the merged record's
+/// earlier values so an undo restores them exactly.
+@DataClassName('ImportRowRecord')
+class ImportRows extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get batchId =>
+      integer().references(ImportBatches, #id, onDelete: KeyAction.cascade)();
+  IntColumn get rowNumber => integer()();
+
+  /// `add`, `merge`, `skip` or `error`.
+  TextColumn get action => text()();
+  IntColumn get recordId => integer().nullable()();
+  TextColumn get beforeJson => text().nullable()();
+  TextColumn get error => text().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (action IN ('add', 'merge', 'skip', 'error'))",
+  ];
+}
