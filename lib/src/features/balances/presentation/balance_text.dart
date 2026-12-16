@@ -229,7 +229,7 @@ abstract final class BalanceText {
     'not explained $notExplained',
   ].join(' · ');
   static const thisMonth = 'This month';
-  static const whereItWentTitle = 'Where it went';
+  static const whereItWentTitle = 'Breakdown';
   static const seeLeakage = 'See leakage in Insights';
   static const fixed = 'Fixed.';
 

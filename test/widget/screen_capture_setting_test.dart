@@ -170,7 +170,7 @@ void main() {
       overrides: [screenCaptureBlockerProvider.overrideWithValue(phone)],
     );
     await finishOnboarding(tester);
-    await tester.tap(find.byTooltip('Profile'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
     await tapText(tester, _title);

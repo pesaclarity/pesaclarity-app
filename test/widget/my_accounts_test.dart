@@ -93,7 +93,7 @@ void main() {
     await pumpApp(tester, db: db);
     await finishOnboarding(tester);
 
-    await tester.tap(find.byTooltip('Profile'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('My accounts'), 200);
     await tapText(tester, 'My accounts');

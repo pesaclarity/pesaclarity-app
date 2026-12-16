@@ -29,7 +29,7 @@ void main() {
     );
     expect(find.byType(CollapsingTabTitle), findsNothing);
     // With no accounts or transactions yet, Home has no index or forecast.
-    expect(find.text('Financial Health Index'), findsNothing);
+    expect(find.text('Financial health'), findsNothing);
     expect(find.textContaining('By month-end'), findsNothing);
   });
 
@@ -74,9 +74,9 @@ void main() {
     await pumpApp(tester, db: openTestDatabase());
     await finishOnboarding(tester);
 
-    await tester.tap(find.byTooltip('Profile'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, 'Profile'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Settings'), findsOneWidget);
 
     await tester.tap(
       find.descendant(

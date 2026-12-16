@@ -231,7 +231,7 @@ void main() {
     ) async {
       await toConnectStep(tester);
       await tapText(tester, 'Do this later');
-      await tester.tap(find.byTooltip('Profile'));
+      await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
 
       expect(find.text('MONEY'), findsNothing);

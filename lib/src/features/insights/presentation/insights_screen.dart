@@ -253,7 +253,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
         const MonthLookBackLists(),
         const SizedBox(height: Layout.cardGap),
         KeyedSubtree(key: _leakageKey, child: _LeakageCard(summary)),
-        SectionTitle('Financial Health Index', key: _healthKey),
+        SectionTitle('Financial health', key: _healthKey),
         const _HealthCard(),
       ],
       const YearBankCostsSection(),
@@ -277,7 +277,7 @@ class _FindingsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionTitle('What changed'),
+        const SectionTitle('Changes'),
         Card(
           child: Column(
             children: [

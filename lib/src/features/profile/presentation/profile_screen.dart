@@ -17,6 +17,7 @@ import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
+import '../../../shared/widgets/sections.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../app_status/application/automatic_updates.dart';
@@ -44,6 +45,7 @@ import '../../security/presentation/device_warning_card.dart';
 import '../../security/presentation/security_settings_card.dart';
 import '../../settings/application/week_start_provider.dart';
 import '../../spaces/application/spaces_providers.dart';
+import '../../spaces/presentation/spaces_sheet.dart';
 import '../../statements/application/statement_import_available.dart';
 import '../../subscriptions/application/subscriptions_providers.dart';
 import '../../support/application/support_providers.dart';
@@ -128,7 +130,7 @@ class ProfileScreen extends ConsumerWidget {
     final income = ListTile(
       key: const Key('profile-income'),
       leading: const RowIcon(Icons.payments_outlined),
-      title: const Text('How money comes in'),
+      title: const Text('Income sources'),
       subtitle: Text(
         sources == null || !sources.answered
             ? 'Salary, business, support and more'
@@ -155,7 +157,7 @@ class ProfileScreen extends ConsumerWidget {
     final currency = ListTile(
       key: const Key('profile-base-currency'),
       leading: const RowIcon(Icons.currency_exchange_outlined),
-      title: const Text('Base currency'),
+      title: const Text('Currency'),
       subtitle: Text(ref.watch(baseCurrencyProvider)),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.go(AppRoutes.baseCurrency),
@@ -189,7 +191,7 @@ class ProfileScreen extends ConsumerWidget {
     final look = ListTile(
       key: const Key('profile-look'),
       leading: const RowIcon(Icons.palette_outlined),
-      title: const Text('Look'),
+      title: const Text('Appearance'),
       subtitle: Text(
         '${lookNow.accentLabel} · ${lookNow.theme.label} theme · '
         '${lookNow.fields.label.toLowerCase()} fields',
@@ -211,14 +213,14 @@ class ProfileScreen extends ConsumerWidget {
     );
     final export = ListTile(
       leading: const RowIcon(Icons.file_download_outlined),
-      title: const Text('Export data'),
+      title: const Text('Export'),
       subtitle: const Text('CSV · Excel · PDF'),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => showExportSheet(context, const FullWorkbookExport()),
     );
     final importRow = ListTile(
       leading: const RowIcon(Icons.upload_file_outlined),
-      title: const Text('Import a statement'),
+      title: const Text('Import statement'),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.importStatement),
     );
@@ -281,7 +283,7 @@ class ProfileScreen extends ConsumerWidget {
           );
     final buildRow = ListTile(
       leading: const RowIcon(Icons.info_outline),
-      title: const Text('Build'),
+      title: const Text('About'),
       subtitle: Text(buildLabel(ref.watch(buildVersionProvider), flavor)),
     );
     final businessRouting = ListTile(
@@ -323,8 +325,8 @@ class ProfileScreen extends ConsumerWidget {
     final spacesRow = ListTile(
       key: const Key('profile-spaces'),
       leading: const RowIcon(Icons.workspaces_outline),
-      title: const Text('Spaces'),
-      subtitle: const Text('Settings, clear or delete, each kept apart'),
+      title: const Text('Manage spaces'),
+      subtitle: const Text('Create, rename, clear or delete'),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.go(AppRoutes.spaces),
     );
@@ -336,67 +338,81 @@ class ProfileScreen extends ConsumerWidget {
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.askSettings),
     );
-    final money = [
-      spacesRow,
+    final space = ref.watch(activeSpaceProvider);
+    // The shared space switcher (D-N): the same sheet as Home's, so
+    // Settings never keeps an active space of its own.
+    final switcher = ListTile(
+      key: const Key('settings-space-switcher'),
+      leading: const RowIcon(Icons.swap_horiz),
+      title: Text(space.name),
+      subtitle: const Text('Switch space'),
+      trailing: const Icon(Icons.expand_more),
+      onTap: () => showSpaces(context),
+    );
+    final spaceSettings = [
       myAccounts,
-      balancesRow,
-      if (ref.watch(activeSpaceProvider).kind == SpaceKind.business) ...[
-        businessRouting,
-        documents,
-        dayEnds,
-      ],
-      if (ios) connect,
-      income,
-      if (ref.watch(activeSpaceProvider).id == personalSpaceId) aboutYou,
-      payees,
+      if (space.kind == SpaceKind.business) businessRouting,
       categories,
-      sorting,
+      payees,
+      if (space.kind != SpaceKind.business) income,
+      // About the person, so in every Personal space (D-4).
+      if (space.kind == SpaceKind.personal) aboutYou,
       currency,
-      timezone,
-      weekStarts,
-      look,
+      if (space.kind == SpaceKind.business) ...[documents, dayEnds],
+      balancesRow,
+      sorting,
       subscriptionsRow,
-      askRow,
     ];
-    final data = [
+    final appSettings = [
+      look,
+      weekStarts,
+      timezone,
+      privacy,
       export,
       if (canImport) importRow,
       backup,
       storage,
+      if (ios) connect,
       fireflyRow,
+      askRow,
+      const ShowAskBarTile(),
+      const ModelEngineTile(),
     ];
-    final about = [
-      privacy,
+    final supportRows = [
       ?support,
       buildRow,
       if (ref.watch(codePushActiveProvider)) const AutomaticUpdatesTile(),
-      const ShowAskBarTile(),
-      const ModelEngineTile(),
     ];
 
     return Scaffold(
       appBar: AppBar(
         title: Semantics(
           identifier: SemanticIds.titleProfile,
-          child: const Text('Profile'),
+          child: const Text('Settings'),
         ),
         actions: const [AmountsEye(), SizedBox(width: 8)],
       ),
       body: ListView(
         padding: Layout.screenList(context),
         children: [
+          const SectionLabel('Profile'),
           const AccountCard(),
           const SizedBox(height: 16),
           const DeviceWarningCard(),
-          GroupedSection(children: [...money, ...data, ...about]),
-          const SecuritySettingsCard(),
+          const SectionLabel('Space'),
+          GroupedSection(children: [switcher, spacesRow]),
+          const SectionLabel('Space settings'),
+          GroupedSection(children: spaceSettings),
           const RemindersSettingsCard(),
           // No-spend days and the Sunday check-in are personal habits.
-          if (ref.watch(activeSpaceProvider).kind == SpaceKind.personal) ...[
-            const HabitsSettingsCard(),
-            // Mockup 24: tax only when the person turns it on.
-            const TaxOptInCard(),
-          ],
+          if (space.kind == SpaceKind.personal) const HabitsSettingsCard(),
+          // Space settings › Tax › Tax computation, in every space (D-1).
+          const TaxOptInCard(),
+          const SectionLabel('App settings'),
+          GroupedSection(children: appSettings),
+          const SecuritySettingsCard(),
+          const SectionLabel('Support'),
+          GroupedSection(children: supportRows),
           const SizedBox(height: 16),
           const AccountActions(),
         ],

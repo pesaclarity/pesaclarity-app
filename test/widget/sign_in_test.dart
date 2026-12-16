@@ -50,7 +50,7 @@ Future<void> _finishMyAccounts(WidgetTester tester) async {
 }
 
 Future<void> _openProfile(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('Profile'));
+  await tester.tap(find.byTooltip('Settings'));
   await tester.pumpAndSettle();
 }
 

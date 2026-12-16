@@ -134,7 +134,7 @@ void main() {
     final semantics = tester.ensureSemantics();
     await _personal(tester, 1);
     await _go(tester, AppRoutes.insights);
-    expect(find.text('Financial Health Index'), findsOneWidget);
+    expect(find.text('Financial health'), findsOneWidget);
     for (final name in ['Spend', 'Save', 'Borrow', 'Plan']) {
       expect(
         find.semantics.byPredicate((node) {

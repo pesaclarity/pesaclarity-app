@@ -222,7 +222,7 @@ class _Header extends ConsumerWidget {
         Semantics(
           identifier: SemanticIds.homeProfile,
           child: IconButton.outlined(
-            tooltip: 'Profile',
+            tooltip: 'Settings',
             constraints: const BoxConstraints.tightFor(width: 48, height: 48),
             style: IconButton.styleFrom(
               backgroundColor: theme.colorScheme.surface,

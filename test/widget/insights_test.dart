@@ -266,11 +266,11 @@ void main() {
 
     // October to the 26th against 1-26 September, under the look-back.
     await tester.scrollUntilVisible(
-      find.text('What changed'),
+      find.text('Changes'),
       200,
       scrollable: _list,
     );
-    expect(find.text('What changed'), findsOneWidget);
+    expect(find.text('Changes'), findsOneWidget);
     expect(find.text('Uncategorised up 31,000 on last month'), findsOneWidget);
     expect(find.text('37,000 so far this month'), findsOneWidget);
     expect(find.text('Fees 30 so far'), findsOneWidget);
@@ -295,14 +295,17 @@ void main() {
       200,
       scrollable: _list,
     );
-    // 12,000 lifestyle + 5,000 friends + 30 in fees.
-    expect(find.text('17,030'), findsOneWidget);
-    expect(find.text('17% of income'), findsOneWidget);
+    // D-L: lifestyle and friends payees and the 30 fee are not leakage;
+    // the fee is a financial cost.
+    expect(find.text('0% of income'), findsOneWidget);
     expect(
-      find.text('Up 11,030 on September. Cutting half frees 8,500 a month.'),
+      find.text(
+        'Same as September. No confirmed leakage this month. '
+        'Financial costs 30, not counted as leakage.',
+      ),
       findsOneWidget,
     );
-    expect(find.text('Lifestyle 12,000'), findsOneWidget);
+    expect(find.text('Lifestyle 12,000'), findsNothing);
     expect(find.text('Where it goes'), findsNothing);
 
     await tester.scrollUntilVisible(
@@ -310,7 +313,7 @@ void main() {
       200,
       scrollable: _list,
     );
-    expect(find.text('Financial Health Index'), findsOneWidget);
+    expect(find.text('Financial health'), findsOneWidget);
     expect(find.text('${_health.score}'), findsOneWidget);
     expect(find.text(_health.bestAction!.message), findsOneWidget);
     expect(find.text('Spend'), findsOneWidget);
@@ -394,7 +397,8 @@ void main() {
     await tester.pumpAndSettle();
 
     final report = reports.single;
-    expect(report.summary.current.leakageMinor, kes(17030));
+    expect(report.summary.current.leakageMinor, 0);
+    expect(report.summary.current.leakage.costsMinor, kes(30));
     expect(report.health, same(_health));
     expect(report.healthChange, 4);
     expect(report.tags.single, (name: 'roadtrip', spendingMinor: kes(12000)));
@@ -410,7 +414,7 @@ void main() {
   ) async {
     await pumpInsights(tester);
     expect(find.text('Your insights show here'), findsOneWidget);
-    expect(find.text('Financial Health Index'), findsNothing);
+    expect(find.text('Financial health'), findsNothing);
     await tester.scrollUntilVisible(
       find.textContaining('Tag a transaction'),
       200,
@@ -465,7 +469,7 @@ void main() {
       expect(activity, hasLength(5));
 
       expect(find.text('Your insights show here'), findsNothing);
-      expect(find.text('What changed'), findsOneWidget);
+      expect(find.text('Changes'), findsOneWidget);
       expect(find.text('Fees 30 so far'), findsOneWidget);
       expect(find.text('Money in 100,000 so far'), findsOneWidget);
 
@@ -484,8 +488,7 @@ void main() {
         200,
         scrollable: _list,
       );
-      expect(find.text('17,030'), findsOneWidget);
-      expect(find.text('17% of income'), findsOneWidget);
+      expect(find.text('0% of income'), findsOneWidget);
 
       // September, the last full month, is scored.
       await tester.scrollUntilVisible(

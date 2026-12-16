@@ -74,9 +74,9 @@ void main() {
       expect(find.text('≈ USD 28.52'), findsOneWidget);
       await backToHome(tester);
 
-      await tester.tap(find.byTooltip('Profile'));
+      await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
-      await tapText(tester, 'Base currency');
+      await tapText(tester, 'Currency');
       expect(
         find.descendant(
           of: find.byKey(const Key('second-currency')),

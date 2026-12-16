@@ -33,7 +33,7 @@ abstract final class MarkPaidText {
       'Pasting a confirmation message fills amount, date and code for you '
       'to check.';
   static const note = 'Note (optional)';
-  static const whatTitle = 'What this does';
+  static const whatTitle = 'Effect';
   static const what =
       'Counts this bill as paid in your plan, once. Balances change only '
       'when the message or statement line arrives: we then match it to '
