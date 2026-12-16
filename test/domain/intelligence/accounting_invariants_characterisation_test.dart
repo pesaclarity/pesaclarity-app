@@ -2,10 +2,12 @@
 // They pin today's behaviour (brief §7) so the design claims are proved,
 // not asserted. No production code is changed by this file.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pesaclarity/src/domain/budget/budget_alerts.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/insights/leakage.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
+import 'package:pesaclarity/src/domain/plan/month_plan.dart';
 
 final _at = DateTime.utc(2026, 11, 10, 9);
 var _id = 1;
@@ -197,6 +199,51 @@ void main() {
         to: _at.add(const Duration(days: 1)),
       );
       expect(b.totalMinor, lessThanOrEqualTo(spendingOf(e) + feeOf(e)));
+    });
+  });
+
+  group('BUD budget variance today (doc 13)', () {
+    BudgetAlert alert(int planned, int used) => BudgetAlert(
+      categoryId: 1,
+      name: 'Food',
+      plannedMinor: planned,
+      usedMinor: used,
+      daysLeft: 10,
+      level: BudgetAlertLevel.over,
+    );
+
+    test('KES 10,000 budget, KES 14,000 spent: 140%, KES 4,000 over', () {
+      final a = alert(1000000, 1400000);
+      expect(a.usedPercent, 140);
+      expect(a.overMinor, 400000);
+    });
+
+    test('exactly on budget is not over', () {
+      const p = CategoryProgress(
+        categoryId: 1,
+        plannedMinor: 1000000,
+        actualMinor: 1000000,
+        lines: [],
+      );
+      expect(p.status, isNot(PlanStatus.over));
+      expect(p.leftMinor, 0);
+    });
+
+    test('zero budget with spending reads as 100% (B-3: should be '
+        'undefined, over by the amount)', () {
+      final a = alert(0, 50000);
+      expect(a.usedPercent, 100);
+      expect(a.overMinor, 50000);
+    });
+
+    test('unplanned spending is always over', () {
+      const p = CategoryProgress(
+        categoryId: null,
+        plannedMinor: 0,
+        actualMinor: 1,
+        lines: [],
+      );
+      expect(p.status, PlanStatus.over);
     });
   });
 }
