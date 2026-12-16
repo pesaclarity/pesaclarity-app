@@ -159,6 +159,51 @@ void main() {
     );
   });
 
+  test('a merge never leaves a subcategory under a subcategory', () async {
+    final parent = await mine('Errands');
+    final child = await mine('Courier', parentId: parent);
+    final other = await mine('Deliveries');
+    final otherChild = await mine('Parcels', parentId: other);
+    await expectLater(
+      repo.merge(parent, child, at: at),
+      throwsA(isA<CategoryChangeRefused>()),
+    );
+    await expectLater(
+      repo.merge(parent, otherChild, at: at),
+      throwsA(isA<CategoryChangeRefused>()),
+    );
+    // Into a top-level one: its subcategory follows.
+    await repo.merge(parent, other, at: at);
+    final moved = await (db.select(
+      db.categories,
+    )..where((c) => c.id.equals(child))).getSingle();
+    expect(moved.parentId, other);
+  });
+
+  test('the merge preview counts what would move', () async {
+    final snacks = await mine('Late snacks');
+    await spend(snacks);
+    await spend(snacks);
+    await db
+        .into(db.budgetItems)
+        .insert(
+          BudgetItemsCompanion.insert(
+            month: 202612,
+            name: 'Late snacks',
+            categoryId: Value(snacks),
+            amountMinor: 200000,
+            kind: BudgetItemKind.oneOff,
+          ),
+        );
+    final preview = await repo.mergePreview(snacks);
+    expect(preview.transactions, 2);
+    expect(preview.payees, 0);
+    expect(preview.budgetLines, 1);
+    expect(preview.budgetedMinor, 200000);
+    expect(await repo.budgetedMinor(snacks, 202612), 200000);
+    expect(await repo.budgetedMinor(snacks, 202611), 0);
+  });
+
   test('a custom start keeps system categories only and stays so', () async {
     await db.chooseCategoryTemplate(custom: true);
     final left = await db.select(db.categories).get();
