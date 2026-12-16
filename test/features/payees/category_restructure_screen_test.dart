@@ -42,6 +42,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.byKey(const Key('categories-system')),
       300,
+      scrollable: find.byType(Scrollable).first,
     );
     expect(find.byIcon(Icons.lock_outline), findsOneWidget);
     // Collapsed: its rows are not built until opened.
@@ -55,6 +56,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.byKey(const Key('categories-restructure')),
       -300,
+      scrollable: find.byType(Scrollable).first,
     );
     await tester.tap(find.byKey(const Key('categories-restructure')));
     await settle(tester);
