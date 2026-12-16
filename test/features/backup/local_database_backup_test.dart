@@ -6,7 +6,9 @@ import 'package:path/path.dart' as p;
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/connection.dart';
 import 'package:pesaclarity/src/data/database/database_key_store.dart';
+import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/features/backup/data/local_database_backup.dart';
+import 'package:pesaclarity/src/features/home/application/reported_issues_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 void main() {
@@ -60,6 +62,36 @@ void main() {
     );
     expect(reopened.select('PRAGMA user_version').first.values.first, schema);
   });
+
+  test(
+    'reported issues travel with the encrypted backup (doc 10 §2)',
+    () async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      await DriftAppSettingsRepository(db).writeJson(reportedIssuesKey, {
+        'issues': [
+          {'id': 'synthetic-1', 'subject': 'moneyOut'},
+        ],
+      });
+      final file = File(p.join(dir.path, 'issues.sqlite'));
+      final key = await exportDatabase(db, file);
+      final deviceKey = generateDatabaseKey();
+      checkAndRekeyDatabase(
+        path: file.path,
+        stagedKeyHex: key,
+        deviceKeyHex: deviceKey,
+        maxSchemaVersion: db.schemaVersion,
+      );
+      final reopened = sqlite3.open(file.path);
+      addTearDown(reopened.close);
+      applyCipherKey(reopened, deviceKey);
+      final rows = reopened.select('SELECT * FROM app_settings WHERE key = ?', [
+        reportedIssuesKey,
+      ]);
+      expect(rows, hasLength(1));
+      expect(rows.first.values.join(), contains('synthetic-1'));
+    },
+  );
 
   test('leaves Ask conversations out of the copy', () async {
     final db = AppDatabase(NativeDatabase.memory());
