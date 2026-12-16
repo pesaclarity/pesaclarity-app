@@ -6,6 +6,7 @@ import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/form_sheet_parts.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
@@ -221,45 +222,38 @@ class _ClientFormState extends ConsumerState<_ClientForm> {
 
   @override
   Widget build(BuildContext context) {
-    Widget field(
-      String key,
-      String label,
-      TextEditingController c, {
-      TextInputType? type,
-    }) => Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: TextField(
-        key: Key('client-form-$key'),
-        controller: c,
-        keyboardType: type,
-        decoration: InputDecoration(labelText: label),
-      ),
-    );
     return SheetBody(
       title: widget.client == null ? 'New client' : 'Client',
       children: [
-        field('name', 'Name', _name),
-        field('pin', 'KRA PIN (optional)', _pin),
-        field('email', 'Email', _email, type: TextInputType.emailAddress),
-        field('phone', 'Phone', _phone, type: TextInputType.phone),
-        field('currency', 'Currency', _currency),
-        field('due', 'Due days', _due, type: TextInputType.number),
-        if (_error != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              _error!,
-              key: const Key('client-form-error'),
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ),
-        SizedBox(
-          height: Layout.minTouch,
-          child: FilledButton(
-            key: const Key('client-form-save'),
-            onPressed: _saving ? null : _save,
-            child: const Text('Save client'),
-          ),
+        SheetTextField('client-form', 'name', 'Name', _name),
+        SheetTextField('client-form', 'pin', 'KRA PIN (optional)', _pin),
+        SheetTextField(
+          'client-form',
+          'email',
+          'Email',
+          _email,
+          type: TextInputType.emailAddress,
+        ),
+        SheetTextField(
+          'client-form',
+          'phone',
+          'Phone',
+          _phone,
+          type: TextInputType.phone,
+        ),
+        SheetTextField('client-form', 'currency', 'Currency', _currency),
+        SheetTextField(
+          'client-form',
+          'due',
+          'Due days',
+          _due,
+          type: TextInputType.number,
+        ),
+        SheetSaveFooter(
+          prefix: 'client-form',
+          label: 'Save client',
+          error: _error,
+          onSave: _saving ? null : _save,
         ),
       ],
     );

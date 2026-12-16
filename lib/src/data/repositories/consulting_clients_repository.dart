@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/consulting/client_details.dart';
+import '../../domain/consulting/contact_fields.dart';
 import '../../domain/consulting/kra_pin.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
@@ -131,15 +132,8 @@ class ConsultingClientsRepository {
       );
 
   Future<String?> _checkedPin(String? pin, int? self) async {
-    final value = normalKraPin(pin);
+    final value = ContactFields.kraPin(pin);
     if (value == null) return null;
-    if (!isKraPinShape(value)) {
-      throw ArgumentError.value(
-        pin,
-        'kraPin',
-        'Expected A or P, nine digits and a letter',
-      );
-    }
     final query = _db.select(_db.clients)..where((c) => c.kraPin.equals(value));
     if (self != null) query.where((c) => c.id.equals(self).not());
     final other = await query.getSingleOrNull();
@@ -147,25 +141,11 @@ class ConsultingClientsRepository {
     return value;
   }
 
-  static String _name(String name) {
-    final t = name.trim();
-    if (t.isEmpty) throw ArgumentError.value(name, 'name', 'Must not be empty');
-    return t;
-  }
+  static String _name(String name) => ContactFields.name(name);
 
-  static String? _blank(String? s) {
-    final t = s?.trim();
-    return t == null || t.isEmpty ? null : t;
-  }
+  static String? _blank(String? s) => ContactFields.blank(s);
 
-  static String? _currency(String? c) {
-    final t = _blank(c)?.toUpperCase();
-    if (t == null) return null;
-    if (!RegExp(r'^[A-Z]{3}$').hasMatch(t)) {
-      throw ArgumentError.value(c, 'currency', 'Expected a 3-letter code');
-    }
-    return t;
-  }
+  static String? _currency(String? c) => ContactFields.currency(c);
 
   static int? _dueDays(int? d) {
     if (d == null) return null;
