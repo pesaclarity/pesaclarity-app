@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/insights/leakage_assessment.dart';
+import '../../domain/insights/leakage_rules.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 
@@ -74,6 +75,7 @@ class LeakageRepository {
     String rule = 'R7',
     String? reason,
     String by = 'user',
+    String? evidenceHash,
   }) => _db.transaction(() async {
     final recognised = await _recognised(
       transactionId,
@@ -112,6 +114,7 @@ class LeakageRepository {
               amountMinor: amount,
               state: state.name,
               rules: rule,
+              evidenceHash: Value(evidenceHash),
               createdAt: at,
               updatedAt: at,
             ),
@@ -127,6 +130,9 @@ class LeakageRepository {
           amountMinor: Value(amount),
           state: Value(state.name),
           rules: Value(rules),
+          evidenceHash: evidenceHash == null
+              ? const Value.absent()
+              : Value(evidenceHash),
           updatedAt: Value(at),
         ),
       );
@@ -196,6 +202,120 @@ class LeakageRepository {
         }(),
     ];
   }
+
+  /// Outgoing transactions since [since] that the rules read (R1, R4, R5).
+  Future<List<LeakageEvidence>> evidence({required DateTime since}) async {
+    final rows = await _db
+        .customSelect(
+          'SELECT t.id, t.occurred_at, t.amount_minor, t.currency, t.kind, '
+          't.fee_minor, t.receipt_no, '
+          'COALESCE(CAST(t.payee_id AS TEXT), t.counterparty_value) AS payee, '
+          'COALESCE(p.display_name, t.counterparty_name) AS payee_name '
+          'FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id '
+          "WHERE t.direction = 'outflow' AND t.occurred_at >= ? "
+          "AND t.kind IN ('till', 'paybill', 'sent', 'withdrawal', "
+          "'fulizaDraw')",
+          variables: [Variable(since)],
+          readsFrom: {_db.transactions, _db.payees},
+        )
+        .get();
+    return [
+      for (final r in rows)
+        LeakageEvidence(
+          id: r.read<int>('id'),
+          occurredAt: _db.typeMapping.read(
+            DriftSqlType.dateTime,
+            r.data['occurred_at'],
+          )!,
+          amountMinor: r.read<int>('amount_minor'),
+          currency: r.read<String>('currency'),
+          kind: r.read<String>('kind'),
+          feeMinor: r.read<int>('fee_minor'),
+          payeeKey: r.read<String?>('payee'),
+          payeeName: r.read<String?>('payee_name'),
+          receiptNo: r.read<String?>('receipt_no'),
+        ),
+    ];
+  }
+
+  /// Every assessment's state and evidence fingerprint by component.
+  Future<Map<(int, LeakageComponent, int?), (LeakageState, String?)>>
+  states() async {
+    final rows = await _db.select(_db.leakageAssessments).get();
+    return {
+      for (final a in rows)
+        (a.transactionId, _componentOf(a.component), a.partPosition): (
+          LeakageState.values.byName(a.state),
+          a.evidenceHash,
+        ),
+    };
+  }
+
+  /// Records [findings] as potential leakage. A component already assessed
+  /// keeps its state (the rule is added to it); a dismissed one comes back
+  /// only when its evidence changed (12 §5.8). Returns the findings still
+  /// waiting for review.
+  Future<List<LeakageFinding>> raise(
+    List<LeakageFinding> findings, {
+    required DateTime at,
+  }) => _db.transaction(() async {
+    final known = await states();
+    final open = <LeakageFinding>[];
+    for (final f in findings) {
+      var waiting = false;
+      for (final t in f.targets) {
+        final now = known[(t.transactionId, t.component, null)];
+        final state = switch (now) {
+          null => LeakageState.potential,
+          (LeakageState.dismissed, final hash) when hash != f.evidenceHash =>
+            LeakageState.potential,
+          (final s, _) => s,
+        };
+        // A confirmed component, or a dismissed one with the same evidence,
+        // is the person's and is left alone.
+        if (state != LeakageState.potential) continue;
+        waiting = true;
+        // The person's decision stands; an unchanged finding is kept.
+        if (now != null && now.$1 == state && now.$2 == f.evidenceHash) {
+          continue;
+        }
+        await assess(
+          transactionId: t.transactionId,
+          component: t.component,
+          amountMinor: t.amountMinor,
+          state: state,
+          at: at,
+          rule: f.rule,
+          reason: now?.$1 == LeakageState.dismissed ? 'Evidence changed' : null,
+          by: 'rule',
+          evidenceHash: f.evidenceHash,
+        );
+      }
+      if (waiting) open.add(f);
+    }
+    return open;
+  });
+
+  /// Confirms or dismisses every component of [finding].
+  Future<void> decide(
+    LeakageFinding finding,
+    LeakageState state, {
+    required DateTime at,
+    String? reason,
+  }) => _db.transaction(() async {
+    for (final t in finding.targets) {
+      await assess(
+        transactionId: t.transactionId,
+        component: t.component,
+        amountMinor: t.amountMinor,
+        state: state,
+        at: at,
+        rule: finding.rule,
+        reason: reason,
+        evidenceHash: finding.evidenceHash,
+      );
+    }
+  });
 
   /// The state changes of one assessment, oldest first.
   Future<List<LeakageEventRow>> events(int assessmentId) =>
