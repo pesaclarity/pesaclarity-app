@@ -37,7 +37,6 @@ LedgerEntry _e(
   direction: direction,
   kind: kind,
   feeMinor: fee,
-  source: TransactionSource.sms,
   balanceAfterMinor: balance,
 );
 
@@ -123,7 +122,7 @@ void main() {
           kind: TransactionKind.paybill,
         ),
         // Merchant payment.
-        _e(3, kes(1400), at: eat(2026, 11, 10, 12), balance: kes(100)),
+        _e(3, kes(1400), at: eat(2026, 11, 10, 13), balance: kes(100)),
         // Back from M-Shwari.
         _e(
           4,
