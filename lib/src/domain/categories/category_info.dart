@@ -11,6 +11,8 @@ class CategoryInfo {
     this.key,
     this.shareUid,
     this.parentId,
+    this.archived = false,
+    this.position,
   });
 
   final int id;
@@ -30,6 +32,12 @@ class CategoryInfo {
   /// The category this is a subcategory of, such as Transport for Uber.
   final int? parentId;
 
+  /// Kept with its records, not offered for new ones.
+  final bool archived;
+
+  /// Its place among its siblings, once the person ordered them.
+  final int? position;
+
   @override
   bool operator ==(Object other) =>
       other is CategoryInfo &&
@@ -39,9 +47,20 @@ class CategoryInfo {
       other.type == type &&
       other.isDailySpending == isDailySpending &&
       other.shareUid == shareUid &&
-      other.parentId == parentId;
+      other.parentId == parentId &&
+      other.archived == archived &&
+      other.position == position;
 
   @override
-  int get hashCode =>
-      Object.hash(id, key, name, type, isDailySpending, shareUid, parentId);
+  int get hashCode => Object.hash(
+    id,
+    key,
+    name,
+    type,
+    isDailySpending,
+    shareUid,
+    parentId,
+    archived,
+    position,
+  );
 }

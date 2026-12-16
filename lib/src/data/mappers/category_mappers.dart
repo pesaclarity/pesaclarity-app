@@ -11,5 +11,7 @@ extension CategoryToInfo on Category {
     isDailySpending: isDailySpending,
     shareUid: shareUid,
     parentId: parentId,
+    archived: archivedAt != null,
+    position: position,
   );
 }
