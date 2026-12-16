@@ -134,29 +134,13 @@ void main() {
       findsOneWidget,
     );
     await tester.enterText(fieldLabelled('Name'), 'John');
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('payee-leak-type')),
-        matching: find.text('Not a leak'),
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(find.byKey(const Key('payee-leak-type')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('payee-leak-family')));
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('payee-leak-type')),
-        matching: find.text('Family'),
-      ),
-      findsOneWidget,
-    );
+    // Leak type is no longer asked (owner, 2026-12-16).
+    expect(find.byKey(const Key('payee-leak-type')), findsNothing);
     await tester.tap(find.text('Save'));
     await _settle(tester);
 
-    expect(find.text('John'), findsOneWidget);
-    expect(find.text('John · Family leak'), findsOneWidget);
+    expect(find.text('John'), findsWidgets);
+    expect(find.textContaining('leak'), findsNothing);
     final linked = await tester.runAsync(
       () => (db.select(
         db.transactions,

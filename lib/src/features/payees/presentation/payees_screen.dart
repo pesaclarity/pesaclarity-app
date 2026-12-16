@@ -2,8 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/categories/default_categories.dart';
-import '../../../domain/enums.dart';
-import '../../../domain/export/export_tables.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
@@ -16,7 +14,7 @@ import '../application/payee_providers.dart';
 import 'payee_sheet.dart';
 
 /// Profile > Payees: numbers waiting for a name, and the payees named so
-/// far with the category and leak type each applies.
+/// far with the category each applies.
 class PayeesScreen extends ConsumerWidget {
   const PayeesScreen({super.key});
 
@@ -59,7 +57,7 @@ class PayeesScreen extends ConsumerWidget {
         padding: Layout.screenList(context),
         children: [
           Text(
-            'Name a number or till once. Its category and leak type then '
+            'Name a number or till once. Its category then '
             'apply to every payment, past and future.',
             style: theme.textTheme.bodyLarge!.copyWith(color: colors.textMuted),
           ),
@@ -106,8 +104,6 @@ class PayeesScreen extends ConsumerWidget {
                       subtitle: Text(
                         [
                           s.categoryName ?? uncategorisedName,
-                          if (s.payee.leakType != LeakType.none)
-                            '${leakTypeLabel(s.payee.leakType)} leak',
                           _paymentsLabel(s.transactionCount),
                         ].join(' · '),
                       ),

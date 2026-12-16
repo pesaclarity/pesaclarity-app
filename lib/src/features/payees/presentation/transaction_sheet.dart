@@ -303,13 +303,7 @@ class _Body extends ConsumerWidget {
               if (payee != null)
                 ListTile(
                   title: const Text('Payee'),
-                  subtitle: Text(
-                    [
-                      payee.displayName,
-                      if (payee.leakType != LeakType.none)
-                        '${leakTypeLabel(payee.leakType)} leak',
-                    ].join(' · '),
-                  ),
+                  subtitle: Text(payee.displayName),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => showPayeeSheet(context, payee: payee),
                 )
