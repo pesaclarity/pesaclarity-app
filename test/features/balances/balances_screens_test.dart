@@ -389,10 +389,10 @@ void main() {
     );
   });
 
-  testAppWidgets('Profile shows Balances and how many need a look', (
+  testAppWidgets('My accounts shows Balances and how many need a look', (
     tester,
   ) async {
-    await pumpBalances(tester, db, AppRoutes.profile);
+    await pumpBalances(tester, db, AppRoutes.myAccounts);
     expect(find.text('4 accounts · 1 needs a look'), findsOneWidget);
   });
 
