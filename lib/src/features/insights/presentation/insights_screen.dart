@@ -256,6 +256,8 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
         const MonthLookBackLists(),
         const SizedBox(height: Layout.cardGap),
         KeyedSubtree(key: _leakageKey, child: _LeakageCard(summary)),
+        SectionTitle('Financial health', key: _healthKey),
+        const _HealthCard(),
         if (summary.current.leakage.costsMinor != 0) ...[
           const SectionTitle('Financial costs'),
           FinancialCostsCard(summary),
@@ -264,8 +266,6 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
           const SectionTitle('Spending priorities'),
           const PrioritiesCard(),
         ],
-        SectionTitle('Financial health', key: _healthKey),
-        const _HealthCard(),
       ],
       const YearBankCostsSection(),
       const TagTotalsSection(),
