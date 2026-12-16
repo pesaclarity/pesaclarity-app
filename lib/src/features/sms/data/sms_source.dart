@@ -131,13 +131,10 @@ class PlatformSmsSource implements SmsSource {
         'limit': ?limit,
       },
     );
-    final all = rows ?? const <Map<Object?, Object?>>[];
-    // A side that does not know the limit sends everything; the oldest
-    // [limit] are this chunk either way.
+    // A phone side from before the limit sends everything; the scan reads
+    // it in chunks all the same (see `SmsScanService`).
     return [
-      for (final row
-          in limit == null || all.length <= limit ? all : all.take(limit))
-        _fromMap(row),
+      for (final row in rows ?? const <Map<Object?, Object?>>[]) _fromMap(row),
     ];
   }
 

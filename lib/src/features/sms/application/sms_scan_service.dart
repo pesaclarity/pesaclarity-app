@@ -126,11 +126,22 @@ class SmsScanService {
             if (!atLast.contains(key(m))) m,
         ];
         seen += fresh.length;
+        // A phone side that does not know the limit sends everything at
+        // once; its place is still kept every chunk's worth of messages.
+        var sinceMark = 0;
         for (var i = 0; i < fresh.length; i += batchSize) {
           final batch = fresh.sublist(i, min(i + batchSize, fresh.length));
           summary += await _ingestor.ingest(batch, [institution], again: again);
           done += batch.length;
           onProgress?.call(done, total());
+          sinceMark += batch.length;
+          if (!again && fresh.length > chunkSize && sinceMark >= chunkSize) {
+            sinceMark = 0;
+            await _marks.markScanned(
+              institution.id,
+              batch.last.receivedAt.toUtc(),
+            );
+          }
         }
         if (chunk.length < chunkSize) break;
         final last = chunk.last.receivedAt.toUtc();

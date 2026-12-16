@@ -249,6 +249,43 @@ void main() {
       },
     );
 
+    test('a phone side that sends everything at once still keeps its '
+        'place every chunk', () async {
+      // 0.5.26's reader ignores the limit; a patch runs on it.
+      final all = _IgnoresLimit(9, inbox: payments());
+      addTearDown(all.close);
+      var batches = 0;
+      final service = SmsScanService(
+        source: all,
+        ingestor: SmsIngestor(
+          accounts: DriftAccountsRepository(db),
+          transactions: DriftTransactionsRepository(db),
+          reviewInbox: DriftReviewInboxRepository(db),
+          // The phone stops the app while the sixth batch is saved.
+          parse: (packs, messages) async {
+            if (++batches == 6) throw StateError('stopped');
+            return parseAll(packs, messages);
+          },
+        ),
+        marks: marks,
+        clock: () => now,
+        batchSize: 2,
+        chunkSize: 5,
+      );
+      await expectLater(
+        service.scan([_institution('mpesa')]),
+        throwsA(isA<StateError>()),
+      );
+      expect(all.reads, hasLength(1));
+      expect(await db.select(db.transactions).get(), hasLength(10));
+      // Kept at the batch that passed five messages (the sixth); the next
+      // scan reads from there, and what it reads again is not added twice.
+      expect(
+        await marks.scannedUntil('mpesa'),
+        today.subtract(const Duration(minutes: 55)),
+      );
+    });
+
     test('screens hear of the scan once, when it ends', () async {
       final gate = LedgerChangeGate();
       addTearDown(gate.dispose);
@@ -303,5 +340,24 @@ class _StopsAfterReads extends FakeSmsSource {
   }) async {
     if (_done++ >= allowed) throw StateError('stopped');
     return super.readInbox(senders: senders, since: since, limit: limit);
+  }
+}
+
+/// 0.5.26's phone side: every message at once, whatever the limit, and
+/// reads that fail after [allowed] of them.
+class _IgnoresLimit extends FakeSmsSource {
+  _IgnoresLimit(this.allowed, {super.inbox});
+
+  final int allowed;
+  var _done = 0;
+
+  @override
+  Future<List<SmsMessage>> readInbox({
+    required Set<String> senders,
+    required DateTime since,
+    int? limit,
+  }) async {
+    if (_done++ >= allowed) throw StateError('stopped');
+    return super.readInbox(senders: senders, since: since);
   }
 }
