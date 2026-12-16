@@ -114,3 +114,31 @@ assessment of the whole transaction replaces the category's (counted once).
 A payee marked Begging without the category is not leakage. Ledger entries
 carry `inLeakageCategory`, set where a transaction is read
 (`transactions_repository.dart`); nothing is posted or changed in the books.
+
+## 10. Review queue (implemented)
+
+Rules R1, R4 and R5 run over the last four months
+(`domain/insights/leakage_rules.dart`) whenever Insights or the review
+screen loads, and record what they find as `potential`
+(`LeakageRepository.raise`) with the rule id and an evidence fingerprint.
+A rule never confirms. A component the person confirmed, or dismissed with
+the same evidence, is left alone; a dismissed one returns only when its
+fingerprint changes (§5.8).
+
+- **R1**: the later of two equal payments to one payee within 10 minutes
+  under different receipts; the whole payment is the component.
+- **R4**: four or more withdrawals in a month; one withdrawal is taken to
+  cost the fee of the largest one taken. Only the difference is raised,
+  spread over the month's fees newest first, never more than a fee.
+- **R5**: Fuliza access fees in at least 3 of the last 4 months; those
+  months' fees are raised.
+
+Insights › Leakage shows "Review N potential" when anything waits
+(mockup 13 A); each finding opens its reason and transactions with Confirm
+leakage and Dismiss (13 B). Every decision appends an event; nothing posts
+to the journal or changes a balance.
+
+Not built yet: R2, R3, R6, R8 (need a penalty type, an "unwanted"
+subscription mark, a reversal link or a "watch for leakage" flag), and
+mockup 13 C (mark part of a payment, and "flag future" payee rules), which
+need transaction parts typed as penalties and a payee rule store.

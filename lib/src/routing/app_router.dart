@@ -64,6 +64,7 @@ import '../features/hours/presentation/hours_screen.dart';
 import '../features/income/presentation/income_sources_screen.dart';
 import '../features/income/presentation/week_by_week_screen.dart';
 import '../features/insights/presentation/category_breakdown_screen.dart';
+import '../features/insights/presentation/leakage_review_screen.dart';
 import '../features/invoices/presentation/invoice_payment_screen.dart';
 import '../features/invoices/presentation/invoices_screen.dart';
 import '../features/invoices/presentation/make_invoice_screen.dart';
@@ -650,6 +651,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   AppRoute(
                     path: 'tax',
                     builder: (context, state) => const TaxScreen(),
+                  ),
+                  AppRoute(
+                    path: 'leakage-review',
+                    builder: (context, state) => const LeakageReviewScreen(),
                   ),
                   AppRoute(
                     path: 'category/:id',
