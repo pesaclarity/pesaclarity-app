@@ -166,10 +166,10 @@ class _ConsultingInvoicesScreenState
                             key: Key('invoices-total-${t.key}'),
                             title: Text(t.key),
                             subtitle: Text(
-                              '${_money(t.value.outstandingMinor, t.key)} '
-                              'outstanding',
+                              'Total ${_money(t.value.totalMinor, t.key)}\n'
+                              'Outstanding '
+                              '${_money(t.value.outstandingMinor, t.key)}',
                             ),
-                            trailing: Text(_money(t.value.totalMinor, t.key)),
                           ),
                       ],
                     ),

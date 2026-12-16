@@ -118,7 +118,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const Key('invoices-total-EUR')),
-        matching: find.text('EUR 2,760.00'),
+        matching: find.textContaining('Total EUR 2,760.00'),
       ),
       findsOneWidget,
     );
