@@ -10,6 +10,7 @@ import '../../home/presentation/add_menu.dart';
 import '../application/timesheet_providers.dart';
 import 'clients_list_screen.dart';
 import 'time_entry_sheet.dart';
+import 'vendors_screen.dart';
 
 /// One action of the consulting Add sheet, in its fixed order (mockup 02 B,
 /// decision 3).
@@ -81,7 +82,7 @@ Future<void> showConsultingAddMenu(BuildContext context) async {
         await context.push(AppRoutes.contract(client.name));
       }
     case ConsultingAdd.newVendor:
-      await context.push(AppRoutes.consultingVendors);
+      await showVendorForm(context);
     case ConsultingAdd.recordPayment:
       // Payments are recorded against an invoice, in the Invoices tab.
       context.go(AppRoutes.money);
