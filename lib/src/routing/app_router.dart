@@ -25,12 +25,14 @@ import '../features/business_insights/presentation/full_records_screen.dart';
 import '../features/business_insights/presentation/insights_tab.dart';
 import '../features/business_insights/presentation/make_report_screen.dart';
 import '../features/close/presentation/close_day_screen.dart';
+import '../features/consulting/application/import_providers.dart';
 import '../features/consulting/presentation/client_workspace_screen.dart';
 import '../features/consulting/presentation/clients_list_screen.dart';
 import '../features/consulting/presentation/consulting_home_screen.dart';
 import '../features/consulting/presentation/consulting_more_screen.dart';
 import '../features/consulting/presentation/engagement_screen.dart';
 import '../features/consulting/presentation/expenses_screen.dart';
+import '../features/consulting/presentation/import_screen.dart';
 import '../features/consulting/presentation/invoice_rates_screen.dart';
 import '../features/consulting/presentation/invoice_template_screen.dart';
 import '../features/consulting/presentation/invoices_screen.dart';
@@ -627,6 +629,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   AppRoute(
                     path: 'vendors',
                     builder: (context, state) => const VendorsScreen(),
+                  ),
+                  AppRoute(
+                    path: 'import',
+                    builder: (context, state) => ImportScreen(
+                      target: state.uri.queryParameters['target'] == 'vendors'
+                          ? ImportTarget.vendors
+                          : ImportTarget.clients,
+                    ),
                   ),
                   AppRoute(
                     path: 'records',

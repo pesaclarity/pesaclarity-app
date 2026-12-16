@@ -286,6 +286,7 @@ abstract final class AppRoutes {
 
   /// A consulting space's More tab lists these (doc 03, decision 3).
   static const consultingVendors = '/insights/vendors';
+  static const consultingImport = '/insights/import';
   static const insightsOverview = '/insights/overview';
   static const consultingReconciliation = '/stock/consulting/reconciliation';
 

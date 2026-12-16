@@ -30,6 +30,12 @@ class ConsultingMoreScreen extends StatelessWidget {
       Icons.storefront_outlined,
       AppRoutes.consultingVendors,
     ),
+    (
+      'import',
+      'Import',
+      Icons.upload_file_outlined,
+      AppRoutes.consultingImport,
+    ),
     ('tax', 'Tax', Icons.account_balance_outlined, AppRoutes.tax),
     ('reports', 'Reports', Icons.summarize_outlined, AppRoutes.makeReport),
     (
