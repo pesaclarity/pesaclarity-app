@@ -8,7 +8,10 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/category_template_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/categories/category_templates.dart';
+import 'package:pesaclarity/src/domain/categories/system_categories.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
+import 'package:pesaclarity/src/domain/spaces/business_setup.dart';
+import 'package:pesaclarity/src/domain/spaces/space.dart';
 
 import '../helpers/test_app.dart';
 
@@ -185,5 +188,115 @@ void main() {
     await repo.applyToNewSpace();
     expect(await byKey('food'), isNull);
     expect(await repo.offered(), isFalse);
+  });
+
+  group('a business', () {
+    setUp(() async {
+      await db.becomeSpace(SpaceKind.business);
+      await db.chooseCategoryTemplate(custom: false);
+    });
+
+    Future<List<String>> names() async => [
+      for (final c in await db.select(db.categories).get()) c.name,
+    ];
+
+    test('that sells services gets the consulting list once', () async {
+      final before = await db.select(db.categories).get();
+      expect(await repo.applyBusinessTemplate(BusinessSells.services), 8);
+      final after = await db.select(db.categories).get();
+      expect(after.length, before.length + 8);
+      expect((await byKey('professional_fees'))!.type, CategoryType.income);
+      expect((await byKey('subcontractors'))!.isSystem, isFalse);
+      expect(await byKey('packaging'), isNull);
+      // Every category it had is unchanged.
+      for (final c in before) {
+        expect(after.singleWhere((a) => a.id == c.id), c);
+      }
+
+      expect(await repo.applyBusinessTemplate(BusinessSells.services), 0);
+      expect(await db.select(db.categories).get(), hasLength(after.length));
+    });
+
+    test('that sells products gets the retail list', () async {
+      expect(await repo.applyBusinessTemplate(BusinessSells.products), 2);
+      expect((await byKey('packaging'))!.name, 'Packaging');
+      expect((await byKey('delivery'))!.name, 'Transport and delivery');
+      expect(await byKey('professional_fees'), isNull);
+    });
+
+    test('moving from services to both adds only the retail list', () async {
+      await repo.applyBusinessTemplate(BusinessSells.services);
+      expect(await repo.applyBusinessTemplate(BusinessSells.both), 2);
+      expect(await repo.applyBusinessTemplate(BusinessSells.products), 0);
+      expect(await repo.applyBusinessTemplate(BusinessSells.services), 0);
+    });
+
+    test('a category it has by name is kept, not duplicated', () async {
+      await db
+          .into(db.categories)
+          .insert(
+            CategoriesCompanion.insert(
+              key: const Value('marketing'),
+              name: 'Adverts',
+              type: CategoryType.expense,
+            ),
+          );
+      await db
+          .into(db.categories)
+          .insert(
+            CategoriesCompanion.insert(
+              key: const Value('my_travel'),
+              name: 'travel',
+              type: CategoryType.expense,
+            ),
+          );
+      expect(await repo.applyBusinessTemplate(BusinessSells.services), 6);
+      expect((await byKey('marketing'))!.name, 'Adverts');
+      expect(await byKey('travel'), isNull);
+      expect((await names()).where((n) => n.toLowerCase() == 'travel'), [
+        'travel',
+      ]);
+    });
+
+    test('with categories of its own, nothing is added by itself', () async {
+      await db
+          .into(db.categories)
+          .insert(
+            CategoriesCompanion.insert(
+              name: 'Mitumba bales',
+              type: CategoryType.expense,
+            ),
+          );
+      expect(await repo.applyBusinessTemplate(BusinessSells.products), 0);
+      expect(await byKey('packaging'), isNull);
+      // The person can still import it; theirs is kept.
+      expect(await repo.businessMissing(BusinessSells.products), hasLength(2));
+      expect(
+        await repo.importBusiness(BusinessSells.products, keys: {'packaging'}),
+        1,
+      );
+      expect(await byKey('delivery'), isNull);
+      expect(await names(), contains('Mitumba bales'));
+      expect(await repo.businessMissing(BusinessSells.products), hasLength(1));
+    });
+
+    test('a custom start is never given the list by itself', () async {
+      await db.chooseCategoryTemplate(custom: true);
+      final before = await db.select(db.categories).get();
+      expect(await repo.applyBusinessTemplate(BusinessSells.services), 0);
+      expect(await db.select(db.categories).get(), before);
+      // Importing it on request keeps the start recorded as custom.
+      expect(await repo.importBusiness(BusinessSells.services), 8);
+      final record = await (db.select(
+        db.appSettings,
+      )..where((s) => s.key.equals(categoriesTemplateKey))).getSingle();
+      expect(record.value, contains('"template":"custom"'));
+    });
+  });
+
+  test('outside a business the list is never added', () async {
+    expect(await repo.applyBusinessTemplate(BusinessSells.services), 0);
+    expect(await repo.businessMissing(BusinessSells.services), isEmpty);
+    expect(await byKey('professional_fees'), isNull);
   });
 }

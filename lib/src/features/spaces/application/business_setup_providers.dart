@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
+import '../../../data/repositories/category_template_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/enums.dart';
@@ -32,8 +33,14 @@ class BusinessSetupController extends AsyncNotifier<BusinessSetup> {
     state = AsyncData(next);
   }
 
-  Future<void> chooseSells(BusinessSells sells) async =>
-      _save((await _current()).copyWith(sells: sells));
+  /// Keeps what the business sells and gives it that list of categories
+  /// when it started from the defaults (06 §3, §4).
+  Future<void> chooseSells(BusinessSells sells) async {
+    await _save((await _current()).copyWith(sells: sells));
+    await ref
+        .read(categoryTemplateRepositoryProvider)
+        .applyBusinessTemplate(sells);
+  }
 
   /// Keeps how the business charges, from "How do you charge?".
   Future<void> chooseCharges(Set<ChargeBy> charges) async =>
