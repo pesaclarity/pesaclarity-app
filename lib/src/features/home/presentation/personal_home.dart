@@ -33,6 +33,7 @@ import 'cash_below_zero_card.dart';
 import 'home_cards.dart';
 import 'needs_you_card.dart';
 import 'pattern_cards.dart';
+import 'reported_issues_screens.dart';
 
 /// Text sizes from which Home's three figures stack, label then amount,
 /// so none is cut. They stack at any size when one is too wide for its
@@ -74,6 +75,8 @@ class PersonalHome extends ConsumerWidget {
           thanksOnly: true,
         ),
         const _SafeToday(),
+        // Issues the person reported: one banner, below Safe to spend.
+        const OpenIssuesBanner(),
         const WithinDailyAmountCard(),
         const YourWeekCard(),
         const ForYouShelf(),
@@ -319,6 +322,35 @@ class _SafeToday extends ConsumerWidget {
       caption: line,
       showEye: true,
       belowZero: below,
+      footer: const _CalculationLink(),
+    );
+  }
+}
+
+/// "Calculation" on the Safe to spend card: the real calculation behind
+/// the figure, with its records, before anyone reports an issue (mockup
+/// 08 B).
+class _CalculationLink extends StatelessWidget {
+  const _CalculationLink();
+
+  @override
+  Widget build(BuildContext context) {
+    final onCard = Theme.of(context).colorScheme.onPrimary;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        key: const Key('home-calculation'),
+        style: TextButton.styleFrom(
+          foregroundColor: onCard,
+          padding: EdgeInsets.zero,
+          minimumSize: const Size(0, Layout.minTouch),
+        ),
+        onPressed: () => context.push(AppRoutes.calculation),
+        child: const Text(
+          'Calculation',
+          style: TextStyle(decoration: TextDecoration.underline),
+        ),
+      ),
     );
   }
 }

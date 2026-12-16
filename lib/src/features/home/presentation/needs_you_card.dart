@@ -2,8 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/time/clock.dart';
 import '../../../domain/home/home_health.dart';
+import '../../../domain/home/reported_issue.dart';
+import '../../../domain/ledger/balance_check.dart';
 import '../../../domain/ledger/ledger_entry.dart';
+import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
@@ -16,7 +20,10 @@ import '../../income/presentation/what_was_this_sheet.dart';
 import '../../plan/application/plan_providers.dart';
 import '../../plan/application/salary_confirmation.dart';
 import '../../review/application/review_providers.dart';
+import '../application/home_period_providers.dart';
 import '../application/not_yet_sorted_provider.dart';
+import '../application/reported_issues_provider.dart';
+import 'reported_issues_screens.dart';
 
 /// One row of Financial health.
 class NeedsYouItem {
@@ -108,6 +115,53 @@ class FinancialHealthCard extends ConsumerWidget {
         ),
       );
     }
+    // A current difference no known pattern explains, graded (doc 10 §1).
+    final unexplained = [
+      for (final a in off)
+        if (a.check.currentGap!.hints.first.cause == GapCause.missed) a,
+    ];
+    if (unexplained.isNotEmpty) {
+      final a = unexplained.first;
+      final gap = a.check.currentGap!;
+      final grade = significanceOf(gap, a.opening.currency);
+      items.add(
+        NeedsYouItem(
+          key: 'unexplained',
+          title: 'Unexplained differences (${unexplained.length})',
+          detail: [
+            a.account.name,
+            money(gap.gapMinor.abs(), a.opening.currency),
+            grade.name,
+          ].join(' · '),
+          action: 'Check',
+          important: grade == GapSignificance.significant,
+          onTap: (c) => c.push(AppRoutes.balanceCheck),
+        ),
+      );
+    }
+    // Own transfers with a side missing, current or earlier.
+    final unmatched = [
+      for (final a in reported)
+        for (final g in a.check.gaps)
+          if (g.hints.any((h) => h.cause == GapCause.unpairedTransfer)) g,
+    ];
+    if (unmatched.isNotEmpty) {
+      final e = unmatched.last.hints
+          .firstWhere((h) => h.cause == GapCause.unpairedTransfer)
+          .entries
+          .firstOrNull;
+      items.add(
+        NeedsYouItem(
+          key: 'transfers',
+          title: 'Unmatched transfers (${unmatched.length})',
+          detail: e == null
+              ? 'A transfer with a side missing'
+              : '${money(e.amountMinor)} · ${shortDate(e.date)}',
+          action: 'Match',
+          onTap: (c) => c.push(AppRoutes.balanceCheck),
+        ),
+      );
+    }
     final pending = ref.watch(pendingReviewProvider).value ?? const [];
     final unread = pending.where(isUnreadMpesaTransaction).length;
     if (unread > 0) {
@@ -177,7 +231,41 @@ class FinancialHealthCard extends ConsumerWidget {
         ),
       );
     }
-    if (items.isEmpty) return const SizedBox.shrink();
+    final issues = ref.watch(openIssuesProvider);
+    if (issues.isNotEmpty) {
+      final hidden = issues.where((i) => i.hiddenFromHome).length;
+      items.add(
+        NeedsYouItem(
+          key: 'issues',
+          title: 'Open issues (${issues.length})',
+          detail: hidden > 0
+              ? '$hidden hidden from Home, still open'
+              : 'Reported by you',
+          action: 'Open',
+          onTap: (c) => c.push(AppRoutes.issues),
+        ),
+      );
+    }
+    final today = CalendarDate.local(ref.watch(clockProvider)());
+    // Filled in with the period's money out, as Home shows it.
+    final period = ref.watch(homeSincePaydayViewProvider).value;
+    items.add(
+      NeedsYouItem(
+        key: 'report',
+        title: 'Report issue',
+        detail: 'A total, balance or category',
+        action: 'Report',
+        onTap: (c) => showIssueSheet(
+          c,
+          IssueDraft(
+            subject: IssueSubject.moneyOut,
+            from: period?.span.first ?? today.yearMonth.firstDay,
+            to: period?.span.last ?? today,
+            shownMinor: period?.sums.outMinor ?? 0,
+          ),
+        ),
+      ),
+    );
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     return Padding(

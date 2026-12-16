@@ -54,6 +54,7 @@ import '../features/documents/presentation/document_settings_screen.dart';
 import '../features/firefly/presentation/firefly_screen.dart';
 import '../features/goals/presentation/goals_screen.dart';
 import '../features/home/presentation/home_screen.dart';
+import '../features/home/presentation/reported_issues_screens.dart';
 import '../features/home/presentation/things_to_sort_screen.dart';
 import '../features/hours/presentation/hours_screen.dart';
 import '../features/income/presentation/income_sources_screen.dart';
@@ -269,6 +270,21 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: AppRoutes.home,
                 builder: (context, state) => const HomeScreen(),
                 routes: [
+                  AppRoute(
+                    path: 'calculation',
+                    builder: (context, state) => const CalculationScreen(),
+                  ),
+                  AppRoute(
+                    path: 'issues',
+                    builder: (context, state) => const IssuesScreen(),
+                    routes: [
+                      AppRoute(
+                        path: ':id',
+                        builder: (context, state) =>
+                            IssueScreen(issueId: state.pathParameters['id']!),
+                      ),
+                    ],
+                  ),
                   AppRoute(
                     path: 'review',
                     builder: (context, state) => const ReviewInboxScreen(),
