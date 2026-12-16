@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/insights/insights_summary.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
+import '../../../shared/widgets/figures.dart';
 import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -26,28 +27,43 @@ class FinancialCostsCard extends StatelessWidget {
     final theme = Theme.of(context);
     return Card(
       key: const Key('insights-financial-costs'),
-      child: Padding(
-        padding: const EdgeInsets.all(Layout.cardPadding),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _amount(context, costs.costsMinor),
-              style: AppTypography.headlineFigure(theme.colorScheme.onSurface),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              Layout.cardPadding,
+              Layout.cardPadding,
+              Layout.cardPadding,
+              0,
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Included in your expenditure of '
-              '${shownMoney(context, current.spendingMinor, withCurrency: true)}',
-              style: theme.textTheme.bodyMedium!.copyWith(
-                color: PesaColors.of(context).textMuted,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _amount(context, costs.costsMinor),
+                  style: AppTypography.headlineFigure(
+                    theme.colorScheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Included in your expenditure of '
+                  '${shownMoney(context, current.spendingMinor, withCurrency: true)}',
+                  style: theme.textTheme.bodyMedium!.copyWith(
+                    color: PesaColors.of(context).textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final g in costs.costGroups)
+            if (g.amountMinor != 0)
+              LabelValueRow(
+                label: g.label,
+                value: _amount(context, g.amountMinor),
               ),
-            ),
-            const SizedBox(height: 8),
-            for (final g in costs.costGroups)
-              if (g.amountMinor != 0) _Line(g.label, g.amountMinor),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -64,42 +80,18 @@ class PrioritiesCard extends ConsumerWidget {
     if (b == null || b.totalMinor == 0) return const SizedBox.shrink();
     return Card(
       key: const Key('insights-priorities'),
-      child: Padding(
-        padding: const EdgeInsets.all(Layout.cardPadding),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final (label, minor) in b.lines) _Line(label, minor),
-            const Divider(),
-            _Line('Total expenditure', b.totalMinor),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _Line extends StatelessWidget {
-  const _Line(this.label, this.minor);
-
-  final String label;
-  final int minor;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return MergeSemantics(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          children: [
-            Expanded(child: Text(label, style: theme.textTheme.bodyMedium)),
-            Text(
-              _amount(context, minor),
-              style: AppTypography.rowAmount(theme.colorScheme.onSurface),
-            ),
-          ],
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final (label, minor) in b.lines)
+            LabelValueRow(label: label, value: _amount(context, minor)),
+          const Divider(height: 1),
+          LabelValueRow(
+            label: 'Total expenditure',
+            value: _amount(context, b.totalMinor),
+            strong: true,
+          ),
+        ],
       ),
     );
   }
