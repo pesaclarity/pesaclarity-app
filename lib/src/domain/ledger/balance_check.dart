@@ -129,7 +129,12 @@ class AccountCheck {
     this.lastReported,
     this.lastCounted,
     this.sinceLastCheckpoint = const [],
+    this._latestOff,
   });
+
+  /// Whether the latest reported balance itself is off, when [status] is
+  /// widened by a caller (Balances marks any recent gap as off).
+  final bool? _latestOff;
 
   final AccountOpening account;
   final BalanceStatus status;
@@ -155,7 +160,8 @@ class AccountCheck {
 
   /// The gap that ends at the latest reported balance, so today's balance
   /// does not follow from the one before; null when it does.
-  BalanceGap? get currentGap => status == BalanceStatus.off ? latestGap : null;
+  BalanceGap? get currentGap =>
+      (_latestOff ?? status == BalanceStatus.off) ? latestGap : null;
 
   /// Gaps before the latest reported balance. They do not affect today's
   /// balance, which the later message sets.

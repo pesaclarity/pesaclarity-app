@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../domain/home/home_health.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
@@ -14,9 +15,10 @@ import '../../balances/application/balances_providers.dart';
 import '../../income/presentation/what_was_this_sheet.dart';
 import '../../plan/application/plan_providers.dart';
 import '../../plan/application/salary_confirmation.dart';
+import '../../review/application/review_providers.dart';
 import '../application/not_yet_sorted_provider.dart';
 
-/// One thing Home asks first (mockup 01 A).
+/// One row of Financial health.
 class NeedsYouItem {
   const NeedsYouItem({
     required this.key,
@@ -24,6 +26,8 @@ class NeedsYouItem {
     required this.detail,
     required this.action,
     required this.onTap,
+    this.ok = false,
+    this.important = false,
   });
 
   final String key;
@@ -31,14 +35,22 @@ class NeedsYouItem {
   final String detail;
   final String action;
   final void Function(BuildContext context) onTap;
+
+  /// Shows a green OK tag instead of an action.
+  final bool ok;
+
+  /// Titled in the error colour: worth a look soon. Never interrupts.
+  final bool important;
 }
 
-/// "Needs you" (mockup 01 A and C): money in not sorted, money in that
-/// may be salary, and accounts whose book balance is off, each with the
-/// one action that sorts it; "All sorted" when none is waiting. Read from
-/// what Home already knows; nothing is decided here.
-class NeedsYouCard extends ConsumerWidget {
-  const NeedsYouCard({super.key});
+/// Financial health (mockup 01 B): one compact section below Home's main
+/// figures. Balances are judged on the latest reported balance only
+/// ([AccountCheck.currentGap]); earlier differences are counted once and
+/// open the balance check, which lists them. Money in to sort, messages to
+/// check and the salary question follow, each with the one action that
+/// sorts it. Read from what Home already knows; nothing is decided here.
+class FinancialHealthCard extends ConsumerWidget {
+  const FinancialHealthCard({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -49,14 +61,77 @@ class NeedsYouCard extends ConsumerWidget {
     if (sorted == null || overview == null || payday.isLoading) {
       return const SizedBox.shrink();
     }
-    String money(int minor) => shownMoney(context, minor, withCurrency: true);
+    String money(int minor, [String? currency]) =>
+        shownMoney(context, minor, currency: currency, withCurrency: true);
     final items = <NeedsYouItem>[];
+    final reported = [
+      for (final a in overview.accounts)
+        if (a.check.lastReported != null && !a.account.hidden) a,
+    ];
+    final off = [
+      for (final a in reported)
+        if (a.check.currentGap != null) a,
+    ];
+    if (off.isNotEmpty) {
+      final first = off.first;
+      final gap = first.check.currentGap!;
+      items.add(
+        NeedsYouItem(
+          key: 'balance',
+          title: 'Reported balances',
+          detail: [
+            '${first.account.name} latest balance is off by '
+                '${money(gap.gapMinor.abs(), first.opening.currency)}',
+            if (off.length > 1) '${off.length - 1} more',
+          ].join(' · '),
+          action: 'Check',
+          // A significant gap is marked, still only here (10-significance).
+          important:
+              significanceOf(gap, first.opening.currency) ==
+              GapSignificance.significant,
+          onTap: (c) => c.push(AppRoutes.balanceCheck),
+        ),
+      );
+    } else if (reported.isNotEmpty) {
+      final first = reported.first;
+      items.add(
+        NeedsYouItem(
+          key: 'balance',
+          title: 'Reported balances',
+          detail: reported.length == 1
+              ? '${first.account.name} matches its latest message '
+                    '(${shortDate(first.check.lastReported!.date)})'
+              : 'Every account matches its latest message',
+          action: 'OK',
+          ok: true,
+          onTap: (c) => c.push(AppRoutes.balances),
+        ),
+      );
+    }
+    final pending = ref.watch(pendingReviewProvider).value ?? const [];
+    final unread = pending.where(isUnreadMpesaTransaction).length;
+    if (unread > 0) {
+      items.add(
+        NeedsYouItem(
+          key: 'unread',
+          title: unread == 1
+              ? 'Unread messages (1)'
+              : 'Unread messages ($unread)',
+          detail:
+              'Recognised, but the amount or balance could not be read. '
+              'Balances may be incomplete until checked.',
+          action: 'Check',
+          important: true,
+          onTap: (c) => c.push(AppRoutes.thingsToSort),
+        ),
+      );
+    }
     final count = sorted.messagesToCheck + sorted.peopleNotNamed;
     if (count > 0) {
       items.add(
         NeedsYouItem(
           key: 'sort',
-          title: '$count money in, not sorted',
+          title: 'Money in to sort ($count)',
           detail: sorted.amountMinor > 0
               ? money(sorted.amountMinor)
               : 'Messages to check',
@@ -75,7 +150,7 @@ class NeedsYouCard extends ConsumerWidget {
       items.add(
         NeedsYouItem(
           key: 'salary',
-          title: 'Is this your salary?',
+          title: 'Salary check',
           detail:
               '${money(e.amountMinor)} from ${_from(e)} · '
               '${shortDate(e.date)}',
@@ -87,60 +162,28 @@ class NeedsYouCard extends ConsumerWidget {
         ),
       );
     }
-    final off = [
-      for (final a in overview.accounts)
-        if (a.check.needsALook) a,
-    ];
-    if (off.isNotEmpty) {
-      final first = off.first;
-      final n = first.check.gaps.length;
+    final earlier = [for (final a in reported) ...a.check.earlierGaps];
+    if (earlier.isNotEmpty) {
+      final n = earlier.length;
       items.add(
         NeedsYouItem(
-          key: 'balance',
-          title: 'Book balance is off',
-          detail: [
-            '${first.account.name}: $n ${n == 1 ? 'item' : 'items'} '
-                'unexplained',
-            if (off.length > 1) '${off.length - 1} more',
-          ].join(' · '),
-          action: 'Check',
+          key: 'earlier',
+          title: 'Lineage gaps ($n)',
+          detail:
+              '${shortDate(earlier.last.to.date)} · does not affect '
+              "today's balance",
+          action: 'Details',
           onTap: (c) => c.push(AppRoutes.balanceCheck),
         ),
       );
     }
+    if (items.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
-    if (items.isEmpty) {
-      // Only once there is something to have sorted.
-      if (overview.accounts.isEmpty) return const SizedBox.shrink();
-      return Padding(
-        padding: const EdgeInsets.only(bottom: Layout.cardGap),
-        child: Card(
-          key: const Key('home-all-sorted'),
-          child: Padding(
-            padding: const EdgeInsets.all(Layout.cardPadding),
-            child: Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const Tag('All sorted', tone: Tone.success),
-                Text(
-                  'Nothing to check.',
-                  style: theme.textTheme.bodyMedium!.copyWith(
-                    color: colors.textMuted,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
     return Padding(
       padding: const EdgeInsets.only(bottom: Layout.cardGap),
       child: Card(
-        key: const Key('home-needs-you'),
+        key: const Key('home-financial-health'),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Column(
@@ -150,23 +193,33 @@ class NeedsYouCard extends ConsumerWidget {
                 padding: const EdgeInsets.symmetric(
                   horizontal: Layout.cardPadding,
                 ),
-                child: Text(
-                  'NEEDS YOU · ${items.length}',
-                  style: theme.textTheme.labelMedium,
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    'FINANCIAL HEALTH',
+                    style: theme.textTheme.labelMedium,
+                  ),
                 ),
               ),
               for (final (i, item) in items.indexed) ...[
                 if (i > 0) const Divider(height: 1),
                 ListTile(
                   key: Key('needs-you-${item.key}'),
-                  title: Text(item.title),
-                  subtitle: Text(item.detail),
-                  trailing: Text(
-                    item.action,
-                    style: theme.textTheme.labelLarge!.copyWith(
-                      color: colors.link,
-                    ),
+                  title: Text(
+                    item.title,
+                    style: item.important
+                        ? TextStyle(color: theme.colorScheme.error)
+                        : null,
                   ),
+                  subtitle: Text(item.detail),
+                  trailing: item.ok
+                      ? const Tag('OK', tone: Tone.success)
+                      : Text(
+                          item.action,
+                          style: theme.textTheme.labelLarge!.copyWith(
+                            color: colors.link,
+                          ),
+                        ),
                   onTap: () => item.onTap(context),
                 ),
               ],

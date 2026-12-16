@@ -336,6 +336,9 @@ final balancesOverviewProvider = FutureProvider<BalancesOverview>((ref) async {
       gaps: gaps,
       lastReported: check.lastReported,
       lastCounted: check.lastCounted,
+      sinceLastCheckpoint: check.sinceLastCheckpoint,
+      // Home and the balance check warn on the latest balance only.
+      latestOff: check.status == BalanceStatus.off && gaps.isNotEmpty,
     );
     final int wallet;
     final int owed;

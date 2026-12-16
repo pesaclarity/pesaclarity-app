@@ -246,7 +246,13 @@ void main() {
     final before = (await tester.runAsync(
       () => c.read(balancesOverviewProvider.future),
     ))!.byId(ids.mpesa)!;
+    // The gap is listed under Lineage gaps, which pushes the button down.
+    expect(find.byKey(const Key('balance-check-earlier')), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('balance-check-fix-all')));
+    await settle(tester);
     await tester.tap(find.byKey(const Key('balance-check-fix-all')));
+    await settle(tester);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 3000));
     await settle(tester);
     expect(find.text('Everything adds up'), findsOneWidget);
     // Fixing the records leaves M-Pesa as its messages say it is.

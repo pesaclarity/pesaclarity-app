@@ -132,6 +132,7 @@ abstract final class BalanceText {
       "happened between them. Where they don't agree, here is the likely "
       'reason.';
   static const alreadyRight = 'Already right';
+  static const earlierDifferences = 'LINEAGE GAPS';
   static const everyMessageAgrees = 'Every message agrees';
   static String fixAll(int n) => n == 1 ? 'Fix it' : 'Fix all $n';
   static String gapHeader(String account, String amount, bool more) =>
@@ -238,7 +239,7 @@ abstract final class BalanceText {
     GapCause.wrongDirection => 'Might be the wrong way round',
     GapCause.unpairedTransfer => 'A transfer with a side missing',
     GapCause.fuliza => 'Fuliza',
-    GapCause.missed => 'Probably a message we missed',
+    GapCause.missed => 'Unexplained difference',
     GapCause.doubtfulBalance => "A balance that doesn't follow",
   };
 
@@ -305,8 +306,9 @@ abstract final class BalanceText {
   static String unaccounted(String amount, String since) =>
       '$amount unaccounted for since $since';
   static String unaccountedBetween(String amount, String from, String to) =>
-      '$amount is unaccounted for between $from and $to. Probably a payment '
-      'counted twice or a message we missed. Until you add what is missing '
+      '$amount is not explained by any message the app read between $from '
+      'and $to. It may be a message the app could not read, one that has '
+      'not arrived, or a payment not recorded. Until you add what is missing '
       'or add a correction, it is kept as not yet sorted, so the balance '
       'still matches the message.';
   static const check = 'Check';

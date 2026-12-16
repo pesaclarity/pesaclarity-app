@@ -19,7 +19,6 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/presentation/add_transaction_sheet.dart';
 import '../../balances/presentation/balance_text.dart';
-import '../../balances/presentation/balance_warning.dart';
 import '../../habits/presentation/within_daily_amount_widgets.dart';
 import '../../plan/presentation/budget_alert_cards.dart';
 import '../../review/presentation/review_spike_card.dart';
@@ -74,14 +73,11 @@ class PersonalHome extends ConsumerWidget {
           moneyTight: ref.watch(homeMoneyTightProvider),
           thanksOnly: true,
         ),
-        // What needs the person first, above every figure (mockup 01).
-        const NeedsYouCard(),
         const _SafeToday(),
         const WithinDailyAmountCard(),
         const YourWeekCard(),
         const ForYouShelf(),
         const YourYearHomeCard(),
-        const BalanceWarningLine(),
         SectionLabel(
           view?.sincePayday ?? false ? 'Since payday' : 'This month',
           trailing: view == null
@@ -96,6 +92,8 @@ class PersonalHome extends ConsumerWidget {
         ),
         _InOutCard(view: view),
         const SizedBox(height: Layout.cardGap),
+        // Routine checks, once, below the main figures (mockup 01 B).
+        const FinancialHealthCard(),
         // Real problems, each on its own.
         const CashBelowZeroCard(),
         const WhatWasThisCard(),
