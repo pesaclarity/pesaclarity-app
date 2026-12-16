@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/tax/tax_estimate.dart';
 import 'package:pesaclarity/src/features/invoices/application/invoice_payments.dart';
@@ -74,5 +75,48 @@ void main() {
       isTrue,
     );
     expect(const TaxSettings().toJson().containsKey('optedIn'), isFalse);
+  });
+
+  group('D-1 tax computation default', () {
+    test('a space with an explicit choice follows it, business too', () {
+      for (final kind in SpaceKind.values) {
+        expect(
+          taxApplies(kind, const TaxSettings(decided: true)),
+          isFalse,
+          reason: kind.name,
+        );
+      }
+    });
+
+    test('an existing business space is written as on, once', () async {
+      final c = container(SpaceKind.business);
+      final s = await c.read(taxSettingsProvider.future);
+      expect(s.optedIn, isTrue);
+      expect(s.decided, isTrue);
+      expect(s.optedInOn, isNotNull);
+      // Read again: the stored choice is kept, not rewritten.
+      final again = await container(SpaceKind.business)
+          .read(taxSettingsProvider.future);
+      expect(again.optedInOn, s.optedInOn);
+    });
+
+    test('a new space, business included, starts off', () async {
+      final c = container(SpaceKind.business);
+      await TaxSettingsController.startOff(
+        c.read(appSettingsRepositoryProvider),
+      );
+      expect(await applies(c), isFalse);
+    });
+
+    test('turning it off keeps the choice and deletes nothing', () async {
+      final c = container(SpaceKind.business);
+      final s = await c.read(taxSettingsProvider.future);
+      await c
+          .read(taxSettingsProvider.notifier)
+          .save(s.copyWith(optedIn: false));
+      expect(await applies(container(SpaceKind.business)), isFalse);
+      final rows = await db.customSelect('SELECT key FROM app_settings').get();
+      expect(rows.map((r) => r.read<String>('key')), contains('tax.settings'));
+    });
   });
 }

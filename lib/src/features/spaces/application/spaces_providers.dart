@@ -18,6 +18,7 @@ import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
 import '../../income/application/income_providers.dart';
 import '../../payees/application/payee_providers.dart';
+import '../../tax/application/tax_providers.dart';
 
 /// Every space on this phone, Personal first, kept in Personal's database.
 class SpacesController extends AsyncNotifier<List<Space>> {
@@ -56,6 +57,10 @@ class SpacesController extends AsyncNotifier<List<Space>> {
     await _save(next);
     await ref.read(activeSpaceIdProvider.notifier).switchTo(id);
     await ref.read(appDatabaseProvider).becomeSpace(kind);
+    // A new space starts with Tax computation off, business too (D-1).
+    await TaxSettingsController.startOff(
+      ref.read(appSettingsRepositoryProvider),
+    );
     // How money comes in, so a business plans week by week and a farm by
     // how long the money lasts, from the first day.
     final sources = switch (kind) {

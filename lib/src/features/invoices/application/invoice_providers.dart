@@ -173,24 +173,47 @@ final owedTotalsProvider = Provider<OwedTotals?>((ref) {
   );
 });
 
-/// How each client handles withholding tax, remembered from invoices.
+/// How each client handles withholding tax: the one source of truth for
+/// withholding clients (D-5), read by invoices and by Tax.
+///
+/// The older `tax.withholdingClients` list is folded in on read: a name it
+/// holds that this map does not know becomes [Withholding.deducts] and is
+/// written here. Idempotent, and the older key is left as it was, so no
+/// choice is lost; a client later set to none stays none.
 class ClientWithholdingController
     extends AsyncNotifier<Map<String, Withholding>> {
   static const settingsKey = 'invoices.clientWithholding';
+  static const legacyKey = 'tax.withholdingClients';
 
   @override
   Future<Map<String, Withholding>> build() async {
-    final json = await ref
-        .watch(appSettingsRepositoryProvider)
-        .readJson(settingsKey);
-    return {
+    final repo = ref.watch(appSettingsRepositoryProvider);
+    final json = await repo.readJson(settingsKey);
+    final map = {
       for (final MapEntry(:key, :value) in (json ?? const {}).entries)
         key: ?Withholding.values.where((w) => w.name == value).firstOrNull,
     };
+    final names = (await repo.readJson(legacyKey))?['names'];
+    var added = false;
+    if (names is List) {
+      for (final n in names) {
+        final key = '$n'.trim().toLowerCase();
+        if (key.isNotEmpty && !map.containsKey(key)) {
+          map[key] = Withholding.deducts;
+          added = true;
+        }
+      }
+    }
+    if (added) {
+      await repo.writeJson(settingsKey, {
+        for (final MapEntry(:key, :value) in map.entries) key: value.name,
+      });
+    }
+    return map;
   }
 
   Future<void> remember(String client, Withholding w) async {
-    final next = {...?state.value, client.trim().toLowerCase(): w};
+    final next = {...await future, client.trim().toLowerCase(): w};
     await ref.read(appSettingsRepositoryProvider).writeJson(settingsKey, {
       for (final MapEntry(:key, :value) in next.entries) key: value.name,
     });

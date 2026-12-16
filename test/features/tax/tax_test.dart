@@ -406,7 +406,7 @@ void main() {
     await c.read(taxRepositoryProvider).setEtims(software, has: true);
     await c
         .read(taxSettingsProvider.notifier)
-        .save(const TaxSettings(setAside: 1700));
+        .save(const TaxSettings(setAside: 1700, optedIn: true));
 
     final view = await c.read(taxViewProvider.future);
     expect(view.costsCount, 2);

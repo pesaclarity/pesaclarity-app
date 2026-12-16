@@ -2,12 +2,13 @@ import '../spaces/space.dart';
 import '../time/calendar.dart';
 import 'tax_pack.dart';
 
-/// Whether tax belongs in a space of [kind] (owner decision 2026-12-15):
-/// a business (selling or consulting) always; any other space, such as a
-/// student's or a Personal-only one, only when the person turned tax on
-/// ([TaxSettings.optedIn]). Not everyone owes tax, so the default is off.
+/// Whether tax computation is on in a space of [kind] (D-1, 09 §2): when
+/// the person turned "Tax computation" on ([TaxSettings.optedIn]). New
+/// spaces, business ones included, start off ([TaxSettings.decided]). A
+/// business space from before D-1 that never chose keeps tax on, as it had.
+/// Turning it off hides tax; no record is deleted or reversed.
 bool taxApplies(SpaceKind kind, TaxSettings settings) =>
-    kind == SpaceKind.business || settings.optedIn;
+    settings.optedIn || (kind == SpaceKind.business && !settings.decided);
 
 /// How the business files, set in Tax settings.
 class TaxSettings {
@@ -17,7 +18,13 @@ class TaxSettings {
     this.setAside,
     this.optedIn = false,
     this.optedInOn,
+    this.decided = false,
   });
+
+  /// Whether the space has an explicit Tax computation choice: written for
+  /// every space created after D-1 and on every save. Without it, an older
+  /// business space keeps tax on ([taxApplies]).
+  final bool decided;
 
   /// The person turned tax on for a space that is not a business, in
   /// Profile › Tax (mockup 24); off unless stored.
@@ -40,7 +47,9 @@ class TaxSettings {
     BasisPoints? Function()? setAside,
     bool? optedIn,
     String? Function()? optedInOn,
+    bool? decided,
   }) => TaxSettings(
+    decided: decided ?? this.decided,
     optedIn: optedIn ?? this.optedIn,
     optedInOn: optedInOn == null ? this.optedInOn : optedInOn(),
     company: company ?? this.company,
@@ -54,6 +63,7 @@ class TaxSettings {
     'setAside': ?setAside,
     if (optedIn) 'optedIn': true,
     if (optedIn && optedInOn != null) 'optedInOn': optedInOn,
+    'decided': true,
   };
 
   static TaxSettings fromJson(Map<String, Object?>? json) {
@@ -62,6 +72,7 @@ class TaxSettings {
       company: json?['company'] == true,
       vatRegistered: json?['vatRegistered'] == true,
       optedIn: json?['optedIn'] == true,
+      decided: json?['decided'] == true,
       optedInOn: json?['optedIn'] == true && json?['optedInOn'] is String
           ? json!['optedInOn']! as String
           : null,
