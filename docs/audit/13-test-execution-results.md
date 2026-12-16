@@ -1102,3 +1102,25 @@ New tests: `test/money_audit/consulting_supplier_transaction_changes_test.dart`
 (10), `test/domain/consulting/convert_by_inverse_test.dart` (4), 4 new in
 `test/data/tax_obligations_test.dart`, and the problem shown in
 `test/features/tax/tax_test.dart`. No expected value was changed.
+
+## Run XP — Personal and Consulting experience (2026-12-16)
+
+Branch `feat/personal-and-consulting-experience`, draft PR #628. Run on a
+clean checkout of `96586a4`.
+
+| Item | Value |
+|---|---|
+| Phases | A (current gap vs earlier differences), B (Safe to spend first, Financial health, Calculation, reported issues per mockups 08/09), C (consulting tabs and Add menu), D (Clients list), F (invoice filters), V1 vendors (v88), V2 imports (v89), V3 work times and calendar (v90). E (KCB M-PESA rule) waits for a redacted sample |
+| `tool/check` (full) | **All checks passed** (3,339 s): 5,238 passed, 0 failed, 213 skipped |
+| Accessibility (in `tool/check`, same as `tool/accessibility.sh`) | 2,421 passed; text contrast 1,060 of 1,060 |
+| `tool/check --fast` after each schema phase | passed (V1 211 s, V2 79 s, V3 286 s) |
+| Migrations | v88, v89, v90 each tested from the previous version, run twice, and in the every-version upgrade and step-failure paths |
+
+The RCA characterisation test (`test/domain/ledger/mpesa_reconciliation_rca_test.dart`)
+now asserts the corrected behaviour (M1, M2): a historical gap is an earlier
+difference, only the latest reported balance is a current gap. No expected
+financial value was changed.
+
+Fixed during the run: the Layers rule (Clients screen imported a
+repository), the duplication budget (shared list screen, form sheet parts
+and contact field rules), and invoice totals cut at 2x text.
