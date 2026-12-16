@@ -8,6 +8,7 @@
 library;
 
 import '../enums.dart';
+import '../spaces/business_setup.dart';
 import '../spaces/space.dart';
 import 'default_categories.dart';
 import 'subcategories.dart';
@@ -219,6 +220,29 @@ const retailAdditions = <TemplateCategory>[
   TemplateCategory('packaging', 'Packaging', _e),
   TemplateCategory('delivery', 'Transport and delivery', _e),
 ];
+
+/// What a business that sells [sells] adds to its kept set (06 §3, §4):
+/// both lists for a business that sells both, products first.
+List<TemplateCategory> businessAdditionsFor(BusinessSells sells) =>
+    switch (sells) {
+      BusinessSells.services => consultingAdditions,
+      BusinessSells.products => retailAdditions,
+      BusinessSells.both => const [...retailAdditions, ...consultingAdditions],
+    };
+
+/// The [additions] a space lacks, by key or by name, so an import never
+/// duplicates or overwrites a category the person has.
+List<TemplateCategory> missingAdditions(
+  Iterable<ExistingCategory> existing,
+  List<TemplateCategory> additions,
+) {
+  final keys = {for (final c in existing) ?c.key};
+  final names = {for (final c in existing) categoryNameKey(c.name)};
+  return [
+    for (final t in additions)
+      if (!keys.contains(t.key) && !names.contains(categoryNameKey(t.name))) t,
+  ];
+}
 
 /// A category as the restructure sees it.
 typedef PlanCategory = ({
