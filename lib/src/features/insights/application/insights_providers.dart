@@ -22,6 +22,7 @@ import '../../../domain/priorities/spending_priorities.dart';
 import '../../../domain/time/calendar.dart';
 import '../../settings/application/week_start_provider.dart';
 import '../../sms/application/scan_range_provider.dart';
+import 'leakage_review_providers.dart';
 
 /// What Insights shows: the time, the accounts and money out or in. The
 /// charts, breakdowns, totals, findings and the Report all follow it.
@@ -97,6 +98,16 @@ final insightsSummaryProvider = FutureProvider<InsightsSummary>((ref) async {
     from: month.addMonths(-6).startInstant,
     to: month.endInstant,
   );
+  // The rules record what they find as potential first, so the card shows
+  // what waits for review. A rule that fails leaves the figures as they are.
+  try {
+    await raiseLeakage(
+      ref.watch(leakageRepositoryProvider),
+      now: ref.watch(clockProvider)(),
+    );
+  } on Object {
+    // Shown on the review screen instead.
+  }
   return InsightsSummary.of(
     entries,
     month: month,
