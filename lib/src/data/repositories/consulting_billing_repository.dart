@@ -1742,6 +1742,24 @@ class ConsultingBillingRepository {
 
   // Reads and edits for the consulting screens (doc 16 §13).
 
+  /// Money received from clients from [from] to [to], both included, per
+  /// currency. Never summed across currencies.
+  Future<Map<String, int>> receivedBetween(
+    CalendarDate from,
+    CalendarDate to,
+  ) async {
+    final rows =
+        await (_db.select(_db.clientReceipts)..where(
+              (r) => r.receivedOn.isBetweenValues(dayKey(from), dayKey(to)),
+            ))
+            .get();
+    final out = <String, int>{};
+    for (final r in rows) {
+      out[r.currency] = (out[r.currency] ?? 0) + r.amountMinor;
+    }
+    return out;
+  }
+
   /// Clients not archived, by name.
   Future<List<ClientRecord>> clients() =>
       (_db.select(_db.clients)

@@ -30,7 +30,10 @@ const _ages = {
 /// Consulting Home (mockup 04): do next, then what clients owe by age in
 /// each currency. Currencies are never converted into one total.
 class ConsultingHomeScreen extends ConsumerWidget {
-  const ConsultingHomeScreen({super.key});
+  const ConsultingHomeScreen({this.asTab = false, super.key});
+
+  /// Shown as a consulting space's Home tab (mockup 02 A), titled Home.
+  final bool asTab;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -40,7 +43,7 @@ class ConsultingHomeScreen extends ConsumerWidget {
     final merges = ref.watch(undoableMergesProvider).value;
     final wht = ref.watch(whtCertificatesProvider).value;
     return Scaffold(
-      appBar: AppBar(title: const Text('Consulting')),
+      appBar: AppBar(title: Text(asTab ? 'Home' : 'Consulting')),
       body: v == null
           ? loaded.hasError
                 ? ErrorView(
@@ -84,7 +87,7 @@ class ConsultingHomeScreen extends ConsumerWidget {
                     ],
                   ),
                 ),
-                const SectionTitle('Owed to you'),
+                const SectionTitle('Outstanding'),
                 if (v.owed.isEmpty)
                   const EmptyNote('No client owes you anything.')
                 else
@@ -110,6 +113,22 @@ class ConsultingHomeScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
+                const SectionTitle('Received this month'),
+                if (v.received.isEmpty)
+                  const EmptyNote('Nothing received yet this month.')
+                else
+                  Card(
+                    key: const Key('home-received'),
+                    child: Column(
+                      children: [
+                        for (final r in v.received.entries)
+                          ListTile(
+                            title: Text(r.key),
+                            trailing: Text(_money(r.value, r.key)),
+                          ),
+                      ],
+                    ),
+                  ),
                 const Notice(
                   'Each currency is shown on its own. Nothing is converted '
                   'into one total.',

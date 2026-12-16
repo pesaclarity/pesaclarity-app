@@ -111,35 +111,46 @@ const businessTabs = [
   ),
 ];
 
-/// A services business's tabs: Today, its clients, the time it bills, its
-/// invoices and Insights. Time is the Stock branch and Invoices the Money
-/// branch, each showing a services business its own screen there.
-final serviceTabs = [
-  businessTabs.first,
-  for (final t in businessTabs)
-    if (t.branch == ShellBranch.people)
-      PillDestination(
-        id: t.id,
-        branch: t.branch,
-        icon: t.icon,
-        selectedIcon: t.selectedIcon,
-        label: 'Clients',
-      ),
-  const PillDestination(
+/// A consulting (services) business's tabs: Home, Clients, Work,
+/// Invoices and More (doc 03, decision 3). Each reuses a branch: Clients is
+/// People, Work is Stock, Invoices is Money and More is Insights, and
+/// [ForServices] picks the consulting screen there. Old paths keep working.
+const serviceTabs = [
+  PillDestination(
+    id: SemanticIds.navHome,
+    branch: ShellBranch.home,
+    icon: Icons.home_outlined,
+    selectedIcon: Icons.home,
+    label: 'Home',
+  ),
+  PillDestination(
+    id: SemanticIds.navPeople,
+    branch: ShellBranch.people,
+    icon: Icons.people_outline,
+    selectedIcon: Icons.people,
+    label: 'Clients',
+  ),
+  PillDestination(
     id: SemanticIds.navStock,
     branch: ShellBranch.stock,
     icon: Icons.schedule_outlined,
     selectedIcon: Icons.schedule,
-    label: 'Time',
+    label: 'Work',
   ),
-  const PillDestination(
+  PillDestination(
     id: SemanticIds.navMoney,
     branch: ShellBranch.money,
     icon: Icons.request_quote_outlined,
     selectedIcon: Icons.request_quote,
     label: 'Invoices',
   ),
-  businessTabs.last,
+  PillDestination(
+    id: SemanticIds.navInsights,
+    branch: ShellBranch.insights,
+    icon: Icons.more_horiz,
+    selectedIcon: Icons.more_horiz,
+    label: 'More',
+  ),
 ];
 
 /// [services] for a business that sells only services, else [other]: the

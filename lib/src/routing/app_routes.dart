@@ -278,6 +278,10 @@ abstract final class AppRoutes {
 
   /// Payment reconciliation (mockup 08).
   static const consultingHome = '/stock/consulting/home';
+
+  /// A consulting space's More tab lists these (doc 03, decision 3).
+  static const consultingVendors = '/insights/vendors';
+  static const insightsOverview = '/insights/overview';
   static const consultingReconciliation = '/stock/consulting/reconciliation';
 
   /// A consulting invoice's package (mockup 14).
