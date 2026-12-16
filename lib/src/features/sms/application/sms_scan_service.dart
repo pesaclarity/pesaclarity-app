@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'package:ujumbe/ujumbe.dart';
+import 'package:ujumbe/ujumbe.dart' show SmsMessage;
 
 import '../../../data/repositories/sms_scan_marks_repository.dart';
 import '../../accounts/domain/institution.dart';
@@ -22,8 +22,14 @@ class SmsScanService {
     required this._marks,
     DateTime Function()? clock,
     this.batchSize = 200,
+    this.chunkSize = 5000,
     this._releaseUntil,
+    this._quietly,
   }) : _clock = clock ?? DateTime.now;
+
+  /// Runs a scan with ledger change notices held until it ends (see
+  /// `LedgerChangeGate`), so screens recompute once per scan.
+  final Future<T> Function<T>(Future<T> Function() run)? _quietly;
 
   /// How far a source that keeps its own copy may let go of an
   /// institution's messages once a scan that started at `startedAt` has
@@ -36,6 +42,9 @@ class SmsScanService {
   final SmsScanMarksRepository _marks;
   final DateTime Function() _clock;
   final int batchSize;
+
+  /// How many messages are read from the inbox at a time.
+  final int chunkSize;
 
   Future<void> _previous = Future.value();
 
@@ -53,9 +62,10 @@ class SmsScanService {
     SmsScanProgress? onProgress,
     bool again = false,
   }) {
-    final run = _previous.then(
-      (_) => _scan(selected, from, onProgress, again: again),
-    );
+    Future<SmsIngestSummary> go() =>
+        _scan(selected, from, onProgress, again: again);
+    final quietly = _quietly;
+    final run = _previous.then((_) => quietly == null ? go() : quietly(go));
     _previous = run.then((_) {}, onError: (_) {});
     return run;
   }
@@ -67,32 +77,76 @@ class SmsScanService {
     required bool again,
   }) async {
     final startedAt = _clock().toUtc();
-    final inboxes = <(Institution, DateTime, List<SmsMessage>)>[];
+    final starts = <(Institution, DateTime)>[];
     for (final institution in selected) {
-      final since =
-          (again ? null : await _marks.scannedUntil(institution.id)) ??
-          from ??
-          _beginning;
-      inboxes.add((
+      starts.add((
         institution,
-        since,
-        await _source.readInbox(
-          senders: institution.senderIds.toSet(),
-          since: since,
-        ),
+        (again ? null : await _marks.scannedUntil(institution.id)) ??
+            from ??
+            _beginning,
       ));
     }
-
-    final total = inboxes.fold(0, (sum, inbox) => sum + inbox.$3.length);
+    // How many there are to read, when the phone can count them without
+    // reading them; otherwise the total grows as chunks are read.
+    int? counted = 0;
+    for (final (institution, since) in starts) {
+      final n = await _source.countInbox(
+        senders: institution.senderIds.toSet(),
+        since: since,
+      );
+      counted = n == null || counted == null ? null : counted + n;
+    }
     var done = 0;
-    onProgress?.call(done, total);
+    var seen = 0;
+    int total() => counted == null ? seen : max(counted, seen);
+    onProgress?.call(done, total());
     var summary = const SmsIngestSummary();
-    for (final (institution, since, messages) in inboxes) {
-      for (var i = 0; i < messages.length; i += batchSize) {
-        final batch = messages.sublist(i, min(i + batchSize, messages.length));
-        summary += await _ingestor.ingest(batch, [institution], again: again);
-        done += batch.length;
-        onProgress?.call(done, total);
+    for (final (institution, since) in starts) {
+      final senders = institution.senderIds.toSet();
+      // Read and saved a chunk at a time, oldest first, each chunk's place
+      // kept as it is saved: a large inbox never sits in memory whole, and
+      // a scan the phone stops goes on from its last chunk next time
+      // rather than from the start. A chunk starts at the last one's last
+      // moment, so nothing at that moment is missed; what is read twice is
+      // the same message and is not added again.
+      var at = since;
+      // The messages at the last chunk's last moment, read again at the
+      // start of the next chunk and left out of it.
+      var atLast = const <String>{};
+      String key(SmsMessage m) =>
+          '${m.sender}\u0000${m.receivedAt.millisecondsSinceEpoch}\u0000${m.body}';
+      while (true) {
+        final chunk = await _source.readInbox(
+          senders: senders,
+          since: at,
+          limit: chunkSize,
+        );
+        final fresh = [
+          for (final m in chunk)
+            if (!atLast.contains(key(m))) m,
+        ];
+        seen += fresh.length;
+        for (var i = 0; i < fresh.length; i += batchSize) {
+          final batch = fresh.sublist(i, min(i + batchSize, fresh.length));
+          summary += await _ingestor.ingest(batch, [institution], again: again);
+          done += batch.length;
+          onProgress?.call(done, total());
+        }
+        if (chunk.length < chunkSize) break;
+        final last = chunk.last.receivedAt.toUtc();
+        if (fresh.isEmpty) {
+          // A whole chunk at one moment: the phone keeps milliseconds, so
+          // go on past it rather than read the same chunk again.
+          at = at.add(const Duration(milliseconds: 1));
+          atLast = const {};
+        } else {
+          at = last;
+          atLast = {
+            for (final m in chunk)
+              if (m.receivedAt.toUtc() == last) key(m),
+          };
+        }
+        if (!again) await _marks.markScanned(institution.id, at);
       }
       await _marks.markScanned(institution.id, startedAt);
       // Only what this scan read: this institution's messages from where it
@@ -102,11 +156,7 @@ class SmsScanService {
           ? startedAt
           : await _releaseUntil(institution, startedAt);
       if (until != null && (_releaseUntil == null || until.isAfter(since))) {
-        await _source.release(
-          senders: institution.senderIds.toSet(),
-          since: since,
-          before: until,
-        );
+        await _source.release(senders: senders, since: since, before: until);
       }
     }
     return summary;

@@ -7,6 +7,8 @@ import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/features/accounts/domain/institution.dart';
 import 'package:pesaclarity/src/features/sms/application/sms_ingestor.dart';
 import 'package:pesaclarity/src/features/sms/application/sms_scan_service.dart';
+import 'package:pesaclarity/src/features/sms/data/sms_source.dart';
+import 'package:ujumbe/ujumbe.dart' show SmsMessage;
 
 import '../../helpers/fake_sms_source.dart';
 import '../../helpers/sms_samples.dart';
@@ -160,4 +162,146 @@ void main() {
     await service().scan(const []);
     expect(source.releases, isEmpty);
   });
+
+  group('a large inbox', () {
+    // Twelve payments a minute apart, from an hour before the first scan.
+    List<SmsMessage> payments({int count = 12, bool oneMoment = false}) => [
+      for (var i = 0; i < count; i++)
+        mpesaSent(
+          receipt: 'TJB${(100 + i).toString().padLeft(7, '0')}',
+          receivedAt: today.subtract(
+            Duration(minutes: oneMoment ? 60 : 60 - i),
+          ),
+        ),
+    ];
+
+    SmsScanService chunked(SmsSource from, {int chunkSize = 5}) =>
+        SmsScanService(
+          source: from,
+          ingestor: SmsIngestor(
+            accounts: DriftAccountsRepository(db),
+            transactions: DriftTransactionsRepository(db),
+            reviewInbox: DriftReviewInboxRepository(db),
+            parse: (packs, messages) async => parseAll(packs, messages),
+          ),
+          marks: marks,
+          clock: () => now,
+          batchSize: 2,
+          chunkSize: chunkSize,
+        );
+
+    test('is read a chunk at a time, oldest first, and every message is '
+        'added once', () async {
+      final inbox = FakeSmsSource(inbox: payments());
+      addTearDown(inbox.close);
+      final progress = <(int, int)>[];
+      final summary = await chunked(inbox).scan([
+        _institution('mpesa'),
+      ], onProgress: (done, total) => progress.add((done, total)));
+
+      expect(summary.added, 12);
+      // Chunks of five start at the last one's last moment: 5, 5 (one read
+      // again), 4 (one read again).
+      expect(inbox.reads, hasLength(3));
+      expect(inbox.reads[1].since, today.subtract(const Duration(minutes: 56)));
+      expect(progress.first, (0, 12));
+      expect(progress.last.$2, 12);
+      expect(await marks.scannedUntil('mpesa'), today);
+      final rows = await db.select(db.transactions).get();
+      expect(rows, hasLength(12));
+    });
+
+    test('a scan stopped part way goes on from its last chunk', () async {
+      final stops = _StopsAfterReads(1, inbox: payments());
+      addTearDown(stops.close);
+      await expectLater(
+        chunked(stops).scan([_institution('mpesa')]),
+        throwsA(isA<StateError>()),
+      );
+      // The first chunk is kept, and where it ended.
+      expect(await db.select(db.transactions).get(), hasLength(5));
+      final resumeAt = today.subtract(const Duration(minutes: 56));
+      expect(await marks.scannedUntil('mpesa'), resumeAt);
+
+      final inbox = FakeSmsSource(inbox: payments());
+      addTearDown(inbox.close);
+      final summary = await chunked(inbox).scan([_institution('mpesa')]);
+      expect(inbox.reads.first.since, resumeAt);
+      expect(summary.added, 7);
+      expect(await db.select(db.transactions).get(), hasLength(12));
+      expect(await marks.scannedUntil('mpesa'), today);
+    });
+
+    test(
+      'a chunk all at one moment does not read the same chunk forever',
+      () async {
+        final inbox = FakeSmsSource(inbox: payments(oneMoment: true));
+        addTearDown(inbox.close);
+        await chunked(inbox).scan([_institution('mpesa')]);
+        // The same five again add nothing, so it goes on past that
+        // moment. Five thousand messages from one sender in one millisecond
+        // do not happen; this shows the scan always ends.
+        expect(inbox.reads, hasLength(3));
+        expect(
+          inbox.reads[2].since,
+          today.subtract(const Duration(minutes: 60, milliseconds: -1)),
+        );
+      },
+    );
+
+    test('screens hear of the scan once, when it ends', () async {
+      final gate = LedgerChangeGate();
+      addTearDown(gate.dispose);
+      final notices = <void>[];
+      final sub = gate
+          .gate(DriftTransactionsRepository(db).watchChanges())
+          .listen(notices.add);
+      addTearDown(sub.cancel);
+      final inbox = FakeSmsSource(inbox: payments());
+      addTearDown(inbox.close);
+      final service = SmsScanService(
+        source: inbox,
+        ingestor: SmsIngestor(
+          accounts: DriftAccountsRepository(db),
+          transactions: DriftTransactionsRepository(db),
+          reviewInbox: DriftReviewInboxRepository(db),
+          parse: (packs, messages) async => parseAll(packs, messages),
+        ),
+        marks: marks,
+        clock: () => now,
+        batchSize: 2,
+        chunkSize: 5,
+        quietly: gate.during,
+      );
+      await service.scan([_institution('mpesa')]);
+      await pumpEventQueue();
+      expect(notices, hasLength(1));
+      // Outside a scan, each change is heard.
+      await db.customUpdate(
+        'UPDATE transactions SET id = id',
+        updates: {db.transactions},
+      );
+      await pumpEventQueue();
+      expect(notices, hasLength(2));
+    });
+  });
+}
+
+/// An inbox whose reads fail after [allowed] of them: the phone stopping
+/// the app part way through a scan.
+class _StopsAfterReads extends FakeSmsSource {
+  _StopsAfterReads(this.allowed, {super.inbox});
+
+  final int allowed;
+  var _done = 0;
+
+  @override
+  Future<List<SmsMessage>> readInbox({
+    required Set<String> senders,
+    required DateTime since,
+    int? limit,
+  }) async {
+    if (_done++ >= allowed) throw StateError('stopped');
+    return super.readInbox(senders: senders, since: since, limit: limit);
+  }
 }
