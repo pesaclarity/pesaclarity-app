@@ -89,7 +89,7 @@ class TagTotalsExport extends ExportScope {
   final DateTime to;
 }
 
-/// Named payees with their numbers, category and leak type.
+/// Named payees with their numbers and category.
 class PayeesExport extends ExportScope {
   const PayeesExport();
 
