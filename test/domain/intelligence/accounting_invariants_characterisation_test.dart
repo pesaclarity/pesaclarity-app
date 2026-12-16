@@ -159,8 +159,8 @@ void main() {
     });
   });
 
-  group('GAP current leakage model (brief §10–§11 conflicts)', () {
-    test('every ordinary fee counts as leakage today (G-LK-1)', () {
+  group('leakage model after D-L (brief §10–§11)', () {
+    test('an ordinary fee is a financial cost, not leakage (G-LK-1)', () {
       final rent = _e(amount: 2500000, type: CategoryType.expense, fee: 10800);
       final b = LeakageBreakdown.of(
         [rent],
@@ -168,10 +168,11 @@ void main() {
         to: _at.add(const Duration(days: 1)),
       );
       expect(b.feesMinor, 10800);
-      expect(b.totalMinor, 10800);
+      expect(b.costsMinor, 10800);
+      expect(b.totalMinor, 0);
     });
 
-    test('a payee leak type makes the whole amount leakage, no parts '
+    test('a payee leak type no longer makes the whole amount leakage '
         '(G-LK-2)', () {
       final dinner = _e(
         amount: 450000,
@@ -183,7 +184,8 @@ void main() {
         from: _at.subtract(const Duration(days: 1)),
         to: _at.add(const Duration(days: 1)),
       );
-      expect(b.lifestyleMinor, 450000);
+      expect(b.totalMinor, 0);
+      expect(b.potentialMinor, 0);
     });
 
     test('leakage never exceeds spending plus fees for one entry', () {
@@ -229,10 +231,10 @@ void main() {
       expect(p.leftMinor, 0);
     });
 
-    test('zero budget with spending reads as 100% (B-3: should be '
-        'undefined, over by the amount)', () {
+    test('zero budget with spending: share undefined, over by the amount '
+        '(B-3 fixed)', () {
       final a = alert(0, 50000);
-      expect(a.usedPercent, 100);
+      expect(a.usedPercent, isNull);
       expect(a.overMinor, 50000);
     });
 

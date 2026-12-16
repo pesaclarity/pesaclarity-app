@@ -125,7 +125,8 @@ void main() {
       expect(inputs.savedMinor, kes(8000));
       expect(inputs.debtPaymentsMinor, kes(10000 + 1000));
       expect(inputs.overdraftDays, 2);
-      expect(inputs.leakageMinor, kes(3000 + 30 + 10));
+      // D-L: fees and leak-type payees are not leakage; none is confirmed.
+      expect(inputs.leakageMinor, 0);
       expect(inputs.plannedCategories, 3);
       expect(inputs.categoriesWithinBudget, 2);
     });
@@ -239,8 +240,17 @@ void main() {
     final messagesOnly = HealthInputs.forMonth(plan: plan, history: history);
     expect(withJournal.leakageMinor, insights.totalMinor);
     // The Fuliza charges only the balances show (5 and 15) now count, in
-    // leakage and in spending.
-    expect(withJournal.leakageMinor - messagesOnly.leakageMinor, kes(5 + 15));
+    // financial costs and in spending, never in leakage (D-L).
+    expect(withJournal.leakageMinor, messagesOnly.leakageMinor);
+    expect(
+      insights.costsMinor -
+          LeakageBreakdown.of(
+            history,
+            from: november.startInstant,
+            to: november.endInstant,
+          ).costsMinor,
+      kes(5 + 15),
+    );
     expect(withJournal.spendingMinor - messagesOnly.spendingMinor, kes(5 + 15));
   });
 }

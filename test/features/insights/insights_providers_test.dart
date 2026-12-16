@@ -177,7 +177,8 @@ void main() {
       },
     );
     expect(summary.current.spendingMinor, kes(6200));
-    expect(summary.current.leakage.lifestyleMinor, kes(4000));
+    // D-L: a lifestyle payee is no longer leakage on its own.
+    expect(summary.current.leakageMinor, 0);
     expect(summary.previous!.incomeMinor, kes(50000));
   });
 
@@ -202,7 +203,7 @@ void main() {
       final summary = await c.read(insightsSummaryProvider.future);
       expect(summary.hasData, isTrue);
       expect(summary.current.entryCount, 3);
-      expect(summary.current.leakageMinor, kes(4000));
+      expect(summary.current.leakageMinor, 0);
       expect(
         (await c.read(spendingChartProvider.future)).totalMinor,
         kes(6200),

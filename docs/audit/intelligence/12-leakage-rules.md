@@ -80,3 +80,23 @@ transactions.
 leakage. Offer: "You marked 6 payees as lifestyle, friends or family.
 Review them as spending priorities?" — maps to priority rules on confirm.
 Fees stop counting as leakage; Insights shows them under Financial costs.
+
+## 8. Implemented metric change (D-L, approved 2026-12-16)
+
+What changed in `LeakageBreakdown` (`domain/insights/leakage.dart`) and the
+Financial Health Index (`domain/health/health_inputs.dart`):
+
+| Before | After |
+|---|---|
+| Leakage = leak-type payee spending + Begging + every fee + Fuliza charges | Leakage = **confirmed** assessments only (`LeakageAssessment`, `domain/insights/leakage_assessment.dart`), counted once per `(transaction, component, part)` and capped at the component's recognised amount |
+| A "fees" leak-type payee's whole payment counted as a fee | It is ordinary spending |
+| Fees and Fuliza charges were leakage groups | They are financial costs (`costsMinor`, `costGroups`), shown on the Insights card as "Financial costs …, not counted as leakage" |
+| Health Index "Leakage share" used the total above | It uses confirmed leakage; with no assessments it is 0 (full marks) |
+
+States: not assessed (no row) → potential → confirmed | dismissed;
+potential is reported apart (`potentialMinor`) and never in the total.
+Assessments are analytical only: no journal posting, no balance change.
+Until SC-7 stores assessments, none exist, so every space's leakage and
+leakage share read 0; the Health Index can therefore rise for people whose
+fees or leak-type payees used to count. Spending, essentials and fee totals
+are unchanged.

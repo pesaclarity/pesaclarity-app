@@ -158,10 +158,13 @@ void main() {
     expect(insight.transactionCount, 6);
     expect(insight.incomeMinor, kes(90000));
     expect(insight.spendingMinor, kes(3000 + 30 + 20000 + 80));
-    expect(insight.leakageMinor, kes(3000 + 30 + 80));
+    // D-L: the 3,000 leak-type payment and the fees are not leakage; the
+    // 30 fee and 80 Fuliza fees are financial costs.
+    expect(insight.leakageMinor, 0);
+    expect(insight.leakage.costsMinor, kes(30 + 80));
     expect(insight.fulizaFeesMinor, kes(80));
     expect(insight.fulizaDays, 1);
-    expect(insight.leakageShareBasisPoints, 345);
+    expect(insight.leakageShareBasisPoints, 0);
   });
 
   test('is zero for an empty ledger', () {
@@ -188,7 +191,7 @@ void main() {
     expect(insight.transactionCount, data.entries.length);
     expect(insight.incomeMinor, data.income);
     expect(insight.spendingMinor, data.spending);
-    expect(insight.leakageMinor, data.leakage);
+    expect(insight.leakageMinor, 0);
     expect(insight.fulizaFeesMinor, data.fulizaFees);
     expect(insight.fulizaDays, data.fulizaDays);
     // Typically a few milliseconds; the bound is loose so slow CI does not

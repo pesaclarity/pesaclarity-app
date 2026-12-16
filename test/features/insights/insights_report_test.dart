@@ -5,6 +5,7 @@ import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/health/health_index.dart';
 import 'package:pesaclarity/src/domain/health/health_inputs.dart';
 import 'package:pesaclarity/src/domain/insights/insights_summary.dart';
+import 'package:pesaclarity/src/domain/insights/leakage.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/insights/application/insights_report.dart';
 
@@ -12,25 +13,47 @@ import '../../domain/fixtures.dart';
 
 void main() {
   final october = YearMonth(2026, 10);
-  final summary = InsightsSummary.of([
-    inflow(
-      at: eat(2026, 10, 1),
-      amount: kes(100000),
-      categoryType: CategoryType.income,
-    ),
-    entry(
-      at: eat(2026, 10, 3),
-      amount: kes(12000),
-      payeeId: 1,
-      leakType: LeakType.lifestyle,
-    ),
-    entry(
-      at: eat(2026, 9, 3),
-      amount: kes(4000),
-      payeeId: 1,
-      leakType: LeakType.lifestyle,
-    ),
-  ], month: october);
+  final summary = InsightsSummary.of(
+    [
+      inflow(
+        at: eat(2026, 10, 1),
+        amount: kes(100000),
+        categoryType: CategoryType.income,
+      ),
+      entry(
+        at: eat(2026, 10, 3),
+        amount: kes(12000),
+        payeeId: 1,
+        leakType: LeakType.lifestyle,
+      ),
+      entry(
+        at: eat(2026, 9, 3),
+        amount: kes(4000),
+        payeeId: 1,
+        leakType: LeakType.lifestyle,
+      ),
+    ],
+    month: october,
+    leakageAssessments: [
+      // D-L: leakage is what the user confirmed, here the two payments.
+      LeakageAssessment(
+        transactionId: 1,
+        component: LeakageComponent.whole,
+        amountMinor: kes(12000),
+        state: LeakageState.confirmed,
+        occurredAt: eat(2026, 10, 3),
+        currency: 'KES',
+      ),
+      LeakageAssessment(
+        transactionId: 2,
+        component: LeakageComponent.whole,
+        amountMinor: kes(4000),
+        state: LeakageState.confirmed,
+        occurredAt: eat(2026, 9, 3),
+        currency: 'KES',
+      ),
+    ],
+  );
 
   test('fits everything on one page, even with many tags', () async {
     final report = InsightsReport(

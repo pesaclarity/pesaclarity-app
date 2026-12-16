@@ -69,26 +69,108 @@ final history = [
   leak(LeakType.lifestyle, 10900, eat(2026, 9, 10)),
 ];
 
+LeakageAssessment assess(
+  int id,
+  LeakageState state,
+  int amount, {
+  LeakageComponent component = LeakageComponent.whole,
+  int? part,
+  int? recognised,
+  DateTime? at,
+  String currency = 'KES',
+}) => LeakageAssessment(
+  transactionId: id,
+  component: component,
+  partPosition: part,
+  amountMinor: amount,
+  recognisedMinor: recognised,
+  state: state,
+  occurredAt: at ?? eat(2026, 10, 3),
+  currency: currency,
+);
+
 void main() {
-  test('groups leakages and splits Fuliza fees from other fees', () {
+  // Approved metric change D-L (12-leakage-rules.md): ordinary fees and
+  // whole leak-type payee amounts are no longer leakage.
+  test('reports financial costs apart and splits Fuliza fees out', () {
     final b = LeakageBreakdown.of(
       history,
       from: october.startInstant,
       to: october.endInstant,
     );
-    expect(b.lifestyleMinor, kes(16200));
-    expect(b.friendsMinor, kes(7400));
-    expect(b.familyMinor, kes(5300));
-    expect(b.feesMinor, kes(200 + 30 + 70 + 400));
+    // Transaction costs 30 + 70 and the 400 charge; the "fees" payee's
+    // whole 200 payment is spending, not a cost.
+    expect(b.feesMinor, kes(30 + 70 + 400));
     expect(b.fulizaMinor, kes(300));
-    expect(b.totalMinor, kes(16200 + 7400 + 5300 + 700 + 300));
-    expect(b.groups.map((g) => g.label), [
-      'Lifestyle',
-      'Friends',
-      'Family',
-      'Fees',
-      'Fuliza fees',
-    ]);
+    expect(b.costsMinor, kes(800));
+    expect(b.costGroups.map((g) => g.label), ['Fees', 'Fuliza fees']);
+  });
+
+  test('a payee leak type or an ordinary fee is not leakage', () {
+    final b = LeakageBreakdown.of(
+      history,
+      from: october.startInstant,
+      to: october.endInstant,
+    );
+    expect(b.totalMinor, 0);
+    expect(b.potentialMinor, 0);
+    expect(b.groups.map((g) => g.label), ['Confirmed', 'Potential']);
+  });
+
+  test('counts confirmed leakage only, potential apart, dismissed never', () {
+    final b = LeakageBreakdown.of(
+      history,
+      from: october.startInstant,
+      to: october.endInstant,
+      assessments: [
+        assess(1, LeakageState.confirmed, kes(200)),
+        assess(2, LeakageState.potential, kes(300)),
+        assess(3, LeakageState.dismissed, kes(900)),
+      ],
+    );
+    expect(b.confirmedMinor, kes(200));
+    expect(b.totalMinor, kes(200));
+    expect(b.potentialMinor, kes(300));
+    expect(b.dismissedCount, 1);
+  });
+
+  test('a partial component counts only its amount, capped and once', () {
+    final b = LeakageBreakdown.of(
+      const [],
+      from: october.startInstant,
+      to: october.endInstant,
+      assessments: [
+        // A 200 late fee inside a 3,200 payment.
+        assess(
+          7,
+          LeakageState.confirmed,
+          kes(200),
+          component: LeakageComponent.part,
+          part: 1,
+          recognised: kes(200),
+        ),
+        // The same component again is not counted twice.
+        assess(
+          7,
+          LeakageState.confirmed,
+          kes(200),
+          component: LeakageComponent.part,
+          part: 1,
+        ),
+        // A refund lowered the recognised fee to 10.
+        assess(
+          8,
+          LeakageState.confirmed,
+          kes(30),
+          component: LeakageComponent.fee,
+          recognised: kes(10),
+        ),
+        // Other currency and outside the period are left out.
+        assess(9, LeakageState.confirmed, 500, currency: 'USD'),
+        assess(10, LeakageState.confirmed, 500, at: eat(2026, 11, 1)),
+      ],
+    );
+    expect(b.totalMinor, kes(210));
   });
 
   test('matches the leakage the Financial Health Index scores', () {
@@ -98,30 +180,28 @@ void main() {
       items: const [],
       categories: const [],
     );
-    final inputs = HealthInputs.forMonth(plan: plan, history: history);
+    final assessments = [assess(1, LeakageState.confirmed, kes(200))];
+    final inputs = HealthInputs.forMonth(
+      plan: plan,
+      history: history,
+      leakageAssessments: assessments,
+    );
     final b = LeakageBreakdown.of(
       history,
       from: october.startInstant,
       to: october.endInstant,
+      assessments: assessments,
     );
     expect(b.totalMinor, inputs.leakageMinor);
+    expect(inputs.leakageMinor, kes(200));
   });
 
-  test('leaves out other currencies and entries outside the period', () {
-    final b = LeakageBreakdown.of(
-      [
-        leak(LeakType.lifestyle, 100, eat(2026, 11, 1)),
-        entry(
-          at: eat(2026, 10, 3),
-          amount: 5000,
-          currency: 'USD',
-          leakType: LeakType.lifestyle,
-        ),
-      ],
-      from: october.startInstant,
-      to: october.endInstant,
+  test('costs never exceed spending with fees (no double counting)', () {
+    final summary = InsightsSummary.of(history, month: october);
+    expect(
+      summary.current.leakage.costsMinor,
+      lessThanOrEqualTo(summary.current.spendingMinor),
     );
-    expect(b.totalMinor, 0);
   });
 
   test('percentLabel rounds half up', () {
@@ -141,13 +221,11 @@ void main() {
       expect(summary.hasData, isTrue);
     });
 
-    test('compares leakage with last month and halves it', () {
-      expect(summary.current.leakageMinor, kes(29900));
-      expect(summary.current.leakageShareBasisPoints, 2990);
-      expect(summary.previous!.leakageMinor, kes(10900));
-      expect(summary.leakageChangeMinor, kes(19000));
-      // 14,950 rounded down to the nearest 100.
-      expect(summary.halfLeakageMinor, kes(14900));
+    test('has no leakage without assessments', () {
+      expect(summary.current.leakageMinor, 0);
+      expect(summary.previous!.leakageMinor, 0);
+      expect(summary.leakageChangeMinor, 0);
+      expect(summary.halfLeakageMinor, 0);
     });
 
     test('counts spending with fees per month', () {
@@ -164,26 +242,12 @@ void main() {
     });
   });
 
-  test('begging spending always counts as a leakage, in its own group', () {
+  test('begging spending is not leakage until assessed', () {
     final breakdown = LeakageBreakdown.of(
       [leak(LeakType.begging, 500, eat(2026, 10, 6))],
       from: october.startInstant,
       to: october.endInstant,
     );
-    expect(breakdown.beggingMinor, kes(500));
-    expect(breakdown.totalMinor, kes(500));
-    expect(
-      breakdown.groups.singleWhere((g) => g.label == 'Begging').amountMinor,
-      kes(500),
-    );
-  });
-
-  test('without begging there is no Begging group', () {
-    final breakdown = LeakageBreakdown.of(
-      [leak(LeakType.lifestyle, 500, eat(2026, 10, 6))],
-      from: october.startInstant,
-      to: october.endInstant,
-    );
-    expect(breakdown.groups.map((g) => g.label), isNot(contains('Begging')));
+    expect(breakdown.totalMinor, 0);
   });
 }

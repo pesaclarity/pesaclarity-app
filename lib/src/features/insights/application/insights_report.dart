@@ -339,7 +339,11 @@ String leakageSentence(InsightsSummary summary, {String? previousMonthName}) {
   if (summary.halfLeakageMinor > 0) {
     parts.add('Cutting half frees ${kes(summary.halfLeakageMinor)} a month.');
   } else if (summary.current.leakageMinor == 0) {
-    parts.add('Leakages are low this month.');
+    parts.add('No confirmed leakage this month.');
+  }
+  final costs = summary.current.leakage.costsMinor;
+  if (costs > 0) {
+    parts.add('Financial costs ${kes(costs)}, not counted as leakage.');
   }
   return parts.join(' ');
 }

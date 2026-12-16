@@ -133,7 +133,8 @@ void main() {
       from: DateTime.utc(2026, 3),
       to: DateTime.utc(2026, 4),
     );
-    expect(leak.beggingMinor, 20000);
+    // D-L: begging is not converted to confirmed leakage (12 §7).
+    expect(leak.totalMinor, 0);
   });
 
   test('a Business space is untouched', () async {

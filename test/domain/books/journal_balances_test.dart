@@ -162,6 +162,6 @@ void main() {
     expect(withJournal.fulizaMinor, kes(10 + 6 + 5 + 15));
     final messagesOnly = LeakageBreakdown.of(history, from: from, to: to);
     // Without the journal the 5 and the 15 were missed.
-    expect(withJournal.totalMinor - messagesOnly.totalMinor, kes(5 + 15));
+    expect(withJournal.costsMinor - messagesOnly.costsMinor, kes(5 + 15));
   });
 }
