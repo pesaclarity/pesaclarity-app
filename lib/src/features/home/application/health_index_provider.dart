@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
+import '../../../data/repositories/leakage_repository.dart';
 import '../../../data/repositories/ledger_history.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
@@ -53,6 +54,8 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
   );
 
   final journal = await readJournal(ref);
+  // Confirmed leakage only counts (D-L).
+  final assessments = await ref.watch(leakageRepositoryProvider).all();
   HealthIndex? scoreOf(MonthPlan plan) {
     if (!entries.any((e) => plan.month.contains(e.date))) return null;
     return HealthIndex.compute(
@@ -65,6 +68,7 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
           where: (a) => a.isSavings,
         ),
         journal: journal,
+        leakageAssessments: assessments,
       ),
     );
   }

@@ -5,6 +5,7 @@ import '../../../data/database/app_database.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
+import '../../../data/repositories/leakage_repository.dart';
 import '../../../data/repositories/tags_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/journal_balances.dart';
@@ -94,7 +95,13 @@ final insightsSummaryProvider = FutureProvider<InsightsSummary>((ref) async {
     from: month.addMonths(-6).startInstant,
     to: month.endInstant,
   );
-  return InsightsSummary.of(entries, month: month, journal: journal);
+  return InsightsSummary.of(
+    entries,
+    month: month,
+    journal: journal,
+    // Confirmed leakage only counts (D-L).
+    leakageAssessments: await ref.watch(leakageRepositoryProvider).all(),
+  );
 });
 
 /// Tag names by id.

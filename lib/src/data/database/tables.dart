@@ -212,6 +212,7 @@ class SpendingPriorities extends Table {
 /// Version 92 (SC-7): a leakage assessment of one component of one
 /// transaction (12-leakage-rules.md). Analytical only: never posts to the
 /// journal or changes a balance.
+@DataClassName('LeakageAssessmentRow')
 class LeakageAssessments extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get transactionId =>
@@ -243,6 +244,7 @@ class LeakageAssessments extends Table {
 }
 
 /// Every change of a [LeakageAssessments] row's state: who, when, why.
+@DataClassName('LeakageEventRow')
 class LeakageEvents extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get assessmentId => integer().references(
