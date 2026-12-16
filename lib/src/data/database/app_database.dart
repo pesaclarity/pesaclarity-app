@@ -1321,9 +1321,9 @@ class AppDatabase extends _$AppDatabase {
   /// Flags keyed system seeds ([isSystemCategory]); a no-op before version
   /// 91's column exists, so the historic seeding steps can call it.
   Future<void> _markSystemCategories() async {
-    final columns = await customSelect(
-      'PRAGMA table_info(categories)',
-    ).map((row) => row.read<String>('name')).get();
+    final columns = await customSelect('PRAGMA table_info(categories)')
+        .map((row) => row.read<String>('name'))
+        .get();
     if (!columns.contains('is_system')) return;
     final keys = systemCategoryKeys.map((k) => "'$k'").join(', ');
     final types = systemCategoryTypes.map((t) => "'${t.name}'").join(', ');
@@ -1664,9 +1664,8 @@ class AppDatabase extends _$AppDatabase {
   /// Adds those of [seeds] missing by key or name.
   Future<void> _seedMissing(List<CategorySeed> seeds) async {
     // Only key and name: historic steps run before later columns exist.
-    final existing = await customSelect(
-      'SELECT key, name FROM categories',
-    ).get();
+    final existing = await customSelect('SELECT key, name FROM categories')
+        .get();
     for (final seed in missingSeeds([
       for (final c in existing)
         (key: c.read<String?>('key'), name: c.read<String>('name')),
