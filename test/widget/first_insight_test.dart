@@ -41,10 +41,11 @@ void main() {
     expect(find.text('Money in'), findsOneWidget);
     // 1,500 sent and 350 paid, plus the 15 transaction cost.
     expect(find.text('1,865'), findsOneWidget);
-    expect(find.text('Leakages'), findsOneWidget);
+    // D-L: the 15 transaction cost is a financial cost, not leakage.
+    expect(find.text('Financial costs'), findsOneWidget);
     expect(find.text('15'), findsOneWidget);
     // No Fuliza message among them: Fuliza is not named (its fees would
-    // be in Leakages).
+    // be in Financial costs).
     expect(find.textContaining('Fuliza'), findsNothing);
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
     await expectLater(tester, meetsGuideline(textContrastGuideline));

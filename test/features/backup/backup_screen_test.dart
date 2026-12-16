@@ -641,6 +641,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    // Under App settings › Data & backup since the Settings regroup (D-N).
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('profile-last-backup')),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('SD card · today'), findsOneWidget);
     // Unmount so the database's stream queries close inside the fake clock.
     await tester.pumpWidget(const SizedBox.shrink());

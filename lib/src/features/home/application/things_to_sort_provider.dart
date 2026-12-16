@@ -95,7 +95,13 @@ final thingsToSortProvider = Provider<List<SortThing>>((ref) {
     things.add(SortThing(needs, '$count not yet sorted'));
   }
   for (final alert in ref.watch(nearBudgetAlertsProvider)) {
-    things.add(SortThing(needs, '${alert.name} at ${alert.usedPercent}%'));
+    final used = alert.usedPercent;
+    things.add(
+      SortThing(
+        needs,
+        used == null ? '${alert.name}: no budget' : '${alert.name} at $used%',
+      ),
+    );
   }
   final certificates = ref.watch(missingCertificatesProvider);
   if (certificates > 0) {

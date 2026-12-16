@@ -10,7 +10,7 @@ import '../helpers/test_app.dart';
 void main() {
   Future<void> openPrivacy(WidgetTester tester) async {
     await finishOnboarding(tester);
-    await tester.tap(find.byTooltip('Profile'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
     await tapText(tester, 'Privacy');
   }

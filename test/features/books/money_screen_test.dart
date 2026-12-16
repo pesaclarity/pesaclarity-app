@@ -223,12 +223,13 @@ void main() {
       'Stock',
       'Insights',
     ]);
+    // Consulting (decision 3): Home, Clients, Work, Invoices, More.
     expect(tabsFor(SpaceKind.business, services: true).map((t) => t.label), [
-      'Today',
+      'Home',
       'Clients',
-      'Time',
+      'Work',
       'Invoices',
-      'Insights',
+      'More',
     ]);
   });
 

@@ -5,25 +5,35 @@ import '../enums.dart';
 import '../ledger/fuliza.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_role.dart';
+import 'leakage_assessment.dart';
 
-/// Where leakages went in a period, in minor units.
+export 'leakage_assessment.dart';
+
+/// Leakage and financial costs in a period, in minor units.
 ///
-/// Leakages are spending with a payee leak type or in a leakage category
-/// (Begging), plus every fee. Fuliza fees
-/// are kept apart from other fees so the overdraft cost shows on its own.
-/// The total matches the Financial Health Index's leakage measure.
+/// Leakage is only what has been assessed (12-leakage-rules.md), plus
+/// spending filed under a leakage category (Begging), which the person's
+/// choice of that category confirms unless they dismiss it: the
+/// [confirmedMinor] total counts, [potentialMinor] waits for review, and
+/// dismissed assessments count for nothing. Ordinary financial costs
+/// (transaction fees, bank or wallet charges, Fuliza charges, exchange
+/// costs) are **not** leakage: they are reported apart in [feesMinor] and
+/// [fulizaMinor] (11-financial-costs.md), and a payee's leak type no longer
+/// makes a whole payment leakage. The [totalMinor] matches the Financial
+/// Health Index's leakage measure.
 class LeakageBreakdown {
   const LeakageBreakdown({
-    this.lifestyleMinor = 0,
-    this.friendsMinor = 0,
-    this.familyMinor = 0,
     this.feesMinor = 0,
-    this.beggingMinor = 0,
     this.fulizaMinor = 0,
     this.fulizaShown = true,
+    this.confirmedMinor = 0,
+    this.confirmedByCategoryMinor = 0,
+    this.potentialMinor = 0,
+    this.dismissedCount = 0,
   });
 
-  /// Leakages in entries in [currency] whose time is in `[from, to)`.
+  /// Costs and leakage for entries in [currency] whose time is in
+  /// `[from, to)`.
   ///
   /// [history] should reach back before [from] so Fuliza repayments find
   /// their draws. Pass [fuliza] when it is already worked out for [history].
@@ -33,6 +43,10 @@ class LeakageBreakdown {
   /// including those only the balances show. Without it they are the fee
   /// share of repayment messages alone. While the [journal] does not show
   /// Fuliza, its charges are fees like any other and Fuliza is not named.
+  ///
+  /// [assessments] are the space's leakage assessments; those in [currency]
+  /// and the period count once per component (12 §5.1), capped at the
+  /// component's recognised amount.
   factory LeakageBreakdown.of(
     Iterable<LedgerEntry> history, {
     required DateTime from,
@@ -40,15 +54,12 @@ class LeakageBreakdown {
     String? currency,
     FulizaLedger? fuliza,
     JournalBalances? journal,
+    Iterable<LeakageAssessment> assessments = const [],
   }) {
     currency ??= BaseCurrency.code;
     final all = history.where((e) => e.currency == currency);
     final ledger = fuliza ?? FulizaLedger.of(all);
-    var lifestyle = 0;
-    var friends = 0;
-    var family = 0;
     var fees = 0;
-    var begging = 0;
     var fulizaFees = 0;
     for (final entry in all) {
       if (entry.occurredAt.isBefore(from) || !entry.occurredAt.isBefore(to)) {
@@ -67,22 +78,8 @@ class LeakageBreakdown {
           fees += entry.amountMinor;
         case LedgerRole.debtRepayment:
           if (journal == null) fulizaFees += ledger.feeOf(entry);
-        case LedgerRole.spending:
-          switch (entry.leakType) {
-            case LeakType.none:
-              break;
-            case LeakType.lifestyle:
-              lifestyle += entry.amountMinor;
-            case LeakType.friends:
-              friends += entry.amountMinor;
-            case LeakType.family:
-              family += entry.amountMinor;
-            case LeakType.fees:
-              fees += entry.amountMinor;
-            case LeakType.begging:
-              begging += entry.amountMinor;
-          }
-        case LedgerRole.income ||
+        case LedgerRole.spending ||
+            LedgerRole.income ||
             LedgerRole.tax ||
             LedgerRole.ownTransfer ||
             LedgerRole.borrowing ||
@@ -104,53 +101,116 @@ class LeakageBreakdown {
         to: to,
       );
     }
+    var confirmed = 0;
+    var potential = 0;
+    var dismissed = 0;
+    var byCategory = 0;
+    final seen = <(int, LeakageComponent, int?)>{};
+    // An assessment of the whole transaction (including a dismissal) wins
+    // over the category's standing choice below.
+    final assessedWhole = {
+      for (final a in assessments)
+        if (a.component == LeakageComponent.whole && a.partPosition == null)
+          a.transactionId,
+    };
+    final implied = [
+      for (final entry in all)
+        if (entry.inLeakageCategory &&
+            !entry.occurredAt.isBefore(from) &&
+            entry.occurredAt.isBefore(to) &&
+            !assessedWhole.contains(entry.id) &&
+            spendingOf(entry) > 0)
+          LeakageAssessment(
+            transactionId: entry.id,
+            component: LeakageComponent.whole,
+            amountMinor: spendingOf(entry),
+            recognisedMinor: spendingOf(entry),
+            state: LeakageState.confirmed,
+            occurredAt: entry.occurredAt,
+            currency: currency,
+            rules: const [beggingCategoryRule],
+          ),
+    ];
+    for (final a in implied) {
+      if (seen.add(a.key)) byCategory += a.countedMinor;
+    }
+    confirmed += byCategory;
+    for (final a in assessments) {
+      if (a.currency != currency ||
+          a.occurredAt.isBefore(from) ||
+          !a.occurredAt.isBefore(to) ||
+          !seen.add(a.key)) {
+        continue;
+      }
+      switch (a.state) {
+        case LeakageState.confirmed:
+          confirmed += a.countedMinor;
+        case LeakageState.potential:
+          potential += a.countedMinor;
+        case LeakageState.dismissed:
+          dismissed++;
+      }
+    }
     final shown = journal?.fulizaShown ?? true;
     return LeakageBreakdown(
-      lifestyleMinor: lifestyle,
-      friendsMinor: friends,
-      familyMinor: family,
-      beggingMinor: begging,
       feesMinor: shown ? fees : fees + fulizaFees,
       fulizaMinor: shown ? fulizaFees : 0,
       fulizaShown: shown,
+      confirmedMinor: confirmed,
+      confirmedByCategoryMinor: byCategory,
+      potentialMinor: potential,
+      dismissedCount: dismissed,
     );
   }
 
-  final int lifestyleMinor;
-  final int friendsMinor;
-  final int familyMinor;
-
-  /// Money given to people who asked for it: always a leakage.
-  final int beggingMinor;
-
-  /// Transaction costs and bank or wallet charges, other than Fuliza fees.
+  /// Transaction costs, bank or wallet charges and exchange costs, other
+  /// than Fuliza fees. A financial cost, not leakage.
   final int feesMinor;
 
-  /// What Fuliza charged (see [LeakageBreakdown.of]).
+  /// What Fuliza charged (see [LeakageBreakdown.of]). A borrowing cost, not
+  /// leakage.
   final int fulizaMinor;
 
   /// Whether Fuliza fees are a group of their own; when not, they are in
   /// [feesMinor].
   final bool fulizaShown;
 
-  int get totalMinor =>
-      lifestyleMinor +
-      friendsMinor +
-      familyMinor +
-      beggingMinor +
-      feesMinor +
-      fulizaMinor;
+  /// Leakage the user confirmed (or marked directly).
+  final int confirmedMinor;
 
-  /// The groups in the order Insights lists them.
+  /// The part of [confirmedMinor] confirmed by the person's standing
+  /// choice of a leakage category (Begging), reason [beggingCategoryRule].
+  /// Dismissing one transaction takes it out.
+  final int confirmedByCategoryMinor;
+
+  /// Leakage a rule suggested, waiting for review. Not in [totalMinor].
+  final int potentialMinor;
+
+  /// How many assessments in the period the user dismissed.
+  final int dismissedCount;
+
+  /// Leakage that counts: confirmed only.
+  int get totalMinor => confirmedMinor;
+
+  /// Financial costs in the period: fees plus Fuliza fees.
+  int get costsMinor => feesMinor + fulizaMinor;
+
+  /// Leakage by state, in the order Insights lists them.
   List<LeakageGroup> get groups => [
-    LeakageGroup('Lifestyle', lifestyleMinor),
-    LeakageGroup('Friends', friendsMinor),
-    LeakageGroup('Family', familyMinor),
-    if (beggingMinor > 0) LeakageGroup('Begging', beggingMinor),
+    LeakageGroup('Confirmed', confirmedMinor),
+    LeakageGroup('Potential', potentialMinor),
+  ];
+
+  /// Financial costs by type, in the order Insights lists them.
+  List<LeakageGroup> get costGroups => [
     LeakageGroup('Fees', feesMinor),
     if (fulizaShown) LeakageGroup('Fuliza fees', fulizaMinor),
   ];
 }
+
+/// Why spending filed under Begging is confirmed leakage without review:
+/// the person's established choice of that category (owner, 2026-12-16).
+const beggingCategoryRule = 'Begging category';
 
 /// One line of a [LeakageBreakdown].
 class LeakageGroup {

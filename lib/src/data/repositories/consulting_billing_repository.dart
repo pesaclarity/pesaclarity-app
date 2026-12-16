@@ -122,9 +122,14 @@ class ConsultingBillingRepository {
     int? contractId,
     int? engagementId,
     int? engagementProjectId,
+    DateTime? startedAt,
+    DateTime? endedAt,
   }) {
     if (minutes <= 0) throw ArgumentError.value(minutes, 'minutes');
+    checkWorkTimes(startedAt, endedAt);
     return _entry(
+      startedAt: startedAt,
+      endedAt: endedAt,
       clientId: clientId,
       date: date,
       minutes: minutes,
@@ -192,6 +197,8 @@ class ConsultingBillingRepository {
     int? engagementId,
     int? engagementProjectId,
     DateTime? timerStartedAt,
+    DateTime? startedAt,
+    DateTime? endedAt,
   }) => _db.transaction(() async {
     final client = await this.client(clientId);
     if (engagementProjectId != null) {
@@ -219,6 +226,8 @@ class ConsultingBillingRepository {
               rateUnit: Value(r.unit),
               minutesPerDaySnapshot: Value(r.rate.minutesPerDay),
               timerStartedAt: Value(timerStartedAt),
+              startedAt: Value(startedAt),
+              endedAt: Value(endedAt),
               createdAt: at,
             ),
           );
@@ -251,6 +260,8 @@ class ConsultingBillingRepository {
             rateUnit: const Value('day'),
             minutesPerDaySnapshot: Value(rate.minutesPerDay),
             timerStartedAt: Value(timerStartedAt),
+            startedAt: Value(startedAt),
+            endedAt: Value(endedAt),
             createdAt: at,
           ),
         );
@@ -1742,6 +1753,24 @@ class ConsultingBillingRepository {
 
   // Reads and edits for the consulting screens (doc 16 §13).
 
+  /// Money received from clients from [from] to [to], both included, per
+  /// currency. Never summed across currencies.
+  Future<Map<String, int>> receivedBetween(
+    CalendarDate from,
+    CalendarDate to,
+  ) async {
+    final rows =
+        await (_db.select(_db.clientReceipts)..where(
+              (r) => r.receivedOn.isBetweenValues(dayKey(from), dayKey(to)),
+            ))
+            .get();
+    final out = <String, int>{};
+    for (final r in rows) {
+      out[r.currency] = (out[r.currency] ?? 0) + r.amountMinor;
+    }
+    return out;
+  }
+
   /// Clients not archived, by name.
   Future<List<ClientRecord>> clients() =>
       (_db.select(_db.clients)
@@ -1809,9 +1838,34 @@ class ConsultingBillingRepository {
       HourEntriesCompanion(
         minutes: Value(minutes),
         timerStartedAt: const Value(null),
+        startedAt: Value(started),
+        endedAt: Value(at),
       ),
     );
     return minutes;
+  }
+
+  /// Sets or clears the start and end of unbilled entry [id]. Context
+  /// only: its minutes, and so its amount, do not change.
+  Future<void> setWorkTimes(int id, DateTime? startedAt, DateTime? endedAt) =>
+      _db.transaction(() async {
+        checkWorkTimes(startedAt, endedAt);
+        await _checkOpen([id]);
+        await (_db.update(
+          _db.hourEntries,
+        )..where((h) => h.id.equals(id))).write(
+          HourEntriesCompanion(
+            startedAt: Value(startedAt),
+            endedAt: Value(endedAt),
+          ),
+        );
+      });
+
+  /// Refuses an end not after its start (the v90 rule kept by the app).
+  static void checkWorkTimes(DateTime? startedAt, DateTime? endedAt) {
+    if (startedAt != null && endedAt != null && !endedAt.isAfter(startedAt)) {
+      throw ArgumentError.value(endedAt, 'endedAt', 'Must be after the start');
+    }
   }
 
   Future<HourEntryRecord> _hourEntry(int id) =>

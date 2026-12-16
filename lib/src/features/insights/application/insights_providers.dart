@@ -5,6 +5,8 @@ import '../../../data/database/app_database.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
+import '../../../data/repositories/leakage_repository.dart';
+import '../../../data/repositories/priorities_repository.dart';
 import '../../../data/repositories/tags_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/journal_balances.dart';
@@ -16,6 +18,7 @@ import '../../../domain/insights/insights_summary.dart';
 import '../../../domain/insights/month_look_back.dart';
 import '../../../domain/insights/spending_charts.dart';
 import '../../../domain/ledger/ledger_entry.dart';
+import '../../../domain/priorities/spending_priorities.dart';
 import '../../../domain/time/calendar.dart';
 import '../../settings/application/week_start_provider.dart';
 import '../../sms/application/scan_range_provider.dart';
@@ -94,7 +97,13 @@ final insightsSummaryProvider = FutureProvider<InsightsSummary>((ref) async {
     from: month.addMonths(-6).startInstant,
     to: month.endInstant,
   );
-  return InsightsSummary.of(entries, month: month, journal: journal);
+  return InsightsSummary.of(
+    entries,
+    month: month,
+    journal: journal,
+    // Confirmed leakage only counts (D-L).
+    leakageAssessments: await ref.watch(leakageRepositoryProvider).all(),
+  );
 });
 
 /// Tag names by id.
@@ -263,3 +272,33 @@ final monthLookBackProvider = FutureProvider<MonthLookBack?>((ref) async {
     journal: journal,
   );
 });
+
+/// The month Insights shows, by spending priority (10): Basic, Secondary,
+/// Luxuries, Unclassified and Financial costs, adding up to expenditure.
+final priorityBreakdownProvider = FutureProvider<PriorityBreakdown>((
+  ref,
+) async {
+  ref.watch(ledgerChangesProvider);
+  ref.watch(priorityRulesChangesProvider);
+  final month = (await ref.watch(insightsSummaryProvider.future)).current.month;
+  final (entries, journal) = await _filtered(
+    ref,
+    from: month.addMonths(-1).startInstant,
+    to: month.endInstant,
+  );
+  return PriorityBreakdown.of(
+    entries,
+    rules: PriorityRules(await ref.watch(prioritiesRepositoryProvider).all()),
+    from: month.startInstant,
+    to: month.endInstant,
+    journal: journal,
+  );
+});
+
+/// Fires when a priority rule changes.
+final priorityRulesChangesProvider = StreamProvider<int>(
+  (ref) => ref
+      .watch(prioritiesRepositoryProvider)
+      .watchAll()
+      .map((rows) => rows.length),
+);

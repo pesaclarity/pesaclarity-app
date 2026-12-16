@@ -62,8 +62,17 @@ abstract interface class SmsSource {
   Future<void> openSettings();
 
   /// Inbox messages from [senders] received at or after [since], oldest
-  /// first. Messages from any other sender are never read.
+  /// first: at most [limit] of them when given, so a large inbox is read in
+  /// chunks. Messages from any other sender are never read.
   Future<List<SmsMessage>> readInbox({
+    required Set<String> senders,
+    required DateTime since,
+    int? limit,
+  });
+
+  /// How many inbox messages from [senders] were received at or after
+  /// [since], or null when this source cannot tell without reading them.
+  Future<int?> countInbox({
     required Set<String> senders,
     required DateTime since,
   });
@@ -111,6 +120,7 @@ class PlatformSmsSource implements SmsSource {
   Future<List<SmsMessage>> readInbox({
     required Set<String> senders,
     required DateTime since,
+    int? limit,
   }) async {
     if (senders.isEmpty) return const [];
     final rows = await _methods.invokeListMethod<Map<Object?, Object?>>(
@@ -118,11 +128,32 @@ class PlatformSmsSource implements SmsSource {
       {
         'senders': senders.toList(),
         'sinceMillis': since.millisecondsSinceEpoch,
+        'limit': ?limit,
       },
     );
+    // A phone side from before the limit sends everything; the scan reads
+    // it in chunks all the same (see `SmsScanService`).
     return [
       for (final row in rows ?? const <Map<Object?, Object?>>[]) _fromMap(row),
     ];
+  }
+
+  @override
+  Future<int?> countInbox({
+    required Set<String> senders,
+    required DateTime since,
+  }) async {
+    if (senders.isEmpty) return 0;
+    try {
+      return await _methods.invokeMethod<int>('countInbox', {
+        'senders': senders.toList(),
+        'sinceMillis': since.millisecondsSinceEpoch,
+      });
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
   }
 
   @override

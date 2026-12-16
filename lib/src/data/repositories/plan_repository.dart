@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/time/clock.dart';
 import '../../domain/plan/month_plan.dart';
 import '../../domain/plan/month_snapshot.dart';
 import '../../domain/plan/plan_inputs.dart' as plan;
@@ -78,9 +79,13 @@ abstract interface class PlanRepository {
 }
 
 class DriftPlanRepository implements PlanRepository {
-  DriftPlanRepository(this._db);
+  DriftPlanRepository(this._db, {DateTime Function()? clock})
+    : _now = clock ?? DateTime.now;
 
   final AppDatabase _db;
+
+  /// When a revision is made.
+  final DateTime Function() _now;
 
   @override
   Future<MonthPlan> monthPlan(YearMonth month) async {
@@ -151,7 +156,9 @@ class DriftPlanRepository implements PlanRepository {
                 .getSingleOrNull();
         if (existing != null) return false;
 
+        final revised = await _revisedBy(snapshot.month);
         for (final category in snapshot.categories) {
+          final delta = revised[category.categoryId];
           await _db
               .into(_db.budgetSnapshots)
               .insert(
@@ -159,6 +166,10 @@ class DriftPlanRepository implements PlanRepository {
                   month: snapshot.month.key,
                   categoryId: Value(category.categoryId),
                   plannedMinor: category.plannedMinor,
+                  // Original vs revised (SC-9): null when never revised.
+                  originalPlannedMinor: Value(
+                    delta == null ? null : category.plannedMinor - delta,
+                  ),
                   actualMinor: category.actualMinor,
                   frozenAt: snapshot.frozenAt,
                 ),
@@ -179,6 +190,65 @@ class DriftPlanRepository implements PlanRepository {
         }
         return true;
       });
+
+  /// How much revisions changed [month]'s plan, by category (SC-9): every
+  /// revision of the month's own lines, and revisions of recurring lines
+  /// made during the month. Categories with none are absent.
+  Future<Map<int?, int>> _revisedBy(YearMonth month) async {
+    final rows =
+        await (_db.select(_db.budgetRevisions)..where(
+              (r) =>
+                  (r.itemKind.equals('item') & r.month.equals(month.key)) |
+                  (r.itemKind.equals('recurring') &
+                      r.revisedAt.isBiggerOrEqualValue(month.startInstant) &
+                      r.revisedAt.isSmallerThanValue(month.endInstant)),
+            ))
+            .get();
+    final out = <int?, int>{};
+    for (final r in rows) {
+      out[r.categoryId] =
+          (out[r.categoryId] ?? 0) + r.amountMinor - r.previousMinor;
+    }
+    return out;
+  }
+
+  /// Appends a revision when an existing line's amount changes (SC-9).
+  Future<void> _revise({
+    required String kind,
+    required int id,
+    required int? previous,
+    required int amount,
+    required int? categoryId,
+    int? month,
+  }) async {
+    if (previous == null || previous == amount) return;
+    await _db
+        .into(_db.budgetRevisions)
+        .insert(
+          BudgetRevisionsCompanion.insert(
+            itemKind: kind,
+            itemId: id,
+            month: Value(month),
+            categoryId: Value(categoryId),
+            previousMinor: previous,
+            amountMinor: amount,
+            revisedAt: _now().toUtc(),
+          ),
+        );
+  }
+
+  /// Revisions of [month]'s plan, oldest first (original vs revised).
+  Future<List<BudgetRevision>> revisions(YearMonth month) =>
+      (_db.select(_db.budgetRevisions)
+            ..where(
+              (r) =>
+                  r.month.equals(month.key) |
+                  (r.month.isNull() &
+                      r.revisedAt.isBiggerOrEqualValue(month.startInstant) &
+                      r.revisedAt.isSmallerThanValue(month.endInstant)),
+            )
+            ..orderBy([(r) => OrderingTerm.asc(r.id)]))
+          .get();
 
   @override
   Future<MonthSnapshot?> snapshot(YearMonth month) async {
@@ -291,8 +361,22 @@ class DriftPlanRepository implements PlanRepository {
       endDate: Value(endDate?.startInstant),
     );
     if (id == null) return _db.into(_db.recurring).insert(row);
-    await (_db.update(_db.recurring)..where((r) => r.id.equals(id))).write(row);
-    return id;
+    return _db.transaction(() async {
+      final before = await (_db.select(
+        _db.recurring,
+      )..where((r) => r.id.equals(id))).getSingleOrNull();
+      await (_db.update(
+        _db.recurring,
+      )..where((r) => r.id.equals(id))).write(row);
+      await _revise(
+        kind: 'recurring',
+        id: id,
+        previous: before?.amountMinor,
+        amount: amountMinor,
+        categoryId: categoryId,
+      );
+      return id;
+    });
   }
 
   @override
@@ -323,10 +407,23 @@ class DriftPlanRepository implements PlanRepository {
     );
     final id = item.id;
     if (id == null) return _db.into(_db.budgetItems).insert(row);
-    await (_db.update(
-      _db.budgetItems,
-    )..where((b) => b.id.equals(id))).write(row);
-    return id;
+    return _db.transaction(() async {
+      final before = await (_db.select(
+        _db.budgetItems,
+      )..where((b) => b.id.equals(id))).getSingleOrNull();
+      await (_db.update(
+        _db.budgetItems,
+      )..where((b) => b.id.equals(id))).write(row);
+      await _revise(
+        kind: 'item',
+        id: id,
+        previous: before?.amountMinor,
+        amount: item.amountMinor,
+        categoryId: item.categoryId,
+        month: item.month.key,
+      );
+      return id;
+    });
   }
 
   @override
@@ -403,5 +500,8 @@ plan.BudgetItem _budgetItem(BudgetItem b) => plan.BudgetItem(
 );
 
 final planRepositoryProvider = Provider<PlanRepository>(
-  (ref) => DriftPlanRepository(ref.watch(appDatabaseProvider)),
+  (ref) => DriftPlanRepository(
+    ref.watch(appDatabaseProvider),
+    clock: ref.watch(clockProvider),
+  ),
 );

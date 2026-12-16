@@ -12,6 +12,7 @@ import '../../../domain/insights/insights_filter.dart';
 import '../../../domain/insights/insights_summary.dart';
 import '../../../domain/insights/leakage.dart';
 import '../../../domain/insights/spending_charts.dart';
+import '../../../domain/spaces/space.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/semantic_ids.dart';
@@ -27,12 +28,14 @@ import '../../ask/presentation/ask_strings.dart';
 import '../../home/application/health_index_provider.dart';
 import '../../home/presentation/your_month_section.dart';
 import '../../invoices/presentation/year_bank_costs_note.dart';
+import '../../spaces/application/spaces_providers.dart';
 import '../../wrapped/presentation/your_years_screen.dart';
 import '../application/insights_providers.dart';
 import '../application/insights_report.dart';
 import '../application/month_labels.dart';
 import '../application/report_sharer.dart';
 import '../application/tag_totals_provider.dart';
+import 'costs_and_priorities_cards.dart';
 import 'health_pillar_sheet.dart';
 import 'insights_filters.dart';
 import 'month_look_back.dart';
@@ -253,8 +256,16 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
         const MonthLookBackLists(),
         const SizedBox(height: Layout.cardGap),
         KeyedSubtree(key: _leakageKey, child: _LeakageCard(summary)),
-        SectionTitle('Financial Health Index', key: _healthKey),
+        SectionTitle('Financial health', key: _healthKey),
         const _HealthCard(),
+        if (summary.current.leakage.costsMinor != 0) ...[
+          const SectionTitle('Financial costs'),
+          FinancialCostsCard(summary),
+        ],
+        if (ref.watch(activeSpaceProvider).kind == SpaceKind.personal) ...[
+          const SectionTitle('Spending priorities'),
+          const PrioritiesCard(),
+        ],
       ],
       const YearBankCostsSection(),
       const TagTotalsSection(),
@@ -277,7 +288,7 @@ class _FindingsSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionTitle('What changed'),
+        const SectionTitle('Changes'),
         Card(
           child: Column(
             children: [

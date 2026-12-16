@@ -33,6 +33,8 @@ class EntryView {
     required this.billable,
     required this.billed,
     this.timerStartedAt,
+    this.startedAt,
+    this.endedAt,
   });
 
   final int id;
@@ -48,6 +50,10 @@ class EntryView {
 
   /// Set while the timer runs.
   final DateTime? timerStartedAt;
+
+  /// When the work started and ended, if known (context only).
+  final DateTime? startedAt;
+  final DateTime? endedAt;
 
   bool get running => timerStartedAt != null;
 }
@@ -123,6 +129,8 @@ final timesheetProvider =
             billable: h.billable,
             billed: h.invoiceId != null,
             timerStartedAt: h.timerStartedAt,
+            startedAt: h.startedAt,
+            endedAt: h.endedAt,
           ),
       ];
     });
@@ -206,6 +214,12 @@ class Timesheet {
 
   Future<void> start({required int clientId, required String task}) async {
     await _repo.startTimer(clientId: clientId, task: task, at: _now);
+    await _done();
+  }
+
+  /// Sets or clears when entry [id] started and ended; minutes stay.
+  Future<void> setTimes(int id, DateTime? startedAt, DateTime? endedAt) async {
+    await _repo.setWorkTimes(id, startedAt, endedAt);
     await _done();
   }
 

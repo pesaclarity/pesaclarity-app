@@ -56,6 +56,11 @@ abstract final class AppRoutes {
   /// Personal Home: everything that wants a moment, in one list.
   static const thingsToSort = '/home/sort';
 
+  /// Safe to spend's calculation, and issues the person reported (doc 10).
+  static const calculation = '/home/calculation';
+  static const issues = '/home/issues';
+  static String issue(String id) => '/home/issues/$id';
+
   /// Not yet sorted: spending with no category, money in with no name.
   static const notYetSorted = '/home/sort/unsorted';
 
@@ -263,6 +268,7 @@ abstract final class AppRoutes {
 
   /// The consulting timesheet.
   static const consultingTimesheet = '/stock/consulting/timesheet';
+  static const consultingCalendar = '/stock/consulting/calendar';
 
   /// Reimbursable expenses.
   static const consultingExpenses = '/stock/consulting/expenses';
@@ -278,6 +284,11 @@ abstract final class AppRoutes {
 
   /// Payment reconciliation (mockup 08).
   static const consultingHome = '/stock/consulting/home';
+
+  /// A consulting space's More tab lists these (doc 03, decision 3).
+  static const consultingVendors = '/insights/vendors';
+  static const consultingImport = '/insights/import';
+  static const insightsOverview = '/insights/overview';
   static const consultingReconciliation = '/stock/consulting/reconciliation';
 
   /// A consulting invoice's package (mockup 14).

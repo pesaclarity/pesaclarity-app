@@ -83,6 +83,8 @@ void main() {
       expect(find.text(TaxOptInText.track), findsOneWidget);
       expect(find.text(TaxOptInText.offDetail), findsOneWidget);
       expect(find.text(TaxOptInText.open), findsNothing);
+      // Off, existing records stay reachable (09 §2).
+      expect(find.text(TaxOptInText.records), findsOneWidget);
 
       // "Not now" leaves it off.
       await _tap(tester, find.byKey(const Key('tax-opt-in-switch')));

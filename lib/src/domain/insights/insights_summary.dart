@@ -50,6 +50,7 @@ class InsightsSummary {
     int trendMonths = 6,
     String? currency,
     JournalBalances? journal,
+    Iterable<LeakageAssessment> leakageAssessments = const [],
   }) {
     currency ??= BaseCurrency.code;
     final every = history.toList();
@@ -66,6 +67,7 @@ class InsightsSummary {
             currency,
             journal,
             counted: every,
+            assessments: leakageAssessments,
           ),
       ],
     );
@@ -97,6 +99,7 @@ MonthInsight _monthOf(
   String currency,
   JournalBalances? journal, {
   required Iterable<LedgerEntry> counted,
+  Iterable<LeakageAssessment> assessments = const [],
 }) {
   final from = month.startInstant;
   final to = month.endInstant;
@@ -123,6 +126,7 @@ MonthInsight _monthOf(
       currency: currency,
       fuliza: fuliza,
       journal: journal,
+      assessments: assessments,
     ),
     entryCount: count,
   );

@@ -267,7 +267,8 @@ class CategorySuggester {
   CategorySuggestion? _guess(LedgerEntry entry) {
     for (final score in categoriser.score(categoriserInput(entry))) {
       if (score.confidence < minConfidence) break;
-      final option = _byKey[score.key];
+      final option =
+          _byKey[score.key] ?? _byKey[categoryLabelAliases[score.key]];
       if (option != null && _fits(option, entry)) {
         return CategorySuggestion(
           categoryId: option.id,

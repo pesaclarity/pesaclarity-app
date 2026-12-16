@@ -6,10 +6,9 @@ import '../../../core/time/clock.dart';
 import '../../../domain/habits/week_check_in.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
-import '../../../shared/widgets/amounts_hidden.dart';
+import '../../../shared/widgets/amounts_list_screen.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../accounts/presentation/line_questions.dart';
 import '../../app_status/presentation/app_notice_cards.dart';
@@ -48,74 +47,66 @@ class ThingsToSortScreen extends ConsumerWidget {
     final today = CalendarDate.local(ref.watch(clockProvider)());
     final untilNext = ref.watch(homeSafeProvider).untilNext;
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Things to sort'),
-        actions: const [AmountsEye(), SizedBox(width: 8)],
-      ),
-      body: AmountsHiddenScope(
-        child: ListView(
-          padding: Layout.screenList(context),
-          children: [
-            Text(
-              'Everything that wants a moment from you, in one place. Done '
-              'items leave the list; skipped ones wait in Profile › Sorting.',
-              style: theme.textTheme.bodyMedium!.copyWith(
-                color: PesaColors.of(context).textMuted,
-              ),
-            ),
-            if (things.isEmpty) ...[
-              const SizedBox(height: 16),
-              const EmptyNote('Nothing to sort right now.'),
-            ],
-            if (needs) const SectionLabel('Needs you'),
-            const StartFromCard(),
-            const NotYetSortedCard(),
-            for (final alert in ref.watch(nearBudgetAlertsProvider))
-              BudgetAlertCard(
-                alert,
-                key: Key('sort-budget-alert-${alert.categoryId}'),
-                inPlan: false,
-                onTap: () => context.go(AppRoutes.plan),
-              ),
-            const GoalDipCards(),
-            const SplitAskCards(),
-            const _CertificatesCard(),
-            SkipThing(
-              name: restoreCheckThing,
-              title: 'The restore check',
-              askFirst: true,
-              shows: ref.watch(oneSidedProvider).value != null,
-              child: const RestoreCheckCard(),
-            ),
-            const LineQuestionRows(),
-            if (later) const SectionLabel('When you have time'),
-            if (ref.watch(weekCheckInProvider).value case final week?)
-              SkipThing(
-                name: checkInThing(week.end),
-                title: 'The weekly check-in',
-                shows:
-                    (ref.watch(habitSettingsProvider).value?.sundayCheckIn ??
-                        false) &&
-                    isCheckInDay(week.end, ref.watch(weekStartsOnProvider)),
-                child: const SundayCheckInCard(),
-              ),
-            SkipThing(
-              name: readAgainThing,
-              title: 'Read your messages again',
-              shows: ref.watch(readAgainNoticeProvider).value != null,
-              child: const ReadAgainHomeCard(),
-            ),
-            const AboutYouHomeCard(),
-            SupportHomeCard(moneyTight: ref.watch(homeMoneyTightProvider)),
-            if (untilNext != null) ...[
-              MakeItLastCard(untilNext, today: today),
-              const WeekByWeekCard(),
-            ],
-            const AppNoticeCards(),
-          ],
+    return AmountsListScreen(
+      title: 'Things to sort',
+      children: [
+        Text(
+          'Everything that wants a moment from you, in one place. Done '
+          'items leave the list; skipped ones wait in Profile › Sorting.',
+          style: theme.textTheme.bodyMedium!.copyWith(
+            color: PesaColors.of(context).textMuted,
+          ),
         ),
-      ),
+        if (things.isEmpty) ...[
+          const SizedBox(height: 16),
+          const EmptyNote('Nothing to sort right now.'),
+        ],
+        if (needs) const SectionLabel('Needs you'),
+        const StartFromCard(),
+        const NotYetSortedCard(),
+        for (final alert in ref.watch(nearBudgetAlertsProvider))
+          BudgetAlertCard(
+            alert,
+            key: Key('sort-budget-alert-${alert.categoryId}'),
+            inPlan: false,
+            onTap: () => context.go(AppRoutes.plan),
+          ),
+        const GoalDipCards(),
+        const SplitAskCards(),
+        const _CertificatesCard(),
+        SkipThing(
+          name: restoreCheckThing,
+          title: 'The restore check',
+          askFirst: true,
+          shows: ref.watch(oneSidedProvider).value != null,
+          child: const RestoreCheckCard(),
+        ),
+        const LineQuestionRows(),
+        if (later) const SectionLabel('When you have time'),
+        if (ref.watch(weekCheckInProvider).value case final week?)
+          SkipThing(
+            name: checkInThing(week.end),
+            title: 'The weekly check-in',
+            shows:
+                (ref.watch(habitSettingsProvider).value?.sundayCheckIn ??
+                    false) &&
+                isCheckInDay(week.end, ref.watch(weekStartsOnProvider)),
+            child: const SundayCheckInCard(),
+          ),
+        SkipThing(
+          name: readAgainThing,
+          title: 'Read your messages again',
+          shows: ref.watch(readAgainNoticeProvider).value != null,
+          child: const ReadAgainHomeCard(),
+        ),
+        const AboutYouHomeCard(),
+        SupportHomeCard(moneyTight: ref.watch(homeMoneyTightProvider)),
+        if (untilNext != null) ...[
+          MakeItLastCard(untilNext, today: today),
+          const WeekByWeekCard(),
+        ],
+        const AppNoticeCards(),
+      ],
     );
   }
 }

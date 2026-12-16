@@ -209,7 +209,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
               if (config.costs case final costs?)
                 ListTile(
                   key: const Key('support-costs'),
-                  title: const Text('What it costs'),
+                  title: const Text('Costs'),
                   subtitle: const Text('Where gifts go, on the website'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => ref.read(supportOpenerProvider).open(costs),

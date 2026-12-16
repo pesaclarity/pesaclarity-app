@@ -14,6 +14,7 @@ import 'package:pesaclarity/src/features/activity/presentation/activity_screen.d
 import 'package:pesaclarity/src/features/balances/presentation/balance_check_screen.dart';
 import 'package:pesaclarity/src/features/balances/presentation/balances_screen.dart';
 import 'package:pesaclarity/src/features/home/presentation/home_screen.dart';
+import 'package:pesaclarity/src/features/home/presentation/reported_issues_screens.dart';
 import 'package:pesaclarity/src/features/home/presentation/your_month_section.dart';
 import 'package:pesaclarity/src/features/profile/presentation/profile_screen.dart';
 import 'package:pesaclarity/src/features/review/application/review_providers.dart';
@@ -233,6 +234,21 @@ Future<ProviderContainer> pumpBalances(
         path: AppRoutes.home,
         builder: (_, _) => const HomeScreen(),
         routes: [
+          GoRoute(
+            path: 'calculation',
+            builder: (_, _) => const CalculationScreen(),
+          ),
+          GoRoute(
+            path: 'issues',
+            builder: (_, _) => const IssuesScreen(),
+            routes: [
+              GoRoute(
+                path: ':id',
+                builder: (_, state) =>
+                    IssueScreen(issueId: state.pathParameters['id']!),
+              ),
+            ],
+          ),
           GoRoute(
             path: 'review',
             builder: (_, _) => const ReviewInboxScreen(),

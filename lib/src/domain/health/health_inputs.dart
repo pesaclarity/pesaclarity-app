@@ -3,7 +3,6 @@ import '../books/journal_balances.dart';
 import '../enums.dart';
 import '../insights/leakage.dart';
 import '../ledger/ledger_entry.dart';
-import '../ledger/ledger_role.dart';
 import '../ledger/ledger_totals.dart';
 import '../plan/month_plan.dart';
 import '../time/calendar.dart';
@@ -45,11 +44,13 @@ class HealthInputs {
   ///   with no plan, the actual spending, fees, tax and debt payments.
   /// - Overdraft days are days with at least one Fuliza draw; none while
   ///   the [journal] does not show Fuliza.
-  /// - Leakages are spending with a payee leak type, plus every fee.
+  /// - Leakage is confirmed leakage from [leakageAssessments] only; fees and
+  ///   Fuliza charges are financial costs, not leakage, and equals Insights'
+  ///   leakage total.
   ///
   /// With the space's [journal], fees count Fuliza charges as the journal has
   /// them (access fees, daily charges, and charges only the balances show),
-  /// the same as Insights, so leakage here equals Insights' leakage total.
+  /// the same as Insights.
   /// - Plan adherence covers expense categories with a planned amount; one is
   ///   within budget when its actual is no more than planned.
   factory HealthInputs.forMonth({
@@ -59,6 +60,7 @@ class HealthInputs {
     CalendarDate? asOf,
     String? currency,
     JournalBalances? journal,
+    Iterable<LeakageAssessment> leakageAssessments = const [],
   }) {
     currency ??= BaseCurrency.code;
     final month = plan.month;
@@ -89,6 +91,7 @@ class HealthInputs {
             to: month.endInstant,
             currency: currency,
             journal: journal,
+            assessments: leakageAssessments,
           );
     final feesMinor = breakdown == null
         ? totals.feesMinor
@@ -117,14 +120,18 @@ class HealthInputs {
               if (e.kind == TransactionKind.fulizaDraw) e.date,
           }.length;
 
-    var leakage = breakdown?.totalMinor ?? totals.feesMinor;
-    if (breakdown == null) {
-      for (final e in inMonth) {
-        if (e.leakType != LeakType.none && roleOf(e) == LedgerRole.spending) {
-          leakage += e.amountMinor;
-        }
-      }
-    }
+    // Confirmed leakage only: fees are financial costs, and a payee's leak
+    // type no longer makes a payment leakage (12-leakage-rules.md).
+    final leakage =
+        (breakdown ??
+                LeakageBreakdown.of(
+                  entries,
+                  from: month.startInstant,
+                  to: month.endInstant,
+                  currency: currency,
+                  assessments: leakageAssessments,
+                ))
+            .totalMinor;
 
     var planned = 0;
     var within = 0;

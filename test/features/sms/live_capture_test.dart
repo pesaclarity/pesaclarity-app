@@ -32,8 +32,13 @@ class _Inbox extends FakeSmsSource {
   Future<List<SmsMessage>> readInbox({
     required Set<String> senders,
     required DateTime since,
+    int? limit,
   }) async {
-    final messages = await super.readInbox(senders: senders, since: since);
+    final messages = await super.readInbox(
+      senders: senders,
+      since: since,
+      limit: limit,
+    );
     final hold = this.hold;
     this.hold = null;
     if (hold != null) await hold.future;

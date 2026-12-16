@@ -295,7 +295,7 @@ void main() {
     'back closes a pushed screen or a sheet first, and only that',
     (tester) async {
       final phone = await _start(tester);
-      await _tap(tester, find.byTooltip('Profile'));
+      await _tap(tester, find.byTooltip('Settings'));
       expect(_at(tester), AppRoutes.profile);
       await _backTo(tester, phone, AppRoutes.home);
 
@@ -361,7 +361,7 @@ void main() {
     }
 
     // A pushed screen closes with it.
-    await _tap(tester, find.byTooltip('Profile'));
+    await _tap(tester, find.byTooltip('Settings'));
     expect(_at(tester), AppRoutes.profile);
     await swipe();
     expect(_at(tester), AppRoutes.home);

@@ -62,12 +62,32 @@ class SmsChannel(
                 }
                 val senders = call.argument<List<String>>("senders").orEmpty()
                 val since = call.argument<Number>("sinceMillis")?.toLong() ?: 0L
+                // At most this many, oldest first, so a large inbox is read in
+                // chunks rather than held in memory at once.
+                val limit = call.argument<Number>("limit")?.toInt()
                 io.execute {
                     try {
-                        val messages = readInbox(senders, since)
+                        val messages = readInbox(senders, since, limit)
                         main.post { result.success(messages) }
-                    } catch (e: Exception) {
+                    } catch (e: Throwable) {
+                        // Out of memory too: the read must always answer.
                         main.post { result.error("read_failed", e.message, null) }
+                    }
+                }
+            }
+            "countInbox" -> {
+                if (!hasPermissions()) {
+                    result.error("permission", "SMS permission is not granted", null)
+                    return
+                }
+                val senders = call.argument<List<String>>("senders").orEmpty()
+                val since = call.argument<Number>("sinceMillis")?.toLong() ?: 0L
+                io.execute {
+                    try {
+                        val count = countInbox(senders, since)
+                        main.post { result.success(count) }
+                    } catch (e: Throwable) {
+                        main.post { result.error("count_failed", e.message, null) }
                     }
                 }
             }
@@ -116,13 +136,25 @@ class SmsChannel(
         )
     }
 
-    private fun readInbox(senders: List<String>, sinceMillis: Long): List<Map<String, Any>> {
+    /** The inbox selection for [senders] from [sinceMillis], or null when none is watched. */
+    private fun inboxSelection(senders: List<String>, sinceMillis: Long): Pair<String, Array<String>>? {
         val watched = senders.map(::normalise).filter { it.isNotEmpty() }.distinct()
-        if (watched.isEmpty()) return emptyList()
+        if (watched.isEmpty()) return null
         val selection =
             "UPPER(TRIM(${Telephony.Sms.ADDRESS})) IN (${watched.joinToString(",") { "?" }})" +
                 " AND ${Telephony.Sms.DATE} >= ?"
-        val args = (watched + sinceMillis.toString()).toTypedArray()
+        return selection to (watched + sinceMillis.toString()).toTypedArray()
+    }
+
+    private fun countInbox(senders: List<String>, sinceMillis: Long): Int {
+        val (selection, args) = inboxSelection(senders, sinceMillis) ?: return 0
+        return activity.contentResolver
+            .query(Telephony.Sms.Inbox.CONTENT_URI, arrayOf(Telephony.Sms._ID), selection, args, null)
+            ?.use { it.count } ?: 0
+    }
+
+    private fun readInbox(senders: List<String>, sinceMillis: Long, limit: Int?): List<Map<String, Any>> {
+        val (selection, args) = inboxSelection(senders, sinceMillis) ?: return emptyList()
         // The SIM each message arrived on tells two M-Pesa lines apart. The
         // column exists from Android 5.1; older phones read without it.
         val withSim = Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1
@@ -138,7 +170,7 @@ class SmsChannel(
                 val date = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE)
                 val dateSent = cursor.getColumnIndexOrThrow(Telephony.Sms.DATE_SENT)
                 val sim = if (withSim) cursor.getColumnIndex(Telephony.Sms.SUBSCRIPTION_ID) else -1
-                while (cursor.moveToNext()) {
+                while ((limit == null || messages.size < limit) && cursor.moveToNext()) {
                     val sent = cursor.getLong(dateSent)
                     val got = cursor.getLong(date)
                     messages +=

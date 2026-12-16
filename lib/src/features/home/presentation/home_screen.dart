@@ -26,6 +26,7 @@ import '../../../theme/pesa_colors.dart';
 import '../../app_status/presentation/app_notice_cards.dart';
 import '../../ask/presentation/ask_entry.dart';
 import '../../business_insights/application/business_report_providers.dart';
+import '../../consulting/presentation/consulting_home_screen.dart';
 import '../../contracts/application/engagement_providers.dart';
 import '../../hours/application/hours_providers.dart';
 import '../../hours/presentation/log_hours_sheet.dart';
@@ -95,9 +96,12 @@ class HomeScreen extends ConsumerWidget {
     final space = ref.watch(activeSpaceProvider);
     final isBusiness = space.kind == SpaceKind.business;
     // Products and both lead with today's sales; services with profit.
-    final sellsProducts =
-        isBusiness &&
-        ref.watch(businessSetupProvider).value?.sells != BusinessSells.services;
+    final sells = ref.watch(businessSetupProvider).value?.sells;
+    final sellsProducts = isBusiness && sells != BusinessSells.services;
+    // A consulting space's Home is Consulting Home (mockup 02 A).
+    if (isBusiness && sells == BusinessSells.services) {
+      return const ConsultingHomeScreen(asTab: true);
+    }
 
     void openActivity(ActivityFilter filter) =>
         context.go(AppRoutes.activityWith(filter));
@@ -218,7 +222,7 @@ class _Header extends ConsumerWidget {
         Semantics(
           identifier: SemanticIds.homeProfile,
           child: IconButton.outlined(
-            tooltip: 'Profile',
+            tooltip: 'Settings',
             constraints: const BoxConstraints.tightFor(width: 48, height: 48),
             style: IconButton.styleFrom(
               backgroundColor: theme.colorScheme.surface,

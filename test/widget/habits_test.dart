@@ -267,7 +267,7 @@ void main() {
     final notifications = FakeReminderNotifications();
     await pumpApp(tester, db: db, notifications: notifications);
     await finishOnboarding(tester);
-    await tester.tap(find.byTooltip('Profile'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
     await tapText(tester, 'Reminders');

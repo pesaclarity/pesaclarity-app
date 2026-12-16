@@ -245,7 +245,7 @@ class _HowPeoplePay extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SectionTitle('How people pay', padding: _cardTitlePadding),
+            const SectionTitle('Payment methods', padding: _cardTitlePadding),
             for (final MapEntry(:key, :value) in ways)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),

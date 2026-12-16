@@ -170,7 +170,7 @@ void main() {
     await lockedInstall();
     await launch(tester);
     await enterPin(tester, _pin);
-    await tester.tap(find.byTooltip('Profile'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
     await goToBackground(tester, const Duration(seconds: 10));
@@ -178,10 +178,10 @@ void main() {
 
     await goToBackground(tester, const Duration(seconds: 31));
     expect(find.text(_lockTitle), findsOneWidget);
-    expect(find.widgetWithText(AppBar, 'Profile'), findsNothing);
+    expect(find.widgetWithText(AppBar, 'Settings'), findsNothing);
 
     await enterPin(tester, _pin);
-    expect(find.widgetWithText(AppBar, 'Profile'), findsOneWidget);
+    expect(find.widgetWithText(AppBar, 'Settings'), findsOneWidget);
   });
 
   testAppWidgets('stays open in the background when no PIN is set', (
@@ -227,7 +227,7 @@ void main() {
     biometrics.available = true;
     await pumpApp(tester, db: db, secureStore: store, biometrics: biometrics);
     await finishOnboarding(tester);
-    await tester.tap(find.byTooltip('Profile'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
     await tapSetting(tester, 'App lock');

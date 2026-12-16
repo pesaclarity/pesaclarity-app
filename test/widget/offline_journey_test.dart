@@ -179,7 +179,7 @@ Future<void> _usualDay(
     await _tap(tester, phone, find.bySemanticsIdentifier(id));
     _expectCalm(phone, name);
   }
-  await _tap(tester, phone, find.byTooltip('Profile'));
+  await _tap(tester, phone, find.byTooltip('Settings'));
   await tester.scrollUntilVisible(
     find.text(signedIn ? 'Sign out' : 'Sign in'),
     200,
@@ -249,7 +249,7 @@ void main() {
     if (find.text('Go to Home').evaluate().isNotEmpty) {
       await _tap(tester, phone, find.text('Go to Home'));
     }
-    expect(find.byTooltip('Profile'), findsOneWidget, reason: 'on Home');
+    expect(find.byTooltip('Settings'), findsOneWidget, reason: 'on Home');
     _expectCalm(phone, 'home');
     _expectNothingBroke(phone);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -380,7 +380,7 @@ void main() {
       startsWith(CrashReportSheet.title),
       reason: '${phone.log}',
     );
-    expect(find.byTooltip('Profile'), findsOneWidget, reason: 'over Home');
+    expect(find.byTooltip('Settings'), findsOneWidget, reason: 'over Home');
     await _tap(tester, phone, find.text(CrashReportSheet.send));
     expect(phone.crashes.reports, isEmpty);
     expect(phone.crashes.toSend, hasLength(1), reason: 'sent once online');

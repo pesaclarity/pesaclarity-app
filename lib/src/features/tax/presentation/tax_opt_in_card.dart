@@ -15,14 +15,14 @@ import '../application/tax_providers.dart';
 /// What mockup 24 says.
 abstract final class TaxOptInText {
   static const tax = 'Tax';
-  static const track = 'Track my tax';
+  static const track = 'Tax computation';
   static const offDetail =
-      "Off · most students and people paid only through PAYE don't need "
-      'this';
+      'Tax computation is off. Existing records stay. This does not mean no '
+      'tax is owed.';
   static String onSince(String day) => 'On since $day';
   static const on = 'On';
   static const off = 'Off';
-  static const confirmTitle = 'Track my tax?';
+  static const confirmTitle = 'Turn on tax computation?';
   static const who =
       'Turn this on if you earn outside a payslip: consulting, freelance '
       'work, rent or a side business. The Tax centre then shows estimates, '
@@ -34,15 +34,17 @@ abstract final class TaxOptInText {
   static const anyTime =
       "You can turn it off again at any time. Nothing you've recorded is "
       'deleted.';
-  static const turnOn = 'Turn on tax';
+  static const turnOn = 'Turn on';
   static const notNow = 'Not now';
-  static const open = 'Open the Tax centre';
+  static const open = 'Open Tax';
+  static const records = 'Tax records';
   static const consulting =
-      'Consulting spaces always show tax. This setting is only for Personal '
-      'spaces.';
+      'Applies to this space only. Turning it off stops estimates, prompts '
+      'and new obligations; nothing recorded is deleted or reversed.';
 }
 
-/// Profile › Tax in a Personal space (mockup 24): turns on tax tracking
+/// Settings › Space settings › Tax › Tax computation, in every space
+/// (mockup 24, D-1): turns on tax computation
 /// ([TaxSettings.optedIn], read by [taxAppliesProvider]) after a confirm
 /// that says who needs it, then links to the Tax centre. Turning it off
 /// only hides tax; no record is deleted.
@@ -105,11 +107,11 @@ class TaxOptInCard extends ConsumerWidget {
                   onTap: settings == null ? null : () => set(!on),
                 ),
               ),
-              if (on) ...[
+              if (on || settings != null) ...[
                 const Divider(height: 1),
                 ListTile(
                   key: const Key('tax-opt-in-open'),
-                  title: const Text(TaxOptInText.open),
+                  title: Text(on ? TaxOptInText.open : TaxOptInText.records),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => context.push(AppRoutes.tax),
                 ),
@@ -117,14 +119,13 @@ class TaxOptInCard extends ConsumerWidget {
             ],
           ),
         ),
-        if (on)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-            child: Text(
-              TaxOptInText.consulting,
-              style: TextStyle(color: colors.textMuted),
-            ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Text(
+            TaxOptInText.consulting,
+            style: TextStyle(color: colors.textMuted),
           ),
+        ),
       ],
     );
   }

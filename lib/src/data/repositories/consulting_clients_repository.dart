@@ -1,9 +1,13 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/consulting/client_details.dart';
+import '../../domain/consulting/contact_fields.dart';
 import '../../domain/consulting/kra_pin.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+
+export '../../domain/consulting/client_details.dart';
 
 /// The tables whose rows name a client by `client_id` and move with a
 /// merge. Each client's own settings stay with it: rates, preferred FX
@@ -71,6 +75,83 @@ class ConsultingClientsRepository {
         await (_db.update(_db.clients)..where((c) => c.id.equals(clientId)))
             .write(ClientsCompanion(kraPin: Value(value)));
       });
+
+  /// Every client, by name: archived ones only when [archived], else only
+  /// those in use. Archived clients keep their invoices and history.
+  Future<List<ClientRecord>> allClients({bool archived = false}) =>
+      (_db.select(_db.clients)
+            ..where(
+              (c) =>
+                  archived ? c.archivedAt.isNotNull() : c.archivedAt.isNull(),
+            )
+            ..orderBy([(c) => OrderingTerm.asc(c.name)]))
+          .get();
+
+  /// Creates a client with no sale or invoice needed (mockup 03 B). A KRA
+  /// PIN already on another client is refused: suggest a merge instead.
+  Future<int> createClient(ClientDetails details, {required DateTime at}) =>
+      _db.transaction(() async {
+        final pin = await _checkedPin(details.kraPin, null);
+        return _db
+            .into(_db.clients)
+            .insert(_fields(details, pin).copyWith(createdAt: Value(at)));
+      });
+
+  ClientsCompanion _fields(ClientDetails details, String? pin) =>
+      ClientsCompanion(
+        name: Value(_name(details.name)),
+        kraPin: Value(pin),
+        email: Value(_blank(details.email)),
+        phone: Value(_blank(details.phone)),
+        address: Value(_blank(details.address)),
+        defaultCurrency: Value(_currency(details.currency)),
+        defaultDueDays: Value(_dueDays(details.dueDays)),
+        notes: Value(_blank(details.notes)),
+      );
+
+  /// Edits [id]'s contact and billing details. Invoices already issued
+  /// keep the details printed on them.
+  Future<void> updateClient(int id, ClientDetails details) =>
+      _db.transaction(() async {
+        final pin = await _checkedPin(details.kraPin, id);
+        await (_db.update(
+          _db.clients,
+        )..where((c) => c.id.equals(id))).write(_fields(details, pin));
+      });
+
+  /// Hides [id] from lists; its invoices and history stay as they are.
+  Future<void> archive(int id, {required DateTime at}) =>
+      (_db.update(_db.clients)..where((c) => c.id.equals(id))).write(
+        ClientsCompanion(archivedAt: Value(at)),
+      );
+
+  /// Brings an archived client back.
+  Future<void> restore(int id) =>
+      (_db.update(_db.clients)..where((c) => c.id.equals(id))).write(
+        const ClientsCompanion(archivedAt: Value(null)),
+      );
+
+  Future<String?> _checkedPin(String? pin, int? self) async {
+    final value = ContactFields.kraPin(pin);
+    if (value == null) return null;
+    final query = _db.select(_db.clients)..where((c) => c.kraPin.equals(value));
+    if (self != null) query.where((c) => c.id.equals(self).not());
+    final other = await query.getSingleOrNull();
+    if (other != null) throw StateError('PIN already on ${other.name}');
+    return value;
+  }
+
+  static String _name(String name) => ContactFields.name(name);
+
+  static String? _blank(String? s) => ContactFields.blank(s);
+
+  static String? _currency(String? c) => ContactFields.currency(c);
+
+  static int? _dueDays(int? d) {
+    if (d == null) return null;
+    if (d < 0) throw ArgumentError.value(d, 'dueDays', 'Must not be negative');
+    return d;
+  }
 
   Future<List<EngagementRecord>> engagementsOf(int clientId) =>
       (_db.select(_db.engagements)

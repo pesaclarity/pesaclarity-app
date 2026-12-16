@@ -9,7 +9,7 @@ import '../helpers/test_app.dart';
 void main() {
   Future<void> openProfile(WidgetTester tester) async {
     await finishOnboarding(tester);
-    await tester.tap(find.byTooltip('Profile'));
+    await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
   }
 

@@ -19,7 +19,6 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/presentation/add_transaction_sheet.dart';
 import '../../balances/presentation/balance_text.dart';
-import '../../balances/presentation/balance_warning.dart';
 import '../../habits/presentation/within_daily_amount_widgets.dart';
 import '../../plan/presentation/budget_alert_cards.dart';
 import '../../review/presentation/review_spike_card.dart';
@@ -34,6 +33,7 @@ import 'cash_below_zero_card.dart';
 import 'home_cards.dart';
 import 'needs_you_card.dart';
 import 'pattern_cards.dart';
+import 'reported_issues_screens.dart';
 
 /// Text sizes from which Home's three figures stack, label then amount,
 /// so none is cut. They stack at any size when one is too wide for its
@@ -74,14 +74,13 @@ class PersonalHome extends ConsumerWidget {
           moneyTight: ref.watch(homeMoneyTightProvider),
           thanksOnly: true,
         ),
-        // What needs the person first, above every figure (mockup 01).
-        const NeedsYouCard(),
         const _SafeToday(),
+        // Issues the person reported: one banner, below Safe to spend.
+        const OpenIssuesBanner(),
         const WithinDailyAmountCard(),
         const YourWeekCard(),
         const ForYouShelf(),
         const YourYearHomeCard(),
-        const BalanceWarningLine(),
         SectionLabel(
           view?.sincePayday ?? false ? 'Since payday' : 'This month',
           trailing: view == null
@@ -96,6 +95,8 @@ class PersonalHome extends ConsumerWidget {
         ),
         _InOutCard(view: view),
         const SizedBox(height: Layout.cardGap),
+        // Routine checks, once, below the main figures (mockup 01 B).
+        const FinancialHealthCard(),
         // Real problems, each on its own.
         const CashBelowZeroCard(),
         const WhatWasThisCard(),
@@ -321,6 +322,35 @@ class _SafeToday extends ConsumerWidget {
       caption: line,
       showEye: true,
       belowZero: below,
+      footer: const _CalculationLink(),
+    );
+  }
+}
+
+/// "Calculation" on the Safe to spend card: the real calculation behind
+/// the figure, with its records, before anyone reports an issue (mockup
+/// 08 B).
+class _CalculationLink extends StatelessWidget {
+  const _CalculationLink();
+
+  @override
+  Widget build(BuildContext context) {
+    final onCard = Theme.of(context).colorScheme.onPrimary;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton(
+        key: const Key('home-calculation'),
+        style: TextButton.styleFrom(
+          foregroundColor: onCard,
+          padding: EdgeInsets.zero,
+          minimumSize: const Size(0, Layout.minTouch),
+        ),
+        onPressed: () => context.push(AppRoutes.calculation),
+        child: const Text(
+          'Calculation',
+          style: TextStyle(decoration: TextDecoration.underline),
+        ),
+      ),
     );
   }
 }

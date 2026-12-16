@@ -3,7 +3,6 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/insights/first_insight.dart';
-import '../../../domain/insights/leakage.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/figures.dart';
@@ -78,7 +77,6 @@ class FirstInsightScreen extends ConsumerWidget {
     ScanRange? range,
   ) {
     String amount(int minor) => shownMoney(context, minor);
-    final share = insight.leakageShareBasisPoints;
     final count = insight.transactionCount;
     return [
       Text(
@@ -102,13 +100,15 @@ class FirstInsightScreen extends ConsumerWidget {
             : null,
       ),
       const SizedBox(height: 12),
+      // Fees are financial costs, not leakage (D-L); leakage counts only
+      // once the person confirms it, so a first scan has none to show.
       _Figure(
-        label: 'Leakages',
-        value: amount(insight.leakageMinor),
-        note: share == null ? null : '${percentLabel(share)} of income',
-        highlight: true,
+        label: 'Financial costs',
+        value: amount(insight.leakage.feesMinor),
+        note: 'Included in what you spent',
       ),
-      // Only for people who use Fuliza: its fees are in Leakages otherwise.
+      // Only for people who use Fuliza: its fees are in Financial costs
+      // otherwise.
       if (insight.leakage.fulizaShown) ...[
         const SizedBox(height: 12),
         _Figure(
@@ -124,9 +124,8 @@ class FirstInsightScreen extends ConsumerWidget {
       ],
       const SizedBox(height: 20),
       const _Body(
-        'Leakages are fees plus money to people and places you mark as '
-        'lifestyle, friends or family. Name the numbers and tills you pay '
-        'to see where the rest goes.',
+        'Financial costs are transaction fees and charges. Name the numbers '
+        'and tills you pay to see where the rest goes.',
       ),
     ];
   }

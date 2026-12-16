@@ -252,10 +252,18 @@ Future<void> backToHome(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// Show Ask bar turned on, as the person can in Profile. Off by default.
+/// Show Ask turned on, as the person can in Settings (D-2).
 final askBarOn = showAskBarProvider.overrideWith(_AskBarOn.new);
 
 class _AskBarOn extends ShowAskBarController {
   @override
   Future<bool> build() async => true;
+}
+
+/// Show Ask turned off: no Ask bar, button or links.
+final askBarOff = showAskBarProvider.overrideWith(_AskBarOff.new);
+
+class _AskBarOff extends ShowAskBarController {
+  @override
+  Future<bool> build() async => false;
 }
