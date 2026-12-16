@@ -125,10 +125,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('category-show-all')));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Tax'), 200, scrollable: sheet);
-    await tester.tap(find.text('Tax'));
+    // Tax waits until Tax computation is on or a tax record exists (owner,
+    // 2026-12-16): unused system categories are left out.
+    expect(find.text('Tax'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Family support'),
+      200,
+      scrollable: sheet,
+    );
+    await tester.tap(find.text('Family support'));
     await tester.pumpAndSettle();
-    expect(find.text('Tax'), findsOneWidget);
+    expect(find.text('Family support'), findsOneWidget);
     expect(find.text('Choose a category'), findsNothing);
   });
 
