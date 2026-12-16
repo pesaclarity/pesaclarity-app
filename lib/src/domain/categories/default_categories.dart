@@ -123,6 +123,11 @@ const defaultCategories = <CategorySeed>[
   CategorySeed('own_transfer', 'Own transfer', CategoryType.transfer),
 ];
 
+/// Model labels whose category the default template (06) folds into
+/// another, so a suggestion still lands (06 §6): Friends and social joins
+/// Entertainment.
+const categoryLabelAliases = {'friends_social': 'entertainment'};
+
 /// Money given to someone who asked for it: begging, handouts and "can you
 /// send me something" requests. A spending category that always counts as
 /// a leakage ([leakageCategoryKeys]) and is never a plan item on its own.

@@ -29,12 +29,12 @@ correctly and user-made (null key) categories are never touched.
 | betting | Personal and lifestyle › Betting | subcategory | ✓ |
 | shopping | Personal and lifestyle › Clothing | subcategory | ✓ |
 | giving | Family and giving › Church and giving | subcategory | ✓ |
-| begging | Family and giving › Handouts | rename + subcategory; leakage rule removed (12) | ✓ |
+| begging | Begging (own category, unchanged) | keep; stays leakage (owner, 2026-12-16; 12 §9) | ✓ |
 | fees_charges | Bank and wallet charges (system) | rename, protected | ✓ |
 | loan_repayment, fuliza_repayment, loan_received, loan_interest, money_lent, savings, tax, own_transfer, interest | system | protected, unchanged | ✓ |
 | user-made (key null) | unchanged | never moved | ✓ |
 
-## Mechanics (owner approval required)
+## Mechanics (approved 2026-12-16)
 
 1. Restructure = set `parentId` and, where the person agrees, rename. No
    row is deleted, so `transactions.category_override_id`,
@@ -45,14 +45,14 @@ correctly and user-made (null key) categories are never touched.
    into the parent in Plan and Insights. Budgets on the child stay; the
    preview lists any parent budget that would now include child money
    (double-plan risk, 13 §3).
-3. **Blocker today**: `canHoldSubcategories` refuses a parent that is a
-   subcategory and `create` refuses moving a category with subcategories or
-   budgets (`data/repositories/categories_repository.dart:20-23`). A
-   "move under" operation with budget handling is needed (Phase 2).
+3. The restructure sets `parent_id` directly: a category that has
+   subcategories of its own, or whose type differs from the parent's, is
+   left where it is (one level only). Budgets on a moved category stay on
+   it; the preview flags a parent that has its own budget.
 4. Merge (friends_social → Entertainment) repoints every reference in one
-   transaction and records a `category_merges` row for undo, modelled on
-   `payee_merges` / `client_merges` (`tables.dart:182-224, 2178-2205`).
-   **New table, owner approval.**
+   transaction and records a `category_merges` row for undo (SC-5,
+   `CategoryControlsRepository.merge`), including `category_corrections`
+   so the person's per-payee choices follow.
 5. `budget_snapshots` are frozen and keyed by category id; merged ids keep
    history readable by resolving the merge record. Snapshots are never
    rewritten.
@@ -62,3 +62,17 @@ correctly and user-made (null key) categories are never touched.
 Preview shows, per change: category, from → to, transactions affected,
 budgets affected, this-month totals before/after (must be equal at the
 top-level sum).
+
+## As implemented (2026-12-16)
+
+`planRestructure` (`domain/categories/category_templates.dart`) builds the
+changes by key; `CategoryTemplateRepository` (`data/repositories/`) gives
+the preview (transactions and budgets per change, parent-budget flag) and
+applies it in one transaction. Settings › Categories shows "New category
+structure" while a Personal-style space is not on version 2; the preview
+lists Added, Renamed and Moved under a parent, with the Friends and social
+merge as an optional switch (off). A seeded category is renamed only while
+it still has its seeded name; user-made and archived categories are never
+touched; nothing is deleted; running it twice changes nothing more; the
+month's total is the same before and after (`test/data/category_template_test.dart`).
+

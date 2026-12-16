@@ -35,9 +35,16 @@ class CategoryControlsRepository {
     ('transaction_parts', 'category_id'),
     ('bill_parts', 'category_id'),
     ('quick_records', 'category_id'),
+    // The person's choices per payee, so suggestions follow (keyed by text:
+    // moved by rowid).
+    ('category_corrections', 'category_id'),
     // Its subcategories follow it.
     ('categories', 'parent_id'),
   ];
+
+  /// The row id column of [table].
+  static String _idOf(String table) =>
+      table == 'category_corrections' ? 'rowid' : 'id';
 
   Future<Category> _get(int id) async {
     final c = await (_db.select(
@@ -132,7 +139,7 @@ class CategoryControlsRepository {
         for (final (table, column) in _moving) {
           final rows = await _db
               .customSelect(
-                'SELECT id FROM $table WHERE $column = ?',
+                'SELECT ${_idOf(table)} AS id FROM $table WHERE $column = ?',
                 variables: [Variable(fromId)],
               )
               .get();
@@ -172,7 +179,8 @@ class CategoryControlsRepository {
           final [table, column] = move.tableName_.split('.');
           if (!_moving.contains((table, column))) continue;
           await _db.customStatement(
-            'UPDATE $table SET $column = ? WHERE id = ? AND $column = ?',
+            'UPDATE $table SET $column = ? '
+            'WHERE ${_idOf(table)} = ? AND $column = ?',
             [m.fromId, move.rowId, m.intoId],
           );
         }

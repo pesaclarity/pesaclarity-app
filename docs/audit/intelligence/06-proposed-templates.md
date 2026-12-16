@@ -1,6 +1,10 @@
 # 06 · Proposed default category templates
 
-**Proposal only. Not approved; not implemented** (brief §6.4, §17).
+**Approved 2026-12-16 with one change: Begging stays its own Personal
+category** (key `begging`, not renamed Handouts, not under Family and
+giving) and stays leakage (12 §9). Implemented in
+`domain/categories/category_templates.dart` for new spaces only; existing
+spaces opt in through a preview (07).
 
 ## 1. Principle: two layers
 
@@ -21,7 +25,7 @@ Tax, Interest earned, Fees and charges → renamed **Bank and wallet charges**.
 Business adds: Owner pay, Owner capital, Payments from customers,
 Payments to suppliers, Cash difference.
 
-## 2. Personal template (12 top-level, ≤ 2 levels)
+## 2. Personal template (13 top-level with Begging, ≤ 2 levels)
 
 | Category | Subcategories | Type |
 |---|---|---|
@@ -35,7 +39,8 @@ Payments to suppliers, Cash difference.
 | Phone and internet | Airtime, Data and Wi-Fi | expense |
 | Education | School fees, Books and uniform | expense |
 | Health | Medical, Insurance | expense |
-| Family and giving | Family support, Church and giving, Fundraisers, Handouts | expense |
+| Family and giving | Family support, Church and giving, Fundraisers | expense |
+| Begging | – (own category; confirmed leakage by default, 12 §9) | expense |
 | Personal and lifestyle | Clothing, Personal care, Entertainment, Subscriptions, Betting | expense |
 | Household | Domestic help, Household items | expense |
 
@@ -78,9 +83,9 @@ Household, Savings group, Rental, Farm keep their current sets
 
 | Requirement | How |
 |---|---|
-| Concise | 12 / 10 / 9 top-level vs 28 today |
+| Concise | 13 / 10 / 9 top-level vs 28 today |
 | Differentiated | each overlap in CT-1 collapsed into one parent with subcategories |
-| Kenyan behaviour | Matatu and boda, Chama, Fuliza, M-Shwari/Ziidi as Savings system, Handouts |
+| Kenyan behaviour | Matatu and boda, Chama, Fuliza, M-Shwari/Ziidi as Savings system, Begging |
 | Not country-specific architecture | Kenyan terms are subcategory names only; keys are neutral |
 | Extensible | subcategories; import defaults later |
 | Not deep | two levels, matches existing one-level `parentId` |
@@ -93,3 +98,25 @@ categories (no retrain: label `eating_out` → Food › Eating out), or (b) a
 model v4. Recommendation (a): the model keeps predicting v3 labels; a
 label→category map in each space resolves them. That map is the old-to-new
 mapping in 07 and keeps keys stable.
+
+## 7. As implemented (2026-12-16)
+
+- Personal and Something else: `personalTemplate`. Every v3 key keeps its
+  key (renamed or moved under a parent); new parents and subcategories get
+  new keys the model never predicts. `friends_social` is not in the
+  template: its label resolves to Entertainment (`categoryLabelAliases`),
+  so suggestions still land. Income "Family support" keeps the name
+  "Support from family" (category names are unique per space).
+- Where applied: a new space created with Default categories
+  (`SpacesController.add`) and the first Personal space when setup
+  finishes (`OnboardingController.complete`). Recorded as
+  `categories.template = {"template":"default","version":2}`; a Custom
+  start is never given it, and no upgrade re-seeds over either.
+- Daily spending: a subcategory adds into its parent, whose flag is read,
+  so Food, Transport, Phone and internet and Personal and lifestyle are
+  day-to-day.
+- Business templates (§3, §4): `consultingAdditions` and
+  `retailAdditions` are defined but not yet applied (a business says what
+  it sells after creation); Household, Savings group, Rental, Farm keep
+  their sets.
+

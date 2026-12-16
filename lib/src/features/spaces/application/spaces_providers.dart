@@ -8,6 +8,7 @@ import '../../../data/database/database_providers.dart';
 import '../../../data/database/space_databases.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
+import '../../../data/repositories/category_template_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/income/income_sources.dart';
@@ -63,6 +64,13 @@ class SpacesController extends AsyncNotifier<List<Space>> {
     await ref
         .read(appDatabaseProvider)
         .chooseCategoryTemplate(custom: customCategories);
+    // The default template (06; owner approved 2026-12-16): new spaces only.
+    if (!customCategories) {
+      await CategoryTemplateRepository(
+        ref.read(appDatabaseProvider),
+        clock: ref.read(clockProvider),
+      ).applyToNewSpace();
+    }
     // A new space starts with Tax computation off, business too (D-1).
     await TaxSettingsController.startOff(
       ref.read(appSettingsRepositoryProvider),
