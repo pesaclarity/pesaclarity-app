@@ -80,7 +80,13 @@ void main() {
     await sampleInvoices(tester, db, now);
     await pump(tester, '/c/1');
     expect(find.text('Northwind Sample'), findsOneWidget);
-    expect(find.text('EUR 2,760.00'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('client-balance-EUR')),
+        matching: find.text('EUR 2,760.00'),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('2 open invoices'), findsOneWidget);
     expect(find.text('No KRA PIN'), findsOneWidget);
     await tester.tap(find.byKey(const Key('client-kra-pin-edit')));

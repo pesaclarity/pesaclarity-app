@@ -56,6 +56,7 @@ class ClientWorkspaceView {
     required this.engagements,
     required this.duplicates,
     required this.activity,
+    this.profit = const {},
   });
 
   final ClientRecord client;
@@ -71,6 +72,30 @@ class ClientWorkspaceView {
   /// Possible duplicates of this client, suggested only.
   final List<MergeSuggestion> duplicates;
   final List<ActivityItem> activity;
+
+  /// Invoiced less costs that are not recharged, per currency, to date
+  /// (mockup 03 C). Never summed across currencies.
+  final Map<String, int> profit;
+}
+
+/// Invoiced less non-recharged costs per currency for [clientId]: issued
+/// invoices that are not forfeited, less the client's expenses that are
+/// not eligible to recharge (recharged ones pass through).
+Map<String, int> clientProfit(
+  List<InvoiceRowView> rows,
+  Iterable<ReimbursableExpenseRecord> expenses,
+  int clientId,
+) {
+  final profit = <String, int>{};
+  for (final r in rows) {
+    if (r.number == null || r.status == InvoiceStatus.forfeited) continue;
+    profit[r.currency] = (profit[r.currency] ?? 0) + r.totalMinor;
+  }
+  for (final e in expenses) {
+    if (e.clientId != clientId || e.eligible) continue;
+    profit[e.currency] = (profit[e.currency] ?? 0) - e.amountMinor;
+  }
+  return profit;
 }
 
 final clientWorkspaceProvider = FutureProvider.family<ClientWorkspaceView, int>(
@@ -143,6 +168,7 @@ final clientWorkspaceProvider = FutureProvider.family<ClientWorkspaceView, int>(
     activity.sort((a, b) => b.day.compareTo(a.day));
     final suggestions = await clients.suggestions();
     return ClientWorkspaceView(
+      profit: clientProfit(rows, await repo.expenses(), clientId),
       client: client,
       balances: [
         for (final MapEntry(key: c, value: (m, n)) in owed.entries)
@@ -605,4 +631,88 @@ Future<int> createEngagement(
   ref.invalidate(clientWorkspaceProvider);
   ref.invalidate(clientEngagementsProvider);
   return id;
+}
+
+/// One row of the Clients tab (mockup 03 A).
+class ClientListItem {
+  const ClientListItem({
+    required this.client,
+    required this.engagements,
+    required this.due,
+    required this.overdue,
+  });
+
+  final ClientRow client;
+  final int engagements;
+
+  /// What the client owes, per currency; never summed across currencies.
+  final Map<String, int> due;
+  final bool overdue;
+}
+
+/// The Clients tab's rows: clients in use, or archived ones when the
+/// family argument is true.
+final clientListProvider = FutureProvider.family<List<ClientListItem>, bool>((
+  ref,
+  archived,
+) async {
+  ref.watch(ledgerChangesProvider);
+  final clients = ref.watch(consultingClientsRepositoryProvider);
+  final items = <ClientListItem>[];
+  for (final c in await clients.allClients(archived: archived)) {
+    final rows = await ref.watch(invoiceRowsProvider(c.id).future);
+    final due = <String, int>{};
+    var overdue = false;
+    for (final r in rows) {
+      if (r.number == null || r.outstandingMinor <= 0) continue;
+      if (r.status == InvoiceStatus.forfeited) continue;
+      due[r.currency] = (due[r.currency] ?? 0) + r.outstandingMinor;
+      if (r.status == InvoiceStatus.overdue) overdue = true;
+    }
+    items.add(
+      ClientListItem(
+        client: c,
+        engagements: (await clients.engagementsOf(c.id)).length,
+        due: due,
+        overdue: overdue,
+      ),
+    );
+  }
+  return items;
+});
+
+/// Saves a new client, or [id]'s edits, then refreshes the lists.
+Future<int> saveClient(WidgetRef ref, ClientDetails details, {int? id}) async {
+  final repo = ref.read(consultingClientsRepositoryProvider);
+  final int saved;
+  if (id == null) {
+    saved = await repo.createClient(details, at: ref.read(clockProvider)());
+  } else {
+    await repo.updateClient(id, details);
+    saved = id;
+  }
+  _refreshClients(ref);
+  return saved;
+}
+
+/// Archives [id], or restores it when [restore].
+Future<void> archiveClient(
+  WidgetRef ref,
+  int id, {
+  bool restore = false,
+}) async {
+  final repo = ref.read(consultingClientsRepositoryProvider);
+  if (restore) {
+    await repo.restore(id);
+  } else {
+    await repo.archive(id, at: ref.read(clockProvider)());
+  }
+  _refreshClients(ref);
+}
+
+void _refreshClients(WidgetRef ref) {
+  ref
+    ..invalidate(clientListProvider)
+    ..invalidate(consultingClientsProvider)
+    ..invalidate(clientWorkspaceProvider);
 }

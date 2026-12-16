@@ -34,6 +34,29 @@ class MergeSuggestion {
   final List<String> reasons;
 }
 
+/// A client's contact and billing details, as typed on the client form.
+class ClientDetails {
+  const ClientDetails({
+    required this.name,
+    this.kraPin,
+    this.email,
+    this.phone,
+    this.address,
+    this.currency,
+    this.dueDays,
+    this.notes,
+  });
+
+  final String name;
+  final String? kraPin;
+  final String? email;
+  final String? phone;
+  final String? address;
+  final String? currency;
+  final int? dueDays;
+  final String? notes;
+}
+
 /// What a merge would move, table by table (mockup 05 B).
 typedef MergeImpact = Map<String, int>;
 
@@ -71,6 +94,113 @@ class ConsultingClientsRepository {
         await (_db.update(_db.clients)..where((c) => c.id.equals(clientId)))
             .write(ClientsCompanion(kraPin: Value(value)));
       });
+
+  /// Every client, by name: archived ones only when [archived], else only
+  /// those in use. Archived clients keep their invoices and history.
+  Future<List<ClientRecord>> allClients({bool archived = false}) =>
+      (_db.select(_db.clients)
+            ..where(
+              (c) =>
+                  archived ? c.archivedAt.isNotNull() : c.archivedAt.isNull(),
+            )
+            ..orderBy([(c) => OrderingTerm.asc(c.name)]))
+          .get();
+
+  /// Creates a client with no sale or invoice needed (mockup 03 B). A KRA
+  /// PIN already on another client is refused: suggest a merge instead.
+  Future<int> createClient(ClientDetails details, {required DateTime at}) =>
+      _db.transaction(() async {
+        final pin = await _checkedPin(details.kraPin, null);
+        return _db
+            .into(_db.clients)
+            .insert(
+              ClientsCompanion.insert(
+                name: _name(details.name),
+                kraPin: Value(pin),
+                email: Value(_blank(details.email)),
+                phone: Value(_blank(details.phone)),
+                address: Value(_blank(details.address)),
+                defaultCurrency: Value(_currency(details.currency)),
+                defaultDueDays: Value(_dueDays(details.dueDays)),
+                notes: Value(_blank(details.notes)),
+                createdAt: at,
+              ),
+            );
+      });
+
+  /// Edits [id]'s contact and billing details. Invoices already issued
+  /// keep the details printed on them.
+  Future<void> updateClient(int id, ClientDetails details) =>
+      _db.transaction(() async {
+        final pin = await _checkedPin(details.kraPin, id);
+        await (_db.update(_db.clients)..where((c) => c.id.equals(id))).write(
+          ClientsCompanion(
+            name: Value(_name(details.name)),
+            kraPin: Value(pin),
+            email: Value(_blank(details.email)),
+            phone: Value(_blank(details.phone)),
+            address: Value(_blank(details.address)),
+            defaultCurrency: Value(_currency(details.currency)),
+            defaultDueDays: Value(_dueDays(details.dueDays)),
+            notes: Value(_blank(details.notes)),
+          ),
+        );
+      });
+
+  /// Hides [id] from lists; its invoices and history stay as they are.
+  Future<void> archive(int id, {required DateTime at}) =>
+      (_db.update(_db.clients)..where((c) => c.id.equals(id))).write(
+        ClientsCompanion(archivedAt: Value(at)),
+      );
+
+  /// Brings an archived client back.
+  Future<void> restore(int id) =>
+      (_db.update(_db.clients)..where((c) => c.id.equals(id))).write(
+        const ClientsCompanion(archivedAt: Value(null)),
+      );
+
+  Future<String?> _checkedPin(String? pin, int? self) async {
+    final value = normalKraPin(pin);
+    if (value == null) return null;
+    if (!isKraPinShape(value)) {
+      throw ArgumentError.value(
+        pin,
+        'kraPin',
+        'Expected A or P, nine digits and a letter',
+      );
+    }
+    final query = _db.select(_db.clients)..where((c) => c.kraPin.equals(value));
+    if (self != null) query.where((c) => c.id.equals(self).not());
+    final other = await query.getSingleOrNull();
+    if (other != null) throw StateError('PIN already on ${other.name}');
+    return value;
+  }
+
+  static String _name(String name) {
+    final t = name.trim();
+    if (t.isEmpty) throw ArgumentError.value(name, 'name', 'Must not be empty');
+    return t;
+  }
+
+  static String? _blank(String? s) {
+    final t = s?.trim();
+    return t == null || t.isEmpty ? null : t;
+  }
+
+  static String? _currency(String? c) {
+    final t = _blank(c)?.toUpperCase();
+    if (t == null) return null;
+    if (!RegExp(r'^[A-Z]{3}$').hasMatch(t)) {
+      throw ArgumentError.value(c, 'currency', 'Expected a 3-letter code');
+    }
+    return t;
+  }
+
+  static int? _dueDays(int? d) {
+    if (d == null) return null;
+    if (d < 0) throw ArgumentError.value(d, 'dueDays', 'Must not be negative');
+    return d;
+  }
 
   Future<List<EngagementRecord>> engagementsOf(int clientId) =>
       (_db.select(_db.engagements)

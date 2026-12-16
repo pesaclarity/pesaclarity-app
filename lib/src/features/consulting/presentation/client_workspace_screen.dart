@@ -11,6 +11,7 @@ import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../application/client_providers.dart';
+import 'clients_list_screen.dart';
 
 /// A client's workspace (mockup 05): one stable record with its KRA PIN,
 /// what it owes per currency, engagements, invoices, hours and payments,
@@ -34,7 +35,27 @@ class _ClientWorkspaceScreenState extends ConsumerState<ClientWorkspaceScreen> {
     final v = loaded.value;
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(v?.client.name ?? 'Client')),
+      appBar: AppBar(
+        title: Text(v?.client.name ?? 'Client'),
+        actions: [
+          if (v != null) ...[
+            TextButton(
+              key: const Key('client-edit'),
+              onPressed: () => showClientForm(context, client: v.client),
+              child: const Text('Edit'),
+            ),
+            TextButton(
+              key: const Key('client-archive'),
+              onPressed: () => archiveClient(
+                ref,
+                v.client.id,
+                restore: v.client.archivedAt != null,
+              ),
+              child: Text(v.client.archivedAt == null ? 'Archive' : 'Restore'),
+            ),
+          ],
+        ],
+      ),
       body: v == null
           ? loaded.hasError
                 ? ErrorView(
@@ -117,6 +138,27 @@ class _ClientWorkspaceScreenState extends ConsumerState<ClientWorkspaceScreen> {
                 const Notice(
                   'Each currency is shown on its own. Nothing is converted.',
                 ),
+                if (v.profit.isNotEmpty) ...[
+                  const SectionTitle('Profitability'),
+                  Card(
+                    key: const Key('client-profit'),
+                    child: Column(
+                      children: [
+                        for (final p in v.profit.entries)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: Layout.cardPadding,
+                            ),
+                            child: LabelValueRow(
+                              label: p.key,
+                              detail: 'Invoiced less costs not recharged',
+                              value: moneyText(p.value, p.key),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Card(
                   child: Column(
