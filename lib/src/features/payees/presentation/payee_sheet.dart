@@ -2,21 +2,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/enums.dart';
-import '../../../domain/export/export_tables.dart';
 import '../../../domain/payees/payee_identifier.dart';
 import '../../../domain/payees/payee_info.dart';
 import '../../../shared/names.dart';
 import '../../../shared/widgets/app_sheet.dart';
-import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/marks.dart';
-import '../../../theme/pesa_colors.dart';
 import '../application/payee_actions.dart';
 import 'category_picker.dart';
 import 'payee_numbers.dart';
 
 /// Names the party behind [identifier], or edits [payee] when given. The
-/// name, category and leak type apply to every past and future transaction
+/// name and category apply to every past and future transaction
 /// from that number, till or paybill.
 ///
 /// [moneyIn], when known, is the way the money moved: money in asks what it
@@ -76,7 +73,9 @@ class _PayeeSheetState extends ConsumerState<PayeeSheet> {
     text: widget.payee?.displayName ?? titleCase(widget.suggestedName),
   );
   late int? _categoryId = widget.payee?.defaultCategoryId;
-  late LeakType _leakType = widget.payee?.leakType ?? LeakType.none;
+  // No longer asked (leakage is assessed, not set per payee); a stored
+  // value is kept as it was.
+  late final LeakType _leakType = widget.payee?.leakType ?? LeakType.none;
   late bool _askPurpose = widget.payee?.askPurpose ?? false;
   bool _saving = false;
 
@@ -121,8 +120,6 @@ class _PayeeSheetState extends ConsumerState<PayeeSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
     final name = _name.text.trim();
     final canSave = !_saving && name.isNotEmpty && name.length <= 80;
     final who = widget.identifier?.label;
@@ -182,23 +179,6 @@ class _PayeeSheetState extends ConsumerState<PayeeSheet> {
             value: _askPurpose,
             onChanged: (v) => setState(() => _askPurpose = v),
           ),
-        const SizedBox(height: 8),
-        Text(
-          'Leak type',
-          style: theme.textTheme.bodyMedium!.copyWith(color: colors.textMuted),
-        ),
-        const SizedBox(height: 4),
-        Text('Leaks add up on Insights.', style: theme.textTheme.bodySmall),
-        const SizedBox(height: 8),
-        ChoiceMenu<LeakType>(
-          key: const Key('payee-leak-type'),
-          name: 'Leak type',
-          expand: true,
-          options: [for (final t in LeakType.values) (t, leakTypeLabel(t))],
-          value: _leakType,
-          itemKey: (t) => Key('payee-leak-${t.name}'),
-          onChanged: (t) => setState(() => _leakType = t),
-        ),
         const SizedBox(height: 24),
         FilledButton(
           onPressed: canSave ? _save : null,

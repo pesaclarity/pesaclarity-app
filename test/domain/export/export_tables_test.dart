@@ -50,7 +50,8 @@ void main() {
       expect(cell(0, 'Money out'), Money(30000));
       expect(cell(0, 'Money in'), isNull);
       expect(cell(0, 'Fee'), Money(700));
-      expect(cell(0, 'Leak type'), 'Friends');
+      // Leak type is no longer exported (owner, 2026-12-16).
+      expect(table.columns, isNot(contains('Leak type')));
       expect(cell(0, 'Type'), 'Sent');
 
       expect(cell(1, 'Payee'), '0700***000');
