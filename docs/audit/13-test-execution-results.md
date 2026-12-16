@@ -1124,3 +1124,28 @@ financial value was changed.
 Fixed during the run: the Layers rule (Clients screen imported a
 repository), the duplication budget (shared list screen, form sheet parts
 and contact field rules), and invoice totals cut at 2x text.
+
+## Run ID — Intelligence design implemented (owner approved 2026-12-16)
+
+Branch `feat/personal-and-consulting-experience`, draft PR #628, from
+`c6af5f1` to `af12fa8`. Decisions D-1, D-2, D-4, D-5, D-7, D-N, D-L,
+D-T (Begging kept), schema SC-1, SC-2, SC-3, SC-5 to SC-9 (v91, v92),
+and the system-category visibility rule. SC-4 and SC-10 not built.
+
+| Item | Value |
+|---|---|
+| `tool/check` (full) at `121298b` | every step ok except Tests: 5,289 passed, 235 skipped, 3 failed, all in `test/widget/narrow_phone_text_test.dart` (Financial health pushed below the first screen by the new Insights sections). Fixed in `af12fa8`; that file then passed 6 of 6 and the Insights tests 23 of 23 |
+| `tool/check` (full) at `e3f50eb` | every step ok except Accessibility: tests 5,265 passed |
+| `tool/accessibility.sh` at `af12fa8` | 2,523 passed, 8 failed, all in `test/screenshots/experience_screens_test.dart` (the consulting work, `91f99e6`): `exp-home-open-issue` at 1.3x, 1.5x and 2.0x (the issue-report button sits off screen in its sheet), `exp-import-preview` at 2.0x; light and dark each. None is in a screen this run changed |
+| `tool/check --fast` before each push | passed every time (79 s to 268 s) |
+| Migrations | v91 (category controls, system backfill) and v92 (merges, priorities, leakage assessments and events, budget revisions, cost type) each from the previous version, twice, and in the every-version upgrade and step-failure paths (`test/data/intelligence_schema_test.dart`, `migration_verification_test.dart`) |
+| Reconciliation (§16) | the priority breakdown and Financial costs add up to the month's spending, no double counting (`test/domain/priorities/spending_priorities_test.dart`); the restructure leaves the month total unchanged (`test/data/category_template_test.dart`); a hidden system category changes no total (`test/features/payees/system_category_visibility_test.dart`) |
+
+Expected values changed by an approved metric change, not to pass a test:
+leakage (D-L) no longer counts fees or whole leak-type payee amounts, so
+the leakage tests assert the fee figures as financial costs instead, the
+Health Index leakage share reads confirmed leakage, and the zero-budget
+alert has no share (B-3). Begging is confirmed leakage by the category,
+restoring the 20,000 in `begging_seed_migration_test.dart`. One picker test
+now chooses Family support, since Tax hides while Tax computation is off.
+No other expected financial value changed.
