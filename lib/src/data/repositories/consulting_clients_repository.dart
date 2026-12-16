@@ -1,9 +1,12 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/consulting/client_details.dart';
 import '../../domain/consulting/kra_pin.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+
+export '../../domain/consulting/client_details.dart';
 
 /// The tables whose rows name a client by `client_id` and move with a
 /// merge. Each client's own settings stay with it: rates, preferred FX
@@ -32,29 +35,6 @@ class MergeSuggestion {
   final ClientRecord keep;
   final ClientRecord merge;
   final List<String> reasons;
-}
-
-/// A client's contact and billing details, as typed on the client form.
-class ClientDetails {
-  const ClientDetails({
-    required this.name,
-    this.kraPin,
-    this.email,
-    this.phone,
-    this.address,
-    this.currency,
-    this.dueDays,
-    this.notes,
-  });
-
-  final String name;
-  final String? kraPin;
-  final String? email;
-  final String? phone;
-  final String? address;
-  final String? currency;
-  final int? dueDays;
-  final String? notes;
 }
 
 /// What a merge would move, table by table (mockup 05 B).
@@ -113,38 +93,29 @@ class ConsultingClientsRepository {
         final pin = await _checkedPin(details.kraPin, null);
         return _db
             .into(_db.clients)
-            .insert(
-              ClientsCompanion.insert(
-                name: _name(details.name),
-                kraPin: Value(pin),
-                email: Value(_blank(details.email)),
-                phone: Value(_blank(details.phone)),
-                address: Value(_blank(details.address)),
-                defaultCurrency: Value(_currency(details.currency)),
-                defaultDueDays: Value(_dueDays(details.dueDays)),
-                notes: Value(_blank(details.notes)),
-                createdAt: at,
-              ),
-            );
+            .insert(_fields(details, pin).copyWith(createdAt: Value(at)));
       });
+
+  ClientsCompanion _fields(ClientDetails details, String? pin) =>
+      ClientsCompanion(
+        name: Value(_name(details.name)),
+        kraPin: Value(pin),
+        email: Value(_blank(details.email)),
+        phone: Value(_blank(details.phone)),
+        address: Value(_blank(details.address)),
+        defaultCurrency: Value(_currency(details.currency)),
+        defaultDueDays: Value(_dueDays(details.dueDays)),
+        notes: Value(_blank(details.notes)),
+      );
 
   /// Edits [id]'s contact and billing details. Invoices already issued
   /// keep the details printed on them.
   Future<void> updateClient(int id, ClientDetails details) =>
       _db.transaction(() async {
         final pin = await _checkedPin(details.kraPin, id);
-        await (_db.update(_db.clients)..where((c) => c.id.equals(id))).write(
-          ClientsCompanion(
-            name: Value(_name(details.name)),
-            kraPin: Value(pin),
-            email: Value(_blank(details.email)),
-            phone: Value(_blank(details.phone)),
-            address: Value(_blank(details.address)),
-            defaultCurrency: Value(_currency(details.currency)),
-            defaultDueDays: Value(_dueDays(details.dueDays)),
-            notes: Value(_blank(details.notes)),
-          ),
-        );
+        await (_db.update(
+          _db.clients,
+        )..where((c) => c.id.equals(id))).write(_fields(details, pin));
       });
 
   /// Hides [id] from lists; its invoices and history stay as they are.

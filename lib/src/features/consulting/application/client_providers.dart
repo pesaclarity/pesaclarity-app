@@ -15,8 +15,7 @@ import 'invoice_providers.dart';
 
 import 'timesheet_providers.dart' show consultingClientsProvider;
 
-export '../../../data/repositories/consulting_clients_repository.dart'
-    show ClientDetails;
+export '../../../domain/consulting/client_details.dart' show ClientDetails;
 
 /// A client, a merge and a merge suggestion as the screens see them.
 typedef ClientRow = ClientRecord;

@@ -13,6 +13,7 @@ import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
+import '../../../shared/widgets/amounts_list_screen.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
@@ -279,89 +280,79 @@ class CalculationScreen extends ConsumerWidget {
         if (!a.isSavings && !a.account.hidden) a,
     ];
     final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Calculation'),
-        actions: const [AmountsEye(), SizedBox(width: 8)],
-      ),
-      body: AmountsHiddenScope(
-        child: ListView(
-          padding: Layout.screenList(context),
-          children: [
-            Text(
-              'Safe to spend · ${shortDate(today)}',
-              style: theme.textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 8),
-            if (lines.isEmpty)
-              const EmptyNote('Shows once Home has a figure.')
-            else
-              Card(
-                key: const Key('calculation-lines'),
-                child: Column(
-                  children: [
-                    for (final (i, l) in lines.indexed)
-                      ListTile(
-                        key: Key('calculation-line-$i'),
-                        title: Text(
-                          l.op.isEmpty ? l.label : '${l.op} ${l.label}',
-                        ),
-                        trailing: Text(
-                          l.op == '÷' ? '${l.minor}' : _money(context, l.minor),
-                          style: theme.textTheme.titleSmall,
-                        ),
-                        onTap: _records(context, l.source, from, today),
-                      ),
-                  ],
-                ),
-              ),
-            if (note != null) Notice(note),
-            if (dayToDay.isNotEmpty) ...[
-              const SectionLabel('RECORDS'),
-              Card(
-                child: Column(
-                  children: [
-                    for (final a in dayToDay)
-                      ListTile(
-                        key: Key('calculation-account-${a.account.id}'),
-                        title: Text(a.account.name),
-                        subtitle: Text(
-                          a.check.lastReported == null
-                              ? 'No message with a balance'
-                              : 'From the ${shortDate(a.check.lastReported!.date)} '
-                                    'message + '
-                                    '${a.check.sinceLastCheckpoint.length} since',
-                        ),
-                        trailing: Text(
-                          _money(context, a.shownMinor, a.opening.currency),
-                        ),
-                        onTap: () => context.go(
-                          AppRoutes.activityWith(
-                            ActivityFilter(accountId: a.account.id),
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 16),
-            OutlinedButton(
-              key: const Key('calculation-report'),
-              onPressed: () => showIssueSheet(
-                context,
-                IssueDraft(
-                  subject: IssueSubject.safeToSpend,
-                  from: from,
-                  to: today,
-                  shownMinor: shown,
-                ),
-              ),
-              child: const Text('Report issue'),
-            ),
-          ],
+    return AmountsListScreen(
+      title: 'Calculation',
+      children: [
+        Text(
+          'Safe to spend · ${shortDate(today)}',
+          style: theme.textTheme.bodyMedium,
         ),
-      ),
+        const SizedBox(height: 8),
+        if (lines.isEmpty)
+          const EmptyNote('Shows once Home has a figure.')
+        else
+          Card(
+            key: const Key('calculation-lines'),
+            child: Column(
+              children: [
+                for (final (i, l) in lines.indexed)
+                  ListTile(
+                    key: Key('calculation-line-$i'),
+                    title: Text(l.op.isEmpty ? l.label : '${l.op} ${l.label}'),
+                    trailing: Text(
+                      l.op == '÷' ? '${l.minor}' : _money(context, l.minor),
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    onTap: _records(context, l.source, from, today),
+                  ),
+              ],
+            ),
+          ),
+        if (note != null) Notice(note),
+        if (dayToDay.isNotEmpty) ...[
+          const SectionLabel('RECORDS'),
+          Card(
+            child: Column(
+              children: [
+                for (final a in dayToDay)
+                  ListTile(
+                    key: Key('calculation-account-${a.account.id}'),
+                    title: Text(a.account.name),
+                    subtitle: Text(
+                      a.check.lastReported == null
+                          ? 'No message with a balance'
+                          : 'From the ${shortDate(a.check.lastReported!.date)} '
+                                'message + '
+                                '${a.check.sinceLastCheckpoint.length} since',
+                    ),
+                    trailing: Text(
+                      _money(context, a.shownMinor, a.opening.currency),
+                    ),
+                    onTap: () => context.go(
+                      AppRoutes.activityWith(
+                        ActivityFilter(accountId: a.account.id),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+        OutlinedButton(
+          key: const Key('calculation-report'),
+          onPressed: () => showIssueSheet(
+            context,
+            IssueDraft(
+              subject: IssueSubject.safeToSpend,
+              from: from,
+              to: today,
+              shownMinor: shown,
+            ),
+          ),
+          child: const Text('Report issue'),
+        ),
+      ],
     );
   }
 
@@ -466,123 +457,115 @@ class IssueScreen extends ConsumerWidget {
               ActivityFilter(from: issue.from, to: issue.to),
             ),
           );
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Issue'),
-        actions: const [AmountsEye(), SizedBox(width: 8)],
-      ),
-      body: AmountsHiddenScope(
-        child: ListView(
-          padding: Layout.screenList(context),
-          children: [
-            Text(
-              [
-                'Reported ${shortDate(CalendarDate.local(issue.createdAt))}',
-                ?issue.accountName,
-                '${shortDate(issue.from)} – ${shortDate(issue.to)}',
-              ].join(' · '),
-            ),
-            const SizedBox(height: 8),
-            Card(
-              child: Column(
-                children: [
-                  ListTile(
-                    key: const Key('issue-summary'),
-                    title: Text(
-                      diff == null || diff == 0
-                          ? issue.subject.label
-                          : '${issue.subject.label} · '
-                                '${_money(context, diff.abs(), issue.currency)} '
-                                '${diff > 0 ? 'over' : 'under'}',
-                    ),
-                    subtitle: Text(
-                      [
-                        'Shown ${_money(context, issue.shownMinor, issue.currency)}',
-                        if (expected != null)
-                          'expected ${_money(context, expected, issue.currency)}',
-                        ?issue.note,
-                      ].join(' · '),
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    key: const Key('issue-status'),
-                    title: const Text('Status'),
-                    subtitle: Text(
-                      issue.open
-                          ? (issue.hiddenFromHome
-                                ? 'Open · hidden from Home'
-                                : 'Open')
-                          : 'Resolved by you · '
-                                '${shortDate(CalendarDate.local(issue.resolvedAt!))}',
-                    ),
-                    trailing: Tag(
-                      issue.open ? 'Open' : 'Resolved',
-                      tone: issue.open ? Tone.warning : Tone.info,
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  ListTile(
-                    key: const Key('issue-check'),
-                    title: const Text('Changes since report'),
-                    subtitle: Text(
-                      check == null
-                          ? 'Checking'
-                          : [
-                              check.changed
-                                  ? 'Records in this period changed'
-                                  : 'No records changed',
-                              if (issue.accountId != null)
-                                check.verified
-                                    ? 'engine: matches latest message'
-                                    : 'engine: not reconciled',
-                            ].join(' · '),
-                    ),
-                    trailing: check?.verified ?? false
-                        ? const Tag('Verified', tone: Tone.success)
-                        : null,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  key: const Key('issue-review'),
-                  onPressed: review,
-                  child: const Text('Review'),
+    return AmountsListScreen(
+      title: 'Issue',
+      children: [
+        Text(
+          [
+            'Reported ${shortDate(CalendarDate.local(issue.createdAt))}',
+            ?issue.accountName,
+            '${shortDate(issue.from)} – ${shortDate(issue.to)}',
+          ].join(' · '),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: Column(
+            children: [
+              ListTile(
+                key: const Key('issue-summary'),
+                title: Text(
+                  diff == null || diff == 0
+                      ? issue.subject.label
+                      : '${issue.subject.label} · '
+                            '${_money(context, diff.abs(), issue.currency)} '
+                            '${diff > 0 ? 'over' : 'under'}',
                 ),
-                if (issue.open && !issue.hiddenFromHome)
-                  OutlinedButton(
-                    key: const Key('issue-hide'),
-                    onPressed: () => store.hideFromHome(issue.id),
-                    child: const Text('Hide from Home'),
-                  ),
-                if (issue.open)
-                  FilledButton(
-                    key: const Key('issue-resolve'),
-                    onPressed: () => store.resolve(issue.id),
-                    child: const Text('Resolved'),
-                  )
-                else
-                  FilledButton(
-                    key: const Key('issue-reopen'),
-                    onPressed: () => store.reopen(issue.id),
-                    child: const Text('Still wrong'),
-                  ),
-              ],
+                subtitle: Text(
+                  [
+                    'Shown ${_money(context, issue.shownMinor, issue.currency)}',
+                    if (expected != null)
+                      'expected ${_money(context, expected, issue.currency)}',
+                    ?issue.note,
+                  ].join(' · '),
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                key: const Key('issue-status'),
+                title: const Text('Status'),
+                subtitle: Text(
+                  issue.open
+                      ? (issue.hiddenFromHome
+                            ? 'Open · hidden from Home'
+                            : 'Open')
+                      : 'Resolved by you · '
+                            '${shortDate(CalendarDate.local(issue.resolvedAt!))}',
+                ),
+                trailing: Tag(
+                  issue.open ? 'Open' : 'Resolved',
+                  tone: issue.open ? Tone.warning : Tone.info,
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                key: const Key('issue-check'),
+                title: const Text('Changes since report'),
+                subtitle: Text(
+                  check == null
+                      ? 'Checking'
+                      : [
+                          check.changed
+                              ? 'Records in this period changed'
+                              : 'No records changed',
+                          if (issue.accountId != null)
+                            check.verified
+                                ? 'engine: matches latest message'
+                                : 'engine: not reconciled',
+                        ].join(' · '),
+                ),
+                trailing: check?.verified ?? false
+                    ? const Tag('Verified', tone: Tone.success)
+                    : null,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            OutlinedButton(
+              key: const Key('issue-review'),
+              onPressed: review,
+              child: const Text('Review'),
             ),
-            const SizedBox(height: 12),
-            const Notice(
-              'Resolved means you acknowledged it. Verified means the app '
-              'reconciled the account from its messages.',
-            ),
+            if (issue.open && !issue.hiddenFromHome)
+              OutlinedButton(
+                key: const Key('issue-hide'),
+                onPressed: () => store.hideFromHome(issue.id),
+                child: const Text('Hide from Home'),
+              ),
+            if (issue.open)
+              FilledButton(
+                key: const Key('issue-resolve'),
+                onPressed: () => store.resolve(issue.id),
+                child: const Text('Resolved'),
+              )
+            else
+              FilledButton(
+                key: const Key('issue-reopen'),
+                onPressed: () => store.reopen(issue.id),
+                child: const Text('Still wrong'),
+              ),
           ],
         ),
-      ),
+        const SizedBox(height: 12),
+        const Notice(
+          'Resolved means you acknowledged it. Verified means the app '
+          'reconciled the account from its messages.',
+        ),
+      ],
     );
   }
 }
