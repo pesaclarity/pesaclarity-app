@@ -97,6 +97,9 @@ Future<void> _report(WidgetTester tester) async {
   await tester.tap(_key('needs-you-report'));
   await settle(tester);
   await tester.enterText(_key('issue-note'), 'Money out looks high');
+  // At large text the sheet scrolls; bring the button into view first.
+  await tester.ensureVisible(_key('issue-report'));
+  await tester.pumpAndSettle();
   await tester.tap(_key('issue-report'));
   await _wait(tester);
   await settle(tester);
