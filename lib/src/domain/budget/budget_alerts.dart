@@ -42,9 +42,11 @@ class BudgetAlert {
   final int daysLeft;
   final BudgetAlertLevel level;
 
-  /// The share of the plan used, in whole percent, rounded down.
-  int get usedPercent =>
-      plannedMinor <= 0 ? 100 : usedMinor * 100 ~/ plannedMinor;
+  /// The share of the plan used, in whole percent, rounded down; null with
+  /// no budget (planned 0), where a share is undefined (13 §2, B-3) and any
+  /// spending is over by its whole amount ([overMinor]).
+  int? get usedPercent =>
+      plannedMinor <= 0 ? null : usedMinor * 100 ~/ plannedMinor;
 
   int get leftMinor => plannedMinor - usedMinor;
 
@@ -131,8 +133,10 @@ String _daysLeft(int days) => days == 1 ? '1 day left' : '$days days left';
 /// The alert's title, the same on the lock screen, in Plan and on Home:
 /// `Food has used 80% of its plan` or `Food is over its plan`.
 String budgetAlertTitle(BudgetAlert alert) => switch (alert.level) {
-  BudgetAlertLevel.nearing =>
-    '${alert.name} has used ${alert.usedPercent}% of its plan',
+  BudgetAlertLevel.nearing => switch (alert.usedPercent) {
+    null => '${alert.name} has no budget',
+    final used => '${alert.name} has used $used% of its plan',
+  },
   BudgetAlertLevel.over => '${alert.name} is over its plan',
 };
 
