@@ -268,6 +268,7 @@ abstract final class AppRoutes {
 
   /// The consulting timesheet.
   static const consultingTimesheet = '/stock/consulting/timesheet';
+  static const consultingCalendar = '/stock/consulting/calendar';
 
   /// Reimbursable expenses.
   static const consultingExpenses = '/stock/consulting/expenses';

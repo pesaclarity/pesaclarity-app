@@ -44,6 +44,7 @@ import '../features/consulting/presentation/reconciliation_screen.dart';
 import '../features/consulting/presentation/time_to_invoice_screen.dart';
 import '../features/consulting/presentation/timesheet_screen.dart';
 import '../features/consulting/presentation/vendors_screen.dart';
+import '../features/consulting/presentation/work_calendar_screen.dart';
 import '../features/contracts/presentation/contract_invoice_screen.dart';
 import '../features/contracts/presentation/contract_screen.dart';
 import '../features/contracts/presentation/job_screen.dart';
@@ -820,6 +821,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   AppRoute(
                     path: 'consulting/timesheet',
                     builder: (context, state) => const TimesheetScreen(),
+                  ),
+                  AppRoute(
+                    path: 'consulting/calendar',
+                    builder: (context, state) => const WorkCalendarScreen(),
                   ),
                   AppRoute(
                     path: 'consulting/expenses',
