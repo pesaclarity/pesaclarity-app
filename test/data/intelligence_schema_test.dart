@@ -9,7 +9,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/upgrade_checks.dart';
 import 'package:pesaclarity/src/domain/categories/system_categories.dart';
-import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// Takes a current file back to version 91.
@@ -37,7 +36,7 @@ List<Map<String, Object?>> sqliteRows(File file, String sql) {
   try {
     return [for (final r in db.select(sql)) Map.of(r)];
   } finally {
-    db.dispose();
+    db.close();
   }
 }
 
@@ -137,7 +136,7 @@ void main() {
     // The person started Custom: only system categories stay.
     await db.customStatement('DELETE FROM categories WHERE is_system = 0');
     await db.customStatement(
-      "INSERT INTO app_settings (key, value) VALUES "
+      'INSERT INTO app_settings (key, value) VALUES '
       "('$categoriesTemplateKey', '{\"template\":\"custom\"}')",
     );
     final custom = await categories(db);
@@ -153,7 +152,7 @@ void main() {
     await expectLater(
       db.customStatement(
         'INSERT INTO leakage_assessments (transaction_id, component, '
-        "amount_minor, state, rules, created_at, updated_at) VALUES "
+        'amount_minor, state, rules, created_at, updated_at) VALUES '
         "(999, 'whole', 0, 'potential', 'R7', 0, 0)",
       ),
       throwsA(anything),
