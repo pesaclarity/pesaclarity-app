@@ -1458,6 +1458,10 @@ LedgerEntry _toLedgerEntry(
             leakageCategoryKeys.contains(category?.key)
         ? LeakType.begging
         : applied.leakType,
+    inLeakageCategory:
+        !held &&
+        (leakageCategoryKeys.contains(own?.key) ||
+            leakageCategoryKeys.contains(category?.key)),
     tagIds: tags[record.id] ?? const {},
     counterpartyName: record.counterpartyName,
     counterpartyKind: record.counterpartyKind,

@@ -250,4 +250,56 @@ void main() {
     );
     expect(breakdown.totalMinor, 0);
   });
+
+  group('Begging category (owner, 2026-12-16)', () {
+    LedgerEntry begged(int id, int shillings) => entry(
+      id: id,
+      at: eat(2026, 10, 6),
+      amount: kes(shillings),
+      categoryType: CategoryType.expense,
+      inLeakageCategory: true,
+    );
+    LeakageAssessment assessed(int id, LeakageState state, int shillings) =>
+        LeakageAssessment(
+          transactionId: id,
+          component: LeakageComponent.whole,
+          amountMinor: kes(shillings),
+          state: state,
+          occurredAt: eat(2026, 10, 6),
+          currency: 'KES',
+        );
+
+    test('spending in Begging is confirmed leakage with its reason', () {
+      final b = LeakageBreakdown.of(
+        [begged(501, 500), begged(502, 300)],
+        from: october.startInstant,
+        to: october.endInstant,
+      );
+      expect(b.confirmedMinor, kes(800));
+      expect(b.confirmedByCategoryMinor, kes(800));
+      expect(beggingCategoryRule, 'Begging category');
+    });
+
+    test('a dismissal takes one transaction out', () {
+      final b = LeakageBreakdown.of(
+        [begged(511, 500), begged(512, 300)],
+        from: october.startInstant,
+        to: october.endInstant,
+        assessments: [assessed(511, LeakageState.dismissed, 500)],
+      );
+      expect(b.confirmedMinor, kes(300));
+      expect(b.dismissedCount, 1);
+    });
+
+    test('an assessment of the whole counts once, not twice', () {
+      final b = LeakageBreakdown.of(
+        [begged(521, 500)],
+        from: october.startInstant,
+        to: october.endInstant,
+        assessments: [assessed(521, LeakageState.confirmed, 200)],
+      );
+      expect(b.confirmedMinor, kes(200));
+      expect(b.confirmedByCategoryMinor, 0);
+    });
+  });
 }

@@ -76,8 +76,8 @@ transactions.
 
 ## 7. Migration of today's data
 
-`payees.leak_type` and `begging` are **not** converted to confirmed
-leakage. Offer: "You marked 6 payees as lifestyle, friends or family.
+`payees.leak_type` is **not** converted to confirmed leakage. The Begging
+category is the exception (owner, 2026-12-16, §9). Offer: "You marked 6 payees as lifestyle, friends or family.
 Review them as spending priorities?" — maps to priority rules on confirm.
 Fees stop counting as leakage; Insights shows them under Financial costs.
 
@@ -88,7 +88,7 @@ Financial Health Index (`domain/health/health_inputs.dart`):
 
 | Before | After |
 |---|---|
-| Leakage = leak-type payee spending + Begging + every fee + Fuliza charges | Leakage = **confirmed** assessments only (`LeakageAssessment`, `domain/insights/leakage_assessment.dart`), counted once per `(transaction, component, part)` and capped at the component's recognised amount |
+| Leakage = leak-type payee spending + Begging + every fee + Fuliza charges | Leakage = **confirmed** assessments plus spending in the Begging category (§9) (`LeakageAssessment`, `domain/insights/leakage_assessment.dart`), counted once per `(transaction, component, part)` and capped at the component's recognised amount |
 | A "fees" leak-type payee's whole payment counted as a fee | It is ordinary spending |
 | Fees and Fuliza charges were leakage groups | They are financial costs (`costsMinor`, `costGroups`), shown on the Insights card as "Financial costs …, not counted as leakage" |
 | Health Index "Leakage share" used the total above | It uses confirmed leakage; with no assessments it is 0 (full marks) |
@@ -100,3 +100,17 @@ Until SC-7 stores assessments, none exist, so every space's leakage and
 leakage share read 0; the Health Index can therefore rise for people whose
 fees or leak-type payees used to count. Spending, essentials and fee totals
 are unchanged.
+
+## 9. Begging stays leakage (owner, 2026-12-16)
+
+Begging stays its own Personal category (key `begging`, name Begging, not
+renamed Handouts, not moved under Family and giving). Filing spending under
+it is the person's established choice, so `LeakageBreakdown.of` counts it as
+**confirmed** leakage without review, with the traceable reason
+`beggingCategoryRule` ("Begging category") and its own figure
+`confirmedByCategoryMinor`. The person can still dismiss one transaction: a
+`dismissed` assessment of the whole transaction takes it out, and any other
+assessment of the whole transaction replaces the category's (counted once).
+A payee marked Begging without the category is not leakage. Ledger entries
+carry `inLeakageCategory`, set where a transaction is read
+(`transactions_repository.dart`); nothing is posted or changed in the books.

@@ -27,6 +27,7 @@ LedgerEntry entry({
   LeakType leakType = LeakType.none,
   int? balanceAfter,
   bool inPersonalSpace = false,
+  bool inLeakageCategory = false,
 }) => LedgerEntry(
   id: id ?? _nextId++,
   accountId: accountId,
@@ -41,6 +42,7 @@ LedgerEntry entry({
   categoryType: categoryType,
   isDailySpending: isDailySpending,
   transferPairId: transferPairId,
+  inLeakageCategory: inLeakageCategory,
   leakType: leakType,
   balanceAfterMinor: balanceAfter,
   inPersonalSpace: inPersonalSpace,

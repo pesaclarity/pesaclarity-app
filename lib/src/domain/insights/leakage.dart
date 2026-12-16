@@ -11,7 +11,9 @@ export 'leakage_assessment.dart';
 
 /// Leakage and financial costs in a period, in minor units.
 ///
-/// Leakage is only what has been assessed (12-leakage-rules.md): the
+/// Leakage is only what has been assessed (12-leakage-rules.md), plus
+/// spending filed under a leakage category (Begging), which the person's
+/// choice of that category confirms unless they dismiss it: the
 /// [confirmedMinor] total counts, [potentialMinor] waits for review, and
 /// dismissed assessments count for nothing. Ordinary financial costs
 /// (transaction fees, bank or wallet charges, Fuliza charges, exchange
@@ -25,6 +27,7 @@ class LeakageBreakdown {
     this.fulizaMinor = 0,
     this.fulizaShown = true,
     this.confirmedMinor = 0,
+    this.confirmedByCategoryMinor = 0,
     this.potentialMinor = 0,
     this.dismissedCount = 0,
   });
@@ -101,7 +104,37 @@ class LeakageBreakdown {
     var confirmed = 0;
     var potential = 0;
     var dismissed = 0;
+    var byCategory = 0;
     final seen = <(int, LeakageComponent, int?)>{};
+    // An assessment of the whole transaction (including a dismissal) wins
+    // over the category's standing choice below.
+    final assessedWhole = {
+      for (final a in assessments)
+        if (a.component == LeakageComponent.whole && a.partPosition == null)
+          a.transactionId,
+    };
+    final implied = [
+      for (final entry in all)
+        if (entry.inLeakageCategory &&
+            !entry.occurredAt.isBefore(from) &&
+            entry.occurredAt.isBefore(to) &&
+            !assessedWhole.contains(entry.id) &&
+            spendingOf(entry) > 0)
+          LeakageAssessment(
+            transactionId: entry.id,
+            component: LeakageComponent.whole,
+            amountMinor: spendingOf(entry),
+            recognisedMinor: spendingOf(entry),
+            state: LeakageState.confirmed,
+            occurredAt: entry.occurredAt,
+            currency: currency,
+            rules: const [beggingCategoryRule],
+          ),
+    ];
+    for (final a in implied) {
+      if (seen.add(a.key)) byCategory += a.countedMinor;
+    }
+    confirmed += byCategory;
     for (final a in assessments) {
       if (a.currency != currency ||
           a.occurredAt.isBefore(from) ||
@@ -124,6 +157,7 @@ class LeakageBreakdown {
       fulizaMinor: shown ? fulizaFees : 0,
       fulizaShown: shown,
       confirmedMinor: confirmed,
+      confirmedByCategoryMinor: byCategory,
       potentialMinor: potential,
       dismissedCount: dismissed,
     );
@@ -143,6 +177,11 @@ class LeakageBreakdown {
 
   /// Leakage the user confirmed (or marked directly).
   final int confirmedMinor;
+
+  /// The part of [confirmedMinor] confirmed by the person's standing
+  /// choice of a leakage category (Begging), reason [beggingCategoryRule].
+  /// Dismissing one transaction takes it out.
+  final int confirmedByCategoryMinor;
 
   /// Leakage a rule suggested, waiting for review. Not in [totalMinor].
   final int potentialMinor;
@@ -168,6 +207,10 @@ class LeakageBreakdown {
     if (fulizaShown) LeakageGroup('Fuliza fees', fulizaMinor),
   ];
 }
+
+/// Why spending filed under Begging is confirmed leakage without review:
+/// the person's established choice of that category (owner, 2026-12-16).
+const beggingCategoryRule = 'Begging category';
 
 /// One line of a [LeakageBreakdown].
 class LeakageGroup {
