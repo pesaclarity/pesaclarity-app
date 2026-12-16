@@ -139,6 +139,145 @@ class Categories extends Table {
     // ignore: recursive_getters
     incomeClass.isIn(const ['professional', 'rent', 'goods', 'other']),
   )();
+
+  /// Version 91 (SC-1): when the person archived it; null while in use.
+  /// Archived categories keep their records and history; they are not
+  /// offered for new records.
+  DateTimeColumn get archivedAt => dateTime().nullable()();
+
+  /// Version 91 (SC-2): the person's order among its siblings; null sorts
+  /// by name after those with a place.
+  IntColumn get position => integer().nullable()();
+
+  /// Version 91 (SC-3): an accounting or feature category (savings, debt,
+  /// tax, own transfer, fees, business flows) that cannot be deleted,
+  /// merged away or retyped. Backfilled for keyed system seeds.
+  BoolColumn get isSystem => boolean().withDefault(const Constant(false))();
+}
+
+/// Version 92 (SC-5): one category merged into another, kept so it can be
+/// undone. Modelled on [PayeeMerges].
+class CategoryMerges extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// The category that went away; its row is archived, not deleted.
+  IntColumn get fromId => integer()();
+  IntColumn get intoId => integer().references(Categories, #id)();
+  TextColumn get fromName => text()();
+  DateTimeColumn get mergedAt => dateTime()();
+  DateTimeColumn get undoneAt => dateTime().nullable()();
+}
+
+/// What a [CategoryMerges] row moved: each record re-pointed from the
+/// merged category, so an undo moves exactly those back.
+class CategoryMergeMoves extends Table {
+  IntColumn get mergeId =>
+      integer().references(CategoryMerges, #id, onDelete: KeyAction.cascade)();
+
+  /// The table the row is in, such as `transactions`.
+  TextColumn get tableName_ => text().named('table_name')();
+  IntColumn get rowId => integer()();
+
+  @override
+  Set<Column> get primaryKey => {mergeId, tableName_, rowId};
+}
+
+/// Version 92 (SC-6): how essential spending is: basic, secondary or luxury,
+/// for a category, payee, transaction or one part of a transaction. An
+/// analytical label only: never posts to the journal or changes a balance.
+class SpendingPriorities extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get targetKind => text()();
+  IntColumn get targetId => integer()();
+  IntColumn get partPosition => integer().nullable()();
+  TextColumn get priority => text()();
+
+  /// From when it applies; null for all time.
+  DateTimeColumn get effectiveFrom => dateTime().nullable()();
+  DateTimeColumn get updatedAt => dateTime()();
+  TextColumn get shareUid => text().nullable()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {targetKind, targetId, partPosition},
+  ];
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (target_kind IN ('category', 'payee', 'transaction', 'part'))",
+    "CHECK (priority IN ('basic', 'secondary', 'luxury'))",
+  ];
+}
+
+/// Version 92 (SC-7): a leakage assessment of one component of one
+/// transaction (12-leakage-rules.md). Analytical only: never posts to the
+/// journal or changes a balance.
+class LeakageAssessments extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get transactionId =>
+      integer().references(Transactions, #id, onDelete: KeyAction.cascade)();
+  TextColumn get component => text()();
+  IntColumn get partPosition => integer().nullable()();
+  IntColumn get amountMinor => integer()();
+  TextColumn get state => text()();
+
+  /// The rules that raised it, comma separated, such as `R1,R4`.
+  TextColumn get rules => text()();
+  TextColumn get evidenceHash => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
+  TextColumn get shareUid => text().nullable()();
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+    {transactionId, component, partPosition},
+  ];
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (component IN ('whole', 'fee', 'interest', 'fuliza_charge', "
+        "'exchange_cost', 'part'))",
+    'CHECK (amount_minor > 0)',
+    "CHECK (state IN ('potential', 'confirmed', 'dismissed'))",
+  ];
+}
+
+/// Every change of a [LeakageAssessments] row's state: who, when, why.
+class LeakageEvents extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get assessmentId => integer().references(
+    LeakageAssessments,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+  TextColumn get fromState => text().nullable()();
+  TextColumn get toState => text()();
+  TextColumn get reason => text().nullable()();
+  DateTimeColumn get at => dateTime()();
+  TextColumn get by => text()();
+}
+
+/// Version 92 (SC-9): a plan line's amount changed, append-only, so a
+/// month's original budget can be shown beside the revised one.
+class BudgetRevisions extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// `item` (budget_items), `recurring` or `bill_part`.
+  TextColumn get itemKind => text()();
+  IntColumn get itemId => integer()();
+
+  /// The month (`yyyymm`) the line is for; null for a recurring line.
+  IntColumn get month => integer().nullable()();
+  IntColumn get categoryId => integer().nullable()();
+  IntColumn get previousMinor => integer()();
+  IntColumn get amountMinor => integer()();
+  DateTimeColumn get revisedAt => dateTime()();
+  TextColumn get reason => text().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (item_kind IN ('item', 'recurring', 'bill_part'))",
+  ];
 }
 
 class Tags extends Table {
@@ -845,6 +984,10 @@ class BudgetSnapshots extends Table {
   IntColumn get categoryId =>
       integer().nullable().references(Categories, #id)();
   IntColumn get plannedMinor => integer()();
+
+  /// Version 91 (SC-9): the month's original planned amount before any
+  /// revision; null when never revised (or frozen before version 91).
+  IntColumn get originalPlannedMinor => integer().nullable()();
   IntColumn get actualMinor => integer()();
   DateTimeColumn get frozenAt => dateTime()();
 
@@ -2066,6 +2209,21 @@ class TransactionParts extends Table {
 
   /// Another space the part belongs to; null for this space.
   TextColumn get spaceId => text().nullable()();
+
+  /// Version 91 (SC-8): the financial cost this part is, when the person
+  /// says so (11-financial-costs.md §2): `fee`, `account_charge`,
+  /// `borrowing`, `penalty`, `currency` or `investment`; null otherwise.
+  TextColumn get costType => text().nullable().check(
+    // ignore: recursive_getters
+    costType.isIn(const [
+      'fee',
+      'account_charge',
+      'borrowing',
+      'penalty',
+      'currency',
+      'investment',
+    ]),
+  )();
 }
 
 /// "Split every payment to this payee like this": a remembered split that
