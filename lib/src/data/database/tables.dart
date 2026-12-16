@@ -185,6 +185,7 @@ class CategoryMergeMoves extends Table {
 /// Version 92 (SC-6): how essential spending is: basic, secondary or luxury,
 /// for a category, payee, transaction or one part of a transaction. An
 /// analytical label only: never posts to the journal or changes a balance.
+@DataClassName('SpendingPriorityRow')
 class SpendingPriorities extends Table {
   IntColumn get id => integer().autoIncrement()();
   TextColumn get targetKind => text()();

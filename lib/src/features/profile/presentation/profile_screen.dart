@@ -40,6 +40,7 @@ import '../../income/application/income_providers.dart';
 import '../../look/application/look_providers.dart';
 import '../../look/presentation/look_sheet.dart';
 import '../../onboarding/application/about_you_providers.dart';
+import '../../priorities/presentation/spending_priorities_screen.dart';
 import '../../reminders/presentation/reminders_settings_card.dart';
 import '../../security/presentation/device_warning_card.dart';
 import '../../security/presentation/security_settings_card.dart';
@@ -349,6 +350,18 @@ class ProfileScreen extends ConsumerWidget {
       trailing: const Icon(Icons.expand_more),
       onTap: () => showSpaces(context),
     );
+    final priorities = ListTile(
+      key: const Key('settings-priorities'),
+      leading: const RowIcon(Icons.low_priority),
+      title: const Text('Spending priorities'),
+      subtitle: const Text('Basic, secondary or luxury by category'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const SpendingPrioritiesScreen(),
+        ),
+      ),
+    );
     final spaceSettings = [
       myAccounts,
       if (space.kind == SpaceKind.business) businessRouting,
@@ -356,7 +369,7 @@ class ProfileScreen extends ConsumerWidget {
       payees,
       if (space.kind != SpaceKind.business) income,
       // About the person, so in every Personal space (D-4).
-      if (space.kind == SpaceKind.personal) aboutYou,
+      if (space.kind == SpaceKind.personal) ...[aboutYou, priorities],
       currency,
       if (space.kind == SpaceKind.business) ...[documents, dayEnds],
       balancesRow,
