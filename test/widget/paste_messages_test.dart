@@ -144,7 +144,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tapText(tester, 'My accounts');
+    await tapText(tester, 'Accounts');
     await scrollTo(tester, find.byKey(const Key('accounts-paste')));
     expect(find.text('Add M-Pesa messages Shortcuts missed'), findsOneWidget);
     expect(find.byKey(const Key('accounts-import')), findsOneWidget);
@@ -172,7 +172,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tapText(tester, 'My accounts');
+    await tapText(tester, 'Accounts');
     expect(find.byKey(const Key('accounts-paste')), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);

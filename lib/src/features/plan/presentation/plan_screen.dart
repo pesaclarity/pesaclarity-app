@@ -713,6 +713,8 @@ class _LinesSection extends ConsumerWidget {
               ],
             ),
           ),
+        const SizedBox(height: 8),
+        const _SubscriptionsRow(),
       ],
     );
   }
@@ -855,3 +857,22 @@ class _BillWithParts extends StatelessWidget {
 /// A day as Plan shows it, for example `5 Nov`.
 String dayLabel(CalendarDate date) =>
     '${date.day} ${monthLabel(date.yearMonth).split(' ').first}';
+
+/// Subscriptions, moved here from Settings (settings hierarchy §4): what
+/// repeats sits with the plan. It reads nothing itself, so Plan stays as
+/// quick as before.
+class _SubscriptionsRow extends StatelessWidget {
+  const _SubscriptionsRow();
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: ListTile(
+      key: const Key('plan-subscriptions'),
+      leading: const RowIcon(Icons.autorenew_outlined),
+      title: const Text('Subscriptions'),
+      subtitle: const Text('What repeats, and what it costs'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.subscriptions),
+    ),
+  );
+}

@@ -47,8 +47,8 @@ void main() {
     final db = openTestDatabase();
     await pumpProfile(tester, db, DeviceIntegrityReport.clean);
     expect(find.text(DeviceWarningCard.title), findsNothing);
-    await scrollTo(tester, find.text('My accounts'));
-    expect(find.text('My accounts'), findsOneWidget);
+    await scrollTo(tester, find.text('Accounts'));
+    expect(find.text('Accounts'), findsOneWidget);
   });
 
   testAppWidgets('a rooted phone shows the warning once', (tester) async {
@@ -56,8 +56,8 @@ void main() {
     await pumpProfile(tester, db, rooted);
     expect(find.text(DeviceWarningCard.title), findsOneWidget);
     // The rest of Profile stays usable.
-    await scrollTo(tester, find.text('My accounts'));
-    expect(find.text('My accounts'), findsOneWidget);
+    await scrollTo(tester, find.text('Accounts'));
+    expect(find.text('Accounts'), findsOneWidget);
 
     await tester.scrollUntilVisible(
       find.text('Got it'),

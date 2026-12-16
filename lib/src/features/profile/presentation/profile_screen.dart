@@ -7,6 +7,7 @@ import '../../../config/build_info.dart';
 import '../../../config/flavor.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/income/income_sources.dart';
+import '../../../domain/spaces/business_setup.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../domain/time/business_day.dart';
 import '../../../domain/time/calendar.dart';
@@ -27,8 +28,6 @@ import '../../ask/presentation/show_ask_bar_tile.dart';
 import '../../auth/presentation/account_section.dart';
 import '../../backup/application/backup_labels.dart';
 import '../../backup/application/backup_providers.dart';
-import '../../balances/application/balances_providers.dart';
-import '../../balances/presentation/balance_text.dart';
 import '../../close/application/business_day_providers.dart';
 import '../../currency/application/currency_controller.dart';
 import '../../export/application/export_service.dart';
@@ -45,10 +44,10 @@ import '../../reminders/presentation/reminders_settings_card.dart';
 import '../../security/presentation/device_warning_card.dart';
 import '../../security/presentation/security_settings_card.dart';
 import '../../settings/application/week_start_provider.dart';
+import '../../spaces/application/business_setup_providers.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../../spaces/presentation/spaces_sheet.dart';
 import '../../statements/application/statement_import_available.dart';
-import '../../subscriptions/application/subscriptions_providers.dart';
 import '../../support/application/support_providers.dart';
 import '../../tax/presentation/tax_opt_in_card.dart';
 import '../../timezone/application/timezone_controller.dart';
@@ -62,7 +61,6 @@ class ProfileScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final flavor = ref.watch(appFlavorProvider);
     final canImport = ref.watch(canImportStatementsProvider);
-    final subscriptions = ref.watch(subscriptionsOverviewProvider).value;
     final backupSettings = ref.watch(backupControllerProvider).value;
     final lastBackup = backupSettings == null
         ? null
@@ -74,27 +72,11 @@ class ProfileScreen extends ConsumerWidget {
       identifier: SemanticIds.profileMyAccounts,
       child: ListTile(
         leading: const RowIcon(Icons.account_balance_outlined),
-        title: const Text('My accounts'),
+        title: const Text('Accounts'),
         subtitle: const Text('Choose whose messages are read'),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => context.go(AppRoutes.myAccounts),
       ),
-    );
-    final balances = ref.watch(balancesOverviewProvider).value;
-    final balancesRow = ListTile(
-      key: const Key('profile-balances'),
-      leading: const RowIcon(Icons.account_balance_wallet_outlined),
-      title: const Text(BalanceText.balancesTitle),
-      subtitle: Text(
-        balances == null
-            ? 'What each account holds'
-            : BalanceText.profileRow(
-                balances.accounts.length,
-                balances.needALook.length,
-              ),
-      ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go(AppRoutes.balances),
     );
     final connect = ListTile(
       key: const Key('profile-connect-messages'),
@@ -118,14 +100,6 @@ class ProfileScreen extends ConsumerWidget {
       subtitle: const Text('Names and subcategories'),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.go(AppRoutes.categories),
-    );
-    final sorting = ListTile(
-      key: const Key('profile-sorting'),
-      leading: const RowIcon(Icons.checklist_outlined),
-      title: const Text('Sorting'),
-      subtitle: const Text('What you skipped, to sort later'),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.push(AppRoutes.sorting),
     );
     final sources = ref.watch(incomeSourcesProvider).value;
     final income = ListTile(
@@ -199,18 +173,6 @@ class ProfileScreen extends ConsumerWidget {
       ),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => showLookSheet(context),
-    );
-    final subscriptionsRow = ListTile(
-      key: const Key('profile-subscriptions'),
-      leading: const RowIcon(Icons.autorenew_outlined),
-      title: const Text('Subscriptions'),
-      subtitle: Text(
-        subscriptions == null || subscriptions.lines.isEmpty
-            ? 'What repeats, and what it costs'
-            : '${shownMoney(context, subscriptions.monthlyTotalMinor, withCurrency: false)} a month',
-      ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go(AppRoutes.subscriptions),
     );
     final export = ListTile(
       leading: const RowIcon(Icons.file_download_outlined),
@@ -287,6 +249,7 @@ class ProfileScreen extends ConsumerWidget {
       title: const Text('About'),
       subtitle: Text(buildLabel(ref.watch(buildVersionProvider), flavor)),
     );
+    final space = ref.watch(activeSpaceProvider);
     final businessRouting = ListTile(
       key: const Key('profile-business-or-personal'),
       leading: const RowIcon(Icons.call_split_outlined),
@@ -303,12 +266,47 @@ class ProfileScreen extends ConsumerWidget {
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.documentSettings),
     );
+    final invoices = ListTile(
+      key: const Key('settings-invoices'),
+      leading: const RowIcon(Icons.receipt_long_outlined),
+      title: const Text('Invoices'),
+      subtitle: const Text('Business details, numbering, how to pay'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.documentSettings),
+    );
+    final receipts = ListTile(
+      key: const Key('settings-receipts'),
+      leading: const RowIcon(Icons.receipt_outlined),
+      title: const Text('Receipts'),
+      subtitle: const Text('Business details, numbering, how to pay'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.documentSettings),
+    );
+    final billing = ListTile(
+      key: const Key('settings-billing'),
+      leading: const RowIcon(Icons.request_quote_outlined),
+      title: const Text('Billing'),
+      subtitle: const Text('Invoice template'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.consultingTemplate),
+    );
+    final sells = space.kind == SpaceKind.business
+        ? ref.watch(businessSetupProvider).value?.sells
+        : null;
+    final sales = ListTile(
+      key: const Key('settings-sales'),
+      leading: const RowIcon(Icons.storefront_outlined),
+      title: const Text('Sales'),
+      subtitle: Text(sells?.label ?? 'What you sell'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.whatYouSell),
+    );
     final businessDay =
         ref.watch(businessDayProvider).value ?? BusinessDay.midnight;
     final dayEnds = ChoiceTile<int>(
       key: const Key('profile-day-ends'),
       leading: const RowIcon(Icons.nights_stay_outlined),
-      title: const Text('Day ends at'),
+      title: const Text('Business day'),
       subtitle: const Text('For sales today and Close the day'),
       trailing: ChoiceMenu<int>(
         name: 'Day ends at',
@@ -339,7 +337,6 @@ class ProfileScreen extends ConsumerWidget {
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.askSettings),
     );
-    final space = ref.watch(activeSpaceProvider);
     // The shared space switcher (D-N): the same sheet as Home's, so
     // Settings never keeps an active space of its own.
     final switcher = ListTile(
@@ -362,19 +359,30 @@ class ProfileScreen extends ConsumerWidget {
         ),
       ),
     );
+    // Rows follow the space's kind (settings hierarchy §3, mockup 03):
+    // consulting is a business selling services, retail one selling
+    // products.
+    final business = space.kind == SpaceKind.business;
     final spaceSettings = [
       myAccounts,
-      if (space.kind == SpaceKind.business) businessRouting,
+      if (business) businessRouting,
       categories,
       payees,
-      if (space.kind != SpaceKind.business) income,
+      if (!business &&
+          space.kind != SpaceKind.savingsGroup &&
+          space.kind != SpaceKind.rentalProperty &&
+          space.kind != SpaceKind.farm)
+        income,
       // About the person, so in every Personal space (D-4).
       if (space.kind == SpaceKind.personal) ...[aboutYou, priorities],
       currency,
-      if (space.kind == SpaceKind.business) ...[documents, dayEnds],
-      balancesRow,
-      sorting,
-      subscriptionsRow,
+      if (business)
+        ...switch (sells) {
+          BusinessSells.services => [billing, invoices],
+          BusinessSells.products => [sales, receipts, dayEnds],
+          BusinessSells.both => [billing, sales, documents, dayEnds],
+          null => [sales, documents, dayEnds],
+        },
     ];
     final appSettings = [
       look,

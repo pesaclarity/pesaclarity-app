@@ -10,6 +10,7 @@ import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/ledger/activity_feed.dart';
 import 'package:pesaclarity/src/domain/reader/rule_reader.dart';
+import 'package:pesaclarity/src/features/accounts/presentation/my_accounts_settings_screen.dart';
 import 'package:pesaclarity/src/features/activity/presentation/activity_screen.dart';
 import 'package:pesaclarity/src/features/balances/presentation/balance_check_screen.dart';
 import 'package:pesaclarity/src/features/balances/presentation/balances_screen.dart';
@@ -265,6 +266,10 @@ Future<ProviderContainer> pumpBalances(
             path: 'profile',
             builder: (_, _) => const ProfileScreen(),
             routes: [
+              GoRoute(
+                path: 'accounts',
+                builder: (_, _) => const MyAccountsSettingsScreen(),
+              ),
               GoRoute(
                 path: 'balances',
                 builder: (_, _) => const BalancesScreen(),
