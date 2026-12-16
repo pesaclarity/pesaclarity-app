@@ -119,8 +119,8 @@ class _ImportState extends ConsumerState<ImportScreen> {
           Row(
             children: [
               Expanded(
-                child: SizedBox(
-                  height: Layout.minTouch,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: Layout.minTouch),
                   child: FilledButton(
                     key: const Key('import-pick'),
                     onPressed: _busy ? null : _pick,
@@ -130,8 +130,8 @@ class _ImportState extends ConsumerState<ImportScreen> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: SizedBox(
-                  height: Layout.minTouch,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: Layout.minTouch),
                   child: OutlinedButton(
                     key: const Key('import-template'),
                     onPressed: () async {
@@ -176,23 +176,41 @@ class _ImportState extends ConsumerState<ImportScreen> {
               child: Column(
                 children: [
                   for (final f in _target.fields)
-                    ListTile(
-                      title: Text(f.label),
-                      trailing: DropdownButton<int?>(
-                        key: Key('import-map-${f.name}'),
-                        value: _mapping[f],
-                        items: [
-                          const DropdownMenuItem(child: Text('Not used')),
-                          for (final (i, h) in file.rows.first.indexed)
-                            DropdownMenuItem(
-                              value: i,
-                              child: Text(h.isEmpty ? 'Column ${i + 1}' : h),
+                    // The column choice drops below the label when large
+                    // text leaves no room beside it.
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 4,
+                      ),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 12,
+                          children: [
+                            Text(f.label),
+                            DropdownButton<int?>(
+                              key: Key('import-map-${f.name}'),
+                              value: _mapping[f],
+                              items: [
+                                const DropdownMenuItem(child: Text('Not used')),
+                                for (final (i, h) in file.rows.first.indexed)
+                                  DropdownMenuItem(
+                                    value: i,
+                                    child: Text(
+                                      h.isEmpty ? 'Column ${i + 1}' : h,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (v) => setState(() {
+                                _mapping = {..._mapping}..remove(f);
+                                if (v != null) _mapping[f] = v;
+                              }),
                             ),
-                        ],
-                        onChanged: (v) => setState(() {
-                          _mapping = {..._mapping}..remove(f);
-                          if (v != null) _mapping[f] = v;
-                        }),
+                          ],
+                        ),
                       ),
                     ),
                 ],
