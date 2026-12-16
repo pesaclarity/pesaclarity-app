@@ -62,6 +62,7 @@ final smsScanServiceProvider = Provider<SmsScanService>((ref) {
     source: source,
     ingestor: ref.watch(smsIngestorProvider),
     marks: ref.watch(smsScanMarksRepositoryProvider),
+    quietly: ref.watch(ledgerChangeGateProvider).during,
     releaseUntil: queueReleaseFor(
       source,
       spaceId,

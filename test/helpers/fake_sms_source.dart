@@ -55,15 +55,32 @@ class FakeSmsSource implements SmsSource {
   Future<List<SmsMessage>> readInbox({
     required Set<String> senders,
     required DateTime since,
+    int? limit,
   }) async {
     reads.add((senders: senders, since: since));
     final watched = senders.map(SenderFilter.normalise).toSet();
-    return [
+    final all = [
       for (final m in inbox)
         if (watched.contains(SenderFilter.normalise(m.sender)) &&
             !m.receivedAt.isBefore(since))
           m,
     ]..sort((a, b) => a.receivedAt.compareTo(b.receivedAt));
+    return limit == null || all.length <= limit ? all : all.sublist(0, limit);
+  }
+
+  @override
+  Future<int?> countInbox({
+    required Set<String> senders,
+    required DateTime since,
+  }) async {
+    final watched = senders.map(SenderFilter.normalise).toSet();
+    return inbox
+        .where(
+          (m) =>
+              watched.contains(SenderFilter.normalise(m.sender)) &&
+              !m.receivedAt.isBefore(since),
+        )
+        .length;
   }
 
   @override
@@ -123,14 +140,31 @@ class PhoneInbox implements SmsSource {
   Future<List<SmsMessage>> readInbox({
     required Set<String> senders,
     required DateTime since,
+    int? limit,
   }) async {
     final watched = senders.map(SenderFilter.normalise).toSet();
-    return [
+    final all = [
       for (final m in inbox)
         if (watched.contains(SenderFilter.normalise(m.sender)) &&
             !m.receivedAt.isBefore(since))
           m,
     ]..sort((a, b) => a.receivedAt.compareTo(b.receivedAt));
+    return limit == null || all.length <= limit ? all : all.sublist(0, limit);
+  }
+
+  @override
+  Future<int?> countInbox({
+    required Set<String> senders,
+    required DateTime since,
+  }) async {
+    final watched = senders.map(SenderFilter.normalise).toSet();
+    return inbox
+        .where(
+          (m) =>
+              watched.contains(SenderFilter.normalise(m.sender)) &&
+              !m.receivedAt.isBefore(since),
+        )
+        .length;
   }
 
   @override
@@ -185,15 +219,23 @@ class ShortcutQueue implements SmsSource {
   Future<List<SmsMessage>> readInbox({
     required Set<String> senders,
     required DateTime since,
+    int? limit,
   }) async {
     final watched = senders.map(SenderFilter.normalise).toSet();
-    return [
+    final all = [
       for (final m in queue)
         if (watched.contains(SenderFilter.normalise(m.sender)) &&
             !m.receivedAt.isBefore(since))
           m,
     ]..sort((a, b) => a.receivedAt.compareTo(b.receivedAt));
+    return limit == null || all.length <= limit ? all : all.sublist(0, limit);
   }
+
+  @override
+  Future<int?> countInbox({
+    required Set<String> senders,
+    required DateTime since,
+  }) async => (await readInbox(senders: senders, since: since)).length;
 
   @override
   Stream<SmsMessage> incoming(Set<String> senders) {
