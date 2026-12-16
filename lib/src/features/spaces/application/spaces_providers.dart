@@ -38,6 +38,7 @@ class SpacesController extends AsyncNotifier<List<Space>> {
     List<String> tills = const [],
     List<String> paybills = const [],
     bool pochi = false,
+    bool customCategories = false,
   }) async {
     final clean = name.trim();
     if (clean.isEmpty) throw ArgumentError.value(name, 'name', 'is empty');
@@ -57,6 +58,11 @@ class SpacesController extends AsyncNotifier<List<Space>> {
     await _save(next);
     await ref.read(activeSpaceIdProvider.notifier).switchTo(id);
     await ref.read(appDatabaseProvider).becomeSpace(kind);
+    // Default or Custom categories (16 §2): recorded so no later upgrade
+    // re-seeds defaults over a custom start, which keeps system ones only.
+    await ref
+        .read(appDatabaseProvider)
+        .chooseCategoryTemplate(custom: customCategories);
     // A new space starts with Tax computation off, business too (D-1).
     await TaxSettingsController.startOff(
       ref.read(appSettingsRepositoryProvider),

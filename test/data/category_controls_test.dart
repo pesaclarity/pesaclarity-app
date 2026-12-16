@@ -158,4 +158,19 @@ void main() {
       throwsA(isA<CategoryChangeRefused>()),
     );
   });
+
+  test('a custom start keeps system categories only and stays so', () async {
+    await db.chooseCategoryTemplate(custom: true);
+    final left = await db.select(db.categories).get();
+    expect(left, isNotEmpty);
+    expect(left.every((c) => c.isSystem), isTrue);
+    await db.seedDefaultCategories();
+    expect(await db.select(db.categories).get(), hasLength(left.length));
+  });
+
+  test('a default start keeps the defaults', () async {
+    final before = await db.select(db.categories).get();
+    await db.chooseCategoryTemplate(custom: false);
+    expect(await db.select(db.categories).get(), hasLength(before.length));
+  });
 }

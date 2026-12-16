@@ -1652,6 +1652,34 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  /// Records how a new space's categories start. Custom keeps only system
+  /// categories, and only those no record uses are removed; a new space has
+  /// none in use.
+  Future<void> chooseCategoryTemplate({required bool custom}) => transaction(
+    () async {
+      await customStatement(
+        'INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)',
+        [
+          categoriesTemplateKey,
+          '{"template":"${custom ? 'custom' : 'default'}"}',
+        ],
+      );
+      if (!custom) return;
+      await customStatement(
+        'DELETE FROM categories WHERE is_system = 0 AND id NOT IN ('
+        'SELECT category_override_id FROM transactions WHERE '
+        'category_override_id IS NOT NULL UNION '
+        'SELECT auto_category_id FROM transactions WHERE '
+        'auto_category_id IS NOT NULL UNION '
+        'SELECT default_category_id FROM payees WHERE '
+        'default_category_id IS NOT NULL UNION '
+        'SELECT category_id FROM budget_items WHERE category_id IS NOT NULL '
+        'UNION SELECT category_id FROM recurring WHERE category_id IS NOT NULL '
+        'UNION SELECT parent_id FROM categories WHERE parent_id IS NOT NULL)',
+      );
+    },
+  );
+
   Future<bool> _customStart() async {
     if (!await _exists('table', 'app_settings')) return false;
     final row = await customSelect(
