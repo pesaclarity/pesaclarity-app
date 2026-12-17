@@ -23,6 +23,7 @@ import '../../../domain/lending/loan_link.dart';
 import '../../../domain/payees/payee_identifier.dart';
 import '../../../domain/savings/savings_prompt.dart';
 import '../../../domain/time/calendar.dart';
+import '../../../domain/time/week_start.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/format/ledger_labels.dart';
@@ -52,6 +53,7 @@ import '../../categoriser/application/categoriser_providers.dart';
 import '../../categoriser/presentation/category_suggestion_sheet.dart';
 import '../../currency/application/currency_controller.dart';
 import '../../export/presentation/export_sheet.dart';
+import '../../income/application/income_providers.dart';
 import '../../lending/application/lending_providers.dart';
 import '../../payees/application/payee_actions.dart';
 import '../../payees/application/tag_filter.dart';
@@ -303,6 +305,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
         filter: _filter,
         accounts: menuAccounts,
         categories: categories,
+        today: today,
+        weekStartsOn: ref.watch(weekStartsOnProvider),
+        payday: ref.watch(paydayProvider).value?.last,
         onChanged: _update,
       ),
       _FixedNote(
@@ -438,23 +443,94 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
   }
 }
 
+/// Activity's date choices (Ledger): a few stretches people ask for, and
+/// any days they pick.
+enum _Dates { any, today, yesterday, week, month, payCycle, chosen }
+
 class _Filters extends StatelessWidget {
   const _Filters({
     required this.filter,
     required this.accounts,
     required this.categories,
+    required this.today,
     required this.onChanged,
+    this.weekStartsOn,
+    this.payday,
   });
 
   final ActivityFilter filter;
   final Map<int, AccountInfo> accounts;
   final Map<int, CategoryInfo> categories;
+  final CalendarDate today;
+  final int? weekStartsOn;
+
+  /// The last payday, when there is a regular one.
+  final CalendarDate? payday;
   final void Function(ActivityFilter Function(ActivityFilter)) onChanged;
+
+  /// The days each choice covers, both ends included; null for any time
+  /// and for days the person picks.
+  (CalendarDate, CalendarDate)? _span(_Dates d) {
+    final cycleFrom = payday;
+    return switch (d) {
+      _Dates.today => (today, today),
+      _Dates.yesterday => (today.addDays(-1), today.addDays(-1)),
+      _Dates.week => (weekStartOn(today, weekStartsOn), today),
+      _Dates.month => (today.yearMonth.firstDay, today),
+      _Dates.payCycle =>
+        cycleFrom == null || cycleFrom.isAfter(today)
+            ? null
+            : (cycleFrom, today),
+      _Dates.any || _Dates.chosen => null,
+    };
+  }
+
+  Future<void> _choose(BuildContext context) async {
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: today.addDays(365).startInstant,
+      currentDate: today.startInstant,
+      initialDateRange: filter.from != null && filter.to != null
+          ? DateTimeRange(
+              start: filter.from!.startInstant,
+              end: filter.to!.startInstant,
+            )
+          : null,
+    );
+    if (picked == null) return;
+    onChanged(
+      (f) => f.copyWith(
+        from: () => CalendarDate.local(picked.start),
+        to: () => CalendarDate.local(picked.end),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final from = filter.from;
     final to = filter.to;
+    final choices = [
+      _Dates.any,
+      _Dates.today,
+      _Dates.yesterday,
+      _Dates.week,
+      _Dates.month,
+      if (_span(_Dates.payCycle) != null) _Dates.payCycle,
+      _Dates.chosen,
+    ];
+    final current = !filter.hasDateRange
+        ? _Dates.any
+        : choices.firstWhere((d) {
+            final span = _span(d);
+            return span != null && span.$1 == from && span.$2 == to;
+          }, orElse: () => _Dates.chosen);
+    final chosenLabel = current == _Dates.chosen
+        ? from == null
+              ? 'Up to ${shortDate(to!)}'
+              : '${shortDate(from)} – ${to == null ? 'today' : shortDate(to)}'
+        : 'Choose dates…';
     final mixed = accounts.values.map((a) => a.currency).toSet().length > 1;
     final sorted = accounts.values.toList()
       ..sort((a, b) => a.name.compareTo(b.name));
@@ -499,17 +575,38 @@ class _Filters extends StatelessWidget {
             deleteButtonTooltipMessage: 'Show all categories',
             onDeleted: () => onChanged((f) => f.withoutCategory()),
           ),
-        if (filter.hasDateRange)
-          InputChip(
-            label: Text(
-              from == null
-                  ? 'Up to ${shortDate(to!)}'
-                  : '${shortDate(from)} – ${to == null ? 'today' : shortDate(to)}',
-            ),
-            deleteButtonTooltipMessage: 'Show all dates',
-            onDeleted: () =>
-                onChanged((f) => f.copyWith(from: () => null, to: () => null)),
-          ),
+        ChoiceMenu<_Dates>(
+          key: const Key('activity-dates'),
+          name: 'Dates',
+          options: [
+            for (final d in choices)
+              (
+                d,
+                switch (d) {
+                  _Dates.any => 'Any time',
+                  _Dates.today => 'Today',
+                  _Dates.yesterday => 'Yesterday',
+                  _Dates.week => 'This week',
+                  _Dates.month => 'This month',
+                  _Dates.payCycle => 'Since payday',
+                  _Dates.chosen => chosenLabel,
+                },
+              ),
+          ],
+          value: current,
+          highlight: filter.hasDateRange,
+          itemKey: (d) => Key('activity-dates-${d.name}'),
+          onChanged: (d) {
+            if (d == _Dates.chosen) {
+              unawaited(_choose(context));
+              return;
+            }
+            final span = _span(d);
+            onChanged(
+              (f) => f.copyWith(from: () => span?.$1, to: () => span?.$2),
+            );
+          },
+        ),
       ],
     );
   }
