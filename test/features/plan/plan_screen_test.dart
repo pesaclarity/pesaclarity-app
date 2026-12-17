@@ -310,6 +310,11 @@ void main() {
     await tester.tap(find.byTooltip('Previous month'));
     await tester.pumpAndSettle();
     expect(find.text('Oct 2026'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.textContaining('This month is closed'),
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.textContaining('This month is closed'), findsOneWidget);
   });
 

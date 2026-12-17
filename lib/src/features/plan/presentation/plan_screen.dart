@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -15,6 +17,8 @@ import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/choice_menu.dart';
+import '../../../shared/widgets/hero_figure_card.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
@@ -122,14 +126,40 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         if (!_pendingOnly || row.status != PlanStatus.done) row,
     ];
 
+    final overCount = view.categoryRows
+        .where((r) => r.status == PlanStatus.over)
+        .length;
     return [
       if (!view.isClosed) const LeftoverRepaymentCards(),
-      _IncomeCard(view),
+      // Ledger: what is left, large, with one bar part a budget.
+      _LeftHero(
+        view,
+        current: view.plan.month == ref.watch(currentMonthProvider),
+      ),
       SectionTitle(
-        'By category',
-        action: PillButton(
-          label: _pendingOnly ? 'Show all' : 'Pending only',
-          onPressed: () => setState(() => _pendingOnly = !_pendingOnly),
+        'Budgets',
+        action: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (overCount > 0)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: Text(
+                  '$overCount over',
+                  style: theme.textTheme.bodySmall!.copyWith(
+                    color: PesaColors.of(context).textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            TextButton(
+              onPressed: () => setState(() => _pendingOnly = !_pendingOnly),
+              style: TextButton.styleFrom(
+                foregroundColor: PesaColors.of(context).link,
+              ),
+              child: Text(_pendingOnly ? 'Show all' : 'Pending only'),
+            ),
+          ],
         ),
       ),
       _CategoryList(
@@ -145,6 +175,8 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                   'category is doing.'
             : 'Every category is done.',
       ),
+      const SectionTitle('Income and plan'),
+      _IncomeCard(view),
       const SizedBox(height: Layout.cardGap),
       _SurplusCard(view),
       if (view.isClosed) ...[
@@ -256,6 +288,84 @@ class _Header extends ConsumerWidget {
 
 String _amount(BuildContext context, int minor) =>
     shownMoney(context, minor, withCurrency: false);
+
+/// Plan's lead figure (Ledger): what is left of the month's budgets, the
+/// spent and the budgeted under it, and a bar with one part a budget, each
+/// filled by its spent share.
+class _LeftHero extends StatelessWidget {
+  const _LeftHero(this.view, {required this.current});
+
+  final PlanView view;
+  final bool current;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
+    final plan = view.plan;
+    // Budgets are the rows of money going out; income is not a budget.
+    final rows = [
+      for (final r in view.categoryRows)
+        if (r.plannedMinor > 0 &&
+            !plan.incomeLines.any((l) => l.categoryId == r.categoryId))
+          r,
+    ];
+    final budgeted = rows.fold<int>(0, (s, r) => s + r.plannedMinor);
+    final spent = rows.fold<int>(0, (s, r) => s + r.actualMinor);
+    final left = budgeted - spent;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HeroFigureCard(
+          key: const Key('plan-left'),
+          label: current
+              ? 'Left this month'
+              : 'Left in ${monthLabel(view.plan.month)}',
+          figure: 'KES ${wholeAmount(left)}',
+          caption:
+              '${_amount(context, spent)} spent of '
+              '${_amount(context, budgeted)} budgeted',
+          showEye: false,
+          belowZero: left < 0,
+        ),
+        if (rows.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          ExcludeSemantics(
+            child: SizedBox(
+              height: 6,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, r) in rows.indexed) ...[
+                    if (i > 0) const SizedBox(width: 3),
+                    Expanded(
+                      flex: math.max(1, r.plannedMinor ~/ 100),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: (r.actualMinor / r.plannedMinor).clamp(
+                            0.0,
+                            1.0,
+                          ),
+                          minHeight: 6,
+                          backgroundColor: colors.border,
+                          // Only an overspent budget is coloured.
+                          color: r.status == PlanStatus.over
+                              ? theme.colorScheme.error
+                              : theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
 
 /// A card with [Layout.cardPadding] inside.
 class _PaddedCard extends StatelessWidget {
@@ -434,7 +544,8 @@ class _CategoryList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (rows.isEmpty) return EmptyNote(emptyText);
-    return Card(
+    return Material(
+      type: MaterialType.transparency,
       child: Column(
         children: [
           for (final (i, row) in rows.indexed) ...[
@@ -485,45 +596,65 @@ class _CategoryTile extends StatelessWidget {
       _ => 'warns at $own%',
     };
 
+    // Ledger: the name, then spent of planned at the end, a thin bar in
+    // green, or red once over, and how much over.
+    final barColour = over ? theme.colorScheme.error : colors.successText;
     final tile = Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: Layout.cardPadding,
-        vertical: 12,
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           BesideOrUnder(
-            lead: Text(name, style: theme.textTheme.bodyLarge),
-            end: over
-                ? Text(
-                    'Over by '
-                    '${_amount(context, row.actualMinor - row.plannedMinor)}',
-                    style: theme.textTheme.labelLarge!.copyWith(color: colour),
-                  )
-                : const SizedBox.shrink(),
+            lead: Text(
+              name,
+              style: theme.textTheme.bodyLarge!.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            end: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: _amount(context, row.actualMinor),
+                    style: AppTypography.amount(
+                      size: 16,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                  TextSpan(
+                    text: ' of ${_amount(context, row.plannedMinor)}',
+                    style: theme.textTheme.bodySmall!.copyWith(
+                      color: colors.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           ExcludeSemantics(
             child: LinearProgressIndicator(
               value: progress,
-              minHeight: 8,
-              color: colour,
+              minHeight: 4,
+              color: barColour,
               backgroundColor: colors.border,
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(2),
             ),
           ),
-          const SizedBox(height: 10),
-          Text(
-            [
-              '${_amount(context, row.actualMinor)} of '
-                  '${_amount(context, row.plannedMinor)}',
-              ?share,
-            ].join(' · '),
-            style: theme.textTheme.bodyMedium!.copyWith(
-              color: colors.textMuted,
+          if (over || share != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              [
+                if (over)
+                  'Over by '
+                      '${_amount(context, row.actualMinor - row.plannedMinor)}',
+                ?share,
+              ].join(' · '),
+              style: theme.textTheme.bodySmall!.copyWith(
+                color: over ? colour : colors.textMuted,
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
