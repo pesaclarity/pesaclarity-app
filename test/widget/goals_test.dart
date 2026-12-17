@@ -7,7 +7,6 @@ import 'package:pesaclarity/src/data/repositories/goals_repository.dart';
 import 'package:pesaclarity/src/domain/debts/debt.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/shared/widgets/hero_figure_card.dart';
-import 'package:pesaclarity/src/shared/widgets/sections.dart';
 
 import '../helpers/goals_harness.dart';
 import '../helpers/test_app.dart';
@@ -61,12 +60,10 @@ void main() {
     await tester.runAsync(() => seed(db));
     await pumpGoals(tester, db: db);
 
-    expect(find.text('Debt-free by'), findsOneWidget);
-    expect(find.text('103,300 left · 0 of 2 cleared'), findsOneWidget);
-    expect(find.text('Bank salary advance'), findsOneWidget);
-    expect(find.text('82,300'), findsOneWidget);
-    expect(find.textContaining('13% p.a. · cleared'), findsOneWidget);
-    expect(find.text('Interest-free · in full, 31 Jan 2027'), findsOneWidget);
+    // Ledger: debts are one line on Goals; each debt is on Debts.
+    await tester.scrollUntilVisible(find.byKey(const Key('goals-debts')), 200);
+    expect(find.textContaining('2 · '), findsOneWidget);
+    expect(find.text('103,300'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('New laptop'), 200);
     expect(find.text('60,000 of 150,000'), findsOneWidget);
@@ -76,10 +73,10 @@ void main() {
     await tester.scrollUntilVisible(find.text('Net worth'), 200);
     // 50,000 in M-Pesa less 82,300 and 21,000 owed.
     expect(find.text('-53,300'), findsOneWidget);
-    expect(find.text('Owed to you 0 · you owe 21,000'), findsOneWidget);
+    expect(find.text('You owe 21,000'), findsOneWidget);
   });
 
-  testAppWidgets('Lent and borrowed sits under the goals, above net worth', (
+  testAppWidgets('Lending sits under the goals, above net worth', (
     tester,
   ) async {
     final db = openTestDatabase();
@@ -89,9 +86,8 @@ void main() {
     final lending = find.byKey(const Key('goals-lending'));
     await tester.scrollUntilVisible(find.text('Net worth'), 200);
     expect(lending, findsOneWidget);
-    // The same card and wording as before.
     expect(
-      find.descendant(of: lending, matching: find.text('Lent and borrowed')),
+      find.descendant(of: lending, matching: find.text('Lending')),
       findsOneWidget,
     );
     double top(Finder f) => tester.getTopLeft(f).dy;
@@ -99,7 +95,7 @@ void main() {
     expect(top(lending), lessThan(top(find.text('Net worth'))));
   });
 
-  testAppWidgets('with no goals, Lent and borrowed still comes before net '
+  testAppWidgets('with no goals, Lending still comes before net '
       'worth', (tester) async {
     final db = openTestDatabase();
     await pumpGoals(tester, db: db);
@@ -108,9 +104,7 @@ void main() {
     expect(
       find.descendant(
         of: lending,
-        matching: find.text(
-          'Keep track of money between you, friends and family.',
-        ),
+        matching: find.text('Money others owe you'),
       ),
       findsOneWidget,
     );
@@ -127,7 +121,7 @@ void main() {
     expect(
       find.text(
         // No Fuliza message yet, so Fuliza is not among the examples.
-        'Debts show here, such as loans, cards and family loans.',
+        'Loans, cards and family loans',
       ),
       findsOneWidget,
     );
@@ -189,26 +183,16 @@ void main() {
     expect(find.text('Enter an amount above 0.'), findsOneWidget);
   });
 
-  testAppWidgets('with nothing yet, Goals leads with the empty card', (
+  testAppWidgets('with nothing yet, Goals leads with Saving for', (
     tester,
   ) async {
     await pumpGoals(tester, db: openTestDatabase());
 
-    // As the empty Debts screen does: a lead card saying what will show,
-    // right under the title, with no figure and no eye.
-    final card = find.byType(HeroFigureCard);
-    expect(card, findsOneWidget);
-    final hero = tester.widget<HeroFigureCard>(card);
-    expect(hero.label, 'Debt-free by');
-    expect(hero.figure, isNull);
-    expect(hero.caption, contains('to see the month you will be debt-free'));
-    expect(
-      tester.getTopLeft(card).dy,
-      tester.getBottomLeft(find.byType(TabHeader)).dy,
-      reason: 'only the title gap between the title and the card',
-    );
+    // Ledger: the goals lead, under the title; no lead card.
+    expect(find.byType(HeroFigureCard), findsNothing);
+    expect(find.text('New goal'), findsOneWidget);
     expect(find.text('Add a debt'), findsNothing);
-    expect(find.text('See debts'), findsOneWidget);
+    expect(find.text('Loans, cards and family loans'), findsOneWidget);
     expect(
       find.text('Goals show here, such as an emergency fund or a new laptop.'),
       findsOneWidget,
@@ -219,7 +203,7 @@ void main() {
     final db = openTestDatabase();
     await tester.runAsync(() => seed(db));
     await pumpGoals(tester, db: db);
-    await tester.tap(find.text('Family loan'));
+    await tester.tap(find.byKey(const Key('goals-debts')));
     await settle(tester);
     expect(find.text('Debts screen'), findsOneWidget);
   });

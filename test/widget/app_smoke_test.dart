@@ -51,8 +51,8 @@ void main() {
 
     const tabs = {
       'Activity': 'Search payee, amount, note',
-      'Plan': 'By category',
-      'Goals': 'Saving for',
+      'Plan': 'Budgets',
+      'Goals': 'Borrowing and lending',
       'Insights': 'Your insights show here',
       'Home': 'Safe to spend today',
     };
@@ -85,7 +85,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('See debts'));
+    await tester.tap(find.byKey(const Key('goals-debts')));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, 'Debts'), findsOneWidget);
   });
