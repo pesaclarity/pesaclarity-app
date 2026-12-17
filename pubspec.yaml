@@ -37,7 +37,7 @@ dependencies:
   ujumbe:
     git:
       url: https://github.com/pesaclarity/ujumbe-parsers.git
-      ref: cd6c49cff97d71b8598395438a3085445c07e474
+      ref: 01cbc0bf54040dee631629fc4beec625387e8d72
   # rayo (pesaclarity/rayo, AGPL-3.0) runs the Ask models and the message
   # reader; its build hook compiles its C from source for each target. Pinned
   # to a commit on main (the one pesaclarity-ml exports and scores the reader
