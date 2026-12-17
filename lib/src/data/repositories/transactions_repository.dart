@@ -1514,6 +1514,8 @@ Stream<void> ledgerTableUpdates(AppDatabase db) => db.tableUpdates(
     db.accounts,
     db.recurring,
     db.budgetItems,
+    // Bills marked paid without a transaction count as paid.
+    db.planPayments,
     db.sales,
     db.salePayments,
     db.lentLoans,

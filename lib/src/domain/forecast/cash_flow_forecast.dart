@@ -171,6 +171,7 @@ class CashFlowForecast {
     CalendarDate? historyFrom,
     String? currency,
     SpendingPace? pace,
+    Map<int?, int> markedPaidMinor = const {},
   }) {
     currency ??= BaseCurrency.code;
     if (!plan.month.contains(today)) {
@@ -188,7 +189,13 @@ class CashFlowForecast {
     final spentToday = list
         .where((e) => e.date == today)
         .fold(0, (sum, e) => sum + paceSpendOf(e, scheduledIds));
-    final flows = scheduledFlows(plan, list, today: today, currency: currency);
+    final flows = scheduledFlows(
+      plan,
+      list,
+      today: today,
+      currency: currency,
+      markedPaidMinor: markedPaidMinor,
+    );
 
     final days = <ForecastDay>[];
     final failing = <FailingCharge>[];
@@ -312,7 +319,8 @@ Set<int> scheduledCategoryIds(MonthPlan plan) => {
 ///
 /// Outgoings are the unpaid part of each line that is not a day-to-day
 /// budget (the pace covers those), after [MonthReview] has matched this
-/// month's payments. An overdue line is placed today; an undated one-off or
+/// month's payments and [markedPaidMinor], bills marked paid with no
+/// transaction yet (see `MonthReview.of`). An overdue line is placed today; an undated one-off or
 /// arrear on the month's last day, so it counts against the month-end
 /// balance without inventing an earlier date.
 ///
@@ -324,6 +332,7 @@ List<ScheduledFlow> scheduledFlows(
   Iterable<LedgerEntry> entries, {
   required CalendarDate today,
   String? currency,
+  Map<int?, int> markedPaidMinor = const {},
 }) {
   currency ??= BaseCurrency.code;
   final month = plan.month;
@@ -332,7 +341,12 @@ List<ScheduledFlow> scheduledFlows(
       .toList();
   final flows = <ScheduledFlow>[];
 
-  final review = MonthReview.of(plan, inMonth, currency: currency);
+  final review = MonthReview.of(
+    plan,
+    inMonth,
+    currency: currency,
+    markedPaidMinor: markedPaidMinor,
+  );
   for (final category in review.categories) {
     for (final progress in category.lines) {
       final line = progress.line;

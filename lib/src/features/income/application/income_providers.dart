@@ -5,6 +5,7 @@ import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/daily_amounts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
+import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/purpose_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
@@ -271,6 +272,23 @@ final planHistoryProvider = FutureProvider<PlanHistory?>((ref) async {
   );
 });
 
+/// [month]'s scheduled flows from [today], with its bills marked paid.
+Future<List<ScheduledFlow>> _scheduledFlowsIn(
+  PlanRepository plans,
+  PlanPaymentsRepository payments,
+  YearMonth month,
+  Iterable<LedgerEntry> entries,
+  CalendarDate today,
+) async {
+  final plan = await plans.monthPlan(month);
+  return scheduledFlows(
+    plan,
+    entries,
+    today: today,
+    markedPaidMinor: await payments.markedPaidMinor(plan),
+  );
+}
+
 /// Safe to spend until the next money, from day-to-day accounts. Null
 /// without any. My plan's settings set its end, pace and what is protected.
 final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
@@ -296,9 +314,16 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
       : basis == NextMoneyBasis.rhythm && next != null
       ? next
       : today.addDays(rollingPlanDays);
+  // A bill marked paid without a transaction is not still to pay.
+  final payments = ref.watch(planPaymentsRepositoryProvider);
   final bills = [
     for (final f in [
-      ...scheduledFlows(plan, entries, today: today),
+      ...scheduledFlows(
+        plan,
+        entries,
+        today: today,
+        markedPaidMinor: await payments.markedPaidMinor(plan),
+      ),
       // The days planned can run past month end: the months after have
       // bills due in them too, as Coming up on Home shows.
       for (
@@ -306,7 +331,7 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
         month.firstDay.isBefore(horizon);
         month = month.next
       )
-        ...scheduledFlows(await plans.monthPlan(month), entries, today: today),
+        ...await _scheduledFlowsIn(plans, payments, month, entries, today),
     ])
       if (!f.isIncome && f.date.isBefore(horizon))
         BillDue(name: f.name, due: f.date, amountMinor: f.amountMinor),

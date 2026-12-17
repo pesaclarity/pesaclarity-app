@@ -121,4 +121,21 @@ void main() {
     );
     expect(bills.map((b) => b.name), ['Rent']);
   });
+
+  test('a bill marked paid with no transaction yet is not coming up', () {
+    final bills = upcomingBills(
+      thisMonth: planFor(october),
+      nextMonth: planFor(october.next),
+      entries: const [],
+      today: today,
+      markedPaidMinor: {
+        october: {rent: kes(15000)},
+      },
+    );
+    expect(bills.map((b) => b.name), [
+      'Water',
+      'KPLC tokens',
+      'Rent', // 5 Nov: marked paid was October's
+    ]);
+  });
 }

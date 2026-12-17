@@ -216,29 +216,6 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
   );
 });
 
-/// What [marked] adds to each category of [plan]: payments neither
-/// matched to a transaction nor found again as [duplicates].
-Map<int?, int> markedPaidByCategory(
-  MonthPlan plan,
-  Iterable<PlanPayment> marked,
-  Map<int, int> duplicates,
-) {
-  final out = <int?, int>{};
-  for (final p in marked) {
-    if (p.status == 'matched' || duplicates.containsKey(p.id)) continue;
-    final line = plan.lines
-        .where(
-          (l) =>
-              l.source == PlanLineSource.recurring &&
-              l.sourceId == p.recurringId,
-        )
-        .firstOrNull;
-    if (line == null) continue;
-    out[line.categoryId] = (out[line.categoryId] ?? 0) + p.amountMinor;
-  }
-  return out;
-}
-
 /// This month's payday and its proposed checklist, with what is ticked.
 class PaydayProposal {
   const PaydayProposal({
