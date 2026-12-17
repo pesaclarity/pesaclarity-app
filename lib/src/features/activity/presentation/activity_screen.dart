@@ -33,6 +33,7 @@ import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/marks.dart';
+import '../../../shared/widgets/search_decoration.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../shared/widgets/swipe_to_sort.dart';
@@ -265,11 +266,6 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     );
 
     final askFilter = askAboutFilter(_filter, categories, today);
-    final colors = PesaColors.of(context);
-    final searchBorder = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(28),
-      borderSide: BorderSide(color: colors.border),
-    );
     final head = <Widget>[
       if (_chosen.isEmpty)
         const TabHeader(
@@ -284,16 +280,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
         focusNode: _searchFocus,
         onChanged: (q) => _update((f) => f.copyWith(query: q)),
         textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          hintText: 'Search payee, amount, note',
-          // A rounded field, as on the other Ledger tabs.
-          border: searchBorder,
-          enabledBorder: searchBorder,
-          focusedBorder: searchBorder.copyWith(
-            borderSide: BorderSide(color: colors.link, width: 2),
-          ),
-          contentPadding: const EdgeInsets.symmetric(vertical: 12),
-          prefixIcon: const Icon(Icons.search),
+        decoration: searchDecoration(
+          context,
+          hint: 'Search payee, amount, note',
           suffixIcon: _filter.query.isEmpty
               ? null
               : IconButton(
