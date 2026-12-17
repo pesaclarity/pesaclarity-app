@@ -172,6 +172,16 @@ void main() {
     // Salary was due yesterday, so payday autopilot is on offer.
     expect(find.text('Payday: split 181,600'), findsOneWidget);
 
+    // The list runs on past the bills (Subscriptions), so scroll back.
+    await tester.scrollUntilVisible(
+      find.text('Pending only'),
+      -200,
+      scrollable: find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .last,
+    );
     await tester.tap(find.text('Pending only'));
     await tester.pumpAndSettle();
     expect(find.text('15,000 of 15,000'), findsNothing);
@@ -279,6 +289,15 @@ void main() {
     // October's rent was never paid, so it is carried into November.
     await scrollTo(tester, find.textContaining('Carried forward'));
     expect(find.textContaining('Carried forward'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('15,000 of 30,000'),
+      -200,
+      scrollable: find
+          .byWidgetPredicate(
+            (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+          )
+          .last,
+    );
     expect(find.text('15,000 of 30,000'), findsOneWidget);
 
     await tester.scrollUntilVisible(

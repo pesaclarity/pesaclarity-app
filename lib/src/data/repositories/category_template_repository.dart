@@ -7,6 +7,8 @@ import '../../core/time/clock.dart';
 import '../../domain/categories/category_templates.dart';
 import '../../domain/categories/default_categories.dart';
 import '../../domain/categories/system_categories.dart';
+import '../../domain/spaces/business_setup.dart';
+import '../../domain/spaces/space.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import 'category_controls_repository.dart';
@@ -193,6 +195,83 @@ class CategoryTemplateRepository {
     }
     if (await _template() == null) return;
     await apply(mergeFriends: true, fresh: true);
+  }
+
+  /// The business list for [sells] that this space lacks, by key or name
+  /// (mockup 06 C, Import defaults). Empty outside a business.
+  Future<List<TemplateCategory>> businessMissing(BusinessSells sells) async {
+    if (await _db.spaceKind() != SpaceKind.business) return const [];
+    return missingAdditions([
+      for (final c in await _categories()) (key: c.key, name: c.name),
+    ], businessAdditionsFor(sells));
+  }
+
+  /// Adds those of [keys] from the business list for [sells] that the space
+  /// still lacks; categories it has are kept as they are. Returns how many
+  /// were added.
+  Future<int> importBusiness(BusinessSells sells, {Set<String>? keys}) =>
+      _db.transaction(() async {
+        final added = <TemplateCategory>[
+          for (final t in await businessMissing(sells))
+            if (keys == null || keys.contains(t.key)) t,
+        ];
+        for (final t in added) {
+          await _db
+              .into(_db.categories)
+              .insert(
+                CategoriesCompanion.insert(
+                  key: Value(t.key),
+                  name: t.name,
+                  type: t.type,
+                  isDailySpending: Value(t.isDailySpending),
+                  isSystem: Value(isSystemCategory(t.key, t.type)),
+                ),
+              );
+        }
+        await _recordBusiness(sells);
+        return added.length;
+      });
+
+  /// Gives a business its list once it says what it sells: only when it
+  /// started from Default categories, has no categories of the person's
+  /// own making, and was not given this list before (06 §3, §4; 16 §2).
+  /// Otherwise nothing happens; the person can import the list. Returns how
+  /// many were added.
+  Future<int> applyBusinessTemplate(BusinessSells sells) =>
+      _db.transaction(() async {
+        if (await _db.spaceKind() != SpaceKind.business) return 0;
+        final recorded = await _recorded();
+        if (recorded?['template'] == 'custom') return 0;
+        final given = recorded?['business'];
+        if (given is List && given.contains(sells.name)) return 0;
+        final own = await (_db.select(
+          _db.categories,
+        )..where((c) => c.key.isNull() & c.isSystem.equals(false))).get();
+        if (own.isNotEmpty) return 0;
+        return importBusiness(sells);
+      });
+
+  /// Notes in [categoriesTemplateKey] that [sells]'s list was given, keeping
+  /// what is recorded there.
+  Future<void> _recordBusiness(BusinessSells sells) async {
+    final recorded = {...?await _recorded()};
+    final given = recorded['business'];
+    recorded['business'] = {
+      if (given is List) ...given.whereType<String>(),
+      sells.name,
+      if (sells == BusinessSells.both) ...[
+        BusinessSells.products.name,
+        BusinessSells.services.name,
+      ],
+    }.toList();
+    await _db
+        .into(_db.appSettings)
+        .insertOnConflictUpdate(
+          AppSettingsCompanion.insert(
+            key: categoriesTemplateKey,
+            value: jsonEncode(recorded),
+          ),
+        );
   }
 
   Future<bool> _unused(int id) async =>

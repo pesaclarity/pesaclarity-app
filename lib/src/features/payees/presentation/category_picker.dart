@@ -209,6 +209,8 @@ class _CategoryPickerState extends ConsumerState<CategoryPicker> {
       for (final c
           in ref.watch(categoryInfosProvider).value ?? const <CategoryInfo>[])
         if ((widget.allowType?.call(c.type) ?? true) &&
+            // Archived ones are kept with their records, not offered for new ones.
+            (!c.archived || c.id == widget.selectedId) &&
             (!widget.topLevelOnly || c.parentId == null) &&
             (fuliza ||
                 c.key != fulizaRepaymentCategoryKey ||

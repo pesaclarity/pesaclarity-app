@@ -95,8 +95,8 @@ void main() {
 
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('My accounts'), 200);
-    await tapText(tester, 'My accounts');
+    await tester.scrollUntilVisible(find.text('Accounts'), 200);
+    await tapText(tester, 'Accounts');
     await tapText(tester, 'Add or remove accounts');
 
     SwitchListTile tile(String name) =>

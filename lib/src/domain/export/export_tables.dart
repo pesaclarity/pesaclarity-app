@@ -87,7 +87,6 @@ ExportTable transactionsTable(
     'Fee',
     'Currency',
     'Type',
-    'Leak type',
     'Own transfer',
     'Hidden from totals',
     'Receipt',
@@ -113,7 +112,6 @@ ExportTable transactionsTable(
         t.feeMinor == 0 ? null : Money(t.feeMinor, currency: t.currency),
         t.currency,
         kindLabel(t.kind),
-        t.leakType == LeakType.none ? null : leakTypeLabel(t.leakType),
         t.isOwnTransfer ? 'Yes' : null,
         t.isHidden ? 'Yes' : null,
         t.receiptNo,
@@ -227,20 +225,13 @@ typedef ExportPayee = ({
 
 ExportTable payeesTable(Iterable<ExportPayee> payees) => ExportTable(
   title: 'Payees',
-  columns: const [
-    'Payee',
-    'Numbers and tills',
-    'Category',
-    'Leak type',
-    'Transactions',
-  ],
+  columns: const ['Payee', 'Numbers and tills', 'Category', 'Transactions'],
   rows: [
     for (final p in payees)
       [
         p.name,
         p.identifiers.join(', '),
         p.categoryName ?? uncategorisedName,
-        leakTypeLabel(p.leakType),
         p.transactionCount,
       ],
   ],

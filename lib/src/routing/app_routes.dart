@@ -158,6 +158,9 @@ abstract final class AppRoutes {
   /// What the business may owe in tax, as an estimate.
   static const tax = '/insights/tax';
 
+  /// What the leakage rules found, waiting for review.
+  static const leakageReview = '/insights/leakage-review';
+
   /// Insights › a category's spending by subcategory.
   static String categoryBreakdown(int categoryId) =>
       '/insights/category/$categoryId';

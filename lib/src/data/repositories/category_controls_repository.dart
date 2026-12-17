@@ -1,18 +1,12 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/categories/category_changes.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 
-/// Why a category change was refused.
-class CategoryChangeRefused implements Exception {
-  const CategoryChangeRefused(this.reason);
-
-  final String reason;
-
-  @override
-  String toString() => 'CategoryChangeRefused: $reason';
-}
+export '../../domain/categories/category_changes.dart'
+    show CategoryChangeRefused, MergePreview;
 
 /// Archive, order, move and merge categories (versions 91 and 92: SC-1,
 /// SC-2, SC-3, SC-5). System categories are protected: they cannot be
@@ -110,6 +104,44 @@ class CategoryControlsRepository {
         CategoriesCompanion(parentId: Value(parentId)),
       );
 
+  /// What merging [id] away would move: its transactions (chosen or
+  /// suggested), payee defaults and budget lines (with their total).
+  Future<MergePreview> mergePreview(int id) async {
+    Future<int> count(String sql) async =>
+        (await _db.customSelect(sql, variables: [Variable(id)]).getSingle())
+            .read<int>('n');
+    final budget = await _db
+        .customSelect(
+          'SELECT COUNT(*) AS n, COALESCE(SUM(amount_minor), 0) AS total '
+          'FROM budget_items WHERE category_id = ?',
+          variables: [Variable(id)],
+        )
+        .getSingle();
+    return MergePreview(
+      transactions: await count(
+        'SELECT COUNT(*) AS n FROM transactions WHERE '
+        'category_override_id = ?1 OR '
+        '(category_override_id IS NULL AND auto_category_id = ?1)',
+      ),
+      payees: await count(
+        'SELECT COUNT(*) AS n FROM payees WHERE default_category_id = ?',
+      ),
+      budgetLines: budget.read<int>('n'),
+      budgetedMinor: budget.read<int>('total'),
+    );
+  }
+
+  /// What [id] is budgeted in [monthKey] (`YearMonth.key`), or 0.
+  Future<int> budgetedMinor(int id, int monthKey) async =>
+      (await _db
+              .customSelect(
+                'SELECT COALESCE(SUM(amount_minor), 0) AS total FROM budget_items '
+                'WHERE category_id = ? AND month = ?',
+                variables: [Variable(id), Variable(monthKey)],
+              )
+              .getSingle())
+          .read<int>('total');
+
   /// Merges [fromId] into [intoId]: every record naming [fromId] moves to
   /// [intoId] and [fromId] is archived. Kept for [undoMerge]. Returns the
   /// merge id.
@@ -125,6 +157,17 @@ class CategoryControlsRepository {
         }
         if (from.type != into.type) {
           throw const CategoryChangeRefused('Both must be the same type');
+        }
+        if (into.parentId == fromId) {
+          throw const CategoryChangeRefused('One of its own subcategories');
+        }
+        if (into.parentId != null &&
+            (await (_db.select(
+              _db.categories,
+            )..where((x) => x.parentId.equals(fromId))).get()).isNotEmpty) {
+          throw const CategoryChangeRefused(
+            'Its subcategories need a top-level category',
+          );
         }
         final mergeId = await _db
             .into(_db.categoryMerges)

@@ -91,6 +91,17 @@ Brief-listed destinations **not** adopted:
   only their configuration (setup, rates, numbering) moves here.
 - No "Spending priorities" for business kinds (brief §9.2).
 
+### Implemented
+
+Consulting is a business selling services, Retail one selling products
+(`BusinessSetup.sells`). A business selling both gets Billing, Sales,
+Receipts and invoices and Business day; one that has not answered gets
+Sales (to answer), Receipts and invoices and Business day. Billing opens
+the invoice template; Invoices and Receipts open `documentSettings`;
+Sales opens "What do you sell?". Habits, Reminders and Tax stay the cards
+under the rows. Kept beyond the mockup: About you (Personal, D-4) and
+Business or personal (business), which have no other home.
+
 ## 4. Moved out of Settings (brief §3.6)
 
 | Item | Today | Proposed home | Settings keeps |
@@ -105,7 +116,8 @@ Brief-listed destinations **not** adopted:
 | Reports | Insights / Business insights | unchanged | – |
 
 Old routes stay registered so deep links resolve; only the Settings rows
-change.
+change. Implemented: Balances is a row in My accounts, Sorting a row at
+the end of Things to sort, Subscriptions a row under Plan's bills.
 
 ## 5. Switching behaviour
 

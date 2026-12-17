@@ -20,6 +20,7 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/application/activity_providers.dart';
 import '../../balances/application/balance_actions.dart';
+import '../../balances/application/balances_providers.dart';
 import '../../balances/presentation/balance_text.dart';
 import '../../currency/application/currency_controller.dart';
 import '../../savings/application/account_rates_providers.dart';
@@ -119,6 +120,25 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
                   OwnAndOweCard(families: families, saccos: saccoHoldings),
                   const SizedBox(height: 16),
                 ],
+                // Moved here from Settings (settings hierarchy §4).
+                Card(
+                  child: ListTile(
+                    key: const Key('my-accounts-balances'),
+                    title: const Text(BalanceText.balancesTitle),
+                    subtitle: Text(switch (ref
+                        .watch(balancesOverviewProvider)
+                        .value) {
+                      final b? => BalanceText.profileRow(
+                        b.accounts.length,
+                        b.needALook.length,
+                      ),
+                      null => 'What each account holds',
+                    }),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.go(AppRoutes.balances),
+                  ),
+                ),
+                const SizedBox(height: 16),
                 Text(
                   'Each amount keeps the currency its message shows. Totals add '
                   'them up in your base currency, $base.',

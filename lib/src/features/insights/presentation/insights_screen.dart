@@ -32,6 +32,7 @@ import '../../spaces/application/spaces_providers.dart';
 import '../../wrapped/presentation/your_years_screen.dart';
 import '../application/insights_providers.dart';
 import '../application/insights_report.dart';
+import '../application/leakage_review_providers.dart';
 import '../application/month_labels.dart';
 import '../application/report_sharer.dart';
 import '../application/tag_totals_provider.dart';
@@ -496,7 +497,30 @@ class _LeakageCard extends StatelessWidget {
                 ],
               ),
             ],
+            const _ReviewLink(),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// What the leakage rules found, when anything waits for review.
+class _ReviewLink extends ConsumerWidget {
+  const _ReviewLink();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final waiting = ref.watch(leakageReviewProvider).value ?? const [];
+    if (waiting.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton(
+          key: const Key('leakage-review'),
+          onPressed: () => context.push(AppRoutes.leakageReview),
+          child: Text('Review ${waiting.length} potential'),
         ),
       ),
     );
