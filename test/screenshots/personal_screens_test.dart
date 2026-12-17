@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
+import 'package:pesaclarity/src/features/activity/presentation/activity_screen.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
 import 'package:pesaclarity/src/features/debts/presentation/debts_screen.dart';
 import 'package:pesaclarity/src/features/goals/presentation/goals_screen.dart';
@@ -62,6 +63,11 @@ void main() {
   // Home before anything is read (fx-12d).
   screenshot('home-new-user', (tester) async {
     await _pump(tester, _shell(const HomeScreen(), 0), seed: false);
+    await snap(tester);
+  });
+
+  screenshot('activity', (tester) async {
+    await _pump(tester, _shell(const ActivityScreen(), 1));
     await snap(tester);
   });
 
