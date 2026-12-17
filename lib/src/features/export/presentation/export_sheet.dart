@@ -10,18 +10,27 @@ import '../application/export_service.dart';
 /// The Export button for a screen header: one tap opens the formats, a
 /// second exports and opens the share sheet.
 class ExportButton extends ConsumerWidget {
-  const ExportButton({required this.scope, this.label = 'Export', super.key});
+  const ExportButton({
+    required this.scope,
+    this.label = 'Export',
+    this.iconOnly = false,
+    super.key,
+  });
 
   /// What to export, read when tapped so it follows the current filters.
   final ExportScope Function() scope;
   final String label;
+
+  /// The icon alone, named for screen readers, where a tab's top line
+  /// keeps to icons (Ledger).
+  final bool iconOnly;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     void open() => showExportSheet(context, scope());
     // At larger text on a narrow phone, [label] would leave the screen's
     // title no room: the icon alone, named for screen readers.
-    if (_width(context) > MediaQuery.sizeOf(context).width * 0.4) {
+    if (iconOnly || _width(context) > MediaQuery.sizeOf(context).width * 0.4) {
       return IconButton(
         tooltip: label,
         onPressed: open,
@@ -143,6 +152,7 @@ class ActivityExportButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => ExportButton(
+    iconOnly: true,
     scope: () {
       final tagId = ref.read(activityTagFilterProvider);
       final tag = tagId == null

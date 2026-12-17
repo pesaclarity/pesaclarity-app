@@ -144,8 +144,8 @@ void main() {
     await tester.runAsync(() => _seed(db));
     await _pumpActivity(tester, db);
 
-    expect(find.text('TODAY'), findsOneWidget);
-    expect(find.text('YESTERDAY'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Yesterday'), findsOneWidget);
     expect(find.text('Naivas Juja City'), findsOneWidget);
     expect(findDetailLine('Groceries and household · M-Pesa'), findsOneWidget);
     expect(find.text('-1,440'), findsOneWidget);

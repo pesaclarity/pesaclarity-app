@@ -265,6 +265,11 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     );
 
     final askFilter = askAboutFilter(_filter, categories, today);
+    final colors = PesaColors.of(context);
+    final searchBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(28),
+      borderSide: BorderSide(color: colors.border),
+    );
     final head = <Widget>[
       if (_chosen.isEmpty)
         const TabHeader(
@@ -281,6 +286,13 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
           hintText: 'Search payee, amount, note',
+          // A rounded field, as on the other Ledger tabs.
+          border: searchBorder,
+          enabledBorder: searchBorder,
+          focusedBorder: searchBorder.copyWith(
+            borderSide: BorderSide(color: colors.link, width: 2),
+          ),
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
           prefixIcon: const Icon(Icons.search),
           suffixIcon: _filter.query.isEmpty
               ? null
@@ -372,7 +384,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
         ],
     ];
     Widget feedItem(Object item) => switch (item) {
-      (final ActivityDay day, null) => SectionLabel(
+      (final ActivityDay day, null) => _DayLabel(
         dayHeading(day.date, today: today),
       ),
       (_, final ActivityLine line) => _Choosable(
@@ -426,7 +438,12 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
             route: askFilter?.$2 ?? AppRoutes.ask,
             builder: (context, bottomPadding) => GroupSyncRefresh(
               child: ListView.builder(
-                padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  Layout.tabTop,
+                  20,
+                  bottomPadding,
+                ),
                 itemCount: head.length + feed.length + tail.length,
                 itemBuilder: (context, i) {
                   if (i < head.length) return head[i];
@@ -538,6 +555,18 @@ class _Filters extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
+        ChoiceMenu<ActivityType>(
+          key: const Key('activity-types'),
+          name: 'Show',
+          options: [
+            for (final t in ActivityType.values)
+              (t, t == ActivityType.all ? 'All' : t.label),
+          ],
+          value: filter.type,
+          highlight: filter.type != ActivityType.all,
+          itemKey: (t) => Key('activity-type-${t.name}'),
+          onChanged: (t) => onChanged((f) => f.copyWith(type: t)),
+        ),
         if (accounts.length > 1)
           ChoiceMenu<int?>(
             key: const Key('activity-accounts'),
@@ -555,15 +584,6 @@ class _Filters extends StatelessWidget {
             onChanged: (id) =>
                 onChanged((f) => f.copyWith(accountId: () => id)),
           ),
-        ChoiceMenu<ActivityType>(
-          key: const Key('activity-types'),
-          name: 'Show',
-          options: [for (final t in ActivityType.values) (t, t.label)],
-          value: filter.type,
-          highlight: filter.type != ActivityType.all,
-          itemKey: (t) => Key('activity-type-${t.name}'),
-          onChanged: (t) => onChanged((f) => f.copyWith(type: t)),
-        ),
         if (filter.hasCategory)
           InputChip(
             key: const Key('activity-category'),
@@ -610,6 +630,29 @@ class _Filters extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A day's heading in the list, as people say it (Ledger).
+class _DayLabel extends StatelessWidget {
+  const _DayLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 18, bottom: 4),
+    child: Semantics(
+      header: true,
+      child: Text(
+        text,
+        // Ledger: 13, semibold, muted.
+        style: Theme.of(context).textTheme.labelMedium!.copyWith(
+          color: PesaColors.of(context).textMuted,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+  );
 }
 
 class _WeekCard extends StatelessWidget {
@@ -1268,28 +1311,32 @@ class _Avatar extends StatelessWidget {
         : isTransfer
         ? colors.successText
         : Theme.of(context).colorScheme.onSurface;
+    // Ledger: a 38 circle in the soft grey.
     return Container(
-      width: 44,
-      height: 44,
+      width: 38,
+      height: 38,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: warning
             ? colors.warningSoft
             : isTransfer
             ? colors.successSoft
-            : colors.border,
-        borderRadius: BorderRadius.circular(12),
+            : colors.selected,
+        shape: BoxShape.circle,
       ),
       child: icon != null
-          ? Icon(icon, color: foreground, size: 22)
+          ? Icon(icon, color: foreground, size: 18)
           // Initials shrink to fit at larger text rather than wrap.
           : FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 text!,
                 softWrap: false,
-                style: Theme.of(context).textTheme.labelLarge!
-                    .copyWith(color: foreground),
+                style: Theme.of(context).textTheme.labelMedium!.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: warning || isTransfer ? foreground : colors.textMuted,
+                ),
               ),
             ),
     );
