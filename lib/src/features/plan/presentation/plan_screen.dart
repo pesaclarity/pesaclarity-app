@@ -76,8 +76,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     final names = {for (final c in categories) c.id: c.name};
 
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
+      body: TabBody(
         child: ListView(
           padding: EdgeInsets.fromLTRB(
             Layout.gutter,

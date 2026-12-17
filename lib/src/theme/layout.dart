@@ -45,6 +45,11 @@ abstract final class Layout {
   /// bar).
   static const tabTop = 4.0;
 
+  /// The Ledger top bar's height: the logo and space, the eye, Ask and
+  /// Settings. It stays at the top of a tab as the list scrolls under it,
+  /// so a tab's list starts with this much room for it.
+  static const topBar = 48.0;
+
   /// Space at the end of a tab's list, clear of the round button.
   static const tabBottom = 96.0;
 

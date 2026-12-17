@@ -68,8 +68,7 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
         moneyOrHidden(minor, hidden: hidden, withCurrency: false);
 
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
+      body: TabBody(
         child: ListView(
           padding: EdgeInsets.fromLTRB(
             20,

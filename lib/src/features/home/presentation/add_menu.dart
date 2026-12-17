@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/spaces/business_setup.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../routing/app_routes.dart';
+import '../../../shared/accessibility.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/pressable.dart';
 import '../../../theme/pesa_colors.dart';
@@ -85,9 +86,15 @@ enum _AddChoice { manual, import, payYourself, putMoneyIn }
 /// business, add a transaction (or import a statement) everywhere else.
 /// Solid red with a white +, so it reads as the main action.
 class MainAddButton extends ConsumerWidget {
-  const MainAddButton({super.key});
+  const MainAddButton({this.compact = false, super.key});
 
   static const size = 56.0;
+
+  /// Its size beside the tab bar while that is small, as a list scrolls on.
+  static const compactSize = 48.0;
+
+  /// As small as the tab bar while that is small.
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -130,9 +137,18 @@ class MainAddButton extends ConsumerWidget {
                   : canImport
                   ? showAddMenu(context)
                   : showAddTransactionSheet(context),
-              child: SizedBox.square(
-                dimension: size,
-                child: Icon(Icons.add, size: 28, color: scheme.onPrimary),
+              child: AnimatedContainer(
+                duration: reduceMotion(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                curve: Curves.easeOut,
+                width: compact ? compactSize : size,
+                height: compact ? compactSize : size,
+                child: Icon(
+                  Icons.add,
+                  size: compact ? 24 : 28,
+                  color: scheme.onPrimary,
+                ),
               ),
             ),
           ),

@@ -161,8 +161,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
       ..watch(tagTotalsThisMonthProvider);
 
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
+      body: TabBody(
         child: ListView(
           controller: _scroll,
           padding: EdgeInsets.fromLTRB(

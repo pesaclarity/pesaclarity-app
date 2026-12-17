@@ -44,8 +44,7 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
     final customerWord = services ? 'Clients' : 'Customers';
 
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
+      body: TabBody(
         child: ListView(
           padding: EdgeInsets.fromLTRB(
             20,

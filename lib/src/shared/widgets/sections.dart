@@ -111,15 +111,104 @@ class SectionTitle extends StatelessWidget {
 /// eye, Ask and Settings. The app shell provides it, since it is made of
 /// features; [TabHeader] shows it above the title.
 class TabTopBar extends InheritedWidget {
-  const TabTopBar({required this.bar, required super.child, super.key});
+  const TabTopBar({
+    required this.bar,
+    required super.child,
+    this.pinned,
+    this.pinnedKey,
+    super.key,
+  });
 
+  /// The bar at the top of a tab's list, which scrolls with it.
   final Widget bar;
 
-  static Widget? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<TabTopBar>()?.bar;
+  /// The bar a [TabBody] keeps above its list instead, given whether the
+  /// list has scrolled and whether the tab's title is out of sight.
+  final Widget Function({required bool scrolled, required bool titleGone})?
+  pinned;
+
+  /// Changes when [pinned] draws something else (another tab's name).
+  final Object? pinnedKey;
+
+  static TabTopBar? _of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TabTopBar>();
+
+  static Widget? maybeOf(BuildContext context) => _of(context)?.bar;
 
   @override
-  bool updateShouldNotify(TabTopBar oldWidget) => false;
+  bool updateShouldNotify(TabTopBar oldWidget) =>
+      (oldWidget.pinned == null) != (pinned == null) ||
+      oldWidget.pinnedKey != pinnedKey;
+}
+
+/// A tab's screen under the status bar, in place of a `SafeArea`: with
+/// the Ledger top bar kept above its list where the shell gives one
+/// ([TabTopBar.pinned]). The bar turns solid once the list scrolls, and
+/// shows the tab's name once the tab's title has gone under it.
+class TabBody extends StatefulWidget {
+  const TabBody({required this.child, super.key});
+
+  final Widget child;
+
+  /// About how far a list scrolls before the tab's title is under the bar.
+  static const titleUnder = 44.0;
+
+  /// Whether the top bar is above the list, not in it.
+  static bool keepsBar(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_TabBodyScope>() != null;
+
+  @override
+  State<TabBody> createState() => _TabBodyState();
+}
+
+class _TabBodyState extends State<TabBody> {
+  bool _scrolled = false;
+  bool _titleGone = false;
+
+  bool _onScroll(ScrollUpdateNotification n) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final pixels = n.metrics.pixels;
+    final scrolled = pixels > 2;
+    final titleGone = pixels > TabBody.titleUnder;
+    if (scrolled != _scrolled || titleGone != _titleGone) {
+      setState(() {
+        _scrolled = scrolled;
+        _titleGone = titleGone;
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pinned = TabTopBar._of(context)?.pinned;
+    return SafeArea(
+      bottom: false,
+      child: pinned == null
+          ? widget.child
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                pinned(scrolled: _scrolled, titleGone: _titleGone),
+                Expanded(
+                  child: _TabBodyScope(
+                    child: NotificationListener<ScrollUpdateNotification>(
+                      onNotification: _onScroll,
+                      child: widget.child,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class _TabBodyScope extends InheritedWidget {
+  const _TabBodyScope({required super.child});
+
+  @override
+  bool updateShouldNotify(_TabBodyScope oldWidget) => false;
 }
 
 /// A tab's title row: the title at the left, then the tab's [actions], with
@@ -156,7 +245,9 @@ class TabHeader extends StatelessWidget {
     children: [
       // Ledger: every tab starts with the logo, the space and the eye,
       // Ask and Settings; the eye is no longer among the tab's actions.
-      if (TabTopBar.maybeOf(context) case final bar?) ...[
+      // Above the list instead where the screen keeps it there.
+      if (TabTopBar.maybeOf(context) case final bar?
+          when !TabBody.keepsBar(context)) ...[
         bar,
         const SizedBox(height: 2),
       ],

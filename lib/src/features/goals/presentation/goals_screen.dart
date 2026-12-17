@@ -38,8 +38,7 @@ class GoalsScreen extends ConsumerWidget {
         refreshGoals(ProviderScope.containerOf(context, listen: false));
 
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
+      body: TabBody(
         child: RefreshIndicator(
           onRefresh: () async {
             retry();

@@ -19,6 +19,7 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/hero_figure_card.dart';
+import '../../../shared/widgets/sections.dart';
 import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -106,15 +107,19 @@ class HomeScreen extends ConsumerWidget {
 
     final thisMonth = ActivityFilter(from: today.yearMonth.firstDay, to: today);
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
+      body: TabBody(
         child: AmountsHiddenScope(
           child: AskBarScope(
             builder: (context, bottomPadding) => GroupSyncRefresh(
               child: ListView(
                 padding: EdgeInsets.fromLTRB(0, 0, 0, bottomPadding),
                 children: [
-                  const LedgerTopBar(),
+                  // In the app the bar stays above the list instead.
+                  Builder(
+                    builder: (context) => TabBody.keepsBar(context)
+                        ? const SizedBox.shrink()
+                        : const LedgerTopBar(),
+                  ),
                   const LedgerGreeting(),
                   if (space.kind != SpaceKind.personal)
                     Padding(

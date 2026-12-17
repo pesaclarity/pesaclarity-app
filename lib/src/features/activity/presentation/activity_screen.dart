@@ -429,8 +429,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
       ],
     ];
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
+      body: TabBody(
         child: AmountsHiddenScope(
           child: AskBarScope(
             enabled: askFilter != null,

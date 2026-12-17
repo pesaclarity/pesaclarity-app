@@ -51,8 +51,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
     final low = products.where((i) => i.isLow).length;
 
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
+      body: TabBody(
         child: ListView(
           padding: EdgeInsets.fromLTRB(
             20,
