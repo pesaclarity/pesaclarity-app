@@ -4,12 +4,15 @@ import '../../core/money/balance_visibility.dart';
 import '../../theme/app_typography.dart';
 import '../../theme/brand_tokens.dart';
 import '../../theme/layout.dart';
+import '../../theme/pesa_colors.dart';
 import 'amounts_hidden.dart';
 import 'figures.dart';
 
-/// Brand-red card that leads a screen with its one primary number, in
-/// white. Every red card is this one, so they all look and behave the
-/// same. In dark it keeps the same red, never a pink.
+/// The figure that leads a screen (Ledger): its label muted,
+/// the one number large in the text colour and a muted line under it, on
+/// the screen itself with no card or fill. Every screen's lead figure is
+/// this one, so they all look and behave the same. Below zero, the figure
+/// is red (the colour scheme's `error`).
 ///
 /// Amounts in [figure] and [caption] are masked while balances are hidden,
 /// and the card then offers the eye button that shows or hides them.
@@ -47,8 +50,8 @@ class HeroFigureCard extends StatelessWidget {
   /// Whether the eye shows; by default, when the card shows an amount.
   final bool? showEye;
 
-  /// Whether the person is below zero. On the red card the figure stays
-  /// white and its minus sign shows it; say why in [caption].
+  /// Whether the person is below zero: the figure turns red, with its
+  /// minus sign; say why in [caption].
   final bool belowZero;
 
   @override
@@ -62,12 +65,13 @@ class HeroFigureCard extends StatelessWidget {
         (caption != null && containsAmount(caption!));
     final eye = showEye ?? hasAmount;
     final scheme = theme.colorScheme;
-    final onCard = scheme.onPrimary;
-    final figureColor = onCard;
+    final muted = PesaColors.of(context).textMuted;
+    final figureColor = belowZero ? scheme.error : scheme.onSurface;
 
-    return Card(
-      color: scheme.primary,
+    return Material(
+      type: MaterialType.transparency,
       child: InkWell(
+        borderRadius: BorderRadius.circular(BrandTokens.cardRadius),
         onTap: onTap,
         // The card starts at its minimum height and grows with its text.
         child: Stack(
@@ -86,12 +90,12 @@ class HeroFigureCard extends StatelessWidget {
                     shown != null &&
                     FigureText.numberWidth(context, shown, figureStyle) >
                         constraints.maxWidth -
-                            Layout.heroPadding -
+                            Layout.cardPadding -
                             Layout.heroEyeSpace;
                 final besideEye = eye && !underEye;
                 final labelText = Text(
                   label,
-                  style: textTheme.labelLarge!.copyWith(color: onCard),
+                  style: textTheme.labelLarge!.copyWith(color: muted),
                 );
                 return ConstrainedBox(
                   constraints: const BoxConstraints(
@@ -99,10 +103,12 @@ class HeroFigureCard extends StatelessWidget {
                     minWidth: double.infinity,
                   ),
                   child: Padding(
+                    // Lines up with the rows under it, which start at the
+                    // card padding.
                     padding: EdgeInsetsDirectional.fromSTEB(
+                      Layout.cardPadding,
                       Layout.heroPadding,
-                      Layout.heroPadding,
-                      besideEye ? Layout.heroEyeSpace : Layout.heroPadding,
+                      besideEye ? Layout.heroEyeSpace : Layout.cardPadding,
                       Layout.heroPadding,
                     ),
                     child: Column(
@@ -127,14 +133,14 @@ class HeroFigureCard extends StatelessWidget {
                         else
                           labelText,
                         if (shown != null) ...[
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 8),
                           FigureText(shown, style: figureStyle),
                           if (secondFigure != null)
                             Text(
                               maskAmountsIf(hidden, secondFigure!),
                               key: const Key('hero-second-figure'),
                               style: textTheme.bodyLarge!.copyWith(
-                                color: onCard,
+                                color: muted,
                               ),
                             ),
                         ],
@@ -145,9 +151,7 @@ class HeroFigureCard extends StatelessWidget {
                               hidden,
                               caption!.replaceAll('\n', ' · '),
                             ),
-                            style: textTheme.bodyMedium!.copyWith(
-                              color: onCard,
-                            ),
+                            style: textTheme.bodyMedium!.copyWith(color: muted),
                           ),
                         ],
                         if (footer != null) ...[
@@ -164,7 +168,7 @@ class HeroFigureCard extends StatelessWidget {
               PositionedDirectional(
                 top: Layout.heroEyeInset,
                 end: Layout.heroEyeInset,
-                child: AmountsEye(color: onCard),
+                child: AmountsEye(color: muted),
               ),
           ],
         ),
@@ -173,8 +177,8 @@ class HeroFigureCard extends StatelessWidget {
   }
 }
 
-/// A bar on a red card, such as how much of the month's plan is used, with
-/// an optional [label] under it.
+/// A bar under a lead figure, such as how much of the month's plan is
+/// used, with an optional [label] under it.
 class HeroProgress extends StatelessWidget {
   const HeroProgress({required this.value, this.label, super.key});
 
@@ -185,7 +189,7 @@ class HeroProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final onCard = theme.colorScheme.onPrimary;
+    final colors = PesaColors.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -193,16 +197,18 @@ class HeroProgress extends StatelessWidget {
           borderRadius: BorderRadius.circular(BrandTokens.pillRadius),
           child: LinearProgressIndicator(
             value: value,
-            minHeight: 8,
-            color: onCard,
-            backgroundColor: const Color(0x33000000),
+            minHeight: 6,
+            color: theme.colorScheme.onSurface,
+            backgroundColor: colors.border,
           ),
         ),
         if (label != null) ...[
           const SizedBox(height: 8),
           Text(
             label!,
-            style: theme.textTheme.bodyMedium!.copyWith(color: onCard),
+            style: theme.textTheme.bodyMedium!.copyWith(
+              color: colors.textMuted,
+            ),
           ),
         ],
       ],

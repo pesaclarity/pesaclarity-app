@@ -254,14 +254,16 @@ abstract final class AppTheme {
         backButtonIconBuilder: (context) =>
             Icon(iPhone ? Icons.arrow_back_ios_new : Icons.arrow_back),
       ),
+      // Ledger: a card is a flat block on the screen, with a hairline
+      // under it, not a raised box. A card given its own colour (a
+      // warning, a note) keeps it, edge to edge.
       cardTheme: CardThemeData(
-        color: scheme.surface,
+        color: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
-        // Keeps a tap's ripple inside the rounded corners.
-        clipBehavior: Clip.antiAlias,
-        shape: cardShape,
+        clipBehavior: Clip.hardEdge,
+        shape: Border(bottom: BorderSide(color: colors.border)),
       ),
       // A note at the foot of the screen ("Balance set.") is a card: the
       // card's surface, edge and corners, body text, at the screen's side
