@@ -123,6 +123,9 @@ abstract final class AppRoutes {
   /// A business's receipts and invoices: details, numbering, how to pay.
   static const documentSettings = '/home/profile/documents';
 
+  /// Mockup 26: every invoice's layout and colour.
+  static const invoiceLook = '/home/profile/documents/look';
+
   /// iPhone: the Shortcuts automation that passes messages.
   static const connectMessages = '/home/profile/connect';
 

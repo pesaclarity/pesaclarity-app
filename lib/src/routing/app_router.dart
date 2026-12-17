@@ -65,6 +65,7 @@ import '../features/income/presentation/income_sources_screen.dart';
 import '../features/income/presentation/week_by_week_screen.dart';
 import '../features/insights/presentation/category_breakdown_screen.dart';
 import '../features/insights/presentation/leakage_review_screen.dart';
+import '../features/invoices/presentation/invoice_look_screen.dart';
 import '../features/invoices/presentation/invoice_payment_screen.dart';
 import '../features/invoices/presentation/invoices_screen.dart';
 import '../features/invoices/presentation/make_invoice_screen.dart';
@@ -549,6 +550,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         path: 'documents',
                         builder: (context, state) =>
                             const DocumentSettingsScreen(),
+                        routes: [
+                          AppRoute(
+                            path: 'look',
+                            builder: (context, state) =>
+                                const InvoiceLookScreen(),
+                          ),
+                        ],
                       ),
                       AppRoute(
                         path: 'sign-in',

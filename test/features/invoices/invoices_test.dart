@@ -363,7 +363,7 @@ void main() {
       () async {
         const settings = DocumentSettings(
           till: 'Paybill 000000',
-          invoiceHeader: InvoiceHeader.band,
+          invoiceLayout: InvoiceLayout.bold,
           signature: true,
           branding: false,
         );

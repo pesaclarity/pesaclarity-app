@@ -2,7 +2,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:printing/printing.dart';
 
 import '../../../domain/documents/document_settings.dart';
 import '../../../routing/app_routes.dart';
@@ -10,12 +9,12 @@ import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../documents/application/document_providers.dart';
-import '../application/package_providers.dart';
+import '../../invoices/presentation/invoice_look_screen.dart';
 
-/// The invoice template (mockup 15): identity, payment instructions and
-/// terms, and the timesheet layout, set once for every invoice. Identity,
-/// logo, KRA PIN and payment details are the business's document
-/// settings, edited where they already live.
+/// The invoice template (mockup 15): the look (mockup 26), identity,
+/// payment instructions and terms, and the timesheet layout, set once for
+/// every invoice. Identity, logo, KRA PIN and payment details are the
+/// business's document settings, edited where they already live.
 class InvoiceTemplateScreen extends ConsumerStatefulWidget {
   const InvoiceTemplateScreen({super.key});
 
@@ -60,6 +59,18 @@ class _InvoiceTemplateScreenState extends ConsumerState<InvoiceTemplateScreen> {
           : ListView(
               padding: Layout.screenList(context),
               children: [
+                const SectionTitle('Look'),
+                Card(
+                  child: ListTile(
+                    key: const Key('template-look'),
+                    title: const Text('Invoice look'),
+                    subtitle: Text(
+                      '${s.invoiceLayout.label} · ${s.invoiceColour.label}',
+                    ),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push(AppRoutes.invoiceLook),
+                  ),
+                ),
                 const SectionTitle('Supplier'),
                 Card(
                   child: Column(
@@ -79,7 +90,7 @@ class _InvoiceTemplateScreenState extends ConsumerState<InvoiceTemplateScreen> {
                       ),
                       ListTile(
                         key: const Key('template-identity'),
-                        title: const Text('Logo, colour and details'),
+                        title: const Text('Logo and details'),
                         subtitle: const Text('Edit in Receipts and invoices'),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: () => context.push(AppRoutes.documentSettings),
@@ -175,7 +186,7 @@ class _InvoiceTemplateScreenState extends ConsumerState<InvoiceTemplateScreen> {
                   key: const Key('template-preview'),
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => const TemplatePreviewScreen(),
+                      builder: (_) => const InvoicePreviewScreen(),
                     ),
                   ),
                   icon: const Icon(Icons.picture_as_pdf_outlined),
@@ -183,39 +194,6 @@ class _InvoiceTemplateScreenState extends ConsumerState<InvoiceTemplateScreen> {
                 ),
               ],
             ),
-    );
-  }
-}
-
-/// The latest issued invoice drawn with this template on A4 pages, as it
-/// will be shared (mockup 15 preview).
-class TemplatePreviewScreen extends ConsumerWidget {
-  const TemplatePreviewScreen({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final loaded = ref.watch(templatePreviewProvider);
-    return Scaffold(
-      appBar: AppBar(title: const Text('A4 preview')),
-      body: switch (loaded) {
-        AsyncData(value: final pdf?) => PdfPreview(
-          key: const Key('template-pdf'),
-          build: (_) async => pdf,
-          useActions: false,
-          canChangeOrientation: false,
-          canChangePageFormat: false,
-          canDebug: false,
-        ),
-        AsyncData() => const Padding(
-          padding: EdgeInsets.all(Layout.gutter),
-          child: EmptyNote('Issue an invoice to preview it on A4.'),
-        ),
-        AsyncError() => ErrorView(
-          'The preview could not be drawn.',
-          onRetry: () => ref.invalidate(templatePreviewProvider),
-        ),
-        _ => const LoadingView(),
-      },
     );
   }
 }

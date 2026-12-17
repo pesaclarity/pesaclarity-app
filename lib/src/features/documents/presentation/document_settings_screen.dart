@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/time/clock.dart';
 import '../../../domain/documents/document_settings.dart';
+import '../../../routing/app_routes.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
@@ -373,20 +375,15 @@ class DocumentSettingsScreen extends ConsumerWidget {
                   onChanged: (c) => _save(ref, s.copyWith(receiptColour: c)),
                 ),
               ),
-              ChoiceTile<InvoiceHeader>(
-                title: const Text('Invoice header'),
+              ListTile(
+                key: const Key('documents-invoice-look'),
+                title: const Text('Invoice look'),
                 subtitle: Text(
-                  'Across the top of the first page',
+                  '${s.invoiceLayout.label} · ${s.invoiceColour.label}',
                   style: muted,
                 ),
-                trailing: ChoiceMenu<InvoiceHeader>(
-                  key: const Key('documents-invoice-header'),
-                  name: 'Invoice header',
-                  options: [for (final h in InvoiceHeader.values) (h, h.label)],
-                  value: s.invoiceHeader,
-                  itemKey: (h) => Key('invoice-header-${h.name}'),
-                  onChanged: (h) => _save(ref, s.copyWith(invoiceHeader: h)),
-                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push(AppRoutes.invoiceLook),
               ),
               SwitchListTile.adaptive(
                 key: const Key('documents-signature'),

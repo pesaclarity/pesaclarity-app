@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/time/clock.dart';
@@ -197,18 +195,3 @@ class PackageActions {
 }
 
 final packageActionsProvider = Provider<PackageActions>(PackageActions.new);
-
-/// The latest issued consulting invoice drawn with the current template,
-/// as A4 PDF bytes (mockup 15 preview); null when none is issued yet.
-final templatePreviewProvider = FutureProvider.autoDispose<Uint8List?>((
-  ref,
-) async {
-  final views = await ref.watch(invoicesProvider.future);
-  final issued = [
-    for (final v in views)
-      if (v.invoice.number != 'Draft') v,
-  ]..sort((a, b) => b.invoice.issuedOn.compareTo(a.invoice.issuedOn));
-  if (issued.isEmpty) return null;
-  final sender = ref.read(invoiceSenderProvider);
-  return sender.pdf(await sender.docFor(issued.first));
-});

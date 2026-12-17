@@ -138,7 +138,10 @@ Future<Uint8List> renderInvoicePdf(
   bool withInvoice = true,
   bool withTimesheet = true,
 }) {
-  final palette = PdfPalette.light;
+  final palette = PdfPalette.invoice(
+    doc.settings.invoiceLayout,
+    doc.settings.invoiceColour,
+  );
   final accent = palette.accent;
   final text = palette.text;
   final muted = palette.muted;
@@ -184,30 +187,81 @@ Future<Uint8List> renderInvoicePdf(
     ],
   );
 
-  pw.Widget strip(pw.Context context) => pw.Column(
-    children: [
-      pw.Container(height: 4, color: accent),
-      pw.SizedBox(height: 24),
-    ],
-  );
+  // On the band the initials box turns white with the colour as text.
+  pw.Widget mark({bool onBand = false}) => doc.logo != null
+      ? pw.Image(pw.MemoryImage(doc.logo!), height: 40)
+      : pw.Container(
+          width: 40,
+          height: 40,
+          alignment: pw.Alignment.center,
+          decoration: pw.BoxDecoration(
+            color: onBand ? palette.onAccent : accent,
+            borderRadius: pw.BorderRadius.circular(8),
+          ),
+          child: pw.Text(
+            _latin1(DocumentSettings.initials(doc.business)),
+            style: pw.TextStyle(
+              color: onBand ? accent : palette.onAccent,
+              fontSize: 14,
+              fontWeight: pw.FontWeight.bold,
+            ),
+          ),
+        );
 
-  // A full band of colour across the top of the invoice's first page.
-  final band = s.invoiceHeader == InvoiceHeader.band;
-  const bandHeight = 64.0;
+  // Minimal has no colour blocks: a plain margin where the strip was.
+  final band = s.invoiceLayout == InvoiceLayout.bold;
+  final minimal = s.invoiceLayout == InvoiceLayout.minimal;
+  pw.Widget strip(pw.Context context) => minimal
+      ? pw.SizedBox(height: 40)
+      : pw.Column(
+          children: [
+            pw.Container(height: 4, color: accent),
+            pw.SizedBox(height: 24),
+          ],
+        );
+
+  // Bold: a full band of colour across the top of the first page, with the
+  // mark, the business and the invoice's number on it.
+  const bandHeight = 72.0;
   pw.Widget bandTop(pw.Context context) => context.pageNumber != 1
       ? strip(context)
       : pw.Column(
           children: [
             pw.Container(
               height: bandHeight,
-              alignment: pw.Alignment.centerRight,
-              child: pw.Text(
-                'INVOICE',
-                style: pw.TextStyle(
-                  fontSize: 22,
-                  fontWeight: pw.FontWeight.bold,
-                  color: palette.onAccent,
-                ),
+              child: pw.Row(
+                children: [
+                  mark(onBand: true),
+                  pw.SizedBox(width: 12),
+                  pw.Expanded(
+                    child: pw.Text(
+                      _latin1(doc.business),
+                      style: pw.TextStyle(
+                        fontSize: 14,
+                        fontWeight: pw.FontWeight.bold,
+                        color: palette.onAccent,
+                      ),
+                    ),
+                  ),
+                  pw.Column(
+                    mainAxisAlignment: pw.MainAxisAlignment.center,
+                    crossAxisAlignment: pw.CrossAxisAlignment.end,
+                    children: [
+                      pw.Text(
+                        'INVOICE',
+                        style: pw.TextStyle(
+                          fontSize: 22,
+                          fontWeight: pw.FontWeight.bold,
+                          color: palette.onAccent,
+                        ),
+                      ),
+                      pw.Text(
+                        _latin1(i.number),
+                        style: pw.TextStyle(color: palette.onAccent),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
             pw.SizedBox(height: 20),
@@ -219,26 +273,6 @@ Future<Uint8List> renderInvoicePdf(
           ignoreMargins: true,
           child: pw.Column(
             children: [pw.Container(height: bandHeight, color: accent)],
-          ),
-        );
-
-  pw.Widget mark() => doc.logo != null
-      ? pw.Image(pw.MemoryImage(doc.logo!), height: 40)
-      : pw.Container(
-          width: 40,
-          height: 40,
-          alignment: pw.Alignment.center,
-          decoration: pw.BoxDecoration(
-            color: accent,
-            borderRadius: pw.BorderRadius.circular(8),
-          ),
-          child: pw.Text(
-            _latin1(DocumentSettings.initials(doc.business)),
-            style: pw.TextStyle(
-              color: palette.onAccent,
-              fontSize: 14,
-              fontWeight: pw.FontWeight.bold,
-            ),
           ),
         );
 
@@ -283,6 +317,213 @@ Future<Uint8List> renderInvoicePdf(
     ),
   );
 
+  pw.Widget billTo() => pw.Column(
+    crossAxisAlignment: pw.CrossAxisAlignment.start,
+    children: [
+      pw.Text('BILL TO', style: pw.TextStyle(fontSize: 8, color: muted)),
+      pw.Text(
+        _latin1(i.client),
+        style: const pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold),
+      ),
+    ],
+  );
+
+  // The business's place, phone, email and KRA PIN, one per line.
+  final details = [
+    for (final line in [
+      [?s.place, ?s.phone].join(' · '),
+      ?s.email,
+      if (s.showKraPin && s.kraPin != null) 'KRA PIN ${s.kraPin}',
+    ])
+      if (line.isNotEmpty)
+        pw.Text(_latin1(line), style: pw.TextStyle(color: muted)),
+  ];
+  final issued = pw.Text(
+    _latin1('Issued ${_date(i.issuedOn)}'),
+    style: pw.TextStyle(color: muted),
+  );
+  final due = i.dueOn == null
+      ? null
+      : pw.Text(
+          _latin1('Due ${_date(i.dueOn!)}'),
+          style: const pw.TextStyle(fontWeight: pw.FontWeight.bold),
+        );
+
+  pw.Widget classicTop() => pw.Row(
+    crossAxisAlignment: pw.CrossAxisAlignment.start,
+    children: [
+      mark(),
+      pw.SizedBox(width: 12),
+      pw.Expanded(
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Text(
+              _latin1(doc.business),
+              style: const pw.TextStyle(
+                fontSize: 14,
+                fontWeight: pw.FontWeight.bold,
+              ),
+            ),
+            ...details,
+          ],
+        ),
+      ),
+      pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.end,
+        children: [
+          pw.Text(
+            'INVOICE',
+            style: pw.TextStyle(
+              fontSize: 18,
+              fontWeight: pw.FontWeight.bold,
+              color: text,
+            ),
+          ),
+          pw.Text(_latin1(i.number)),
+          issued,
+          ?due,
+        ],
+      ),
+    ],
+  );
+
+  // Bold: the band carries the business and number, so the first row is
+  // the business's details and the client, with the dates.
+  pw.Widget boldTop() => pw.Row(
+    crossAxisAlignment: pw.CrossAxisAlignment.start,
+    children: [
+      pw.Expanded(
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            ...details,
+            if (details.isNotEmpty) pw.SizedBox(height: 12),
+            billTo(),
+          ],
+        ),
+      ),
+      pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.end,
+        children: [issued, ?due],
+      ),
+    ],
+  );
+
+  // Minimal: "Invoice" in the colour, the number and dates on one line,
+  // the business on the right, then a rule.
+  pw.Widget minimalTop() => pw.Column(
+    crossAxisAlignment: pw.CrossAxisAlignment.start,
+    children: [
+      pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Expanded(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  'Invoice',
+                  style: pw.TextStyle(fontSize: 26, color: accent),
+                ),
+                pw.SizedBox(height: 4),
+                pw.Wrap(
+                  children: [
+                    pw.Text(
+                      _latin1('${i.number} · Issued ${_date(i.issuedOn)}'),
+                      style: pw.TextStyle(color: muted),
+                    ),
+                    if (due != null) ...[
+                      pw.Text(' · ', style: pw.TextStyle(color: muted)),
+                      due,
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+          pw.SizedBox(width: 12),
+          pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.end,
+            children: [
+              if (doc.logo != null) ...[mark(), pw.SizedBox(height: 6)],
+              pw.Text(
+                _latin1(doc.business),
+                style: const pw.TextStyle(
+                  fontSize: 12,
+                  fontWeight: pw.FontWeight.bold,
+                ),
+              ),
+              ...details,
+            ],
+          ),
+        ],
+      ),
+      pw.SizedBox(height: 14),
+      pw.Container(height: 1, color: text),
+    ],
+  );
+
+  pw.Widget top() => switch (s.invoiceLayout) {
+    InvoiceLayout.classic => classicTop(),
+    InvoiceLayout.bold => boldTop(),
+    InvoiceLayout.minimal => minimalTop(),
+  };
+
+  // A table's header row: a fill, or in Minimal a rule under it.
+  final headRule = headerFill != null
+      ? pw.BoxDecoration(color: headerFill)
+      : pw.BoxDecoration(
+          border: pw.Border(bottom: pw.BorderSide(color: line, width: 0.5)),
+        );
+
+  // The amount to pay: under a rule; in Bold on the colour; in Minimal
+  // larger, in the colour.
+  final toPayText = '${i.currency} ${plain(t.toPayMinor)}';
+  pw.Widget toPay() => switch (s.invoiceLayout) {
+    InvoiceLayout.bold => pw.Container(
+      margin: const pw.EdgeInsets.only(top: 8),
+      padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: pw.BoxDecoration(
+        color: accent,
+        borderRadius: pw.BorderRadius.circular(4),
+      ),
+      child: row('To pay', toPayText, bold: true, color: palette.onAccent),
+    ),
+    InvoiceLayout.minimal => pw.Column(
+      children: [
+        pw.Container(height: 1, color: text),
+        pw.Padding(
+          padding: const pw.EdgeInsets.only(top: 6),
+          child: pw.Row(
+            children: [
+              pw.Expanded(
+                child: pw.Text(
+                  'To pay',
+                  style: const pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                ),
+              ),
+              pw.Text(
+                toPayText,
+                style: pw.TextStyle(
+                  fontSize: 14,
+                  fontWeight: pw.FontWeight.bold,
+                  color: accent,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+    InvoiceLayout.classic => pw.Column(
+      children: [
+        pw.Divider(color: text),
+        row('To pay', toPayText, bold: true, color: text),
+      ],
+    ),
+  };
+
   final fees = [
     for (final l in i.lines)
       if (l.kind == InvoiceLineKind.fees) l,
@@ -313,64 +554,7 @@ Future<Uint8List> renderInvoicePdf(
         build: (context) => [
           pw.Stack(
             children: [
-              pw.Row(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  mark(),
-                  pw.SizedBox(width: 12),
-                  pw.Expanded(
-                    child: pw.Column(
-                      crossAxisAlignment: pw.CrossAxisAlignment.start,
-                      children: [
-                        pw.Text(
-                          _latin1(doc.business),
-                          style: const pw.TextStyle(
-                            fontSize: 14,
-                            fontWeight: pw.FontWeight.bold,
-                          ),
-                        ),
-                        for (final line in [
-                          [?s.place, ?s.phone].join(' · '),
-                          ?s.email,
-                          if (s.showKraPin && s.kraPin != null)
-                            'KRA PIN ${s.kraPin}',
-                        ])
-                          if (line.isNotEmpty)
-                            pw.Text(
-                              _latin1(line),
-                              style: pw.TextStyle(color: muted),
-                            ),
-                      ],
-                    ),
-                  ),
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.end,
-                    children: [
-                      if (!band)
-                        pw.Text(
-                          'INVOICE',
-                          style: pw.TextStyle(
-                            fontSize: 18,
-                            fontWeight: pw.FontWeight.bold,
-                            color: text,
-                          ),
-                        ),
-                      pw.Text(_latin1(i.number)),
-                      pw.Text(
-                        _latin1('Issued ${_date(i.issuedOn)}'),
-                        style: pw.TextStyle(color: muted),
-                      ),
-                      if (i.dueOn case final due?)
-                        pw.Text(
-                          _latin1('Due ${_date(due)}'),
-                          style: const pw.TextStyle(
-                            fontWeight: pw.FontWeight.bold,
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
+              top(),
               if (doc.paid)
                 pw.Positioned(
                   right: 120,
@@ -399,18 +583,10 @@ Future<Uint8List> renderInvoicePdf(
                 ),
             ],
           ),
-          pw.SizedBox(height: 20),
-          pw.Text('BILL TO', style: pw.TextStyle(fontSize: 8, color: muted)),
-          pw.Text(
-            _latin1(i.client),
-            style: const pw.TextStyle(
-              fontSize: 12,
-              fontWeight: pw.FontWeight.bold,
-            ),
-          ),
+          if (!band) ...[pw.SizedBox(height: 20), billTo()],
           pw.SizedBox(height: 16),
           pw.Container(
-            color: headerFill,
+            decoration: headRule,
             padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
             child: pw.Row(
               children: [
@@ -447,7 +623,7 @@ Future<Uint8List> renderInvoicePdf(
           if (costs.isNotEmpty) ...[
             pw.SizedBox(height: 8),
             pw.Container(
-              color: headerFill,
+              decoration: minimal ? null : headRule,
               padding: const pw.EdgeInsets.symmetric(
                 horizontal: 6,
                 vertical: 4,
@@ -488,13 +664,7 @@ Future<Uint8List> renderInvoicePdf(
                         'Withholding tax ($wRate), the client pays to KRA',
                         money(-t.withheldMinor),
                       ),
-                    pw.Divider(color: text),
-                    row(
-                      'To pay',
-                      '${i.currency} ${plain(t.toPayMinor)}',
-                      bold: true,
-                      color: text,
-                    ),
+                    toPay(),
                   ],
                 ),
               ),
@@ -521,10 +691,16 @@ Future<Uint8List> renderInvoicePdf(
           if (account != null || bankLine != null || qr != null)
             pw.Container(
               padding: const pw.EdgeInsets.all(10),
-              decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: line),
-                borderRadius: pw.BorderRadius.circular(8),
-              ),
+              decoration: minimal
+                  ? pw.BoxDecoration(
+                      border: pw.Border(
+                        left: pw.BorderSide(color: accent, width: 2),
+                      ),
+                    )
+                  : pw.BoxDecoration(
+                      border: pw.Border.all(color: line),
+                      borderRadius: pw.BorderRadius.circular(8),
+                    ),
               child: pw.Row(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
@@ -620,7 +796,7 @@ Future<Uint8List> renderInvoicePdf(
       bool head = false,
     }) => pw.TableRow(
       repeat: head && doc.settings.repeatHeader,
-      decoration: head ? pw.BoxDecoration(color: headerFill) : null,
+      decoration: head ? headRule : null,
       children: [
         for (final (n, v) in c.indexed)
           pw.Padding(
