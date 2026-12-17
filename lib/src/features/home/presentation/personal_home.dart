@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/home/home_period.dart';
+import '../../../domain/home/safe_calculation.dart';
 import '../../../domain/ledger/activity_feed.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
@@ -240,12 +241,20 @@ class _InOutCard extends StatelessWidget {
                     ],
                   ),
                 if (sums.feesMinor != 0) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    'of which fees ${shownMoney(context, sums.feesMinor, withCurrency: true)}',
-                    key: const Key('home-fees'),
-                    style: theme.textTheme.bodyMedium!.copyWith(
-                      color: colors.textMuted,
+                  const SizedBox(height: 2),
+                  // Opens the period's fees in Activity (Ledger).
+                  open(
+                    'Fees',
+                    ActivityType.fees,
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        'of which fees ${shownMoney(context, sums.feesMinor, withCurrency: true)}',
+                        key: const Key('home-fees'),
+                        style: theme.textTheme.bodyMedium!.copyWith(
+                          color: colors.textMuted,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -258,14 +267,22 @@ class _InOutCard extends StatelessWidget {
   }
 }
 
-/// Safe to spend today, Home's main card: today's amount, large, and about
-/// how much a day for how many days under it, on the red lead card with
-/// the eye that hides amounts.
-class _SafeToday extends ConsumerWidget {
+/// Safe to spend today, Home's lead figure: today's amount, large, and
+/// about how much a day for how many days under it, with the eye that
+/// hides amounts. Tapping it opens the calculation in place (Ledger), with
+/// the way to the full calculation and its records.
+class _SafeToday extends ConsumerStatefulWidget {
   const _SafeToday();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SafeToday> createState() => _SafeTodayState();
+}
+
+class _SafeTodayState extends ConsumerState<_SafeToday> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
     final safe = ref.watch(homeSafeProvider);
     final monthly = safe.monthly;
     final untilNext = safe.untilNext;
@@ -314,43 +331,83 @@ class _SafeToday extends ConsumerWidget {
         showEye: true,
       );
     }
-    // Today's red lead card, with the eye that hides every amount.
-    return HeroFigureCard(
-      key: const Key('home-safe'),
-      label: 'Safe to spend today',
-      figure: plain(amount),
-      caption: line,
-      showEye: true,
-      belowZero: below,
-      footer: const _CalculationLink(),
+    final lines = untilNext != null
+        ? untilNextLines(untilNext).lines
+        : monthlyLines(monthly!);
+    // Today's lead figure, with the eye that hides every amount.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          expanded: _open,
+          child: HeroFigureCard(
+            key: const Key('home-safe'),
+            label: 'Safe to spend today',
+            figure: plain(amount),
+            caption: line,
+            showEye: true,
+            belowZero: below,
+            onTap: () => setState(() => _open = !_open),
+          ),
+        ),
+        AnimatedSize(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: _open
+              ? _CalculationLines(lines: lines)
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
     );
   }
 }
 
-/// "Calculation" on the Safe to spend card: the real calculation behind
-/// the figure, with its records, before anyone reports an issue (mockup
-/// 08 B).
-class _CalculationLink extends StatelessWidget {
-  const _CalculationLink();
+/// Safe to spend's calculation, opened under the figure: each line Home
+/// worked out, then the way to the full calculation with its records
+/// (mockup 08 B).
+class _CalculationLines extends StatelessWidget {
+  const _CalculationLines({required this.lines});
+
+  final List<CalcLine> lines;
 
   @override
   Widget build(BuildContext context) {
-    final onCard = Theme.of(context).colorScheme.onPrimary;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton(
-        key: const Key('home-calculation'),
-        style: TextButton.styleFrom(
-          foregroundColor: onCard,
-          padding: EdgeInsets.zero,
-          minimumSize: const Size(0, Layout.minTouch),
+    final theme = Theme.of(context);
+    final muted = PesaColors.of(context).textMuted;
+    return Column(
+      key: const Key('home-calculation-lines'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, l) in lines.indexed)
+          LabelValueRow(
+            label: l.op.isEmpty ? l.label : '${l.op} ${l.label}',
+            value: l.op == '÷'
+                ? '${l.minor}'
+                : shownMoney(context, l.minor, withCurrency: false),
+            strong: i == lines.length - 1,
+          ),
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: TextButton(
+            key: const Key('home-calculation'),
+            style: TextButton.styleFrom(
+              foregroundColor: PesaColors.of(context).link,
+              minimumSize: const Size(0, Layout.minTouch),
+            ),
+            onPressed: () => context.push(AppRoutes.calculation),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Full calculation', style: theme.textTheme.labelLarge),
+                Icon(Icons.chevron_right, size: 18, color: muted),
+              ],
+            ),
+          ),
         ),
-        onPressed: () => context.push(AppRoutes.calculation),
-        child: const Text(
-          'Calculation',
-          style: TextStyle(decoration: TextDecoration.underline),
-        ),
-      ),
+      ],
     );
   }
 }
