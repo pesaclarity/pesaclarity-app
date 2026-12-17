@@ -13,6 +13,7 @@ import '../features/balances/application/balances_providers.dart';
 import '../features/currency/application/currency_controller.dart';
 import '../features/goals/presentation/goal_mini_bar.dart';
 import '../features/home/presentation/add_menu.dart';
+import '../features/home/presentation/ledger_header.dart';
 import '../features/invoices/application/invoice_providers.dart';
 import '../features/privacy/application/consent_controller.dart';
 import '../features/privacy/presentation/policy_review_screen.dart';
@@ -27,6 +28,7 @@ import '../features/split/application/split_providers.dart';
 import '../features/wrapped/presentation/your_years_screen.dart';
 import '../shared/accessibility.dart';
 import '../shared/semantic_ids.dart';
+import '../shared/widgets/sections.dart';
 import '../theme/pesa_colors.dart';
 import 'tab_back.dart';
 
@@ -276,7 +278,11 @@ class _AppShellState extends ConsumerState<AppShell> {
     final selected = selectedTabOf(tabs, ShellBranch.values[current]);
     final body = Stack(
       children: [
-        navigationShell,
+        // Every tab's title starts under the Ledger top bar.
+        TabTopBar(
+          bar: const LedgerTopBar(inList: true),
+          child: navigationShell,
+        ),
         Positioned(
           left: 0,
           right: 0,

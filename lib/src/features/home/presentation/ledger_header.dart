@@ -21,7 +21,10 @@ import '../../spaces/presentation/spaces_sheet.dart';
 /// The top of a Ledger tab: the Pesa Clarity logo and the space's name,
 /// which switches space, then the eye that hides amounts, Ask and Settings.
 class LedgerTopBar extends ConsumerWidget {
-  const LedgerTopBar({super.key});
+  const LedgerTopBar({this.inList = false, super.key});
+
+  /// Inside a list that already has the screen's side margins.
+  final bool inList;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -30,7 +33,9 @@ class LedgerTopBar extends ConsumerWidget {
     final space = ref.watch(activeSpaceProvider);
     final personal = space.kind == SpaceKind.personal;
     return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 12, 0),
+      padding: inList
+          ? const EdgeInsetsDirectional.only(end: 0)
+          : const EdgeInsetsDirectional.fromSTEB(12, 4, 12, 0),
       child: Row(
         children: [
           Expanded(

@@ -24,11 +24,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/features/home/presentation/add_menu.dart';
+import 'package:pesaclarity/src/features/home/presentation/ledger_header.dart';
 import 'package:pesaclarity/src/features/look/presentation/field_style_theme.dart';
 import 'package:pesaclarity/src/routing/app_shell.dart';
 import 'package:pesaclarity/src/shared/accessibility.dart';
 import 'package:pesaclarity/src/shared/widgets/amounts_hidden.dart';
 import 'package:pesaclarity/src/shared/widgets/marks.dart';
+import 'package:pesaclarity/src/shared/widgets/sections.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../helpers/app_fonts.dart';
@@ -116,7 +118,7 @@ Widget tabShell(
   Widget? root,
 }) => Scaffold(
   body: root == null
-      ? body
+      ? TabTopBar(bar: const LedgerTopBar(inList: true), child: body)
       : Navigator(
           onGenerateInitialRoutes: (_, _) => [
             MaterialPageRoute<void>(builder: (_) => root),

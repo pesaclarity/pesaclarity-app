@@ -98,6 +98,21 @@ class SectionTitle extends StatelessWidget {
   }
 }
 
+/// The bar every tab starts with (Ledger): the logo, the space and the
+/// eye, Ask and Settings. The app shell provides it, since it is made of
+/// features; [TabHeader] shows it above the title.
+class TabTopBar extends InheritedWidget {
+  const TabTopBar({required this.bar, required super.child, super.key});
+
+  final Widget bar;
+
+  static Widget? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TabTopBar>()?.bar;
+
+  @override
+  bool updateShouldNotify(TabTopBar oldWidget) => false;
+}
+
 /// A tab's title row: the title at the left, then the tab's [actions], with
 /// the eye last. Every tab but Home starts with it.
 ///
@@ -127,7 +142,24 @@ class TabHeader extends StatelessWidget {
   final List<Widget> actions;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      // Ledger: every tab starts with the logo, the space and the eye,
+      // Ask and Settings; the eye is no longer among the tab's actions.
+      if (TabTopBar.maybeOf(context) case final bar?) ...[
+        bar,
+        const SizedBox(height: 8),
+      ],
+      // The eye moves to the top bar only where there is one.
+      _titleRow(context, [
+        for (final a in actions)
+          if (a is! AmountsEye || TabTopBar.maybeOf(context) == null) a,
+      ]),
+    ],
+  );
+
+  Widget _titleRow(BuildContext context, List<Widget> actions) {
     final heading = Semantics(
       identifier: semanticsId,
       header: true,

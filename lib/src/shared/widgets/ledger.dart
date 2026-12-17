@@ -7,6 +7,7 @@ import '../../theme/app_typography.dart';
 import '../../theme/brand_tokens.dart';
 import '../../theme/pesa_colors.dart';
 import 'amounts_hidden.dart';
+import 'beside_or_under.dart';
 import 'figures.dart';
 
 /// The Ledger design's building blocks (approved 2026-12-17): one big
@@ -169,26 +170,32 @@ class LedgerSection extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Semantics(
-              header: true,
-              child: Text(
-                title,
-                style: theme.textTheme.titleMedium!.copyWith(
-                  fontFamily: BrandTokens.displayFont,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 18,
+            // The note beside the title while both fit whole; at large
+            // text, under it, so no word breaks.
+            child: BesideOrUnder(
+              lead: Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: theme.textTheme.titleMedium!.copyWith(
+                    fontFamily: BrandTokens.displayFont,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 18,
+                  ),
                 ),
               ),
+              gap: 12,
+              end: note == null
+                  ? const SizedBox.shrink()
+                  : Text(
+                      note!,
+                      style: theme.textTheme.bodySmall!.copyWith(
+                        color: colors.textMuted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
             ),
           ),
-          if (note != null)
-            Text(
-              note!,
-              style: theme.textTheme.bodySmall!.copyWith(
-                color: colors.textMuted,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
           if (action != null)
             TextButton(
               key: actionKey,
@@ -239,12 +246,16 @@ class LedgerRow extends StatelessWidget {
     this.onTap,
     this.chevron,
     this.trailing,
+    this.gutter = ledgerGutter,
     super.key,
   });
 
   final String title;
   final String? subtitle;
   final IconData? icon;
+
+  /// Side padding; 0 inside a list that is already padded.
+  final double gutter;
   final Widget? leading;
 
   /// Already formatted; masked here while amounts are hidden.
@@ -284,43 +295,44 @@ class LedgerRow extends StatelessWidget {
     final row = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 60),
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: ledgerGutter,
-          vertical: 10,
-        ),
+        padding: EdgeInsets.symmetric(horizontal: gutter, vertical: 10),
         child: Row(
           children: [
             if (lead != null) ...[lead, const SizedBox(width: 14)],
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: theme.textTheme.bodyLarge!.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (subtitle != null)
+              // The amount beside the name while the name's words fit
+              // whole; at large text, under it.
+              child: BesideOrUnder(
+                gap: 12,
+                lead: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     Text(
-                      maskAmountsIf(hidden, subtitle!),
-                      style: theme.textTheme.bodySmall!.copyWith(
-                        color: colors.textMuted,
+                      title,
+                      style: theme.textTheme.bodyLarge!.copyWith(
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                ],
+                    if (subtitle != null)
+                      Text(
+                        maskAmountsIf(hidden, subtitle!),
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          color: colors.textMuted,
+                        ),
+                      ),
+                  ],
+                ),
+                end: value == null
+                    ? const SizedBox.shrink()
+                    : FigureText(
+                        maskAmountsIf(hidden, value!),
+                        style: AppTypography.rowAmount(
+                          valueColor ?? theme.colorScheme.onSurface,
+                        ),
+                      ),
               ),
             ),
-            if (value != null) ...[
-              const SizedBox(width: 12),
-              FigureText(
-                maskAmountsIf(hidden, value!),
-                style: AppTypography.rowAmount(
-                  valueColor ?? theme.colorScheme.onSurface,
-                ),
-              ),
-            ],
             ?trailing,
             if (chevron ?? onTap != null) ...[
               const SizedBox(width: 4),

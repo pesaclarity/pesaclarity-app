@@ -105,6 +105,8 @@ class HeroFigureCard extends StatelessWidget {
                     ? TextSpan(text: shown)
                     : TextSpan(
                         children: [
+                          // The minus leads, as the figure reads aloud.
+                          if (parts[1]!.isNotEmpty) TextSpan(text: parts[1]),
                           TextSpan(
                             text: '${parts[2]} ',
                             style: AppTypography.amount(
@@ -112,7 +114,7 @@ class HeroFigureCard extends StatelessWidget {
                               color: muted,
                             ).copyWith(letterSpacing: 0),
                           ),
-                          TextSpan(text: '${parts[1]}${parts[3]}'),
+                          TextSpan(text: parts[3]),
                         ],
                       ),
                 key: const Key('hero-figure'),
