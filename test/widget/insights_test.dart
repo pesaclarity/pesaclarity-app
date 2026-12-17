@@ -393,7 +393,7 @@ void main() {
     await tester.runAsync(() => _seed(db));
     await pumpInsights(tester);
 
-    await tester.tap(find.text('Report'));
+    await tester.tap(find.byTooltip('Export monthly report as PDF'));
     await tester.pumpAndSettle();
 
     final report = reports.single;
@@ -570,7 +570,7 @@ void main() {
     // This month is October 2026: no later month to step to.
     String shown() =>
         tester.widget<Text>(find.byKey(const Key('look-back-month'))).data!;
-    expect(shown(), 'October 2026');
+    expect(shown(), 'Oct 2026');
     expect(
       tester
           .widget<IconButton>(find.byKey(const Key('look-back-next')))
@@ -593,7 +593,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('look-back-previous')));
     await settleFrames(tester);
-    expect(shown(), 'September 2026');
+    expect(shown(), 'Sep 2026');
     expect(find.text('Against August'), findsOneWidget);
     // Figures about now stay off a past month.
     expect(find.text('Runway at this pace'), findsNothing);
@@ -613,6 +613,8 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await settleFrames(tester);
+      await tester.tap(find.byKey(const Key('insights-filters')));
+      await settleFrames(tester);
       final top = [
         for (final k in ['accounts', 'flow'])
           tester.getTopLeft(find.byKey(Key('insights-filter-$k'))).dy,
@@ -627,6 +629,8 @@ void main() {
   testAppWidgets('money in shows income by category', (tester) async {
     await tester.runAsync(() => _seed(db));
     await pumpInsights(tester);
+    await tester.tap(find.byKey(const Key('insights-filters')));
+    await settleFrames(tester);
     await tester.tap(find.byKey(const Key('insights-filter-flow')));
     await settleFrames(tester);
     await tester.tap(find.byKey(const Key('choice-Money in')));

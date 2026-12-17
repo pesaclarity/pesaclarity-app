@@ -154,9 +154,6 @@ class _BreakdownCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
-    final series = chartSeries(context);
-    Color colorOf(int i, SliceKey key) =>
-        key is OtherSlice ? series.last : series[i % (series.length - 1)];
 
     if (chart.slices.isEmpty) {
       return Card(
@@ -177,148 +174,100 @@ class _BreakdownCard extends StatelessWidget {
       for (final s in chart.slices)
         '${sliceLabel(s.key, names)} ${_amount(context, s.amountMinor)}',
     ].join(', ');
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Semantics(
-              label: 'Spending by category: $description',
-              excludeSemantics: true,
-              child: SizedBox.square(
-                dimension: 128,
-                child: CustomPaint(
-                  painter: _RingPainter(
-                    fractions: [for (final s in chart.slices) chart.shareOf(s)],
-                    colors: [
-                      for (final (i, s) in chart.slices.indexed)
-                        colorOf(i, s.key),
-                    ],
-                  ),
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          moneyIn ? 'Money in' : 'Spent',
-                          style: theme.textTheme.labelSmall!.copyWith(
-                            color: colors.textMuted,
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              _amount(context, chart.totalMinor),
-                              style: AppTypography.tileFigure(
-                                theme.colorScheme.onSurface,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
+    // Ledger: one bar split by share, in the text colour (Other muted),
+    // then a line per category with its share and amount. No ring, no
+    // colours to tell apart.
+    Color tone(SliceKey key) =>
+        key is OtherSlice ? colors.textMuted : theme.colorScheme.onSurface;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          label:
+              '${moneyIn ? 'Money in' : 'Spending'} by category: '
+              '$description',
+          excludeSemantics: true,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: SizedBox(
+              height: 10,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final (i, s) in chart.slices.indexed)
-                    InkWell(
-                      key: Key('slice-$i'),
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => onOpen(s.key),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 48),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 8,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: colorOf(i, s.key),
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              // Long names get a second line before they
-                              // shorten; the amount moves under the name
-                              // where it would otherwise break a word.
-                              child: BesideOrUnder(
-                                lead: Text(
-                                  sliceLabel(s.key, names),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                                end: Text(
-                                  _amount(context, s.amountMinor),
-                                  style: theme.textTheme.bodySmall!.copyWith(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Icon(
-                              Icons.chevron_right,
-                              size: 16,
-                              color: colors.textMuted,
-                            ),
-                          ],
-                        ),
-                      ),
+                  for (final (i, s) in chart.slices.indexed) ...[
+                    if (i > 0) const SizedBox(width: 3),
+                    Expanded(
+                      flex: math.max(1, (chart.shareOf(s) * 1000).round()),
+                      child: ColoredBox(color: tone(s.key)),
                     ),
+                  ],
                 ],
               ),
             ),
-          ],
+          ),
         ),
-      ),
+        const SizedBox(height: 8),
+        for (final (i, s) in chart.slices.indexed) ...[
+          if (i > 0) const Divider(height: 1),
+          InkWell(
+            key: Key('slice-$i'),
+            onTap: () => onOpen(s.key),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 56),
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: tone(s.key),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    // Long names get a second line before they shorten.
+                    child: BesideOrUnder(
+                      lead: Text(
+                        sliceLabel(s.key, names),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyLarge,
+                      ),
+                      // One text, so at large sizes it wraps, never
+                      // overflows.
+                      end: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '${(chart.shareOf(s) * 100).round()}%   ',
+                              style: theme.textTheme.bodySmall!.copyWith(
+                                color: colors.textMuted,
+                              ),
+                            ),
+                            TextSpan(
+                              text: _amount(context, s.amountMinor),
+                              style: AppTypography.amount(
+                                size: 16,
+                                color: theme.colorScheme.onSurface,
+                              ),
+                            ),
+                          ],
+                        ),
+                        textAlign: TextAlign.end,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.chevron_right, size: 18, color: colors.textMuted),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
-}
-
-class _RingPainter extends CustomPainter {
-  _RingPainter({required this.fractions, required this.colors});
-
-  final List<double> fractions;
-  final List<Color> colors;
-
-  static const _stroke = 16.0;
-  static const _gap = 0.03;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Rect.fromCircle(
-      center: size.center(Offset.zero),
-      radius: size.shortestSide / 2 - _stroke / 2,
-    );
-    final gap = fractions.length > 1 ? _gap : 0.0;
-    var start = -math.pi / 2;
-    for (final (i, fraction) in fractions.indexed) {
-      final sweep = fraction * 2 * math.pi;
-      canvas.drawArc(
-        rect,
-        start + gap / 2,
-        math.max(sweep - gap, 0.001),
-        false,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = _stroke
-          ..color = colors[i],
-      );
-      start += sweep;
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter old) =>
-      old.fractions != fractions || old.colors != colors;
 }
 
 class _SoFarCard extends StatelessWidget {

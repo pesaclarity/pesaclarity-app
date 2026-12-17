@@ -17,10 +17,12 @@ import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
+import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/hero_figure_card.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
-import '../../../theme/brand_tokens.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../ask/presentation/ask_entry.dart';
@@ -174,27 +176,40 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
               'Insights',
               semanticsId: SemanticIds.titleInsights,
               actions: [
-                // Looks like the export button, but shares the report
-                // straight away.
-                Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Tooltip(
-                    message: 'Export monthly report as PDF',
-                    child: OutlinedButton.icon(
-                      onPressed: summary.hasValue && !_sharing
-                          ? _shareReport
-                          : null,
-                      icon: _sharing
-                          ? const SizedBox.square(
-                              dimension: 20,
-                              child: CircularProgressIndicator.adaptive(
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Icon(Icons.file_download_outlined, size: 20),
-                      label: const Text('Report'),
-                    ),
-                  ),
+                // Accounts and money in or out, behind one icon.
+                Builder(
+                  builder: (context) {
+                    final filter = ref.watch(insightsFilterProvider);
+                    final on = filter.accountIds != null || filter.moneyIn;
+                    return IconButton(
+                      key: const Key('insights-filters'),
+                      tooltip: 'Filters',
+                      color: on ? PesaColors.of(context).link : null,
+                      icon: const Icon(Icons.tune),
+                      onPressed: () => showAppSheet<void>(
+                        context: context,
+                        builder: (_) => const SheetBody(
+                          title: 'Filters',
+                          children: [InsightsFilterBar()],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                // Shares the report straight away.
+                IconButton(
+                  tooltip: 'Export monthly report as PDF',
+                  onPressed: summary.hasValue && !_sharing
+                      ? _shareReport
+                      : null,
+                  icon: _sharing
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator.adaptive(
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Icon(Icons.file_download_outlined),
                 ),
                 const AmountsEye(),
               ],
@@ -229,36 +244,49 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
     // With no data and the filter as it opens, the setup card leads; once
     // the time has been stepped, the arrows stay so it can step back.
     final stepped = ref.watch(insightsFilterProvider) != const InsightsFilter();
+    final today = CalendarDate.local(ref.watch(clockProvider)());
+    final filter = ref.watch(insightsFilterProvider);
+    final period = timeNames(filter.time, today).current;
+    final current = summary.current;
+    // Ledger: the period first, then one big figure, then lines.
     return [
-      // On hand, runway and the month-end forecast are about now, so they
-      // lead only while the current month is shown.
-      if (_showsThisMonth) ...[
-        const YourMonthSection(),
-        const SizedBox(height: Layout.cardGap),
-      ],
-      const InsightsFilterBar(),
-      if (summary.hasData || stepped) ...[
-        const SizedBox(height: 4),
-        const MonthArrows(),
-        const SizedBox(height: 8),
-      ] else
-        const SizedBox(height: Layout.cardGap),
-      if (summary.hasData) const OnRepeatSection(),
-      const YourYearsTile(),
+      if (summary.hasData || stepped) const MonthArrows(),
+      if (summary.hasData)
+        HeroFigureCard(
+          key: const Key('insights-hero'),
+          label: filter.moneyIn
+              ? 'Money in · ${period.toLowerCase().startsWith('this') ? period.toLowerCase() : period}'
+              : 'Money out · ${period.toLowerCase().startsWith('this') ? period.toLowerCase() : period}',
+          figure:
+              'KES ${wholeAmount(filter.moneyIn ? current.incomeMinor : current.spendingMinor)}',
+          caption: filter.moneyIn
+              ? null
+              : '${shownMoney(context, current.incomeMinor)} in · '
+                    '${shownMoney(context, current.totals.feesMinor)} in fees',
+          showEye: false,
+        ),
       if (!summary.hasData)
         const _EmptyCard()
       else ...[
-        const MonthLookBackSection(),
-        const _FindingsSection(),
-        SectionTitle(
-          ref.watch(insightsFilterProvider).moneyIn ? 'Money in' : 'Spending',
-        ),
+        SectionTitle(filter.moneyIn ? 'Money in' : 'Spending'),
         SpendingChartsSection(trend: summary.trend),
-        const MonthLookBackLists(),
         const SizedBox(height: Layout.cardGap),
         KeyedSubtree(key: _leakageKey, child: _LeakageCard(summary)),
         SectionTitle('Financial health', key: _healthKey),
         const _HealthCard(),
+      ],
+      // On hand, runway and the month-end forecast are about now, so they
+      // show only while the current month is shown.
+      if (_showsThisMonth) ...[
+        const SectionTitle('Your month'),
+        const YourMonthSection(),
+      ],
+      if (summary.hasData) const OnRepeatSection(),
+      const YourYearsTile(),
+      if (summary.hasData) ...[
+        const MonthLookBackSection(),
+        const _FindingsSection(),
+        const MonthLookBackLists(),
         if (summary.current.leakage.costsMinor != 0) ...[
           const SectionTitle('Financial costs'),
           FinancialCostsCard(summary),
@@ -436,12 +464,6 @@ class _LeakageCard extends StatelessWidget {
     );
 
     return Card(
-      // Picked out with a red edge: the link red, which keeps 3:1 on a
-      // dark card where brand red does not.
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(BrandTokens.cardRadius),
-        side: BorderSide(color: PesaColors.of(context).link),
-      ),
       child: Padding(
         padding: const EdgeInsets.all(Layout.cardPadding),
         child: Column(

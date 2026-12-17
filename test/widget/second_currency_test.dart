@@ -69,6 +69,7 @@ void main() {
       // In Insights › Your month: On hand with its dollars under it (safe
       // to spend is Home's).
       final dollars = find.textContaining(RegExp(r'^≈ USD \d+\.\d\d$'));
+      await scrollTo(tester, dollars);
       expect(dollars, findsOneWidget);
       // KES 3,685 on hand is USD 28.52 at 129.2.
       expect(find.text('≈ USD 28.52'), findsOneWidget);

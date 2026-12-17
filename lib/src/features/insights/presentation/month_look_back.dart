@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/time/clock.dart';
+import '../../../domain/insights/insights_filter.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
@@ -30,46 +31,59 @@ class MonthArrows extends ConsumerWidget {
     String name(YearMonth m) => '${monthName(m)} ${m.year}';
     final notifier = ref.read(insightsFilterProvider.notifier);
     final canGoOn = at.compareTo(today.yearMonth) < 0;
+    final kind = switch (filter.time.kind) {
+      InsightsTimeKind.thisWeek => 'Week',
+      InsightsTimeKind.last3Months => '3 months',
+      InsightsTimeKind.thisYear => 'Year',
+      InsightsTimeKind.custom => 'Custom',
+      _ => 'Month',
+    };
+    final muted = PesaColors.of(context).textMuted;
+    // Ledger: the period on the left, the range and its arrows on the
+    // right.
     return Row(
       children: [
+        OutlinedButton(
+          key: const Key('insights-time'),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.only(left: 16, right: 10),
+          ),
+          onPressed: () => showAppSheet<void>(
+            context: context,
+            builder: (_) => const InsightsTimeSheet(),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(kind),
+              const SizedBox(width: 4),
+              const Icon(Icons.expand_more, size: 18),
+            ],
+          ),
+        ),
+        const Spacer(),
         IconButton(
           key: const Key('look-back-previous'),
           tooltip: name(at.previous),
           onPressed: () => notifier.stepMonth(-1, today),
-          icon: const Icon(Icons.chevron_left),
+          icon: Icon(Icons.chevron_left, color: muted),
         ),
-        Expanded(
-          child: Center(
-            child: TextButton(
-              key: const Key('insights-time'),
-              onPressed: () => showAppSheet<void>(
-                context: context,
-                builder: (_) => const InsightsTimeSheet(),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      shown == null
-                          ? timeChipLabel(filter.time, today)
-                          : name(shown),
-                      key: const Key('look-back-month'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  const Icon(Icons.expand_more, size: 20),
-                ],
-              ),
-            ),
+        Flexible(
+          child: Text(
+            shown == null
+                ? timeChipLabel(filter.time, today)
+                : '${shortMonthName(shown)} ${shown.year}',
+            key: const Key('look-back-month'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.titleSmall,
           ),
         ),
         IconButton(
           key: const Key('look-back-next'),
           tooltip: name(at.next),
           onPressed: canGoOn ? () => notifier.stepMonth(1, today) : null,
-          icon: const Icon(Icons.chevron_right),
+          icon: Icon(Icons.chevron_right, color: muted),
         ),
       ],
     );
