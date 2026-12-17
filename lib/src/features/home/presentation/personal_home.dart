@@ -155,16 +155,40 @@ class _InOutCard extends StatelessWidget {
     final label = theme.textTheme.bodySmall!.copyWith(color: colors.textMuted);
     final largeText =
         MediaQuery.textScalerOf(context).scale(1) >= _stackFromScale;
+    final span = view?.span;
     final figures = [
       ('Money in', sums.inMinor, colors.successText, ActivityType.moneyIn),
       ('Money out', sums.outMinor, onSurface, ActivityType.spending),
       ('Difference', sums.differenceMinor, onSurface, ActivityType.all),
     ];
-    Widget figure(int minor, Color color) => FigureText(
-      shownMoney(context, minor),
+    Widget figure(int minor, Color color, {bool signed = false}) => FigureText(
+      '${signed && minor > 0 ? '+' : ''}${shownMoney(context, minor)}',
       style: AppTypography.amount(size: 19, color: color),
     );
-    final span = view?.span;
+    // Fees under money out, in red, opening the period's fees (Ledger).
+    Widget fees() => InkWell(
+      onTap: span == null
+          ? null
+          : () => context.go(
+              AppRoutes.activityWith(
+                ActivityFilter(
+                  type: ActivityType.fees,
+                  from: span.first,
+                  to: span.last,
+                ),
+              ),
+            ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Text(
+          '${shownMoney(context, sums.feesMinor)} fees',
+          key: const Key('home-fees'),
+          style: theme.textTheme.bodyMedium!.copyWith(
+            color: theme.colorScheme.error,
+          ),
+        ),
+      ),
+    );
     // Each figure opens Activity for the period, for its direction.
     Widget open(String name, ActivityType type, Widget child) => InkWell(
       key: Key('home-figure-${type.name}'),
@@ -230,46 +254,63 @@ class _InOutCard extends StatelessWidget {
                       ),
                     )
                 else
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  // A table so the hairlines between the figures run the
+                  // full height without measuring intrinsics.
+                  Table(
+                    columnWidths: const {
+                      0: FlexColumnWidth(),
+                      1: FixedColumnWidth(1),
+                      2: FlexColumnWidth(),
+                      3: FixedColumnWidth(1),
+                      4: FlexColumnWidth(),
+                    },
                     children: [
-                      for (final (i, (name, minor, color, type))
-                          in figures.indexed) ...[
-                        if (i > 0) const SizedBox(width: _figureGap),
-                        Expanded(
-                          child: open(
-                            name,
-                            type,
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(name, style: label),
-                                figure(minor, color),
-                              ],
+                      TableRow(
+                        children: [
+                          for (final (i, (name, minor, color, type))
+                              in figures.indexed) ...[
+                            if (i > 0)
+                              TableCell(
+                                verticalAlignment:
+                                    TableCellVerticalAlignment.fill,
+                                child: ColoredBox(color: colors.border),
+                              ),
+                            Padding(
+                              padding: EdgeInsetsDirectional.only(
+                                start: i == 0 ? 0 : _figureGap / 2,
+                                end: i == 2 ? 0 : _figureGap / 2,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  open(
+                                    name,
+                                    type,
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(name, style: label),
+                                        figure(
+                                          minor,
+                                          color,
+                                          signed: type == ActivityType.all,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (type == ActivityType.spending &&
+                                      sums.feesMinor != 0)
+                                    fees(),
+                                ],
+                              ),
                             ),
-                          ),
-                        ),
-                      ],
+                          ],
+                        ],
+                      ),
                     ],
                   ),
-                if (sums.feesMinor != 0) ...[
-                  const SizedBox(height: 2),
-                  // Opens the period's fees in Activity (Ledger).
-                  open(
-                    'Fees',
-                    ActivityType.fees,
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                        'of which fees ${shownMoney(context, sums.feesMinor, withCurrency: true)}',
-                        key: const Key('home-fees'),
-                        style: theme.textTheme.bodyMedium!.copyWith(
-                          color: colors.textMuted,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                if (stack && sums.feesMinor != 0) fees(),
               ],
             );
           },
@@ -301,12 +342,11 @@ class _SafeTodayState extends ConsumerState<_SafeToday> {
     final int amount;
     final String line;
     final bool below;
-    String plain(int minor) => shownMoney(context, minor, withCurrency: true);
     // The lead figure in whole shillings (Ledger).
     String whole(int minor) => 'KES ${wholeAmount(minor)}';
     // About: whole shillings, never cents.
     String about(int daily, int days) =>
-        'About ${plain(daily ~/ 100 * 100)} a day for '
+        'About ${shownMoney(context, daily ~/ 100 * 100, withCurrency: false)} a day for '
         '${days == 1 ? '1 day' : '$days days'}';
     if (untilNext != null && untilNext.balanceUnknown) {
       return const Padding(

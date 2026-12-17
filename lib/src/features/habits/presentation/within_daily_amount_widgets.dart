@@ -39,9 +39,10 @@ class WithinDailyAmountCard extends ConsumerWidget {
       thisMonth: month == within.today.yearMonth,
     );
     final freezes = within.freezesHeld;
+    // Short (Ledger): the month's count, or what the dots mean before
+    // there is one.
     final sub = [
-      count,
-      if (run == 0) HabitsText.startRun,
+      if (within.judgedIn(month) == 0) HabitsText.withinTitle else count,
       if (freezes > 0) HabitsText.freezesShort(freezes),
     ].join(' · ');
     // Ledger: this week as dots, the run and the month's count on one

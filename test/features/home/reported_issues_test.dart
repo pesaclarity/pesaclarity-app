@@ -35,7 +35,12 @@ void main() {
       size: const Size(1000, 4000),
     );
     expect(_key('home-open-issues'), findsNothing);
+    // The calculation opens in place from the lead figure.
+    await tester.tap(_key('home-safe'));
+    await settle(tester);
     expect(_key('home-calculation'), findsOneWidget);
+    await tester.tap(_key('home-safe'));
+    await tester.pumpAndSettle();
 
     await tester.ensureVisible(_key('needs-you-report'));
     await tester.tap(_key('needs-you-report'));

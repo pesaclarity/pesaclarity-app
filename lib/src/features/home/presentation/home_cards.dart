@@ -243,7 +243,8 @@ class _BillRow extends StatelessWidget {
       onTap: () => openPlanBill(context, name: bill.name, due: due),
       chevron: false,
       leading: Container(
-        width: 42,
+        // At least 42 wide; wider at large text so the day stays whole.
+        constraints: const BoxConstraints(minWidth: 42),
         padding: const EdgeInsetsDirectional.only(start: 8),
         decoration: BoxDecoration(
           border: BorderDirectional(

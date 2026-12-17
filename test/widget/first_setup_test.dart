@@ -272,6 +272,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     for (final name in ['JANE DOE', 'EXAMPLE GROCERS']) {
+      await scrollTo(tester, find.textContaining(name));
       expect(find.textContaining(name), findsWidgets, reason: name);
     }
     semantics.dispose();

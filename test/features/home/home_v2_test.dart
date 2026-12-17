@@ -122,7 +122,7 @@ void main() {
     // transfer is in no total.
     expect(find.text('7,047'), findsOneWidget);
     expect(find.text('-547'), findsOneWidget);
-    expect(find.text('of which fees KES 87'), findsOneWidget);
+    expect(find.text('87 fees'), findsOneWidget);
     expect(find.byKey(const Key('home-figure-moneyIn')), findsOneWidget);
     // Periods, days, charts and the month's forecast are elsewhere.
     expect(find.text('This week'), findsNothing);
@@ -191,25 +191,21 @@ void main() {
     expect(find.text('Charts'), findsNothing);
   });
 
-  testAppWidgets('the eye on the lead card hides this month too', (
+  testAppWidgets('the eye in the top bar hides this month too', (
     tester,
   ) async {
     await _pump(tester, entries: _history);
     expect(find.text('7,047'), findsOneWidget);
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const Key('home-safe')),
-        matching: find.byKey(const Key('amounts-eye')),
-      ),
-    );
+    // Ledger: the eye is in the top bar.
+    await tester.tap(find.byKey(const Key('amounts-eye')).first);
     await tester.pumpAndSettle();
     expect(find.text('7,047'), findsNothing);
-    expect(find.textContaining('of which fees KES 87'), findsNothing);
+    expect(find.textContaining('87 fees'), findsNothing);
   });
 
   testAppWidgets('without a regular income it is this month', (tester) async {
     await _pump(tester, entries: _history);
-    expect(find.text('THIS MONTH'), findsOneWidget);
+    expect(find.text('This month'), findsOneWidget);
     expect(find.text('1 – 22 Nov'), findsOneWidget);
   });
 
@@ -227,18 +223,15 @@ void main() {
       entries: [..._history, salary],
       payday: CalendarDate(2026, 10, 31),
     );
-    expect(find.text('SINCE PAYDAY'), findsOneWidget);
-    expect(find.text('THIS MONTH'), findsNothing);
+    expect(find.text('Since payday'), findsOneWidget);
+    expect(find.text('This month'), findsNothing);
     expect(find.text('31 Oct – 22 Nov'), findsOneWidget);
     expect(find.text('116,500'), findsOneWidget);
-    expect(find.text('109,453'), findsOneWidget);
+    // The difference carries its sign (Ledger).
+    expect(find.text('+109,453'), findsOneWidget);
     // The eye hides these figures too.
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const Key('home-safe')),
-        matching: find.byKey(const Key('amounts-eye')),
-      ),
-    );
+    // Ledger: the eye is in the top bar.
+    await tester.tap(find.byKey(const Key('amounts-eye')).first);
     await tester.pumpAndSettle();
     expect(find.text('116,500'), findsNothing);
     expect(find.text('109,453'), findsNothing);

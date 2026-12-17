@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +12,7 @@ import '../../../domain/time/date_formats.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/pressable.dart';
 import '../../../shared/widgets/progress_ring.dart';
 import '../../../theme/layout.dart';
@@ -122,9 +125,17 @@ class ForYouShelf extends ConsumerWidget {
         ),
     ];
     if (items.isEmpty) return const SizedBox.shrink();
-    // Wider cards at larger text, so words are not broken.
-    final width =
-        156 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.7);
+    // Wider at larger text, and never narrower than the longest word in
+    // a title plus the item's padding, so no word breaks.
+    final titleStyle = Theme.of(context).textTheme.titleSmall;
+    final widest = items.fold(
+      0.0,
+      (w, i) => math.max(w, RowName.widestWord(context, i.title, titleStyle)),
+    );
+    final width = math.max(
+      156 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.7),
+      widest + 24,
+    );
     return Column(
       key: const Key('home-for-you'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -188,9 +199,7 @@ class _ShelfItem extends StatelessWidget {
           children: [
             Text(
               title,
-              style: theme.textTheme.bodyLarge!.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+              style: theme.textTheme.titleSmall,
             ),
             const SizedBox(height: 2),
             Text(

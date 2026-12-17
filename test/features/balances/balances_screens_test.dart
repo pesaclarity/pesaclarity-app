@@ -172,7 +172,8 @@ void main() {
     do {
       await tester.drag(find.byType(ListView).first, const Offset(0, -4000));
       await settle(tester);
-    } while (list.position.pixels < list.position.maxScrollExtent);
+    // Within half a pixel: the two can differ in the last digit.
+    } while (list.position.maxScrollExtent - list.position.pixels > 0.5);
     final barTop =
         tester.getBottomLeft(find.byType(AskBarScope)).dy -
         AskBarScope.margin.bottom -
