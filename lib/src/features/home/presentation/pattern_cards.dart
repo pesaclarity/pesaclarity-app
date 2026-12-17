@@ -197,10 +197,7 @@ class _ShelfItem extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(
-              title,
-              style: theme.textTheme.titleSmall,
-            ),
+            Text(title, style: theme.textTheme.titleSmall),
             const SizedBox(height: 2),
             Text(
               line,

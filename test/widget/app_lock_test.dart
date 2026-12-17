@@ -21,7 +21,7 @@ import '../helpers/test_app.dart';
 
 const _pin = '246810';
 const _lockTitle = 'Enter your PIN';
-const _homeQuestion = 'Safe to spend today';
+const _homeQuestion = 'SAFE TO SPEND TODAY';
 
 void main() {
   late MemorySecureStore store;

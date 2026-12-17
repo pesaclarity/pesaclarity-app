@@ -112,7 +112,7 @@ class HomeScreen extends ConsumerWidget {
           child: AskBarScope(
             builder: (context, bottomPadding) => GroupSyncRefresh(
               child: ListView(
-                padding: EdgeInsets.fromLTRB(0, 8, 0, bottomPadding),
+                padding: EdgeInsets.fromLTRB(0, 0, 0, bottomPadding),
                 children: [
                   const LedgerTopBar(),
                   const LedgerGreeting(),

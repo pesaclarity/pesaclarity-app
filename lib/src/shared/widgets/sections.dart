@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/app_typography.dart';
 import '../../theme/layout.dart';
 import '../../theme/pesa_colors.dart';
 import 'amounts_hidden.dart';
@@ -12,6 +13,9 @@ import 'beside_or_under.dart';
 /// The space around every section header: [Layout.sectionTop] above and
 /// [Layout.sectionBottom] below. Pass another padding only for a title
 /// inside a card or sheet, where the card's own padding sets the space.
+/// Under a tab's large title (Ledger: the title sits close to its lead).
+const _titleEnd = 8.0;
+
 const sectionPadding = EdgeInsets.only(
   top: Layout.sectionTop,
   bottom: Layout.sectionBottom,
@@ -85,7 +89,12 @@ class SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final title = Semantics(
       header: true,
-      child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+      child: Text(
+        text,
+        style: AppTypography.sectionTitle(
+          Theme.of(context).colorScheme.onSurface,
+        ),
+      ),
     );
     return Padding(
       padding: padding,
@@ -149,7 +158,7 @@ class TabHeader extends StatelessWidget {
       // Ask and Settings; the eye is no longer among the tab's actions.
       if (TabTopBar.maybeOf(context) case final bar?) ...[
         bar,
-        const SizedBox(height: 8),
+        const SizedBox(height: 2),
       ],
       // The eye moves to the top bar only where there is one.
       _titleRow(context, [
@@ -173,7 +182,7 @@ class TabHeader extends StatelessWidget {
     final buttons = wrap(actions);
     if (actions.isNotEmpty && defaultTargetPlatform == TargetPlatform.iOS) {
       return Padding(
-        padding: const EdgeInsets.only(bottom: Layout.titleGap),
+        padding: const EdgeInsets.only(bottom: _titleEnd),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -184,7 +193,7 @@ class TabHeader extends StatelessWidget {
       );
     }
     return Padding(
-      padding: const EdgeInsets.only(bottom: Layout.titleGap),
+      padding: const EdgeInsets.only(bottom: _titleEnd),
       child: actions.isEmpty
           ? Align(alignment: AlignmentDirectional.centerStart, child: heading)
           : actions.length > 1 && actions.last is AmountsEye

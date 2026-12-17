@@ -171,7 +171,7 @@ void main() {
       entries: _history,
       safe: HomeSafe(untilNext: until),
     );
-    expect(find.text('Safe to spend today'), findsOneWidget);
+    expect(find.text('SAFE TO SPEND TODAY'), findsOneWidget);
     expect(find.textContaining('a day for'), findsOneWidget);
     expect(
       tester.widget(find.byKey(const Key('home-safe'))),
@@ -191,9 +191,7 @@ void main() {
     expect(find.text('Charts'), findsNothing);
   });
 
-  testAppWidgets('the eye in the top bar hides this month too', (
-    tester,
-  ) async {
+  testAppWidgets('the eye in the top bar hides this month too', (tester) async {
     await _pump(tester, entries: _history);
     expect(find.text('7,047'), findsOneWidget);
     // Ledger: the eye is in the top bar.

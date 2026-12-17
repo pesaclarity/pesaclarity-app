@@ -77,11 +77,11 @@ void main() {
     await pumpApp(tester, db: db);
     expect(find.text(_welcome), findsOneWidget);
     await finishOnboarding(tester);
-    expect(find.text('Safe to spend today'), findsOneWidget);
+    expect(find.text('SAFE TO SPEND TODAY'), findsOneWidget);
 
     await pumpApp(tester, db: db);
     expect(find.text(_welcome), findsNothing);
-    expect(find.text('Safe to spend today'), findsOneWidget);
+    expect(find.text('SAFE TO SPEND TODAY'), findsOneWidget);
   });
 
   testAppWidgets('opens in Personal when the space it was to open is not '
@@ -101,9 +101,9 @@ void main() {
       ],
     );
 
-    expect(find.text('Safe to spend today'), findsOneWidget);
+    expect(find.text('SAFE TO SPEND TODAY'), findsOneWidget);
     final container = ProviderScope.containerOf(
-      tester.element(find.text('Safe to spend today')),
+      tester.element(find.text('SAFE TO SPEND TODAY')),
     );
     expect(container.read(activeSpaceIdProvider), personalSpaceId);
   });

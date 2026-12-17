@@ -76,7 +76,7 @@ class MonthArrows extends ConsumerWidget {
             key: const Key('look-back-month'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleSmall,
+            style: Theme.of(context).textTheme.labelMedium,
           ),
         ),
         IconButton(

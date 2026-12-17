@@ -15,7 +15,7 @@ void main() {
 
     await finishOnboarding(tester);
 
-    expect(find.text('Safe to spend today'), findsOneWidget);
+    expect(find.text('SAFE TO SPEND TODAY'), findsOneWidget);
     expect(find.byType(PillNavigationBar), findsOneWidget);
     // Content fades out above the bar rather than being cut off; on
     // Android the bar stays solid and the title stays in the page.
@@ -54,7 +54,7 @@ void main() {
       'Plan': 'Budgets',
       'Goals': 'Borrowing and lending',
       'Insights': 'Your insights show here',
-      'Home': 'Safe to spend today',
+      'Home': 'SAFE TO SPEND TODAY',
     };
     for (final MapEntry(key: label, value: question) in tabs.entries) {
       await tester.tap(

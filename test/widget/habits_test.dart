@@ -135,10 +135,7 @@ void main() {
     );
     await _pumpCards(tester, db: db, days: _week(_sunday), within: within);
     expect(find.text('No streak yet'), findsOneWidget);
-    expect(
-      find.text('5 of 6 this month'),
-      findsOneWidget,
-    );
+    expect(find.text('5 of 6 this month'), findsOneWidget);
     await tester.tap(find.byKey(const Key('home-within')));
     await tester.pumpAndSettle();
     expect(find.text('Your 5-day run ended on Saturday'), findsOneWidget);

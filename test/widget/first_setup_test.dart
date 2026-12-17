@@ -238,7 +238,7 @@ void main() {
     await tapText(tester, 'Go to Home');
 
     _expectHome();
-    expect(find.text('Safe to spend today'), findsOneWidget);
+    expect(find.text('SAFE TO SPEND TODAY'), findsOneWidget);
     // On hand adds up what the balances in the messages say; it is in
     // Insights › Your month.
     await openYourMonth(tester);

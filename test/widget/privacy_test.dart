@@ -124,7 +124,7 @@ void main() {
     await tapText(tester, 'Contribute to licensed models');
     await tapText(tester, 'Agree and continue');
     expect(find.text('Our privacy policy changed'), findsNothing);
-    expect(find.text('Safe to spend today'), findsOneWidget);
+    expect(find.text('SAFE TO SPEND TODAY'), findsOneWidget);
 
     final saved = await tester.runAsync(
       () =>

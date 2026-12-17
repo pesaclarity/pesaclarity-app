@@ -114,11 +114,14 @@ class ChoiceMenu<T> extends StatelessWidget {
                         // is the stall's)".
                         maxLines: expand ? 3 : 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge!.copyWith(color: ink),
+                        style: theme.textTheme.labelLarge!.copyWith(
+                          color: ink,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 2),
-                    Icon(Icons.arrow_drop_down, size: 22, color: ink),
+                    Icon(Icons.expand_more, size: 18, color: ink),
                   ],
                 ),
               ),

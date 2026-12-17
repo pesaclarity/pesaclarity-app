@@ -102,10 +102,7 @@ void main() {
     final lending = find.byKey(const Key('goals-lending'));
     await tester.scrollUntilVisible(find.text('Net worth'), 200);
     expect(
-      find.descendant(
-        of: lending,
-        matching: find.text('Money others owe you'),
-      ),
+      find.descendant(of: lending, matching: find.text('Money others owe you')),
       findsOneWidget,
     );
     expect(

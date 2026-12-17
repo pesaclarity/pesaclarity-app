@@ -83,7 +83,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('FOUND IN YOUR MESSAGES'), findsNothing);
-    expect(find.text('1 active · every month'), findsOneWidget);
+    expect(find.text('1 ACTIVE · EVERY MONTH'), findsOneWidget);
     expect(find.text('KES 300'), findsOneWidget);
     expect(find.text('Now 300, was 250 · 2 Nov'), findsOneWidget);
   });
@@ -97,7 +97,7 @@ void main() {
     await tester.tap(find.text('One-off'));
     await tester.pumpAndSettle();
     expect(find.text('FOUND IN YOUR MESSAGES'), findsNothing);
-    expect(find.text('Every month'), findsOneWidget);
+    expect(find.text('EVERY MONTH'), findsOneWidget);
   });
 
   testAppWidgets('adds, edits and deletes one by hand, after asking', (

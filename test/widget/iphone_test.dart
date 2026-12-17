@@ -97,7 +97,8 @@ void main() {
     ) async {
       final theme = AppTheme.light;
       expect(theme.platform, TargetPlatform.android);
-      expect(theme.textTheme.bodyLarge!.fontSize, 17);
+      // Ledger's body size, the same on both platforms.
+      expect(theme.textTheme.bodyLarge!.fontSize, 15);
       expect(theme.textTheme.bodyLarge!.fontFamily, 'Inter');
       expect(theme.textTheme.displaySmall!.fontFamily, 'SpaceGrotesk');
       expect(
@@ -110,7 +111,8 @@ void main() {
       tester,
     ) async {
       final theme = AppTheme.light;
-      expect(theme.textTheme.headlineLarge!.fontSize, 34);
+      // Ledger's large title: 32 bold on both platforms.
+      expect(theme.textTheme.headlineLarge!.fontSize, 32);
       expect(theme.textTheme.headlineLarge!.fontWeight, FontWeight.w700);
       expect(theme.appBarTheme.centerTitle, isTrue);
       expect(theme.appBarTheme.titleTextStyle!.fontSize, 17);

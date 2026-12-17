@@ -290,7 +290,8 @@ abstract final class AppTheme {
         style: FilledButton.styleFrom(
           minimumSize: minTouch,
           shape: pill,
-          textStyle: textTheme.labelLarge,
+          // The main button is a step larger than links (Ledger: 16).
+          textStyle: textTheme.labelLarge!.copyWith(fontSize: 16),
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
         ),
       ),

@@ -280,7 +280,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       children: [
         // Every tab's title starts under the Ledger top bar.
         TabTopBar(
-          bar: const LedgerTopBar(inList: true),
+          bar: const LedgerTopBar(inList: true, ask: false),
           child: navigationShell,
         ),
         Positioned(
@@ -470,21 +470,11 @@ class TabBarFade extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final background = Theme.of(context).scaffoldBackgroundColor;
     return IgnorePointer(
       child: ExcludeSemantics(
-        child: SizedBox(
-          height: height + extra,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [background.withValues(alpha: 0), background],
-              ),
-            ),
-          ),
-        ),
+        // Ledger: no fade; the pill carries its own surface, and the app
+        // uses no gradients.
+        child: SizedBox(height: height + extra),
       ),
     );
   }

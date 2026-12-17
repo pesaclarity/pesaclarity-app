@@ -41,6 +41,10 @@ abstract final class Layout {
   /// Space below a tab's title row.
   static const titleGap = 16.0;
 
+  /// Above a tab's top bar (Ledger: the bar sits just under the status
+  /// bar).
+  static const tabTop = 4.0;
+
   /// Space at the end of a tab's list, clear of the round button.
   static const tabBottom = 96.0;
 

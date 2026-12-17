@@ -197,7 +197,6 @@ class _AskBarScopeState extends ConsumerState<AskBarScope> {
         (space.kind == SpaceKind.personal
             ? AskStrings.hint
             : AskStrings.hintFor(space.name));
-    final background = Theme.of(context).scaffoldBackgroundColor;
     // On iPhone the screen runs on under the tab bar: the bar sits above
     // it, and above the home indicator.
     final covered = Layout.coveredBottom(context);
@@ -229,22 +228,13 @@ class _AskBarScopeState extends ConsumerState<AskBarScope> {
                     context,
                     const Duration(milliseconds: 200),
                   ),
-                  child: DecoratedBox(
-                    // A soft fade so the list does not clash with the bar.
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [background.withValues(alpha: 0), background],
-                        stops: const [0, 0.55],
-                      ),
-                    ),
-                    child: Padding(
-                      padding: AskBarScope.margin,
-                      child: _SizeReporter(
-                        onSize: _measured,
-                        child: AskBar(label: label, route: widget.route),
-                      ),
+                  // Ledger: no fade behind the bar; the app uses no
+                  // gradients.
+                  child: Padding(
+                    padding: AskBarScope.margin,
+                    child: _SizeReporter(
+                      onSize: _measured,
+                      child: AskBar(label: label, route: widget.route),
                     ),
                   ),
                 ),

@@ -47,7 +47,12 @@ class _PeopleScreenState extends ConsumerState<PeopleScreen> {
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: EdgeInsets.fromLTRB(20, 16, 20, Layout.tabEnd(context)),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            Layout.tabTop,
+            20,
+            Layout.tabEnd(context),
+          ),
           children: [
             TabHeader(
               services ? 'Clients' : 'People',

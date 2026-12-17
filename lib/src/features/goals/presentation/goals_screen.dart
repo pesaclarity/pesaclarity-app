@@ -52,7 +52,7 @@ class GoalsScreen extends ConsumerWidget {
           child: ListView(
             padding: EdgeInsets.fromLTRB(
               Layout.gutter,
-              16,
+              Layout.tabTop,
               Layout.gutter,
               Layout.tabEnd(context),
             ),

@@ -75,7 +75,7 @@ class HeroFigureCard extends StatelessWidget {
     final big = AppTypography.amount(
       size: Layout.ledgerHeroSize,
       color: figureColor,
-    ).copyWith(letterSpacing: -1.5, height: 1.05);
+    ).copyWith(letterSpacing: -1.92, height: 1.05);
 
     final body = Padding(
       padding: EdgeInsetsDirectional.fromSTEB(
@@ -88,12 +88,9 @@ class HeroFigureCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            label,
-            style: textTheme.labelMedium!.copyWith(
-              color: muted,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.4,
-            ),
+            label.toUpperCase(),
+            semanticsLabel: label,
+            style: AppTypography.capitals(muted),
           ),
           if (shown != null) ...[
             const SizedBox(height: 8),

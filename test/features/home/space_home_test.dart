@@ -128,8 +128,8 @@ void main() {
     // Decision 3: a services business's Home tab is Consulting Home.
     await pumpBusiness(tester, BusinessSells.services, settle: false);
     expect(find.byType(ConsultingHomeScreen), findsOneWidget);
-    expect(find.text('Safe to spend today'), findsNothing);
-    expect(find.text('Sales today'), findsNothing);
+    expect(find.text('SAFE TO SPEND TODAY'), findsNothing);
+    expect(find.text('SALES TODAY'), findsNothing);
   });
 
   testWidgets('a business that sells products leads with sales today', (
@@ -137,7 +137,7 @@ void main() {
   ) async {
     await pumpBusiness(tester, BusinessSells.products);
 
-    expect(find.text('Sales today'), findsOneWidget);
+    expect(find.text('SALES TODAY'), findsOneWidget);
     expect(find.text('KES 4,850'), findsOneWidget);
     expect(
       find.text(
@@ -169,7 +169,7 @@ void main() {
   ) async {
     await pumpBusiness(tester, BusinessSells.products, sold: const {});
 
-    expect(find.text('Sales today'), findsOneWidget);
+    expect(find.text('SALES TODAY'), findsOneWidget);
     expect(find.text('Sales show here as you sell.'), findsOneWidget);
     expect(find.textContaining('—'), findsNothing);
     expect(find.text('KES 0'), findsNothing);

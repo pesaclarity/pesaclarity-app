@@ -72,8 +72,8 @@ void main() {
 
   testWidgets('starts with a way to add the first debt', (tester) async {
     await pump(tester);
-    expect(find.text('Debt-free by'), findsOneWidget);
-    expect(find.text('Remaining'), findsNothing);
+    expect(find.text('DEBT-FREE BY'), findsOneWidget);
+    expect(find.text('REMAINING'), findsNothing);
 
     await tester.tap(find.byTooltip('Add a debt'));
     await settle(tester);
@@ -96,7 +96,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await settle(tester);
 
-    expect(find.text('Remaining'), findsOneWidget);
+    expect(find.text('REMAINING'), findsOneWidget);
     expect(find.text('KES 12,000'), findsOneWidget);
     expect(find.text('Test Bank'), findsOneWidget);
     expect(find.textContaining('12.5% p.a.'), findsOneWidget);
@@ -177,6 +177,6 @@ void main() {
     await settle(tester);
 
     expect(find.text('Test Bank'), findsNothing);
-    expect(find.text('Debt-free by'), findsOneWidget);
+    expect(find.text('DEBT-FREE BY'), findsOneWidget);
   });
 }
