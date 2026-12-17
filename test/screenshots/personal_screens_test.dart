@@ -23,8 +23,14 @@ import 'harness.dart';
 import 'personal_records.dart';
 
 /// [screen] in the personal tab bar; over [root] when given.
-Widget _shell(Widget screen, int tab, {Widget? root}) =>
-    tabShell(screen, tabs: personalTabs, index: tab, root: root);
+Widget _shell(Widget screen, int tab, {Widget? root, bool compact = false}) =>
+    tabShell(
+      screen,
+      tabs: personalTabs,
+      index: tab,
+      root: root,
+      compact: compact,
+    );
 
 Future<void> _pump(WidgetTester tester, Widget home, {bool seed = true}) async {
   final db = openTestDatabase();
@@ -48,6 +54,15 @@ Future<void> _pump(WidgetTester tester, Widget home, {bool seed = true}) async {
 void main() {
   screenshot('home', (tester) async {
     await _pump(tester, _shell(const HomeScreen(), 0));
+    await snap(tester);
+  });
+
+  // Scrolled on: the top bar stays, with the tab's name, and the tab bar
+  // is small.
+  screenshot('home-scrolled', (tester) async {
+    await _pump(tester, _shell(const HomeScreen(), 0, compact: true));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+    await tester.pumpAndSettle();
     await snap(tester);
   });
 
