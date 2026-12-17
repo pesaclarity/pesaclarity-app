@@ -81,16 +81,13 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         child: ListView(
           padding: EdgeInsets.fromLTRB(
             Layout.gutter,
-            16,
+            Layout.tabTop,
             Layout.gutter,
             Layout.tabEnd(context),
           ),
           children: [
             _Header(month),
-            if (month == current) ...[
-              const _MyPlanEntry(),
-              const PaydayBanner(),
-            ],
+            if (month == current) const PaydayBanner(),
             ...switch (view) {
               AsyncData(:final value) => _body(context, value, names),
               AsyncError() => [
@@ -138,8 +135,10 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       ),
       SectionTitle(
         'Budgets',
-        action: Row(
-          mainAxisSize: MainAxisSize.min,
+        // Wraps at large text rather than run past the edge.
+        action: Wrap(
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             if (overCount > 0)
               Padding(
@@ -176,6 +175,10 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             : 'Every category is done.',
       ),
       const SectionTitle('Income and plan'),
+      if (view.plan.month == ref.watch(currentMonthProvider)) ...[
+        const _MyPlanEntry(),
+        const Divider(height: 1),
+      ],
       _IncomeCard(view),
       const SizedBox(height: Layout.cardGap),
       _SurplusCard(view),
@@ -192,61 +195,26 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
   }
 }
 
-/// The way into My plan: one line, with how long the money lasts and the
-/// daily amount once the plan is known.
+/// The way into My plan (Ledger): a line under Income and plan, with how
+/// long the money lasts and the daily amount once the plan is known.
 class _MyPlanEntry extends ConsumerWidget {
   const _MyPlanEntry();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final plan = ref.watch(untilNextMoneyProvider).value;
     final unit = Money.major(1).minorUnits;
     final summary = plan == null
-        ? ''
+        ? null
         : 'Lasts to ${dayLabel(plan.lastDay)} · '
               '${shownMoney(context, (plan.dailyMinor + unit ~/ 2) ~/ unit * unit)}/day';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Layout.cardGap),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const Key('plan-my-plan'),
-          onTap: () => context.go(AppRoutes.myPlan),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: Layout.minTouch),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(
-                start: Layout.cardPadding,
-                end: 8,
-                top: 12,
-                bottom: 12,
-              ),
-              child: Row(
-                children: [
-                  Text('My plan', style: theme.textTheme.bodyLarge),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      summary,
-                      key: const Key('plan-my-plan-summary'),
-                      textAlign: TextAlign.end,
-                      // Wraps at large text rather than cut the amount.
-                      style: theme.textTheme.bodyMedium!.copyWith(
-                        color: PesaColors.of(context).textMuted,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    Icons.chevron_right,
-                    color: PesaColors.of(context).textMuted,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+    return LedgerRow(
+      key: const Key('plan-my-plan'),
+      title: 'My plan',
+      subtitle: summary,
+      icon: Icons.event_note_outlined,
+      gutter: 0,
+      onTap: () => context.go(AppRoutes.myPlan),
     );
   }
 }
@@ -272,7 +240,7 @@ class _Header extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Text(
             monthLabel(month),
-            style: Theme.of(context).textTheme.titleMedium,
+            style: Theme.of(context).textTheme.labelMedium,
           ),
         ),
         IconButton(
@@ -617,7 +585,7 @@ class _CategoryTile extends StatelessWidget {
                   TextSpan(
                     text: _amount(context, row.actualMinor),
                     style: AppTypography.amount(
-                      size: 16,
+                      size: AppTypography.rowAmountSize,
                       color: theme.colorScheme.onSurface,
                     ),
                   ),
