@@ -9,9 +9,9 @@ import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/pressable.dart';
 import '../../../shared/widgets/progress_ring.dart';
-import '../../../shared/widgets/sections.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../insights/application/patterns_providers.dart';
@@ -129,10 +129,10 @@ class ForYouShelf extends ConsumerWidget {
       key: const Key('home-for-you'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionLabel('For you'),
+        LedgerSection('For you', note: '${items.length}'),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          clipBehavior: Clip.none,
+          padding: const EdgeInsets.fromLTRB(ledgerGutter, 4, ledgerGutter, 8),
           child: IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -172,30 +172,34 @@ class _ShelfItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Pressable(
-      child: Card(
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, size: 22, color: theme.colorScheme.onSurface),
-                const SizedBox(height: 10),
-                Text(title, style: theme.textTheme.titleSmall),
-                const SizedBox(height: 2),
-                Text(
-                  line,
-                  style: theme.textTheme.bodySmall!.copyWith(
-                    color: PesaColors.of(context).textMuted,
-                  ),
-                ),
-              ],
-            ),
+    // Ledger: a line down the left instead of a card.
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 8, 4),
+        decoration: BoxDecoration(
+          border: BorderDirectional(
+            start: BorderSide(color: PesaColors.of(context).border, width: 2),
           ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              title,
+              style: theme.textTheme.bodyLarge!.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              line,
+              style: theme.textTheme.bodySmall!.copyWith(
+                color: PesaColors.of(context).textMuted,
+              ),
+            ),
+          ],
         ),
       ),
     );

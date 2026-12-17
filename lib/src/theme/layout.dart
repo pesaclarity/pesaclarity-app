@@ -15,6 +15,9 @@ abstract final class Layout {
   /// never shrinking below it (8 dp grid).
   static const heroMinHeight = 128.0;
   static const heroPadding = 20.0;
+
+  /// The lead figure's number (Ledger: one big figure per screen).
+  static const ledgerHeroSize = 64.0;
   static const tileMinHeight = 96.0;
   static const rowMinHeight = 64.0;
 

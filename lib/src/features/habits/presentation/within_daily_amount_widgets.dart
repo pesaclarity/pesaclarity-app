@@ -44,51 +44,91 @@ class WithinDailyAmountCard extends ConsumerWidget {
       if (run == 0) HabitsText.startRun,
       if (freezes > 0) HabitsText.freezesShort(freezes),
     ].join(' · ');
-    return Padding(
-      padding: const EdgeInsets.only(top: Layout.cardGap),
-      child: Card(
-        key: const Key('home-within'),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () => showWithinDailyAmountSheet(context),
+    // Ledger: this week as dots, the run and the month's count on one
+    // line, opening the days within the daily amount.
+    final week = within.weekOf(within.today);
+    final ok = colors.successText;
+    Widget dot(WithinDay d) {
+      final isToday = d.date == within.today;
+      final BoxDecoration look;
+      if (isToday) {
+        look = BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: Theme.of(context).colorScheme.onSurface,
+            width: 2,
+          ),
+        );
+      } else if (d.isWithin) {
+        look = BoxDecoration(shape: BoxShape.circle, color: ok);
+      } else if (d.isOver && d.frozen) {
+        look = BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: ok, width: 2),
+        );
+      } else if (d.isOver) {
+        look = BoxDecoration(
+          shape: BoxShape.circle,
+          color: Theme.of(context).colorScheme.error,
+        );
+      } else {
+        look = BoxDecoration(shape: BoxShape.circle, color: colors.selected);
+      }
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2.5),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 16, height: 16, decoration: look),
+            const SizedBox(height: 3),
+            Text(
+              'MTWTFSS'[d.date.weekday - 1],
+              style: t.labelSmall!.copyWith(
+                fontSize: 10,
+                fontWeight: isToday ? FontWeight.w700 : FontWeight.w500,
+                color: isToday ? null : colors.textMuted,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return InkWell(
+      key: const Key('home-within'),
+      onTap: () => showWithinDailyAmountSheet(context),
+      child: Semantics(
+        label:
+            '${HabitsText.withinSpoken(run)}. '
+            '${HabitsText.spokenFreezes(sub)}.',
+        button: true,
+        excludeSemantics: true,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+            padding: const EdgeInsets.fromLTRB(20, 10, 16, 10),
             child: Row(
               children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [for (final d in week) dot(d)],
+                ),
+                const SizedBox(width: 10),
                 Expanded(
-                  child: Semantics(
-                    label:
-                        '${HabitsText.withinSpoken(run)}. '
-                        '${HabitsText.spokenFreezes(sub)}.',
-                    button: true,
-                    excludeSemantics: true,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Opacity(
-                              opacity: run == 0 ? 0.35 : 1,
-                              child: Text('🔥', style: t.titleMedium),
-                            ),
-                            const SizedBox(width: 4),
-                            Expanded(
-                              child: Text(
-                                HabitsText.withinLine(run),
-                                style: t.titleMedium,
-                              ),
-                            ),
-                          ],
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        HabitsText.streakLine(run),
+                        style: t.bodyLarge!.copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          sub,
-                          style: t.bodyMedium!.copyWith(
-                            color: colors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                      Text(
+                        sub,
+                        style: t.bodySmall!.copyWith(color: colors.textMuted),
+                      ),
+                    ],
                   ),
                 ),
                 Icon(Icons.chevron_right, color: colors.textMuted),

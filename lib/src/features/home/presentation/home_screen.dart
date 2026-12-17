@@ -17,7 +17,6 @@ import '../../../domain/spaces/space_summary.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
-import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/hero_figure_card.dart';
 import '../../../theme/app_typography.dart';
@@ -32,7 +31,6 @@ import '../../hours/application/hours_providers.dart';
 import '../../hours/presentation/log_hours_sheet.dart';
 import '../../income/application/income_providers.dart';
 import '../../invoices/application/invoice_providers.dart';
-import '../../profile/presentation/profile_photo_widgets.dart';
 import '../../review/presentation/review_spike_card.dart';
 import '../../sales/application/sales_providers.dart';
 import '../../sales/presentation/pay_sheet.dart';
@@ -44,7 +42,6 @@ import '../../spaces/application/spaces_providers.dart';
 import '../../spaces/presentation/business_setup_card.dart';
 import '../../spaces/presentation/restore_check_card.dart';
 import '../../spaces/presentation/shared_line_card.dart';
-import '../../spaces/presentation/spaces_sheet.dart';
 import '../application/cash_flow_forecast_provider.dart';
 import '../application/health_index_provider.dart';
 import '../application/safe_to_spend_provider.dart';
@@ -52,6 +49,7 @@ import '../application/upcoming_bills_provider.dart';
 import 'add_menu.dart';
 import 'cash_below_zero_card.dart';
 import 'home_cards.dart';
+import 'ledger_header.dart';
 import 'not_yet_sorted_card.dart';
 import 'personal_home.dart';
 
@@ -114,44 +112,57 @@ class HomeScreen extends ConsumerWidget {
           child: AskBarScope(
             builder: (context, bottomPadding) => GroupSyncRefresh(
               child: ListView(
-                padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
+                padding: EdgeInsets.fromLTRB(0, 8, 0, bottomPadding),
                 children: [
-                  _Header(today: today),
-                  const SizedBox(height: 20),
-                  if (space.kind != SpaceKind.personal) ...[
-                    if (sellsProducts) ...[
-                      const _SalesTodayCard(),
-                      const SizedBox(height: 12),
-                      const RestoreCheckCard(),
-                      const _QuickButtons(services: false),
-                      const SizedBox(height: 12),
-                      const WaitingPaymentsCard(),
-                    ],
-                    _SpaceSummaryCard(
-                      _summaryFor(ref, isBusiness: isBusiness, today: today),
-                      kind: space.kind,
-                      compact: sellsProducts,
-                      onTap: () => openActivity(thisMonth),
+                  const LedgerTopBar(),
+                  const LedgerGreeting(),
+                  if (space.kind != SpaceKind.personal)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (sellsProducts) ...[
+                            const _SalesTodayCard(),
+                            const SizedBox(height: 12),
+                            const RestoreCheckCard(),
+                            const _QuickButtons(services: false),
+                            const SizedBox(height: 12),
+                            const WaitingPaymentsCard(),
+                          ],
+                          _SpaceSummaryCard(
+                            _summaryFor(
+                              ref,
+                              isBusiness: isBusiness,
+                              today: today,
+                            ),
+                            kind: space.kind,
+                            compact: sellsProducts,
+                            onTap: () => openActivity(thisMonth),
+                          ),
+                          const SizedBox(height: 12),
+                          const AppNoticeCards(),
+                          if (!sellsProducts) const RestoreCheckCard(),
+                          if (isBusiness && !sellsProducts) ...[
+                            const _QuickButtons(services: true),
+                            const SizedBox(height: 12),
+                            const _HoursCards(),
+                            const WaitingPaymentsCard(),
+                          ],
+                          if (space.kind == SpaceKind.business)
+                            const BusinessSetupCard(),
+                          const SharedLineCard(),
+                          const CashBelowZeroCard(),
+                          const ReviewSpikeCard(),
+                          const NotYetSortedCard(),
+                          const WhatWasThisCard(),
+                          if (sources.irregular) const WeekByWeekCard(),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 12),
-                    const AppNoticeCards(),
-                    if (!sellsProducts) const RestoreCheckCard(),
-                    if (isBusiness && !sellsProducts) ...[
-                      const _QuickButtons(services: true),
-                      const SizedBox(height: 12),
-                      const _HoursCards(),
-                      const WaitingPaymentsCard(),
-                    ],
-                    if (space.kind == SpaceKind.business)
-                      const BusinessSetupCard(),
-                    const SharedLineCard(),
-                    const CashBelowZeroCard(),
-                    const ReviewSpikeCard(),
-                    const NotYetSortedCard(),
-                    const WhatWasThisCard(),
-                    if (sources.irregular) const WeekByWeekCard(),
-                    HomeComingUp(bills: bills, today: today),
-                  ] else
+                  if (space.kind != SpaceKind.personal)
+                    HomeComingUp(bills: bills, today: today)
+                  else
                     PersonalHome(today: today),
                 ],
               ),
@@ -159,89 +170,6 @@ class HomeScreen extends ConsumerWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _Header extends ConsumerWidget {
-  const _Header({required this.today});
-
-  final CalendarDate today;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
-    final space = ref.watch(activeSpaceProvider);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ActionChip(
-                key: const Key('home-space'),
-                tooltip: 'Switch space',
-                // A long name shrinks to fit under large text rather than
-                // fading out at the chip's edge; the chip keeps its height.
-                label: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(space.name),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.expand_more, size: 18),
-                    ],
-                  ),
-                ),
-                onPressed: () => showSpaces(context),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                longDate(today),
-                style: theme.textTheme.bodyMedium!.copyWith(
-                  color: colors.textMuted,
-                ),
-              ),
-              Semantics(
-                identifier: SemanticIds.titleHome,
-                header: true,
-                // A business calls its first tab Today.
-                child: Text(
-                  space.kind == SpaceKind.business ? 'Today' : 'Home',
-                  style: theme.textTheme.headlineLarge,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const AskHomeButton(),
-        // An outlined circle: red stays for the + and the lead card.
-        Semantics(
-          identifier: SemanticIds.homeProfile,
-          child: IconButton.outlined(
-            tooltip: 'Settings',
-            constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-            style: IconButton.styleFrom(
-              backgroundColor: theme.colorScheme.surface,
-              foregroundColor: theme.colorScheme.onSurface,
-              side: BorderSide(color: colors.border),
-            ),
-            // The profile photo only in Personal, never in a shared
-            // space or a business.
-            padding: space.kind == SpaceKind.personal ? EdgeInsets.zero : null,
-            icon: space.kind == SpaceKind.personal
-                ? const ProfilePhotoAvatar(
-                    radius: 23,
-                    fallback: Icon(Icons.person_outline),
-                  )
-                : const Icon(Icons.person_outline),
-            onPressed: () => context.go(AppRoutes.profile),
-          ),
-        ),
-      ],
     );
   }
 }

@@ -98,7 +98,7 @@ void main() {
   ) async {
     final db = openTestDatabase();
     await _pumpCards(tester, db: db, days: _week(_sunday));
-    expect(find.text('20 days within your daily amount'), findsOneWidget);
+    expect(find.text('20-day streak'), findsOneWidget);
     expect(find.text('20 of 21 this month · ❄️ 1 freeze'), findsOneWidget);
     expect(
       _said(
@@ -121,7 +121,7 @@ void main() {
     expect(find.byKey(const Key('within-run-ended')), findsNothing);
   });
 
-  testAppWidgets('a run of 0 is faded and says today can start one', (
+  testAppWidgets('a run of 0 says no streak yet and today can start one', (
     tester,
   ) async {
     final db = openTestDatabase();
@@ -134,7 +134,7 @@ void main() {
       },
     );
     await _pumpCards(tester, db: db, days: _week(_sunday), within: within);
-    expect(find.text('0 days within your daily amount'), findsOneWidget);
+    expect(find.text('No streak yet'), findsOneWidget);
     expect(
       find.text('5 of 6 this month · today can start a run'),
       findsOneWidget,

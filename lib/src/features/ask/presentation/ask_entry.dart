@@ -46,22 +46,12 @@ class AskHomeButton extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     final away = ref.watch(askBarAwayProvider);
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: IconButton.outlined(
-        key: const Key('home-ask'),
-        tooltip: AskStrings.title,
-        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-        style: IconButton.styleFrom(
-          backgroundColor: away ? colors.brandSoft : theme.colorScheme.surface,
-          foregroundColor: away
-              ? PesaColors.of(context).link
-              : theme.colorScheme.onSurface,
-          side: BorderSide(color: away ? colors.link : colors.border),
-        ),
-        icon: const Icon(Icons.chat_bubble_outline),
-        onPressed: () => context.push(AppRoutes.ask),
-      ),
+    return IconButton(
+      key: const Key('home-ask'),
+      tooltip: AskStrings.title,
+      color: away ? colors.link : theme.colorScheme.onSurface,
+      icon: const Icon(Icons.chat_bubble_outline),
+      onPressed: () => context.push(AppRoutes.ask),
     );
   }
 }

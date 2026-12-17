@@ -6,7 +6,6 @@ import '../../theme/brand_tokens.dart';
 import '../../theme/layout.dart';
 import '../../theme/pesa_colors.dart';
 import 'amounts_hidden.dart';
-import 'figures.dart';
 
 /// The figure that leads a screen (Ledger): its label muted,
 /// the one number large in the text colour and a muted line under it, on
@@ -67,111 +66,94 @@ class HeroFigureCard extends StatelessWidget {
     final scheme = theme.colorScheme;
     final muted = PesaColors.of(context).textMuted;
     final figureColor = belowZero ? scheme.error : scheme.onSurface;
+    final shown = figure == null ? null : maskAmountsIf(hidden, figure);
+    // The currency small and muted before the number (Ledger): one text,
+    // so it reads and finds as `KES 1,850`.
+    final parts = shown == null
+        ? null
+        : RegExp(r'^(-?)([A-Z]{3}) (.+)$').firstMatch(shown);
+    final big = AppTypography.amount(
+      size: Layout.ledgerHeroSize,
+      color: figureColor,
+    ).copyWith(letterSpacing: -1.5, height: 1.05);
+
+    final body = Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(
+        0,
+        Layout.heroPadding,
+        eye ? Layout.heroEyeSpace : 0,
+        8,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: textTheme.labelMedium!.copyWith(
+              color: muted,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.4,
+            ),
+          ),
+          if (shown != null) ...[
+            const SizedBox(height: 8),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text.rich(
+                parts == null
+                    ? TextSpan(text: shown)
+                    : TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '${parts[2]} ',
+                            style: AppTypography.amount(
+                              size: 18,
+                              color: muted,
+                            ).copyWith(letterSpacing: 0),
+                          ),
+                          TextSpan(text: '${parts[1]}${parts[3]}'),
+                        ],
+                      ),
+                key: const Key('hero-figure'),
+                style: big,
+                maxLines: 1,
+              ),
+            ),
+            if (secondFigure != null)
+              Text(
+                maskAmountsIf(hidden, secondFigure!),
+                key: const Key('hero-second-figure'),
+                style: textTheme.bodyLarge!.copyWith(color: muted),
+              ),
+          ],
+          if (caption != null) ...[
+            SizedBox(height: figure == null ? 6 : 8),
+            Text(
+              maskAmountsIf(hidden, caption!.replaceAll('\n', ' · ')),
+              style: textTheme.bodyMedium!.copyWith(color: muted),
+            ),
+          ],
+          if (footer != null) ...[const SizedBox(height: 12), footer!],
+        ],
+      ),
+    );
 
     return Material(
       type: MaterialType.transparency,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(BrandTokens.cardRadius),
-        onTap: onTap,
-        // The card starts at its minimum height and grows with its text.
-        child: Stack(
-          children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final shown = figure == null
-                    ? null
-                    : maskAmountsIf(hidden, figure);
-                final figureStyle = AppTypography.leadFigure(figureColor);
-                // The eye keeps its corner clear. A figure too wide to
-                // sit beside it takes the card's full width on a line
-                // below the eye, rather than splitting.
-                final underEye =
-                    eye &&
-                    shown != null &&
-                    FigureText.numberWidth(context, shown, figureStyle) >
-                        constraints.maxWidth -
-                            Layout.cardPadding -
-                            Layout.heroEyeSpace;
-                final besideEye = eye && !underEye;
-                final labelText = Text(
-                  label,
-                  style: textTheme.labelLarge!.copyWith(color: muted),
-                );
-                return ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minHeight: Layout.heroMinHeight,
-                    minWidth: double.infinity,
-                  ),
-                  child: Padding(
-                    // Lines up with the rows under it, which start at the
-                    // card padding.
-                    padding: EdgeInsetsDirectional.fromSTEB(
-                      Layout.cardPadding,
-                      Layout.heroPadding,
-                      besideEye ? Layout.heroEyeSpace : Layout.cardPadding,
-                      Layout.heroPadding,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (underEye)
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              minHeight:
-                                  Layout.heroEyeInset +
-                                  Layout.minTouch -
-                                  Layout.heroPadding,
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsetsDirectional.only(
-                                end: Layout.heroEyeSpace - Layout.heroPadding,
-                              ),
-                              child: labelText,
-                            ),
-                          )
-                        else
-                          labelText,
-                        if (shown != null) ...[
-                          const SizedBox(height: 8),
-                          FigureText(shown, style: figureStyle),
-                          if (secondFigure != null)
-                            Text(
-                              maskAmountsIf(hidden, secondFigure!),
-                              key: const Key('hero-second-figure'),
-                              style: textTheme.bodyLarge!.copyWith(
-                                color: muted,
-                              ),
-                            ),
-                        ],
-                        if (caption != null) ...[
-                          SizedBox(height: figure == null ? 6 : 8),
-                          Text(
-                            maskAmountsIf(
-                              hidden,
-                              caption!.replaceAll('\n', ' · '),
-                            ),
-                            style: textTheme.bodyMedium!.copyWith(color: muted),
-                          ),
-                        ],
-                        if (footer != null) ...[
-                          const SizedBox(height: 12),
-                          footer!,
-                        ],
-                      ],
-                    ),
-                  ),
-                );
-              },
+      child: Stack(
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: double.infinity),
+            child: onTap == null ? body : InkWell(onTap: onTap, child: body),
+          ),
+          if (eye)
+            PositionedDirectional(
+              top: Layout.heroEyeInset,
+              end: 0,
+              child: AmountsEye(color: muted),
             ),
-            if (eye)
-              PositionedDirectional(
-                top: Layout.heroEyeInset,
-                end: Layout.heroEyeInset,
-                child: AmountsEye(color: muted),
-              ),
-          ],
-        ),
+        ],
       ),
     );
   }

@@ -73,6 +73,10 @@ abstract final class HabitsText {
   /// `4 days within your daily amount`, after the flame.
   static String withinLine(int run) => '${days(run)} within your daily amount';
 
+  /// Home's streak line (Ledger): `4-day streak`, or `No streak yet`.
+  static String streakLine(int run) =>
+      run == 0 ? 'No streak yet' : '$run-day streak';
+
   /// `18 of 30 this month`, or `18 of 30 days in November` for the month
   /// before.
   static String withinOf(

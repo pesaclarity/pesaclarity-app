@@ -48,7 +48,7 @@ void main() {
 
     // One banner, below Safe to spend.
     expect(_key('home-open-issues'), findsOneWidget);
-    expect(find.text('Open issues (1)'), findsNWidgets(2));
+    expect(find.text('1 issue open'), findsOneWidget);
     expect(
       tester.getTopLeft(_key('home-safe')).dy,
       lessThan(tester.getTopLeft(_key('home-open-issues')).dy),
@@ -90,7 +90,7 @@ void main() {
       await wait(tester);
     }
     expect(_key('home-open-issues'), findsOneWidget);
-    expect(find.text('Open issues (2)'), findsNWidgets(2));
+    expect(find.text('2 issues open'), findsOneWidget);
   });
 
   testAppWidgets('the calculation lists its lines and opens Report issue', (
