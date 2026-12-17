@@ -119,7 +119,9 @@ Widget tabShell(
   required int index,
   Widget? root,
   bool compact = false,
+  bool glass = false,
 }) => Scaffold(
+  extendBody: glass,
   body: root == null
       ? TabTopBar(
           bar: const LedgerTopBar(inList: true, ask: false),
@@ -151,6 +153,7 @@ Widget tabShell(
               destinations: tabs,
               selectedIndex: index,
               compact: compact,
+              glass: glass,
               onSelected: (_) {},
             ),
           ),

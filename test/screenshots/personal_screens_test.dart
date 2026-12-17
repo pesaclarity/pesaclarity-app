@@ -16,6 +16,7 @@ import 'package:pesaclarity/src/features/insights/presentation/insights_screen.d
 import 'package:pesaclarity/src/features/plan/presentation/plan_screen.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
 import 'package:pesaclarity/src/routing/app_shell.dart';
+import 'package:pesaclarity/src/shared/widgets/glass.dart';
 
 import '../helpers/fake_app_lock.dart';
 import '../helpers/test_app.dart';
@@ -62,6 +63,25 @@ void main() {
   screenshot('home-scrolled', (tester) async {
     await _pump(tester, _shell(const HomeScreen(), 0, compact: true));
     await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await snap(tester);
+  });
+
+  // Ledger, Glass look: the list runs on under a blurred tab bar.
+  screenshot('home-glass', (tester) async {
+    await _pump(
+      tester,
+      GlassScope(
+        on: true,
+        child: tabShell(
+          const HomeScreen(),
+          tabs: personalTabs,
+          index: 0,
+          glass: true,
+        ),
+      ),
+    );
+    await tester.drag(find.byType(ListView).first, const Offset(0, -120));
     await tester.pumpAndSettle();
     await snap(tester);
   });

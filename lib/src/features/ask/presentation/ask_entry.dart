@@ -7,6 +7,7 @@ import '../../../domain/spaces/space.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/accessibility.dart';
+import '../../../shared/widgets/glass.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../spaces/application/spaces_providers.dart';
@@ -70,14 +71,15 @@ class AskBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
-    return Semantics(
+    final glass = GlassScope.of(context);
+    final bar = Semantics(
       button: true,
       label: label,
       excludeSemantics: true,
       child: Material(
         key: const Key('ask-bar'),
-        color: colors.floating,
-        elevation: colors.floatingElevation,
+        color: glass ? glassTint(context, colors.floating) : colors.floating,
+        elevation: glass ? 0 : colors.floatingElevation,
         shadowColor: colors.shadow,
         // The neutral edge every floating part has: red is for actions.
         shape: StadiumBorder(side: BorderSide(color: colors.border)),
@@ -131,6 +133,8 @@ class AskBar extends StatelessWidget {
         ),
       ),
     );
+    if (!glass) return bar;
+    return GlassBlur(shape: const StadiumBorder(), child: bar);
   }
 }
 

@@ -11,6 +11,7 @@ import 'features/crash_reports/presentation/crash_reports_on_start.dart';
 import 'features/firefly/presentation/firefly_when_online.dart';
 import 'features/look/application/look_providers.dart';
 import 'features/look/presentation/field_style_theme.dart';
+import 'features/look/presentation/glass_look_scope.dart';
 import 'features/look/presentation/theme_mode.dart';
 import 'features/reminders/presentation/reminder_taps_on_start.dart';
 import 'features/security/presentation/lock_screen.dart';
@@ -50,21 +51,23 @@ class PesaClarityApp extends ConsumerWidget {
         data: accessibleTheme(context, Theme.of(context)),
         child: AmountsHiddenScope(
           child: FieldStyleTheme(
-            // A verified "update required" notice covers everything.
-            child: UpdateRequiredGate(
-              child: AppLockGate(
-                // An upgrade of the data that could not finish covers the
-                // rest; the lock still comes first.
-                child: UpgradeFailedGate(
-                  child: KeepSessionFresh(
-                    child: BackupWhenOnline(
-                      child: FireflyWhenOnline(
-                        child: GroupSyncWhenOpen(
-                          child: LearnWhenDue(
-                            child: AskBeforeUpdateCheck(
-                              child: CrashReportsOnStart(
-                                child: ReminderTapsOnStart(
-                                  child: CacheClearOnStart(child: child!),
+            child: GlassLookScope(
+              // A verified "update required" notice covers everything.
+              child: UpdateRequiredGate(
+                child: AppLockGate(
+                  // An upgrade of the data that could not finish covers the
+                  // rest; the lock still comes first.
+                  child: UpgradeFailedGate(
+                    child: KeepSessionFresh(
+                      child: BackupWhenOnline(
+                        child: FireflyWhenOnline(
+                          child: GroupSyncWhenOpen(
+                            child: LearnWhenDue(
+                              child: AskBeforeUpdateCheck(
+                                child: CrashReportsOnStart(
+                                  child: ReminderTapsOnStart(
+                                    child: CacheClearOnStart(child: child!),
+                                  ),
                                 ),
                               ),
                             ),

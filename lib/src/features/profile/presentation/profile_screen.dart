@@ -7,6 +7,7 @@ import '../../../config/build_info.dart';
 import '../../../config/flavor.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/income/income_sources.dart';
+import '../../../domain/look/look_settings.dart';
 import '../../../domain/spaces/business_setup.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../domain/time/business_day.dart';
@@ -168,6 +169,7 @@ class ProfileScreen extends ConsumerWidget {
       leading: const RowIcon(Icons.palette_outlined),
       title: const Text('Appearance'),
       subtitle: Text(
+        '${lookNow.surface == SurfaceLook.glass ? 'Glass · ' : ''}'
         '${lookNow.accentLabel} · ${lookNow.theme.label} theme · '
         '${lookNow.fields.label.toLowerCase()} fields',
       ),

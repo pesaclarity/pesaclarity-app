@@ -298,4 +298,38 @@ void main() {
     expect(find.text('Red · Dark theme · boxed fields'), findsOneWidget);
     expect(jsonDecode(store.values[lookStartupKey]!), _dark.toJson());
   });
+
+  testAppWidgets('Profile: Look sets Glass', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          ...appLockOverrides(store: store),
+          deviceIntegrityCheckerProvider.overrideWithValue(const _CleanPhone()),
+        ],
+        child: MaterialApp(theme: AppTheme.light, home: const ProfileScreen()),
+      ),
+    );
+    await settleFrames(tester);
+    await scrollTo(tester, find.byKey(const Key('profile-look')));
+    await tester.tap(find.byKey(const Key('profile-look')));
+    await tester.pumpAndSettle();
+    expect(find.text('Solid surfaces and hairlines.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('look-surface-glass')));
+    await settleFrames(tester);
+    expect(
+      find.textContaining('Pages stay solid so figures read clearly.'),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Glass · Red · System theme · underlined fields'),
+      findsOneWidget,
+    );
+    expect(
+      LookSettings.fromJson(
+        jsonDecode(store.values[lookStartupKey]!) as Map<String, Object?>,
+      ).surface,
+      SurfaceLook.glass,
+    );
+  });
 }

@@ -10,7 +10,7 @@ import '../../../theme/pesa_colors.dart';
 import '../application/look_providers.dart';
 import 'colour_page.dart';
 
-/// The Look sheet: theme, accent colour and text fields.
+/// The Look sheet: Classic or Glass, theme, accent colour and text fields.
 void showLookSheet(BuildContext context) {
   showAppSheet<void>(
     context: context,
@@ -24,6 +24,28 @@ void showLookSheet(BuildContext context) {
         return SheetBody(
           title: 'Look',
           children: [
+            Text(
+              'Style',
+              style: theme.textTheme.bodyMedium!.copyWith(color: muted),
+            ),
+            const SizedBox(height: 8),
+            AdaptiveSegmented<SurfaceLook>(
+              key: const Key('look-surface'),
+              name: 'Style',
+              segments: [for (final s in SurfaceLook.values) (s, s.label)],
+              segmentKey: (s) => Key('look-surface-${s.name}'),
+              selected: look.surface,
+              onChanged: (s) => save(look.copyWith(surface: s)),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              look.surface == SurfaceLook.glass
+                  ? 'The tab bar, sheets and Ask bar let the page show '
+                        'through. Pages stay solid so figures read clearly.'
+                  : 'Solid surfaces and hairlines.',
+              style: theme.textTheme.bodySmall!.copyWith(color: muted),
+            ),
+            const SizedBox(height: 16),
             ChoiceTile<ThemeChoice>(
               contentPadding: EdgeInsets.zero,
               title: const Text('Theme'),

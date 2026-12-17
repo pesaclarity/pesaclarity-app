@@ -28,6 +28,7 @@ import '../features/split/application/split_providers.dart';
 import '../features/wrapped/presentation/your_years_screen.dart';
 import '../shared/accessibility.dart';
 import '../shared/semantic_ids.dart';
+import '../shared/widgets/glass.dart';
 import '../shared/widgets/sections.dart';
 import '../theme/pesa_colors.dart';
 import 'tab_back.dart';
@@ -332,6 +333,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
 
     final iPhone = defaultTargetPlatform == TargetPlatform.iOS;
+    // The bar is glass on iPhone, and on Android with the Glass look; the
+    // content then runs on under it.
+    final glass = iPhone || GlassScope.of(context);
     final selected = selectedTabOf(tabs, ShellBranch.values[current]);
     final still = reduceMotion(context);
     final route = GoRouterState.of(context).uri;
@@ -374,13 +378,15 @@ class _AppShellState extends ConsumerState<AppShell> {
           right: 0,
           bottom: 0,
           child: TabBarFade(
-            // On iPhone the content runs on under the glass bar, so the
-            // fade reaches the foot of the screen.
-            extra: iPhone
+            // Under a glass bar the content runs on, so the fade reaches
+            // the foot of the screen.
+            extra: glass
                 ? PillNavigationBar.height +
                       math.max(
                         MediaQuery.paddingOf(context).bottom,
-                        PillNavigationBar.iPhoneInset,
+                        iPhone
+                            ? PillNavigationBar.iPhoneInset
+                            : PillNavigationBar.androidInset,
                       )
                 : 0,
           ),
@@ -388,8 +394,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       ],
     );
     final scaffold = Scaffold(
-      // On iPhone the bar is glass with the content passing under it.
-      extendBody: iPhone,
+      extendBody: glass,
       body: NotificationListener<ScrollUpdateNotification>(
         onNotification: (n) => tabRoot ? _onScroll(n, still: still) : false,
         child: body,
@@ -403,7 +408,12 @@ class _AppShellState extends ConsumerState<AppShell> {
                 PillNavigationBar.iPhoneInset,
                 PillNavigationBar.iPhoneInset,
               )
-            : const EdgeInsets.fromLTRB(12, 0, 12, 20),
+            : const EdgeInsets.fromLTRB(
+                12,
+                0,
+                12,
+                PillNavigationBar.androidInset,
+              ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -421,7 +431,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                     child: PillNavigationBar(
                       destinations: tabs,
                       selectedIndex: selected,
-                      glass: iPhone,
+                      glass: glass,
                       compact: compact,
                       onSelected: select,
                     ),
@@ -558,8 +568,11 @@ class PillNavigationBar extends StatelessWidget {
   /// The space iOS leaves each side of and under its tab bar.
   static const iPhoneInset = 21.0;
 
-  /// On iPhone: translucent and blurred, with the content showing faintly
-  /// through it, like iOS's own tab bar.
+  /// On Android: the space under the bar.
+  static const androidInset = 20.0;
+
+  /// Translucent and blurred, with the content showing faintly through
+  /// it: on iPhone, like iOS's own tab bar, and with the Glass look.
   final bool glass;
 
   final List<PillDestination> destinations;
