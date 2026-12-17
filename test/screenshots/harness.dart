@@ -118,7 +118,10 @@ Widget tabShell(
   Widget? root,
 }) => Scaffold(
   body: root == null
-      ? TabTopBar(bar: const LedgerTopBar(inList: true), child: body)
+      ? TabTopBar(
+          bar: const LedgerTopBar(inList: true, ask: false),
+          child: body,
+        )
       : Navigator(
           onGenerateInitialRoutes: (_, _) => [
             MaterialPageRoute<void>(builder: (_) => root),
