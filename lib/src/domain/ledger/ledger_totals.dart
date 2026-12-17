@@ -1,5 +1,6 @@
 import '../../core/money/money.dart';
 import '../books/journal_balances.dart';
+import '../time/calendar.dart';
 import 'fuliza.dart';
 import 'ledger_entry.dart';
 import 'ledger_role.dart';
@@ -50,104 +51,49 @@ class LedgerTotals {
   }) {
     currency ??= BaseCurrency.code;
     final all = history.where((e) => e.currency == currency).toList();
-    final fuliza = FulizaLedger.of(all);
-
-    var income = 0;
-    var spending = 0;
-    var fees = 0;
-    var tax = 0;
-    var saving = 0;
-    var repayment = 0;
-    var borrowing = 0;
-    var transfers = 0;
-    var awaiting = 0;
-    var arrived = 0;
+    final tally = _Tally(FulizaLedger.of(all), journal);
     for (final entry in all) {
       if (entry.occurredAt.isBefore(from) || !entry.occurredAt.isBefore(to)) {
         continue;
       }
-      final amount = entry.amountMinor;
-      arrived += moneyInOf(entry);
-      final role = roleOf(entry);
-      if (journal?.partsOf(entry) case final posted?) {
-        income += posted.incomeMinor;
-        spending += posted.spendingMinor;
-        // What an exchange cost posts in its own entry, on the day the
-        // money arrived, as the entry carries it.
-        fees += posted.allFeesMinor + (entry.exchangeCostMinor ?? 0);
-        tax += posted.taxMinor;
-        saving += posted.savingMinor;
-        switch (role) {
-          // What came off what was borrowed: the journal counts Fuliza's
-          // charges when they are charged, so they stay out.
-          case LedgerRole.debtRepayment:
-            repayment += fuliza.principalOf(entry) - interestOf(entry);
-          case LedgerRole.borrowing:
-            borrowing += amount;
-          case LedgerRole.ownTransfer when isSavedByTransfer(entry):
-            saving += savedByTransferOf(entry);
-          case LedgerRole.ownTransfer when entry.isOutflow:
-            transfers += amount;
-          case LedgerRole.awaitingPayee:
-            awaiting += amount;
-          case _:
-            break;
-        }
-        continue;
-      }
-      fees += feeOf(entry) + (entry.exchangeCostMinor ?? 0);
-      switch (role) {
-        case LedgerRole.income:
-          income += amount;
-        case LedgerRole.spending:
-          spending += amount;
-        case LedgerRole.fee:
-          fees += amount;
-        case LedgerRole.tax:
-          tax += amount;
-        case LedgerRole.saving:
-          saving += amount;
-        case LedgerRole.debtRepayment:
-          // A loan's interest is spending; only the principal is repaid.
-          final interest = interestOf(entry);
-          spending += interest;
-          fees += fuliza.feeOf(entry);
-          repayment += fuliza.principalOf(entry) - interest;
-        case LedgerRole.borrowing:
-          borrowing += amount;
-        case LedgerRole.ownTransfer:
-          if (isSavedByTransfer(entry)) {
-            saving += savedByTransferOf(entry);
-          } else if (entry.isOutflow) {
-            transfers += amount;
-          }
-        case LedgerRole.awaitingPayee:
-          awaiting += amount;
-        case LedgerRole.correction ||
-            LedgerRole.betweenSpaces ||
-            LedgerRole.lending ||
-            LedgerRole.leftOut:
-          break;
-        case LedgerRole.reversal:
-          if (entry.isInflow) {
-            spending -= amount;
-          } else {
-            income -= amount;
-          }
-      }
+      tally.add(entry);
     }
-    return LedgerTotals(
-      incomeMinor: income,
-      spendingMinor: spending,
-      feesMinor: fees,
-      taxMinor: tax,
-      savingMinor: saving,
-      debtRepaymentMinor: repayment,
-      borrowingMinor: borrowing,
-      ownTransferMinor: transfers,
-      awaitingPayeeMinor: awaiting,
-      moneyInMinor: arrived,
-    );
+    return tally.totals;
+  }
+
+  /// Totals for each day of [entries] in [currency], by the same rules as
+  /// [LedgerTotals.of], in one pass. [history] is everything else known,
+  /// so Fuliza repayments can be matched to earlier draws; only [entries]
+  /// are counted. A day appears only when one of [entries] is on it.
+  static Map<CalendarDate, LedgerTotals> byDay(
+    Iterable<LedgerEntry> entries, {
+    Iterable<LedgerEntry> history = const [],
+    String? currency,
+    JournalBalances? journal,
+  }) {
+    currency ??= BaseCurrency.code;
+    final counted = [
+      for (final e in entries)
+        if (e.currency == currency) e,
+    ];
+    final ids = {for (final e in counted) e.id};
+    final fuliza = FulizaLedger.of([
+      for (final e in history)
+        if (e.currency == currency && !ids.contains(e.id)) e,
+      ...counted,
+    ]);
+    final days = <CalendarDate, _Tally>{};
+    for (final entry in counted) {
+      days
+          .putIfAbsent(
+            CalendarDate.of(entry.occurredAt),
+            () => _Tally(fuliza, journal),
+          )
+          .add(entry);
+    }
+    return {
+      for (final MapEntry(:key, :value) in days.entries) key: value.totals,
+    };
   }
 
   final int incomeMinor;
@@ -176,4 +122,108 @@ class LedgerTotals {
   /// (Home, Activity, Insights, week by week, Ask); [incomeMinor] stays the
   /// income that ratios, tax and profit use.
   final int moneyInMinor;
+}
+
+/// Running totals, entry by entry, by the rules of [LedgerTotals.of].
+class _Tally {
+  _Tally(this.fuliza, this.journal);
+
+  final FulizaLedger fuliza;
+  final JournalBalances? journal;
+
+  var income = 0;
+  var spending = 0;
+  var fees = 0;
+  var tax = 0;
+  var saving = 0;
+  var repayment = 0;
+  var borrowing = 0;
+  var transfers = 0;
+  var awaiting = 0;
+  var arrived = 0;
+
+  void add(LedgerEntry entry) {
+    final amount = entry.amountMinor;
+    arrived += moneyInOf(entry);
+    final role = roleOf(entry);
+    if (journal?.partsOf(entry) case final posted?) {
+      income += posted.incomeMinor;
+      spending += posted.spendingMinor;
+      // What an exchange cost posts in its own entry, on the day the
+      // money arrived, as the entry carries it.
+      fees += posted.allFeesMinor + (entry.exchangeCostMinor ?? 0);
+      tax += posted.taxMinor;
+      saving += posted.savingMinor;
+      switch (role) {
+        // What came off what was borrowed: the journal counts Fuliza's
+        // charges when they are charged, so they stay out.
+        case LedgerRole.debtRepayment:
+          repayment += fuliza.principalOf(entry) - interestOf(entry);
+        case LedgerRole.borrowing:
+          borrowing += amount;
+        case LedgerRole.ownTransfer when isSavedByTransfer(entry):
+          saving += savedByTransferOf(entry);
+        case LedgerRole.ownTransfer when entry.isOutflow:
+          transfers += amount;
+        case LedgerRole.awaitingPayee:
+          awaiting += amount;
+        case _:
+          break;
+      }
+      return;
+    }
+    fees += feeOf(entry) + (entry.exchangeCostMinor ?? 0);
+    switch (role) {
+      case LedgerRole.income:
+        income += amount;
+      case LedgerRole.spending:
+        spending += amount;
+      case LedgerRole.fee:
+        fees += amount;
+      case LedgerRole.tax:
+        tax += amount;
+      case LedgerRole.saving:
+        saving += amount;
+      case LedgerRole.debtRepayment:
+        // A loan's interest is spending; only the principal is repaid.
+        final interest = interestOf(entry);
+        spending += interest;
+        fees += fuliza.feeOf(entry);
+        repayment += fuliza.principalOf(entry) - interest;
+      case LedgerRole.borrowing:
+        borrowing += amount;
+      case LedgerRole.ownTransfer:
+        if (isSavedByTransfer(entry)) {
+          saving += savedByTransferOf(entry);
+        } else if (entry.isOutflow) {
+          transfers += amount;
+        }
+      case LedgerRole.awaitingPayee:
+        awaiting += amount;
+      case LedgerRole.correction ||
+          LedgerRole.betweenSpaces ||
+          LedgerRole.lending ||
+          LedgerRole.leftOut:
+        break;
+      case LedgerRole.reversal:
+        if (entry.isInflow) {
+          spending -= amount;
+        } else {
+          income -= amount;
+        }
+    }
+  }
+
+  LedgerTotals get totals => LedgerTotals(
+    incomeMinor: income,
+    spendingMinor: spending,
+    feesMinor: fees,
+    taxMinor: tax,
+    savingMinor: saving,
+    debtRepaymentMinor: repayment,
+    borrowingMinor: borrowing,
+    ownTransferMinor: transfers,
+    awaitingPayeeMinor: awaiting,
+    moneyInMinor: arrived,
+  );
 }

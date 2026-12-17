@@ -294,6 +294,25 @@ WeekInOut weekInOut(
   );
 }
 
+/// What each day of [shown] added or took: money in less spending and
+/// fees, by the same rule as [weekInOut]. Own transfers, borrowing and
+/// other currencies don't count. Days that counted nothing are left out.
+Map<CalendarDate, int> dayNets(
+  Iterable<LedgerEntry> shown, {
+  Iterable<LedgerEntry> history = const [],
+  String? currency,
+  JournalBalances? journal,
+}) => {
+  for (final MapEntry(key: day, value: t) in LedgerTotals.byDay(
+    shown,
+    history: history,
+    currency: currency ?? BaseCurrency.code,
+    journal: journal,
+  ).entries)
+    if (t.moneyInMinor != 0 || t.spendingMinor + t.feesMinor != 0)
+      day: t.moneyInMinor - (t.spendingMinor + t.feesMinor),
+};
+
 /// The first day of the week on or before [date] (see [weekStartOn]).
 CalendarDate startOfWeek(CalendarDate date, [int? weekStartsOn]) =>
     weekStartOn(date, weekStartsOn);

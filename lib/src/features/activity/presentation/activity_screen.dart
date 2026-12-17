@@ -256,12 +256,14 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
           ),
     );
     final days = buildActivityFeed(shown, all: entries);
+    final journal = ref.watch(activityJournalProvider).value;
+    final nets = dayNets(shown, history: entries, journal: journal);
     final week = weekInOut(
       entries.where(
         (e) => _filter.accountId == null || e.accountId == _filter.accountId,
       ),
       today: today,
-      journal: ref.watch(activityJournalProvider).value,
+      journal: journal,
       weekStartsOn: ref.watch(weekStartsOnProvider),
     );
 
@@ -375,6 +377,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     Widget feedItem(Object item) => switch (item) {
       (final ActivityDay day, null) => _DayLabel(
         dayHeading(day.date, today: today),
+        net: nets[day.date],
       ),
       (_, final ActivityLine line) => _Choosable(
         id: line is EntryLine ? line.entry.id : null,
@@ -620,27 +623,43 @@ class _Filters extends StatelessWidget {
   }
 }
 
-/// A day's heading in the list, as people say it (Ledger).
+/// A day's heading in the list, as people say it, with what the day added
+/// or took on the right (Ledger).
 class _DayLabel extends StatelessWidget {
-  const _DayLabel(this.text);
+  const _DayLabel(this.text, {this.net});
 
   final String text;
 
+  /// Money in less spending and fees among the day's rows; null when the
+  /// day counted nothing.
+  final int? net;
+
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 18, bottom: 4),
-    child: Semantics(
-      header: true,
-      child: Text(
-        text,
-        // Ledger: 13, semibold, muted.
-        style: Theme.of(context).textTheme.labelMedium!.copyWith(
-          color: PesaColors.of(context).textMuted,
-          fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) {
+    // Ledger: 13, semibold, muted.
+    final style = Theme.of(context).textTheme.labelMedium!.copyWith(
+      color: PesaColors.of(context).textMuted,
+      fontWeight: FontWeight.w600,
+    );
+    final amount = switch (net) {
+      final n? => _orHidden(context, _signed(n)),
+      null => null,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 18, bottom: 4),
+      child: Semantics(
+        header: true,
+        label: amount == null ? text : '$text, net $amount',
+        excludeSemantics: true,
+        child: Row(
+          children: [
+            Expanded(child: Text(text, style: style)),
+            if (amount != null) Text(amount, style: style),
+          ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _WeekCard extends StatelessWidget {
