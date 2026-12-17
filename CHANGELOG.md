@@ -2,6 +2,27 @@
 
 All notable changes to the app. Versions follow [semantic versioning](https://semver.org): until 1.0, a `feat` bumps the minor version and a `fix` the patch. Entries from 0.2.0 on are written by release-please from commit titles (pull request titles until pull requests into `dev` were rebase-merged).
 
+## [0.7.0](https://github.com/pesaclarity/pesaclarity-app/compare/v0.6.0...v0.7.0) (2026-12-17)
+
+
+### Features
+
+* **categories:** give a business its list when it says what it sells ([ed524a6](https://github.com/pesaclarity/pesaclarity-app/commit/ed524a6ef372c8425c5c9ec09522af93c1375111))
+* **categories:** preview a merge and keep subcategories one level deep ([77ef1af](https://github.com/pesaclarity/pesaclarity-app/commit/77ef1af50549917fc783c934734567d4f6f297ff))
+* **categories:** reorganise, move, merge and archive from Categories ([3b4fe9b](https://github.com/pesaclarity/pesaclarity-app/commit/3b4fe9b2352b6cafcd68a063f37318b0534d3a45))
+* **insights:** add leakage review queue with evidence ([29e789b](https://github.com/pesaclarity/pesaclarity-app/commit/29e789b5faa80af13b0cf7ddbf1a21c2a801732f))
+* **insights:** raise duplicate, withdrawal and Fuliza leakage for review ([21b4c4b](https://github.com/pesaclarity/pesaclarity-app/commit/21b4c4b6af56df6e1e7503597d96873ac63510a6))
+* **payees:** stop asking for and showing leak type ([0508351](https://github.com/pesaclarity/pesaclarity-app/commit/0508351e7d37d7d5294ac4363bcc9d4c23114a7c))
+* **settings:** space settings rows follow the space's kind ([287a30f](https://github.com/pesaclarity/pesaclarity-app/commit/287a30f19145b78806f9eba3adc4f7e3562393e7))
+* **sms:** read NCBA Bank messages ([#635](https://github.com/pesaclarity/pesaclarity-app/issues/635)) ([39f413a](https://github.com/pesaclarity/pesaclarity-app/commit/39f413aab91266df508e86c60f77210055461ac8))
+
+
+### Fixes
+
+* **categories:** stop offering archived categories for new records ([ebf80d5](https://github.com/pesaclarity/pesaclarity-app/commit/ebf80d5ed6613a803e15dcde4b6b4089e36f2b61))
+* **insights:** move the leakage amount under the receipt at large text ([f8c2084](https://github.com/pesaclarity/pesaclarity-app/commit/f8c2084d2bea8542213e1d1dfbfa78ddbd364c8a))
+* **settings:** drop leak types from the Payees row ([0827509](https://github.com/pesaclarity/pesaclarity-app/commit/0827509aaa4feddb40dbbb1406345a783ee12f54))
+
 ## [0.6.0](https://github.com/pesaclarity/pesaclarity-app/compare/v0.5.26...v0.6.0) (2026-12-16)
 
 
