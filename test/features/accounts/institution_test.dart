@@ -15,6 +15,7 @@ void main() {
       'im_bank',
       'kcb',
       'loop',
+      'ncba',
       'standard_chartered',
     ]);
     expect(
