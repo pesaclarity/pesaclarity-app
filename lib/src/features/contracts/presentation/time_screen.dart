@@ -16,6 +16,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -27,7 +28,10 @@ import 'retainer_screen.dart';
 /// days are worked against the contract, a quick "Log today" and "Fill the
 /// month", and the month's invoice.
 class TimeScreen extends ConsumerStatefulWidget {
-  const TimeScreen({super.key});
+  const TimeScreen({this.asTab = false, super.key});
+
+  /// Shown as a consulting space's Work tab, titled Work.
+  final bool asTab;
 
   @override
   ConsumerState<TimeScreen> createState() => _TimeScreenState();
@@ -41,81 +45,111 @@ class _TimeScreenState extends ConsumerState<TimeScreen> {
   Widget build(BuildContext context) {
     final loaded = ref.watch(contractsProvider);
     final contracts = loaded.value;
+    final actions = [
+      IconButton(
+        key: const Key('time-consulting'),
+        tooltip: 'Timesheet and invoices',
+        icon: const Icon(Icons.receipt_long),
+        onPressed: () => context.push(AppRoutes.consultingTimesheet),
+      ),
+      IconButton(
+        key: const Key('time-hours'),
+        tooltip: 'Hours logged',
+        icon: const Icon(Icons.list_alt),
+        onPressed: () => context.push(AppRoutes.hours),
+      ),
+      IconButton(
+        key: const Key('time-charge'),
+        tooltip: 'How you charge',
+        icon: const Icon(Icons.tune),
+        onPressed: () => context.push(AppRoutes.howYouCharge),
+      ),
+      IconButton(
+        key: const Key('time-services'),
+        tooltip: 'Your services',
+        icon: const Icon(Icons.work_outline),
+        onPressed: () => context.push(AppRoutes.services),
+      ),
+    ];
+    final body = contracts == null
+        ? loaded.hasError
+              ? _list(actions, [
+                  ErrorView(
+                    'Your contracts could not load.',
+                    onRetry: () => ref.invalidate(contractsProvider),
+                  ),
+                ], whole: true)
+              : _list(actions, [const LoadingView()], whole: true)
+        : contracts.isEmpty
+        ? _list(actions, [
+            const EmptyNote(
+              'Add a contract to log time by the day and invoice it at '
+              'month end.',
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              key: const Key('time-add-contract'),
+              onPressed: () => context.push(AppRoutes.contract('')),
+              child: const Text('Add a contract'),
+            ),
+            const _Jobs(),
+          ], padding: const EdgeInsets.all(Layout.gutter))
+        : _body(
+            actions,
+            contracts.where((c) => c.id == _contract).firstOrNull ??
+                contracts.first,
+            contracts,
+          );
+    // As the Work tab: under the top bar, titled Work.
+    if (widget.asTab) return Scaffold(body: TabBody(child: body));
     return Scaffold(
       appBar: AppBar(
         title: const Text('Time'),
-        actions: [
-          IconButton(
-            key: const Key('time-consulting'),
-            tooltip: 'Timesheet and invoices',
-            icon: const Icon(Icons.receipt_long),
-            onPressed: () => context.push(AppRoutes.consultingTimesheet),
-          ),
-          IconButton(
-            key: const Key('time-hours'),
-            tooltip: 'Hours logged',
-            icon: const Icon(Icons.list_alt),
-            onPressed: () => context.push(AppRoutes.hours),
-          ),
-          IconButton(
-            key: const Key('time-charge'),
-            tooltip: 'How you charge',
-            icon: const Icon(Icons.tune),
-            onPressed: () => context.push(AppRoutes.howYouCharge),
-          ),
-          IconButton(
-            key: const Key('time-services'),
-            tooltip: 'Your services',
-            icon: const Icon(Icons.work_outline),
-            onPressed: () => context.push(AppRoutes.services),
-          ),
-          const SizedBox(width: 8),
-        ],
+        actions: [...actions, const SizedBox(width: 8)],
       ),
-      body: contracts == null
-          ? loaded.hasError
-                ? ErrorView(
-                    'Your contracts could not load.',
-                    onRetry: () => ref.invalidate(contractsProvider),
-                  )
-                : const LoadingView()
-          : contracts.isEmpty
-          ? ListView(
-              padding: const EdgeInsets.all(Layout.gutter),
-              children: [
-                const EmptyNote(
-                  'Add a contract to log time by the day and invoice it at '
-                  'month end.',
-                ),
-                const SizedBox(height: 12),
-                FilledButton(
-                  key: const Key('time-add-contract'),
-                  onPressed: () => context.push(AppRoutes.contract('')),
-                  child: const Text('Add a contract'),
-                ),
-                const _Jobs(),
-              ],
-            )
-          : _body(
-              contracts.where((c) => c.id == _contract).firstOrNull ??
-                  contracts.first,
-              contracts,
-            ),
+      body: body,
     );
   }
 
-  Widget _body(Contract contract, List<Contract> contracts) {
+  /// [children] as this screen's list: as the Work tab, headed by its
+  /// title and [actions]. Pushed, a [whole] list is the one view (loading,
+  /// an error) and takes no list padding.
+  Widget _list(
+    List<Widget> actions,
+    List<Widget> children, {
+    EdgeInsets? padding,
+    bool whole = false,
+  }) {
+    if (widget.asTab) {
+      return ListView(
+        padding: Layout.tabList(context),
+        children: [
+          TabHeader('Work', actions: actions),
+          ...children,
+        ],
+      );
+    }
+    if (whole) return children.single;
+    return ListView(padding: padding, children: children);
+  }
+
+  Widget _body(
+    List<Widget> actions,
+    Contract contract,
+    List<Contract> contracts,
+  ) {
     final month = ref
         .watch(contractMonthProvider((contract: contract.id!, month: _month)))
         .value;
-    return ListView(
+    return _list(
+      actions,
       padding: EdgeInsets.fromLTRB(
         Layout.gutter,
         8,
         Layout.gutter,
         Layout.listEnd(context),
       ),
-      children: [
+      [
         Row(
           children: [
             IconButton(

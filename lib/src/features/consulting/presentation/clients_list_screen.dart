@@ -8,6 +8,8 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/form_sheet_parts.dart';
 import '../../../shared/widgets/marks.dart';
+import '../../../shared/widgets/search_decoration.dart';
+import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../application/client_providers.dart';
@@ -18,7 +20,10 @@ String _money(int minor, String code) =>
 /// The Clients tab of a consulting space (mockup 03 A): search, clients in
 /// use (or archived), and New client. A client needs no sale or invoice.
 class ClientsListScreen extends ConsumerStatefulWidget {
-  const ClientsListScreen({super.key});
+  const ClientsListScreen({this.asTab = false, super.key});
+
+  /// Shown as a consulting space's Clients tab.
+  final bool asTab;
 
   @override
   ConsumerState<ClientsListScreen> createState() => _ClientsListState();
@@ -42,74 +47,75 @@ class _ClientsListState extends ConsumerState<ClientsListScreen> {
             (i.client.email?.toLowerCase().contains(q) ?? false))
           i,
     ];
-    return Scaffold(
-      appBar: AppBar(title: Text(_archived ? 'Archived clients' : 'Clients')),
-      body: ListView(
-        padding: Layout.screenList(context),
-        children: [
-          TextField(
-            key: const Key('clients-search'),
-            decoration: const InputDecoration(
-              hintText: 'Search clients',
-              prefixIcon: Icon(Icons.search),
-            ),
-            onChanged: (v) => setState(() => _query = v),
-          ),
-          const SizedBox(height: 12),
-          if (loaded.hasError && !loaded.hasValue)
-            ErrorView(
-              'Clients could not load.',
-              onRetry: () => ref.invalidate(clientListProvider),
-            )
-          else if (!loaded.hasValue)
-            const LoadingView()
-          else if (items.isEmpty)
-            EmptyNote(
-              q.isNotEmpty
-                  ? 'No client matches.'
-                  : _archived
-                  ? 'No archived clients.'
-                  : 'No clients yet.',
-            )
-          else
-            Card(
-              child: Column(
-                children: [
-                  for (final (n, i) in items.indexed) ...[
-                    if (n > 0) const Divider(height: 1),
-                    _ClientTile(i, archived: _archived),
-                  ],
-                ],
-              ),
-            ),
-          Row(
+    final title = _archived ? 'Archived clients' : 'Clients';
+    final children = [
+      TextField(
+        key: const Key('clients-search'),
+        decoration: searchDecoration(context, hint: 'Search clients'),
+        onChanged: (v) => setState(() => _query = v),
+      ),
+      const SizedBox(height: 12),
+      if (loaded.hasError && !loaded.hasValue)
+        ErrorView(
+          'Clients could not load.',
+          onRetry: () => ref.invalidate(clientListProvider),
+        )
+      else if (!loaded.hasValue)
+        const LoadingView()
+      else if (items.isEmpty)
+        EmptyNote(
+          q.isNotEmpty
+              ? 'No client matches.'
+              : _archived
+              ? 'No archived clients.'
+              : 'No clients yet.',
+        )
+      else
+        Card(
+          child: Column(
             children: [
-              Expanded(
-                child: TextButton(
-                  key: const Key('clients-show-archived'),
-                  style: TextButton.styleFrom(alignment: Alignment.centerLeft),
-                  onPressed: () => setState(() => _archived = !_archived),
-                  child: Text(
-                    _archived
-                        ? 'Clients in use'
-                        : 'Archived clients ($archivedCount)',
-                  ),
-                ),
-              ),
+              for (final (n, i) in items.indexed) ...[
+                if (n > 0) const Divider(height: 1),
+                _ClientTile(i, archived: _archived),
+              ],
             ],
           ),
-          const SizedBox(height: 8),
-          if (!_archived)
-            SizedBox(
-              height: Layout.minTouch,
-              child: FilledButton(
-                key: const Key('clients-new'),
-                onPressed: () => showClientForm(context),
-                child: const Text('New client'),
+        ),
+      Row(
+        children: [
+          Expanded(
+            child: TextButton(
+              key: const Key('clients-show-archived'),
+              style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+              onPressed: () => setState(() => _archived = !_archived),
+              child: Text(
+                _archived
+                    ? 'Clients in use'
+                    : 'Archived clients ($archivedCount)',
               ),
             ),
+          ),
         ],
       ),
+      const SizedBox(height: 8),
+      if (!_archived)
+        SizedBox(
+          height: Layout.minTouch,
+          child: FilledButton(
+            key: const Key('clients-new'),
+            onPressed: () => showClientForm(context),
+            child: const Text('New client'),
+          ),
+        ),
+    ];
+    if (widget.asTab) {
+      return Scaffold(
+        body: TabScreen(title: title, children: children),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: ListView(padding: Layout.screenList(context), children: children),
     );
   }
 }

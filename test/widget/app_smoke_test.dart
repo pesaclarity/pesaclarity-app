@@ -27,7 +27,6 @@ void main() {
       ),
       findsNothing,
     );
-    expect(find.byType(CollapsingTabTitle), findsNothing);
     // With no accounts or transactions yet, Home has no index or forecast.
     expect(find.text('Financial health'), findsNothing);
     expect(find.textContaining('By month-end'), findsNothing);

@@ -18,6 +18,7 @@ import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/marks.dart';
+import '../../../shared/widgets/search_decoration.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
@@ -47,9 +48,16 @@ Tone _tone(InvoiceStatus s) => switch (s) {
 /// Invoices by status (mockup 16 A). Overdue is worked out from the due
 /// date; it cannot be set by hand.
 class ConsultingInvoicesScreen extends ConsumerStatefulWidget {
-  const ConsultingInvoicesScreen({this.clientId, super.key});
+  const ConsultingInvoicesScreen({
+    this.clientId,
+    this.asTab = false,
+    super.key,
+  });
 
   final int? clientId;
+
+  /// Shown as a consulting space's Invoices tab.
+  final bool asTab;
 
   @override
   ConsumerState<ConsultingInvoicesScreen> createState() =>
@@ -67,128 +75,140 @@ class _ConsultingInvoicesScreenState
     final today = CalendarDate.local(ref.watch(clockProvider)());
     final shown = _f.apply(rows ?? const <InvoiceRowView>[], today);
     final totals = invoiceTotals(shown);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Invoices'),
-        actions: [
-          IconButton(
-            key: const Key('invoices-template'),
-            tooltip: 'Invoice template',
-            icon: const Icon(Icons.article_outlined),
-            onPressed: () => context.push(AppRoutes.consultingTemplate),
-          ),
-          IconButton(
-            key: const Key('invoices-reconcile'),
-            tooltip: 'Match payments',
-            icon: const Icon(Icons.compare_arrows),
-            onPressed: () => context.push(AppRoutes.consultingReconciliation),
-          ),
-          AddButton(
-            key: const Key('invoices-new'),
-            tooltip: 'New invoice',
-            onPressed: () => context.push(AppRoutes.consultingNewInvoice),
-          ),
-          const SizedBox(width: 8),
-        ],
+    final actions = [
+      IconButton(
+        key: const Key('invoices-template'),
+        tooltip: 'Invoice template',
+        icon: const Icon(Icons.article_outlined),
+        onPressed: () => context.push(AppRoutes.consultingTemplate),
       ),
-      body: rows == null
-          ? loaded.hasError
-                ? ErrorView(
-                    'Your invoices could not load.',
-                    onRetry: () =>
-                        ref.invalidate(invoiceRowsProvider(widget.clientId)),
-                  )
-                : const LoadingView()
-          : ListView(
-              padding: Layout.screenList(context),
+      IconButton(
+        key: const Key('invoices-reconcile'),
+        tooltip: 'Match payments',
+        icon: const Icon(Icons.compare_arrows),
+        onPressed: () => context.push(AppRoutes.consultingReconciliation),
+      ),
+      AddButton(
+        key: const Key('invoices-new'),
+        tooltip: 'New invoice',
+        onPressed: () => context.push(AppRoutes.consultingNewInvoice),
+      ),
+    ];
+    final children = rows == null
+        ? <Widget>[
+            if (loaded.hasError)
+              ErrorView(
+                'Your invoices could not load.',
+                onRetry: () =>
+                    ref.invalidate(invoiceRowsProvider(widget.clientId)),
+              )
+            else
+              const LoadingView(),
+          ]
+        : <Widget>[
+            Row(
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const Key('invoices-search'),
-                        decoration: const InputDecoration(
-                          hintText: 'Search invoices',
-                          prefixIcon: Icon(Icons.search),
-                        ),
-                        onChanged: (v) =>
-                            setState(() => _f = _f.copyWith(query: v)),
-                      ),
+                Expanded(
+                  child: TextField(
+                    key: const Key('invoices-search'),
+                    decoration: searchDecoration(
+                      context,
+                      hint: 'Search invoices',
                     ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      key: const Key('invoices-filters'),
-                      tooltip: 'Filters',
-                      isSelected: _f.narrowed,
-                      icon: const Icon(Icons.tune),
-                      onPressed: () async {
-                        final next = await showInvoiceFilterSheet(
-                          context,
-                          rows,
-                          _f,
-                        );
-                        if (next != null) setState(() => _f = next);
-                      },
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final (s, label) in [
-                      (null, 'All'),
-                      (InvoiceStatus.draft, 'Draft'),
-                      (InvoiceStatus.issued, 'Issued'),
-                      (InvoiceStatus.partPaid, 'Part paid'),
-                      (InvoiceStatus.paid, 'Paid'),
-                      (InvoiceStatus.overdue, 'Overdue'),
-                      (InvoiceStatus.forfeited, 'Forfeited'),
-                    ])
-                      ChoiceChip(
-                        key: Key('invoices-filter-${s?.name ?? 'all'}'),
-                        label: Text(label),
-                        selected: _f.status == s,
-                        onSelected: (_) =>
-                            setState(() => _f = _f.copyWith(status: () => s)),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                if (totals.isNotEmpty)
-                  Card(
-                    key: const Key('invoices-totals'),
-                    child: Column(
-                      children: [
-                        for (final t in totals.entries)
-                          ListTile(
-                            key: Key('invoices-total-${t.key}'),
-                            title: Text(t.key),
-                            subtitle: Text(
-                              'Total ${_money(t.value.totalMinor, t.key)}\n'
-                              'Outstanding '
-                              '${_money(t.value.outstandingMinor, t.key)}',
-                            ),
-                          ),
-                      ],
-                    ),
+                    onChanged: (v) =>
+                        setState(() => _f = _f.copyWith(query: v)),
                   ),
-                if (shown.isEmpty)
-                  const EmptyNote('No invoices here.')
-                else
-                  Card(
-                    child: Column(
-                      children: [for (final r in shown) _InvoiceTile(r)],
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                const Notice(
-                  'Overdue is set automatically once the due date passes. '
-                  'You cannot set it by hand.',
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  key: const Key('invoices-filters'),
+                  tooltip: 'Filters',
+                  isSelected: _f.narrowed,
+                  icon: const Icon(Icons.tune),
+                  onPressed: () async {
+                    final next = await showInvoiceFilterSheet(
+                      context,
+                      rows,
+                      _f,
+                    );
+                    if (next != null) setState(() => _f = next);
+                  },
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final (s, label) in [
+                  (null, 'All'),
+                  (InvoiceStatus.draft, 'Draft'),
+                  (InvoiceStatus.issued, 'Issued'),
+                  (InvoiceStatus.partPaid, 'Part paid'),
+                  (InvoiceStatus.paid, 'Paid'),
+                  (InvoiceStatus.overdue, 'Overdue'),
+                  (InvoiceStatus.forfeited, 'Forfeited'),
+                ])
+                  ChoiceChip(
+                    key: Key('invoices-filter-${s?.name ?? 'all'}'),
+                    label: Text(label),
+                    selected: _f.status == s,
+                    onSelected: (_) =>
+                        setState(() => _f = _f.copyWith(status: () => s)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (totals.isNotEmpty)
+              Card(
+                key: const Key('invoices-totals'),
+                child: Column(
+                  children: [
+                    for (final t in totals.entries)
+                      ListTile(
+                        key: Key('invoices-total-${t.key}'),
+                        title: Text(t.key),
+                        subtitle: Text(
+                          'Total ${_money(t.value.totalMinor, t.key)}\n'
+                          'Outstanding '
+                          '${_money(t.value.outstandingMinor, t.key)}',
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            if (shown.isEmpty)
+              const EmptyNote('No invoices here.')
+            else
+              Card(
+                child: Column(
+                  children: [for (final r in shown) _InvoiceTile(r)],
+                ),
+              ),
+            const SizedBox(height: 12),
+            const Notice(
+              'Overdue is set automatically once the due date passes. '
+              'You cannot set it by hand.',
+            ),
+          ];
+    if (widget.asTab) {
+      return Scaffold(
+        body: TabScreen(
+          title: 'Invoices',
+          actions: actions,
+          children: children,
+        ),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Invoices'),
+        actions: [...actions, const SizedBox(width: 8)],
+      ),
+      body: rows == null
+          ? children.single
+          : ListView(padding: Layout.screenList(context), children: children),
     );
   }
 }

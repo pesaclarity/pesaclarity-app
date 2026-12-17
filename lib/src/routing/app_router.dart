@@ -619,7 +619,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               AppRoute(
                 path: AppRoutes.insights,
                 builder: (context, state) => ForServices(
-                  services: const ConsultingMoreScreen(),
+                  services: const ConsultingMoreScreen(asTab: true),
                   other: InsightsTab(show: state.uri.queryParameters['show']),
                 ),
                 routes: [
@@ -671,7 +671,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               AppRoute(
                 path: AppRoutes.money,
                 builder: (context, state) => const ForServices(
-                  services: ConsultingInvoicesScreen(),
+                  services: ConsultingInvoicesScreen(asTab: true),
                   other: MoneyScreen(),
                 ),
                 routes: [
@@ -688,7 +688,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               AppRoute(
                 path: AppRoutes.people,
                 builder: (context, state) => const ForServices(
-                  services: ClientsListScreen(),
+                  services: ClientsListScreen(asTab: true),
                   other: PeopleScreen(),
                 ),
                 routes: [
@@ -758,7 +758,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               AppRoute(
                 path: AppRoutes.stock,
                 builder: (context, state) => const ForServices(
-                  services: TimeScreen(),
+                  services: TimeScreen(asTab: true),
                   other: StockScreen(),
                 ),
                 routes: [

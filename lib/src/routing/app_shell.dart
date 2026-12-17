@@ -342,9 +342,6 @@ class _AppShellState extends ConsumerState<AppShell> {
       _lastPixels = null;
       _travel = 0;
     }
-    // Ledger tabs (all but a consulting business's) keep the top bar over
-    // the list; their lists leave its room.
-    final ledger = tabs != serviceTabs;
     // Only on a branch's own screen: a pushed one has its own bar.
     final branch = ShellBranch.values[current];
     final tabRoot = route.path == branch.root;
@@ -356,21 +353,19 @@ class _AppShellState extends ConsumerState<AppShell> {
     final compact = _compact && !still;
     final body = Stack(
       children: [
-        // Every tab's title starts under the Ledger top bar: in Ledger tabs
-        // kept above the list (TabBody); in a consulting business's, none.
+        // Every tab's title starts under the Ledger top bar, kept above the
+        // list (TabBody).
         TabTopBar(
           bar: const LedgerTopBar(inList: true, ask: false),
-          pinned: ledger
-              ? ({required scrolled, required titleGone}) => PinnedTopBar(
-                  scrolled: scrolled,
-                  child: LedgerTopBar(
-                    // Ask is on Home's bar only.
-                    ask: branch == ShellBranch.home,
-                    tab: tabName,
-                    showTab: titleGone,
-                  ),
-                )
-              : null,
+          pinned: ({required scrolled, required titleGone}) => PinnedTopBar(
+            scrolled: scrolled,
+            child: LedgerTopBar(
+              // Ask is on Home's bar only.
+              ask: branch == ShellBranch.home,
+              tab: tabName,
+              showTab: titleGone,
+            ),
+          ),
           pinnedKey: '$tabName ${branch == ShellBranch.home}',
           child: navigationShell,
         ),
@@ -395,19 +390,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     final scaffold = Scaffold(
       // On iPhone the bar is glass with the content passing under it.
       extendBody: iPhone,
-      body: ledger
-          ? NotificationListener<ScrollUpdateNotification>(
-              onNotification: (n) =>
-                  tabRoot ? _onScroll(n, still: still) : false,
-              child: body,
-            )
-          : iPhone
-          ? CollapsingTabTitle(
-              title: selected < 0 ? null : tabs[selected].label,
-              resetKey: resetKey,
-              child: body,
-            )
-          : body,
+      body: NotificationListener<ScrollUpdateNotification>(
+        onNotification: (n) => tabRoot ? _onScroll(n, still: still) : false,
+        child: body,
+      ),
       // The one main action sits beside the bar, never over the list.
       bottomNavigationBar: SafeArea(
         minimum: iPhone
@@ -469,107 +455,6 @@ class _AppShellState extends ConsumerState<AppShell> {
         if (!didPop) _back.back(navigationShell);
       },
       child: scaffold,
-    );
-  }
-}
-
-/// On iPhone, a tab's [title] small and centred in a bar at the top once
-/// the tab's large title has scrolled away, as iOS does. Only the tab's own
-/// screen counts: a pushed screen has its own bar. A new [resetKey] (another
-/// tab or screen) hides it until the next scroll.
-class CollapsingTabTitle extends StatefulWidget {
-  const CollapsingTabTitle({
-    required this.title,
-    required this.resetKey,
-    required this.child,
-    super.key,
-  });
-
-  final String? title;
-  final String resetKey;
-  final Widget child;
-
-  /// How far a tab scrolls before its title moves into the bar: about the
-  /// large title's height.
-  static const threshold = 44.0;
-
-  /// The bar's height under the status bar.
-  static const barHeight = 44.0;
-
-  @override
-  State<CollapsingTabTitle> createState() => _CollapsingTabTitleState();
-}
-
-class _CollapsingTabTitleState extends State<CollapsingTabTitle> {
-  bool _shown = false;
-
-  @override
-  void didUpdateWidget(CollapsingTabTitle old) {
-    super.didUpdateWidget(old);
-    if (old.resetKey != widget.resetKey) _shown = false;
-  }
-
-  bool _onScroll(ScrollUpdateNotification n) {
-    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
-    final context = n.context;
-    // A tab's own screen has no app bar; a pushed screen does.
-    final ownScreen =
-        context != null && Scaffold.maybeOf(context)?.widget.appBar == null;
-    final shown = ownScreen && n.metrics.pixels > CollapsingTabTitle.threshold;
-    if (shown != _shown) setState(() => _shown = shown);
-    return false;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final title = widget.title;
-    final top = MediaQuery.paddingOf(context).top;
-    return NotificationListener<ScrollUpdateNotification>(
-      onNotification: _onScroll,
-      child: Stack(
-        children: [
-          widget.child,
-          if (title != null)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: IgnorePointer(
-                ignoring: !_shown,
-                child: AnimatedOpacity(
-                  opacity: _shown ? 1 : 0,
-                  duration: reduceMotion(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 150),
-                  // The large title is the heading people hear.
-                  child: ExcludeSemantics(
-                    child: ClipRect(
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                        child: Container(
-                          key: const Key('collapsed-tab-title'),
-                          height: top + CollapsingTabTitle.barHeight,
-                          padding: EdgeInsets.only(top: top),
-                          alignment: Alignment.center,
-                          color: theme.scaffoldBackgroundColor.withValues(
-                            alpha: 0.85,
-                          ),
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

@@ -78,6 +78,11 @@ abstract final class Layout {
   static EdgeInsets screenList(BuildContext context, {double top = 8}) =>
       EdgeInsets.fromLTRB(gutter, top, gutter, listEnd(context));
 
+  /// A tab's own list padding: [gutter] at the sides, [tabTop] above and
+  /// [tabEnd] below.
+  static EdgeInsets tabList(BuildContext context) =>
+      EdgeInsets.fromLTRB(gutter, tabTop, gutter, tabEnd(context));
+
   /// [listEnd] for a tab's own list: never less than [tabBottom].
   static double tabEnd(BuildContext context) =>
       listEnd(context) > tabBottom ? listEnd(context) : tabBottom;

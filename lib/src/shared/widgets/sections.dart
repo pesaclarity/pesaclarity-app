@@ -204,6 +204,32 @@ class _TabBodyState extends State<TabBody> {
   }
 }
 
+/// A tab's screen body as a list: under the top bar ([TabBody]), headed
+/// by its [title] and [actions] ([TabHeader]), then [children].
+class TabScreen extends StatelessWidget {
+  const TabScreen({
+    required this.title,
+    required this.children,
+    this.actions = const [],
+    super.key,
+  });
+
+  final String title;
+  final List<Widget> actions;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => TabBody(
+    child: ListView(
+      padding: Layout.tabList(context),
+      children: [
+        TabHeader(title, actions: actions),
+        ...children,
+      ],
+    ),
+  );
+}
+
 class _TabBodyScope extends InheritedWidget {
   const _TabBodyScope({required super.child});
 
