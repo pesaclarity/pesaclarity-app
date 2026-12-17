@@ -167,7 +167,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
           controller: _scroll,
           padding: EdgeInsets.fromLTRB(
             Layout.gutter,
-            16,
+            Layout.tabTop,
             Layout.gutter,
             Layout.tabEnd(context),
           ),
@@ -268,7 +268,6 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
       if (!summary.hasData)
         const _EmptyCard()
       else ...[
-        SectionTitle(filter.moneyIn ? 'Money in' : 'Spending'),
         SpendingChartsSection(trend: summary.trend),
         const SizedBox(height: Layout.cardGap),
         KeyedSubtree(key: _leakageKey, child: _LeakageCard(summary)),
