@@ -582,24 +582,31 @@ class _TilesSellState extends ConsumerState<_TilesSell> {
               ),
             ],
             const SizedBox(height: 12),
-            // Two to a row, each row as tall as its tallest tile, so tiles
-            // grow with large text and a row stays even.
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (var i = 0; i < tiles.length; i += 2) ...[
-                  if (i > 0) const SizedBox(height: Layout.cardGap),
-                  FigureRow(
-                    children: [
-                      tiles[i],
-                      if (i + 1 < tiles.length)
-                        tiles[i + 1]
-                      else
-                        const SizedBox.shrink(),
+            // Ledger (mockup Sell): three small tiles to a row, two with
+            // large text, each row as tall as its tallest tile, so tiles
+            // grow with the text and a row stays even.
+            Builder(
+              builder: (context) {
+                final across = MediaQuery.textScalerOf(context).scale(10) > 11
+                    ? 2
+                    : 3;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < tiles.length; i += across) ...[
+                      if (i > 0) const SizedBox(height: Layout.cardGap),
+                      FigureRow(
+                        children: [
+                          for (var j = i; j < i + across; j++)
+                            j < tiles.length
+                                ? tiles[j]
+                                : const SizedBox.shrink(),
+                        ],
+                      ),
                     ],
-                  ),
-                ],
-              ],
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -696,7 +703,7 @@ class _TileBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) => ConstrainedBox(
-      constraints: BoxConstraints(minHeight: constraints.maxWidth / 1.45),
+      constraints: const BoxConstraints(minHeight: 84),
       child: child,
     ),
   );
@@ -745,72 +752,81 @@ class _Tile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     final picked = count > 0;
+    final low = item.isProduct && item.isLow;
     return _TileBox(
       child: Card(
         key: Key('tile-${item.id}'),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Layout.panelRadius),
-          side: BorderSide(
-            color: picked ? colors.link : colors.border,
-            width: picked ? 2 : 1,
-          ),
+        shape: _tileShape(
+          picked ? colors.link : colors.border,
+          width: picked ? 1.5 : 1,
         ),
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(Layout.cardPadding),
-            child: Stack(
-              // The tile's least height reaches the column, which puts the
-              // stock at the bottom.
-              fit: StackFit.passthrough,
+            padding: const EdgeInsets.all(_tilePadding),
+            // The tile's least height reaches the column, which puts the
+            // stock at the bottom, with the count in the sale beside it.
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          item.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(_price(), style: theme.textTheme.titleSmall),
-                        const SizedBox(height: 4),
-                      ],
+                    Text(
+                      item.name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium!.copyWith(
+                        fontWeight: FontWeight.w600,
+                        height: 1.2,
+                      ),
                     ),
-                    if (!item.isProduct)
-                      const Tag('Service')
-                    else if (item.isLow)
-                      Tag(_stock(), tone: Tone.warning)
-                    else
-                      Text(
-                        _stock(),
+                    const SizedBox(height: 2),
+                    Text(
+                      _price(),
+                      style: AppTypography.rowAmount(
+                        theme.colorScheme.onSurface,
+                      ).copyWith(fontSize: 15),
+                    ),
+                    const SizedBox(height: 4),
+                  ],
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        item.isProduct ? _stock() : 'Service',
                         style: theme.textTheme.bodySmall!.copyWith(
-                          color: colors.textMuted,
+                          color: low ? colors.warningOnSoft : colors.textMuted,
+                          fontWeight: low ? FontWeight.w600 : null,
+                        ),
+                      ),
+                    ),
+                    if (picked)
+                      Container(
+                        constraints: const BoxConstraints(
+                          minWidth: 24,
+                          minHeight: 24,
+                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primary,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          quantityText(count),
+                          semanticsLabel: '${quantityText(count)} in the sale',
+                          style: theme.textTheme.labelMedium!.copyWith(
+                            color: theme.colorScheme.onPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                   ],
                 ),
-                if (picked)
-                  Positioned(
-                    right: 0,
-                    top: 0,
-                    child: CircleAvatar(
-                      radius: 13,
-                      backgroundColor: theme.colorScheme.primary,
-                      child: Text(
-                        quantityText(count),
-                        semanticsLabel: '${quantityText(count)} in the sale',
-                        style: theme.textTheme.labelMedium!.copyWith(
-                          color: theme.colorScheme.onPrimary,
-                        ),
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -819,6 +835,15 @@ class _Tile extends StatelessWidget {
     );
   }
 }
+
+/// A Sell tile's corners and edge.
+ShapeBorder _tileShape(Color edge, {double width = 1}) =>
+    RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(14),
+      side: BorderSide(color: edge, width: width),
+    );
+
+const _tilePadding = 12.0;
 
 class _OtherTile extends StatelessWidget {
   const _OtherTile({required this.onTap});
@@ -831,20 +856,27 @@ class _OtherTile extends StatelessWidget {
     return _TileBox(
       child: Card(
         key: const Key('tile-other'),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Layout.panelRadius),
-          side: BorderSide(color: PesaColors.of(context).border),
-        ),
+        shape: _tileShape(PesaColors.of(context).border),
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.all(Layout.cardPadding),
+            padding: const EdgeInsets.all(_tilePadding),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Other sale', style: theme.textTheme.titleMedium),
-                const SizedBox(height: 4),
-                Text('Type an amount', style: theme.textTheme.titleSmall),
+                Text(
+                  'Other sale',
+                  style: theme.textTheme.bodyMedium!.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Type an amount',
+                  style: theme.textTheme.bodySmall!.copyWith(
+                    color: PesaColors.of(context).textMuted,
+                  ),
+                ),
               ],
             ),
           ),
@@ -907,61 +939,58 @@ class _WaysSheetState extends State<_WaysSheet> {
       title: item.name,
       subtitle: stock.endsWith('left') ? stock : '$stock left',
       children: [
-        Card(
-          child: Column(
-            children: [
-              for (final (i, (id, name, price)) in rows.indexed) ...[
-                if (i > 0) const Divider(height: 1),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(name, style: theme.textTheme.titleSmall),
-                            Text(
-                              formatMoney(Money(price)),
-                              style: theme.textTheme.bodySmall!.copyWith(
-                                color: colors.textMuted,
-                              ),
+        // Each way on a line, hairlines between (Ledger).
+        Column(
+          children: [
+            for (final (i, (id, name, price)) in rows.indexed) ...[
+              if (i > 0) Divider(height: 1, color: colors.border),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(name, style: theme.textTheme.titleSmall),
+                          Text(
+                            formatMoney(Money(price)),
+                            style: theme.textTheme.bodySmall!.copyWith(
+                              color: colors.textMuted,
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      StepButton(
-                        key: Key('way-fewer-${id ?? 'unit'}'),
-                        icon: Icons.remove,
-                        tooltip: 'One fewer',
-                        onPressed: (_counts[id] ?? 0) > 0
-                            ? () =>
-                                  setState(() => _counts[id] = _counts[id]! - 1)
-                            : null,
+                    ),
+                    StepButton(
+                      key: Key('way-fewer-${id ?? 'unit'}'),
+                      icon: Icons.remove,
+                      tooltip: 'One fewer',
+                      onPressed: (_counts[id] ?? 0) > 0
+                          ? () => setState(() => _counts[id] = _counts[id]! - 1)
+                          : null,
+                    ),
+                    SizedBox(
+                      width: 36,
+                      child: Text(
+                        '${_counts[id] ?? 0}',
+                        key: Key('way-count-${id ?? 'unit'}'),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium,
                       ),
-                      SizedBox(
-                        width: 36,
-                        child: Text(
-                          '${_counts[id] ?? 0}',
-                          key: Key('way-count-${id ?? 'unit'}'),
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.titleMedium,
-                        ),
-                      ),
-                      StepButton(
-                        key: Key('way-more-${id ?? 'unit'}'),
-                        icon: Icons.add,
-                        tooltip: 'One more',
-                        onPressed: () => setState(
-                          () => _counts[id] = (_counts[id] ?? 0) + 1,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                    StepButton(
+                      key: Key('way-more-${id ?? 'unit'}'),
+                      icon: Icons.add,
+                      tooltip: 'One more',
+                      onPressed: () =>
+                          setState(() => _counts[id] = (_counts[id] ?? 0) + 1),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ],
-          ),
+          ],
         ),
         const SizedBox(height: 16),
         FilledButton(
