@@ -24,6 +24,7 @@ import 'package:pesaclarity/src/features/balances/presentation/on_hand_sheet.dar
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
 import 'package:pesaclarity/src/features/goals/application/goals_aside_providers.dart';
 import 'package:pesaclarity/src/features/goals/presentation/goal_dip_sheet.dart';
+import 'package:pesaclarity/src/features/goals/presentation/goal_add_sheet.dart';
 import 'package:pesaclarity/src/features/goals/presentation/goal_sheet.dart';
 import 'package:pesaclarity/src/features/habits/application/habits_providers.dart';
 import 'package:pesaclarity/src/features/habits/presentation/habits_home_cards.dart';
@@ -164,6 +165,22 @@ void _shot(
 
 void main() {
   late SavingsGoal kept;
+  late SavingsGoal fund;
+  // The goal bar's Add (Ledger).
+  _shot(
+    'goal-add',
+    withData: false,
+    open: (c) => showGoalAddSheet(c, fund),
+    seed: (db) async {
+      final goals = DriftGoalsRepository(db);
+      await goals.add(
+        name: 'Emergency fund',
+        targetMinor: kes(60000),
+        savedMinor: kes(20000),
+      );
+      fund = (await goals.goals()).single;
+    },
+  );
   _shot(
     'goal-sheet-keep-aside',
     withData: false,
