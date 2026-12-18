@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/pesa_colors.dart';
 import '../../payees/application/payee_providers.dart';
 import '../../payees/application/tag_filter.dart';
 import '../application/export_service.dart';
@@ -120,25 +122,43 @@ class _ExportSheetState extends ConsumerState<ExportSheet> {
       title: 'Export',
       subtitle: widget.scope.title,
       children: [
-        for (final format in ExportFormat.values)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            enabled: _busy == null,
-            leading: Icon(icon(format)),
-            title: Text(format.label),
-            subtitle: Text(detail(format)),
-            trailing: _busy == format
-                ? const SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator.adaptive(strokeWidth: 2),
-                  )
-                : const Icon(Icons.ios_share),
-            onTap: () => _export(format),
+        for (final (i, format) in ExportFormat.values.indexed) ...[
+          // Lines between the formats, from past the icons.
+          if (i > 0)
+            Divider(
+              height: 1,
+              thickness: 1,
+              indent: 50,
+              color: PesaColors.of(context).border,
+            ),
+          Opacity(
+            opacity: _busy == null || _busy == format ? 1 : 0.5,
+            child: LedgerRow(
+              gutter: 0,
+              icon: icon(format),
+              title: format.label,
+              subtitle: detail(format),
+              chevron: false,
+              trailing: _busy == format
+                  ? const SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator.adaptive(strokeWidth: 2),
+                    )
+                  : Icon(
+                      Icons.ios_share,
+                      size: 20,
+                      color: PesaColors.of(context).textMuted,
+                    ),
+              onTap: _busy == null ? () => _export(format) : null,
+            ),
           ),
-        const SizedBox(height: 4),
+        ],
+        const SizedBox(height: 12),
         Text(
           'Made on this phone. You choose where it goes.',
-          style: theme.textTheme.bodySmall,
+          style: theme.textTheme.bodySmall!.copyWith(
+            color: PesaColors.of(context).textMuted,
+          ),
         ),
       ],
     );
