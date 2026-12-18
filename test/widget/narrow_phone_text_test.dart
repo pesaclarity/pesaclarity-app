@@ -124,7 +124,7 @@ void main() {
     expect(find.text('Payees').hitTestable(), findsOneWidget);
     _expectWhole(tester);
     await _go(tester, AppRoutes.importStatement);
-    expect(find.text('Import a statement').hitTestable(), findsOneWidget);
+    expect(find.text('Import statement').hitTestable(), findsOneWidget);
     _expectWhole(tester);
   });
 
