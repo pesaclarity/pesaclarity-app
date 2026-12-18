@@ -398,4 +398,69 @@ void main() {
       );
     });
   });
+
+  group('payeeSpending', () {
+    LedgerEntry at(
+      int category,
+      int shillings,
+      String? payee, {
+      int month = 10,
+      int day = 15,
+    }) => entry(
+      at: eat(2026, month, day),
+      amount: kes(shillings),
+      categoryId: category,
+      categoryType: CategoryType.expense,
+      payeeName: payee,
+    );
+
+    test('groups each category by payee, largest first, with counts', () {
+      final spend = payeeSpending(october, [
+        at(food, 300, 'Java House'),
+        at(food, 450, 'Kenchic Inn'),
+        at(food, 200, 'Java House'),
+        at(food, 100, null),
+        at(rent, 25000, 'Landlord'),
+      ]);
+      final eating = spend[food]!;
+      expect(eating.map((p) => p.name), [
+        'Java House',
+        'Kenchic Inn',
+        unnamedPayee,
+      ]);
+      expect(eating.first.amountMinor, kes(500));
+      expect(eating.first.count, 2);
+      expect(spend[rent]!.single.amountMinor, kes(25000));
+    });
+
+    test('adds up to the category actual and leaves out other months', () {
+      final entries = [
+        at(food, 300, 'Java House'),
+        at(food, 700, 'Naivas'),
+        at(food, 999, 'Naivas', month: 9, day: 30),
+      ];
+      final spend = payeeSpending(october, entries);
+      final review = MonthReview.of(octoberPlan(), entries);
+      expect(
+        spend[food]!.fold(0, (s, p) => s + p.amountMinor),
+        progressOf(review, food).actualMinor,
+      );
+    });
+
+    test('leaves out a payee whose refund cancels what they took', () {
+      final spend = payeeSpending(october, [
+        at(food, 300, 'Java House'),
+        at(food, 200, 'Shop'),
+        inflow(
+          at: eat(2026, 10, 16),
+          amount: kes(200),
+          kind: TransactionKind.reversal,
+          categoryId: food,
+          categoryType: CategoryType.expense,
+          payeeName: 'Shop',
+        ),
+      ]);
+      expect(spend[food]!.map((p) => p.name), ['Java House']);
+    });
+  });
 }

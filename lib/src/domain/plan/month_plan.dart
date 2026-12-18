@@ -380,3 +380,49 @@ int _categoryOrder(int? a, int? b) {
   if (b == null) return -1;
   return a.compareTo(b);
 }
+
+/// What went to one payee in a category over a month.
+class PayeeSpend {
+  const PayeeSpend(this.name, this.amountMinor, this.count);
+
+  final String name;
+  final int amountMinor;
+
+  /// Payments to them; a refund lowers [amountMinor] but is not counted.
+  final int count;
+}
+
+/// Where each category's money went in [month]: payees by what they took,
+/// largest first. Each entry counts what it paid towards its category, as
+/// [MonthReview.of] reads it, so a category's payees add up to its actual
+/// (bills marked paid without a transaction have no payee). Payees whose
+/// refunds cancel what they took are left out.
+Map<int?, List<PayeeSpend>> payeeSpending(
+  YearMonth month,
+  Iterable<LedgerEntry> entries, {
+  String? currency,
+  JournalBalances? journal,
+}) {
+  currency ??= BaseCurrency.code;
+  final totals = <int?, Map<String, (int, int)>>{};
+  for (final entry in entries) {
+    if (entry.currency != currency || !month.contains(entry.date)) continue;
+    final amount = _actualOf(entry, journal?.partsOf(entry));
+    if (amount == 0) continue;
+    final name = (entry.payeeName ?? entry.counterpartyName ?? '').trim();
+    final byPayee = totals[entry.categoryId] ??= {};
+    final key = name.isEmpty ? unnamedPayee : name;
+    final (sum, count) = byPayee[key] ?? (0, 0);
+    byPayee[key] = (sum + amount, count + (amount > 0 ? 1 : 0));
+  }
+  return {
+    for (final MapEntry(:key, :value) in totals.entries)
+      key: [
+        for (final MapEntry(key: name, value: (sum, count)) in value.entries)
+          if (sum > 0) PayeeSpend(name, sum, count),
+      ]..sort((a, b) => b.amountMinor.compareTo(a.amountMinor)),
+  };
+}
+
+/// How [payeeSpending] names a payment with no payee.
+const unnamedPayee = 'Not named yet';
