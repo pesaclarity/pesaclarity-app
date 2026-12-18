@@ -11,6 +11,7 @@ import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/features/books/presentation/money_screen.dart';
 import 'package:pesaclarity/src/routing/app_shell.dart';
 import 'package:pesaclarity/src/shared/widgets/amounts_hidden.dart';
+import 'package:pesaclarity/src/shared/widgets/ledger.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../../domain/fixtures.dart';
@@ -119,13 +120,13 @@ void main() {
     expect(find.text('11,150'), findsOneWidget);
     expect(find.text('40,000'), findsOneWidget);
 
-    expect(find.text('TODAY'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
     expect(find.text('In 1,500 · Out 0'), findsOneWidget);
     expect(find.text('Sale'), findsOneWidget);
     expect(find.text('Sale · Grace W.'), findsOneWidget);
     expect(find.text('+1,150'), findsOneWidget);
 
-    expect(find.text('YESTERDAY'), findsOneWidget);
+    expect(find.text('Yesterday'), findsOneWidget);
     expect(find.text('In 0 · Out 250'), findsOneWidget);
     expect(find.text('Transport'), findsOneWidget);
     expect(find.text('-250'), findsOneWidget);
@@ -145,7 +146,23 @@ void main() {
 
     expect(find.text('40,000'), findsNothing);
     expect(find.text('+1,150'), findsNothing);
-    expect(find.text(maskedDigits), findsNWidgets(3));
+    // Each column, and the month's sales and costs (Ledger).
+    for (final key in [
+      'money-balance-cash',
+      'money-balance-mpesa',
+      'money-balance-bank',
+      'money-month-sales',
+      'money-month-costs',
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.text(maskedDigits),
+        ),
+        findsOneWidget,
+        reason: key,
+      );
+    }
   });
 
   group('with the app fonts', () {
@@ -193,14 +210,17 @@ void main() {
             reason: '$figure is not cut',
           );
           final tile = tester.getRect(
-            find.ancestor(of: find.text(figure), matching: find.byType(Card)),
+            find.ancestor(
+              of: find.text(figure),
+              matching: find.byType(LedgerRow),
+            ),
           );
           final rect = tester.getRect(find.text(figure));
           expect(
             tile.contains(rect.topLeft) &&
                 tile.contains(rect.bottomRight - const Offset(0.01, 0.01)),
             isTrue,
-            reason: '$figure lies inside its tile',
+            reason: '$figure lies inside its line',
           );
         }
       });
