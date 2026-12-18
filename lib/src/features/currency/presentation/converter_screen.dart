@@ -8,11 +8,11 @@ import '../../../core/money/money_format.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../shared/format/date_labels.dart';
-import '../../../shared/widgets/form_fields.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page_kit.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/application/activity_providers.dart';
 import '../application/currency_controller.dart';
@@ -117,15 +117,23 @@ class _ConverterScreenState extends ConsumerState<ConverterScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Currency converter')),
-      body: ListView(
-        padding: Layout.screenList(context),
+      // Ledger: the amount typed in, then the answer as the screen's one
+      // big figure, then the other currencies as lines.
+      body: LedgerListView(
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(Layout.cardPadding),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ledgerGutter,
+              12,
+              ledgerGutter,
+              0,
+            ),
+            child: Semantics(
+              label: 'Amount in $from',
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  ExcludeSemantics(child: LedgerCaps('Amount in $from')),
                   Row(
                     children: [
                       _CodeButton(
@@ -138,132 +146,141 @@ class _ConverterScreenState extends ConsumerState<ConverterScreen> {
                       ),
                       const SizedBox(width: 12),
                       Expanded(
-                        child: LabeledField(
-                          label: 'Amount in $from',
-                          child: TextField(
-                            key: const Key('converter-amount'),
-                            controller: _amount,
-                            textAlign: TextAlign.end,
-                            style: AppTypography.tileFigure(
-                              theme.colorScheme.onSurface,
-                            ),
-                            keyboardType: const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            inputFormatters: [
-                              FilteringTextInputFormatter.allow(
-                                RegExp(r'[\d.,]'),
-                              ),
-                            ],
-                            onChanged: (_) => setState(() {}),
+                        child: TextField(
+                          key: const Key('converter-amount'),
+                          controller: _amount,
+                          textAlign: TextAlign.end,
+                          style: AppTypography.amount(
+                            size: _figureSize,
+                            color: theme.colorScheme.onSurface,
                           ),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'[\d.,]'),
+                            ),
+                          ],
+                          onChanged: (_) => setState(() {}),
                         ),
                       ),
                     ],
                   ),
-                  Center(
-                    child: IconButton(
-                      key: const Key('converter-swap'),
-                      tooltip: 'Swap currencies',
-                      icon: const Icon(Icons.swap_vert),
-                      onPressed: () => setState(() {
-                        _from = to;
-                        _to = from;
-                      }),
+                ],
+              ),
+            ),
+          ),
+          Row(
+            children: [
+              const Expanded(child: LedgerHair()),
+              IconButton(
+                key: const Key('converter-swap'),
+                tooltip: 'Swap currencies',
+                icon: const Icon(Icons.swap_vert),
+                onPressed: () => setState(() {
+                  _from = to;
+                  _to = from;
+                }),
+              ),
+              const SizedBox(width: ledgerGutter - 8),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ledgerGutter,
+              4,
+              ledgerGutter,
+              0,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LedgerCaps('In $to'),
+                Row(
+                  children: [
+                    _CodeButton(
+                      key: const Key('converter-to'),
+                      code: to,
+                      onPressed: () async {
+                        final code = await _pick(to);
+                        if (code != null) setState(() => _to = code);
+                      },
                     ),
-                  ),
-                  Row(
-                    children: [
-                      _CodeButton(
-                        key: const Key('converter-to'),
-                        code: to,
-                        onPressed: () async {
-                          final code = await _pick(to);
-                          if (code != null) setState(() => _to = code);
-                        },
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerEnd,
                         child: Text(
                           inCurrency(to),
                           key: const Key('converter-result'),
-                          textAlign: TextAlign.end,
-                          style: AppTypography.tileFigure(
-                            theme.colorScheme.onSurface,
+                          style: AppTypography.amount(
+                            size: _figureSize,
+                            color: theme.colorScheme.onSurface,
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    rate == null
-                        ? 'No rate between $from and $to yet. Set your own '
-                              'rate, or refresh once you are online.'
-                        : '1 $from = ${formatRate(rate)} $to · '
-                              '1 $to = ${formatRate(1 / rate)} $from',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ],
-              ),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
+          LedgerNote(
+            rate == null
+                ? 'No rate between $from and $to yet. Set your own '
+                      'rate, or refresh once you are online.'
+                : '1 $from = ${formatRate(rate)} $to · '
+                      '1 $to = ${formatRate(1 / rate)} $from',
+          ),
           if (others.isNotEmpty && amount != null) ...[
-            SectionLabel(
+            LedgerSection(
               '${formatMoney(Money(amount, currency: from))} in your other '
               'currencies',
             ),
-            Card(
-              child: Column(
-                children: [
-                  for (final code in others)
-                    ListTile(
-                      leading: Text(
-                        code,
-                        style: theme.textTheme.labelLarge!.copyWith(
-                          color: colors.textMuted,
-                        ),
-                      ),
-                      title: Text(currencyCatalogue[code]?.name ?? code),
-                      subtitle: Text(
-                        crossRate(settings, from, code) == null
-                            ? 'No rate yet'
-                            : '1 $from = '
-                                  '${formatRate(crossRate(settings, from, code)!)} $code'
-                                  '${settings.ownRates.containsKey(code) ? ' · your rate' : ''}',
-                      ),
-                      trailing: Text(
-                        inCurrency(code),
-                        style: AppTypography.rowAmount(
-                          theme.colorScheme.onSurface,
-                        ),
-                      ),
+            ...ledgerLines([
+              for (final code in others)
+                ListTile(
+                  leading: Text(
+                    code,
+                    style: theme.textTheme.labelLarge!.copyWith(
+                      color: colors.textMuted,
                     ),
-                ],
-              ),
-            ),
+                  ),
+                  title: Text(currencyCatalogue[code]?.name ?? code),
+                  subtitle: Text(
+                    crossRate(settings, from, code) == null
+                        ? 'No rate yet'
+                        : '1 $from = '
+                              '${formatRate(crossRate(settings, from, code)!)} $code'
+                              '${settings.ownRates.containsKey(code) ? ' · your rate' : ''}',
+                  ),
+                  trailing: Text(
+                    inCurrency(code),
+                    style: AppTypography.rowAmount(theme.colorScheme.onSurface),
+                  ),
+                ),
+            ]),
           ],
-          const SizedBox(height: Layout.cardGap),
-          Wrap(
-            spacing: 8,
+          LedgerChips(
             children: [
-              TextButton.icon(
+              LedgerChip(
+                icon: Icons.edit_outlined,
+                label: 'Set my own rate',
                 onPressed: () => showOwnRateDialog(context, settings),
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text('Set my own rate'),
               ),
               if (configured)
-                TextButton.icon(
+                LedgerChip(
+                  icon: Icons.refresh,
+                  label: 'Refresh rates',
                   onPressed: () => ref
                       .read(currencyControllerProvider.notifier)
                       .refreshRates(force: true),
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Refresh rates'),
                 ),
             ],
           ),
-          const SizedBox(height: 8),
-          Text(
+          LedgerNote(
             !configured
                 ? 'Only the rates you set.'
                 : fetched == null
@@ -272,7 +289,7 @@ class _ConverterScreenState extends ConsumerState<ConverterScreen> {
                       'updated ${_when(CalendarDate.local(fetched), fetched, today)}. '
                       'With no connection, the converter uses the last rates.',
             key: const Key('converter-credit'),
-            style: theme.textTheme.bodySmall!.copyWith(color: colors.textMuted),
+            top: 12,
           ),
         ],
       ),
@@ -292,6 +309,9 @@ class _ConverterScreenState extends ConsumerState<ConverterScreen> {
     return v;
   }
 }
+
+/// The size of the amount typed in and of the answer.
+const _figureSize = 34.0;
 
 class _CodeButton extends StatelessWidget {
   const _CodeButton({required this.code, required this.onPressed, super.key});

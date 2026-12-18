@@ -10,8 +10,8 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/currency_controller.dart';
 import '../application/rates_settings.dart';
@@ -84,7 +84,7 @@ class BaseCurrencyScreen extends ConsumerWidget {
     final today = CalendarDate.local(ref.watch(clockProvider)());
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Base currency')),
+      appBar: AppBar(title: const Text('Currency')),
       body: settings == null
           ? loaded.hasError
                 ? ErrorView(
@@ -92,7 +92,10 @@ class BaseCurrencyScreen extends ConsumerWidget {
                     onRetry: () => ref.invalidate(currencyControllerProvider),
                   )
                 : const LoadingView()
+          // Ledger: the currencies as lines, then the rates and the
+          // converter, then every currency to count in.
           : CurrencyPicker(
+              ledger: true,
               selected: settings.base,
               suggested: currencyOfRegion(region),
               onSelected: (code) => _switch(context, ref, settings, code),
@@ -110,7 +113,7 @@ class BaseCurrencyScreen extends ConsumerWidget {
                   configured: configured,
                   today: today,
                 ),
-                const SizedBox(height: Layout.cardGap),
+                const SizedBox(height: 8),
               ],
             ),
     );
@@ -186,116 +189,99 @@ class _RatesCardState extends ConsumerState<_RatesCard> {
         ? 'Rates updated today'
         : 'Rates from ${shortDate(fetched)}';
 
-    final card = Card(
-      child: Padding(
-        padding: const EdgeInsets.all(Layout.cardPadding),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
+    final muted = theme.textTheme.bodySmall!.copyWith(color: colors.textMuted);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LedgerRow(
+          icon: Icons.public,
+          title: 'Base currency',
+          subtitle:
               'Totals show in ${settings.base}. Each transaction keeps the '
               'currency it was paid in.',
-              style: theme.textTheme.bodyMedium,
+          value: settings.base,
+        ),
+        const LedgerHair(indent: true),
+        LedgerRow(
+          key: const Key('second-currency'),
+          icon: Icons.looks_two_outlined,
+          title: 'Second currency',
+          subtitle: 'Shown beside it on Home',
+          value: settings.secondary ?? 'None',
+          valueColor: colors.textMuted,
+          onTap: _pickSecond,
+        ),
+        const LedgerHair(indent: true),
+        if (widget.configured) ...[
+          LedgerRow(
+            key: const Key('rates-status'),
+            icon: Icons.refresh,
+            title: 'Refresh rates',
+            subtitle: status,
+            chevron: false,
+            trailing: _refreshing
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator.adaptive(strokeWidth: 2),
+                  )
+                : null,
+            onTap: _refreshing ? null : _refresh,
+          ),
+          const LedgerHair(indent: true),
+        ],
+        // Without fetched rates, the status goes with the own rate.
+        KeyedSubtree(
+          key: widget.configured ? null : const Key('rates-status'),
+          child: LedgerRow(
+            key: const Key('own-rate'),
+            icon: Icons.edit_outlined,
+            title: 'Set my own rate',
+            subtitle: widget.configured ? null : status,
+            chevron: false,
+            onTap: () => showOwnRateDialog(context, settings),
+          ),
+        ),
+        const LedgerHair(indent: true),
+        LedgerRow(
+          key: const Key('open-converter'),
+          icon: Icons.calculate_outlined,
+          title: 'Currency converter',
+          onTap: () => context.push(AppRoutes.converter),
+        ),
+        if (widget.configured && source != null)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(
+              start: 70,
+              end: ledgerGutter,
             ),
-            const SizedBox(height: 8),
-            Text(
-              status,
-              key: const Key('rates-status'),
-              style: theme.textTheme.bodySmall!.copyWith(
-                color: colors.textMuted,
-              ),
-            ),
-            if (widget.configured && source != null)
-              Align(
-                alignment: Alignment.centerLeft,
-                child: source.link == null
-                    ? Text(
-                        'Rates by ${source.name}',
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: source.link == null
+                  ? Text(
+                      'Rates by ${source.name}',
+                      key: const Key('rates-credit'),
+                      style: muted,
+                    )
+                  : Semantics(
+                      link: true,
+                      child: InkWell(
                         key: const Key('rates-credit'),
-                        style: theme.textTheme.bodySmall!.copyWith(
-                          color: colors.textMuted,
-                        ),
-                      )
-                    : Semantics(
-                        link: true,
-                        child: InkWell(
-                          key: const Key('rates-credit'),
-                          onTap: () =>
-                              ref.read(linkOpenerProvider)(source.link!),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Text(
-                              'Rates by ${source.name}',
-                              style: theme.textTheme.bodySmall!.copyWith(
-                                color: theme.colorScheme.onSurface,
-                                decoration: TextDecoration.underline,
-                                decorationColor: theme.colorScheme.onSurface,
-                              ),
+                        onTap: () => ref.read(linkOpenerProvider)(source.link!),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'Rates by ${source.name}',
+                            style: muted.copyWith(
+                              color: theme.colorScheme.onSurface,
+                              decoration: TextDecoration.underline,
+                              decorationColor: theme.colorScheme.onSurface,
                             ),
                           ),
                         ),
                       ),
-              ),
-          ],
-        ),
-      ),
-    );
-    // One action a row, under the card that says where rates come from.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        card,
-        const SizedBox(height: Layout.cardGap),
-        GroupedSection(
-          children: [
-            ListTile(
-              key: const Key('second-currency'),
-              leading: const Icon(Icons.looks_two_outlined),
-              title: const Text('Second currency'),
-              subtitle: const Text('Shown beside it on Home'),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    settings.secondary ?? 'None',
-                    style: theme.textTheme.bodyLarge!.copyWith(
-                      color: colors.textMuted,
                     ),
-                  ),
-                  const Icon(Icons.chevron_right),
-                ],
-              ),
-              onTap: _pickSecond,
             ),
-            if (widget.configured)
-              ListTile(
-                leading: const Icon(Icons.refresh),
-                title: const Text('Refresh rates'),
-                trailing: _refreshing
-                    ? const SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator.adaptive(
-                          strokeWidth: 2,
-                        ),
-                      )
-                    : null,
-                onTap: _refreshing ? null : _refresh,
-              ),
-            ListTile(
-              key: const Key('own-rate'),
-              leading: const Icon(Icons.edit_outlined),
-              title: const Text('Set my own rate'),
-              onTap: () => showOwnRateDialog(context, settings),
-            ),
-            ListTile(
-              key: const Key('open-converter'),
-              leading: const Icon(Icons.currency_exchange),
-              title: const Text('Currency converter'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push(AppRoutes.converter),
-            ),
-          ],
-        ),
+          ),
       ],
     );
   }
