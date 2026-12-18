@@ -8,8 +8,8 @@ import '../../../domain/spaces/line_routing.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/form_fields.dart';
-import '../../../theme/layout.dart';
-import '../../../theme/pesa_colors.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../application/spaces_providers.dart';
 import 'money_markers_card.dart';
 
@@ -67,129 +67,118 @@ class _AddSpaceScreenState extends ConsumerState<AddSpaceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
-    final groupLabel = theme.textTheme.bodyMedium!.copyWith(
-      color: colors.textMuted,
-    );
-    final muted = theme.textTheme.bodyMedium!.copyWith(color: colors.textMuted);
     final canAdd = _name.text.trim().isNotEmpty && !_saving;
+    Widget gutter(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+      child: child,
+    );
     return Scaffold(
       appBar: AppBar(title: const Text('Add a space')),
       body: SafeArea(
-        child: ListView(
-          padding: Layout.screenList(context),
+        child: LedgerPageList(
           children: [
-            LabeledField(
-              label: 'Name',
-              child: TextField(
-                key: const Key('space-name'),
-                controller: _name,
-                autofocus: true,
-                maxLength: 40,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(hintText: 'Vegetable stall'),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text('Kind', style: groupLabel),
-            const SizedBox(height: Layout.cardGap),
-            Card(
-              child: RadioGroup<SpaceKind>(
-                groupValue: _kind,
-                onChanged: (v) => setState(() => _kind = v ?? _kind),
-                child: Column(
-                  children: [
-                    for (final (i, kind) in SpaceKind.values.indexed) ...[
-                      if (i > 0) const Divider(height: 1),
-                      RadioListTile<SpaceKind>(
-                        key: Key('space-kind-${kind.name}'),
-                        value: kind,
-                        title: Text(kind.label),
-                        subtitle: Text(kind.hint),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text('Categories', style: groupLabel),
-            const SizedBox(height: Layout.cardGap),
-            Card(
-              child: SwitchListTile.adaptive(
-                key: const Key('space-default-categories'),
-                title: const Text('Default categories'),
-                subtitle: Text(
-                  _defaults
-                      ? 'Start with the usual categories for this kind'
-                      : 'Custom: start with system categories only',
-                ),
-                value: _defaults,
-                onChanged: (v) => setState(() => _defaults = v),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text('Which money goes here?', style: groupLabel),
-            const SizedBox(height: Layout.cardGap),
-            if (_kind == SpaceKind.business) ...[
-              MoneyMarkersCard(
-                tills: _tills,
-                paybills: _paybills,
-                pochi: _pochi,
-                onAdd: (kind, number) => setState(() {
-                  if (kind == ChannelKind.paybill) {
-                    _paybills = [..._paybills, number];
-                  } else {
-                    _tills = [..._tills, number];
-                  }
-                }),
-                onRemove: (kind, number) => setState(() {
-                  _paybills = [
-                    ..._paybills.where(
-                      (p) => kind == ChannelKind.till || p != number,
-                    ),
-                  ];
-                  _tills = [
-                    ..._tills.where(
-                      (t) => kind == ChannelKind.paybill || t != number,
-                    ),
-                  ];
-                }),
-                onPochi: (pochi) => setState(() => _pochi = pochi),
-                accounts: const ListTile(
-                  title: Text('Accounts'),
-                  subtitle: Text(
-                    'Such as a business bank account. Chosen next.',
+            gutter(
+              LabeledField(
+                label: 'Name',
+                child: TextField(
+                  key: const Key('space-name'),
+                  controller: _name,
+                  autofocus: true,
+                  maxLength: 40,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    hintText: 'Vegetable stall',
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
+            ),
+            const LedgerSection('Kind'),
+            RadioGroup<SpaceKind>(
+              groupValue: _kind,
+              onChanged: (v) => setState(() => _kind = v ?? _kind),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: ledgerGroup(null, [
+                  for (final kind in SpaceKind.values)
+                    RadioListTile<SpaceKind>(
+                      key: Key('space-kind-${kind.name}'),
+                      value: kind,
+                      title: Text(kind.label),
+                      subtitle: Text(kind.hint),
+                    ),
+                ]),
+              ),
+            ),
+            const LedgerSection('Categories'),
+            SwitchListTile.adaptive(
+              key: const Key('space-default-categories'),
+              title: const Text('Default categories'),
+              subtitle: Text(
+                _defaults
+                    ? 'Start with the usual categories for this kind'
+                    : 'Custom: start with system categories only',
+              ),
+              value: _defaults,
+              onChanged: (v) => setState(() => _defaults = v),
+            ),
+            const LedgerSection('Which money goes here?'),
+            if (_kind == SpaceKind.business) ...[
+              const SizedBox(height: 4),
+              gutter(
+                MoneyMarkersCard(
+                  tills: _tills,
+                  paybills: _paybills,
+                  pochi: _pochi,
+                  onAdd: (kind, number) => setState(() {
+                    if (kind == ChannelKind.paybill) {
+                      _paybills = [..._paybills, number];
+                    } else {
+                      _tills = [..._tills, number];
+                    }
+                  }),
+                  onRemove: (kind, number) => setState(() {
+                    _paybills = [
+                      ..._paybills.where(
+                        (p) => kind == ChannelKind.till || p != number,
+                      ),
+                    ];
+                    _tills = [
+                      ..._tills.where(
+                        (t) => kind == ChannelKind.paybill || t != number,
+                      ),
+                    ];
+                  }),
+                  onPochi: (pochi) => setState(() => _pochi = pochi),
+                  accounts: const ListTile(
+                    title: Text('Accounts'),
+                    subtitle: Text(
+                      'Such as a business bank account. Chosen next.',
+                    ),
+                  ),
+                ),
+              ),
+              const LedgerNote(
                 'Everything else on this line stays in Personal. You can '
                 'still move a transaction by hand.',
-                style: muted,
               ),
             ] else
-              Text(
+              const LedgerNote(
                 'Next, choose the accounts this space reads, such as a bank '
                 'used only for it. Any transaction can also be moved here by '
                 'hand.',
-                style: muted,
               ),
-            const SizedBox(height: 24),
-            FilledButton(
-              key: const Key('space-add'),
-              onPressed: canAdd ? _add : null,
-              child: const Text('Add a space'),
+            LedgerActions(
+              top: 8,
+              children: [
+                FilledButton(
+                  key: const Key('space-add'),
+                  onPressed: canAdd ? _add : null,
+                  child: const Text('Add a space'),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
-            Text(
+            const LedgerNote(
               'It gets its own encrypted data and plan on this phone.',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall!.copyWith(
-                color: colors.textMuted,
-              ),
             ),
           ],
         ),
