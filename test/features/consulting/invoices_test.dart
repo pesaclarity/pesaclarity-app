@@ -100,13 +100,24 @@ void main() {
   ) async {
     await sampleInvoices(tester, db, now);
     await pump(tester);
-    expect(find.text('Overdue · 12 days late'), findsOneWidget); // Oct
-    expect(find.text('Overdue · 43 days late'), findsOneWidget); // Sep
-    await tester.tap(find.byKey(const Key('invoices-filter-paid')));
-    await settleFrames(tester);
+    expect(
+      find.textContaining('Overdue · 12 days late'),
+      findsOneWidget,
+    ); // Oct
+    expect(
+      find.textContaining('Overdue · 43 days late'),
+      findsOneWidget,
+    ); // Sep
+    Future<void> status(String name) async {
+      await tester.tap(find.byKey(const Key('invoices-status')));
+      await settleFrames(tester);
+      await tester.tap(find.byKey(Key('invoices-filter-$name')));
+      await settleFrames(tester);
+    }
+
+    await status('paid');
     expect(find.text('No invoices here.'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('invoices-filter-overdue')));
-    await settleFrames(tester);
+    await status('overdue');
     expect(find.text('EUR 1,440.00'), findsOneWidget);
     expect(find.text('EUR 1,320.00'), findsOneWidget);
   });

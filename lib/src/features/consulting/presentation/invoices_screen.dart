@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/money/balance_visibility.dart';
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../core/time/clock.dart';
@@ -13,14 +14,18 @@ import '../../../domain/consulting/billing/invoice_status.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../routing/app_routes.dart';
+import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/beside_or_under.dart';
+import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/search_decoration.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/invoice_filter.dart';
@@ -94,85 +99,121 @@ class _ConsultingInvoicesScreenState
         onPressed: () => context.push(AppRoutes.consultingNewInvoice),
       ),
     ];
+    final hidden = AmountsHidden.of(context);
+    // Ledger: lines run to the screen's edges and keep the gutter
+    // themselves; the rest sits in the gutter.
+    Widget padded(Widget child, {double top = 0, double bottom = 0}) => Padding(
+      padding: EdgeInsets.fromLTRB(ledgerGutter, top, ledgerGutter, bottom),
+      child: child,
+    );
     final children = rows == null
         ? <Widget>[
-            if (loaded.hasError)
-              ErrorView(
-                'Your invoices could not load.',
-                onRetry: () =>
-                    ref.invalidate(invoiceRowsProvider(widget.clientId)),
-              )
-            else
-              const LoadingView(),
+            padded(
+              loaded.hasError
+                  ? ErrorView(
+                      'Your invoices could not load.',
+                      onRetry: () =>
+                          ref.invalidate(invoiceRowsProvider(widget.clientId)),
+                    )
+                  : const LoadingView(),
+            ),
           ]
         : <Widget>[
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    key: const Key('invoices-search'),
-                    decoration: searchDecoration(
-                      context,
-                      hint: 'Search invoices',
+            ..._aging(context, rows),
+            padded(
+              top: 14,
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('invoices-search'),
+                      decoration: searchDecoration(
+                        context,
+                        hint: 'Search invoices',
+                      ),
+                      onChanged: (v) =>
+                          setState(() => _f = _f.copyWith(query: v)),
                     ),
-                    onChanged: (v) =>
-                        setState(() => _f = _f.copyWith(query: v)),
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton(
-                  key: const Key('invoices-filters'),
-                  tooltip: 'Filters',
-                  isSelected: _f.narrowed,
-                  icon: const Icon(Icons.tune),
-                  onPressed: () async {
-                    final next = await showInvoiceFilterSheet(
-                      context,
-                      rows,
-                      _f,
-                    );
-                    if (next != null) setState(() => _f = next);
-                  },
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  IconButton(
+                    key: const Key('invoices-filters'),
+                    tooltip: 'Filters',
+                    isSelected: _f.narrowed,
+                    icon: const Icon(Icons.tune),
+                    onPressed: () async {
+                      final next = await showInvoiceFilterSheet(
+                        context,
+                        rows,
+                        _f,
+                      );
+                      if (next != null) setState(() => _f = next);
+                    },
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final (s, label) in [
-                  (null, 'All'),
-                  (InvoiceStatus.draft, 'Draft'),
-                  (InvoiceStatus.issued, 'Issued'),
-                  (InvoiceStatus.partPaid, 'Part paid'),
-                  (InvoiceStatus.paid, 'Paid'),
-                  (InvoiceStatus.overdue, 'Overdue'),
-                  (InvoiceStatus.forfeited, 'Forfeited'),
-                ])
-                  ChoiceChip(
-                    key: Key('invoices-filter-${s?.name ?? 'all'}'),
-                    label: Text(label),
-                    selected: _f.status == s,
-                    onSelected: (_) =>
+            padded(
+              top: 12,
+              bottom: 4,
+              Wrap(
+                spacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ChoiceMenu<InvoiceStatus?>(
+                    key: const Key('invoices-status'),
+                    name: 'Status',
+                    highlight: _f.status != null,
+                    options: const [
+                      (null, 'All statuses'),
+                      (InvoiceStatus.draft, 'Draft'),
+                      (InvoiceStatus.issued, 'Issued'),
+                      (InvoiceStatus.partPaid, 'Part paid'),
+                      (InvoiceStatus.paid, 'Paid'),
+                      (InvoiceStatus.overdue, 'Overdue'),
+                      (InvoiceStatus.forfeited, 'Forfeited'),
+                    ],
+                    value: _f.status,
+                    itemKey: (s) => Key('invoices-filter-${s?.name ?? 'all'}'),
+                    onChanged: (s) =>
                         setState(() => _f = _f.copyWith(status: () => s)),
                   ),
-              ],
+                  if (_f.status != null)
+                    TextButton(
+                      key: const Key('invoices-status-clear'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: PesaColors.of(context).link,
+                        minimumSize: const Size(48, 48),
+                      ),
+                      onPressed: () =>
+                          setState(() => _f = _f.copyWith(status: () => null)),
+                      child: const Text('Clear'),
+                    ),
+                ],
+              ),
             ),
-            const SizedBox(height: 12),
             if (totals.isNotEmpty)
-              Card(
-                key: const Key('invoices-totals'),
-                child: Column(
+              padded(
+                bottom: 10,
+                Column(
+                  key: const Key('invoices-totals'),
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     for (final t in totals.entries)
-                      ListTile(
+                      Padding(
                         key: Key('invoices-total-${t.key}'),
-                        title: Text(t.key),
-                        subtitle: Text(
-                          'Total ${_money(t.value.totalMinor, t.key)}\n'
-                          'Outstanding '
-                          '${_money(t.value.outstandingMinor, t.key)}',
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          maskAmountsIf(
+                            hidden,
+                            'Total ${_money(t.value.totalMinor, t.key)} · '
+                            'Outstanding '
+                            '${_money(t.value.outstandingMinor, t.key)}',
+                          ),
+                          style: Theme.of(context).textTheme.bodySmall!
+                              .copyWith(
+                                color: PesaColors.of(context).textMuted,
+                              ),
                         ),
                       ),
                   ],
@@ -181,23 +222,44 @@ class _ConsultingInvoicesScreenState
             if (shown.isEmpty)
               const EmptyNote('No invoices here.')
             else
-              Card(
-                child: Column(
-                  children: [for (final r in shown) _InvoiceTile(r)],
+              for (final (i, r) in shown.indexed) ...[
+                if (i > 0) const LedgerHair(),
+                _InvoiceTile(r, showClient: widget.clientId == null),
+              ],
+            if (widget.clientId == null) ...[
+              const SizedBox(height: 10),
+              LedgerRow(
+                key: const Key('invoices-legacy'),
+                title: 'Older invoices',
+                subtitle: 'Made before consulting billing',
+                onTap: () => context.push(AppRoutes.consultingLegacy),
+              ),
+            ],
+            padded(
+              top: 14,
+              Text(
+                'Overdue is set automatically once the due date passes. '
+                'You cannot set it by hand.',
+                style: Theme.of(context).textTheme.bodySmall!.copyWith(
+                  color: PesaColors.of(context).textMuted,
+                  height: 1.5,
                 ),
               ),
-            const SizedBox(height: 12),
-            const Notice(
-              'Overdue is set automatically once the due date passes. '
-              'You cannot set it by hand.',
             ),
           ];
     if (widget.asTab) {
       return Scaffold(
-        body: TabScreen(
-          title: 'Invoices',
-          actions: actions,
-          children: children,
+        body: TabBody(
+          child: ListView(
+            padding: EdgeInsets.only(
+              top: Layout.tabTop,
+              bottom: Layout.tabEnd(context),
+            ),
+            children: [
+              padded(TabHeader('Invoices', actions: actions)),
+              ...children,
+            ],
+          ),
         ),
       );
     }
@@ -208,18 +270,103 @@ class _ConsultingInvoicesScreenState
       ),
       body: rows == null
           ? children.single
-          : ListView(padding: Layout.screenList(context), children: children),
+          : ListView(
+              padding: EdgeInsets.only(top: 8, bottom: Layout.listEnd(context)),
+              children: children,
+            ),
     );
+  }
+
+  /// What is still owed, by how late, per currency (Ledger: a split bar
+  /// and its parts under it). Drafts owe nothing yet; forfeited invoices
+  /// stop counting as owed.
+  List<Widget> _aging(BuildContext context, List<InvoiceRowView> rows) {
+    final byCurrency = <String, List<int>>{};
+    for (final r in rows) {
+      if (r.number == null ||
+          r.status == InvoiceStatus.forfeited ||
+          r.outstandingMinor <= 0) {
+        continue;
+      }
+      final late = r.daysLate ?? 0;
+      final parts = byCurrency.putIfAbsent(r.currency, () => [0, 0, 0]);
+      parts[late <= 0
+              ? 0
+              : late <= 30
+              ? 1
+              : 2] +=
+          r.outstandingMinor;
+    }
+    if (byCurrency.isEmpty) return const [];
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
+    final hidden = AmountsHidden.of(context);
+    final tones = [colors.textMuted, colors.warning, theme.colorScheme.error];
+    const labels = ['Not due yet', '1 to 30 days late', 'Over 30 days late'];
+    return [
+      for (final MapEntry(key: code, value: parts) in byCurrency.entries)
+        Padding(
+          key: Key('invoices-aging-$code'),
+          padding: const EdgeInsets.fromLTRB(ledgerGutter, 8, ledgerGutter, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ExcludeSemantics(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: SizedBox(
+                    height: 6,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final (i, v) in parts.indexed)
+                          if (v > 0) ...[
+                            if (parts.take(i).any((p) => p > 0))
+                              const SizedBox(width: 2),
+                            Expanded(
+                              flex: v,
+                              child: ColoredBox(color: tones[i]),
+                            ),
+                          ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                maskAmountsIf(
+                  hidden,
+                  [
+                    for (final (i, v) in parts.indexed)
+                      if (v > 0) '${labels[i]} ${_money(v, code)}',
+                  ].join(' · '),
+                ),
+                style: theme.textTheme.bodySmall!.copyWith(
+                  color: colors.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+    ];
   }
 }
 
+/// An invoice as a Ledger line: the client, then its number, status and
+/// what is left, and its amount.
 class _InvoiceTile extends StatelessWidget {
-  const _InvoiceTile(this.r);
+  const _InvoiceTile(this.r, {required this.showClient});
   final InvoiceRowView r;
+
+  /// Leads with the client; off in one client's own list.
+  final bool showClient;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final colors = PesaColors.of(context);
+    final hidden = AmountsHidden.of(context);
     final extra = switch (r.status) {
       InvoiceStatus.partPaid || InvoiceStatus.overdue when r.paidMinor > 0 =>
         '${_money(r.paidMinor, r.currency)} paid · '
@@ -228,43 +375,101 @@ class _InvoiceTile extends StatelessWidget {
       InvoiceStatus.forfeited => 'written off',
       _ => null,
     };
-    return ListTile(
-      key: Key('invoice-${r.id}'),
-      title: BesideOrUnder(
-        gap: 8,
-        lead: Text(
-          '${r.number ?? 'Draft'}'
-          '${r.serviceFrom == null ? '' : ' · ${monthName(YearMonth(r.serviceFrom!.year, r.serviceFrom!.month)).substring(0, 3)}'}',
-        ),
-        end: Text(_money(r.totalMinor, r.currency)),
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
+    final number =
+        '${r.number ?? 'Draft'}'
+        '${r.serviceFrom == null ? '' : ' · ${monthName(YearMonth(r.serviceFrom!.year, r.serviceFrom!.month)).substring(0, 3)}'}';
+    final statusInk = switch (r.status) {
+      InvoiceStatus.overdue => theme.colorScheme.error,
+      InvoiceStatus.paid => colors.successText,
+      InvoiceStatus.draft || InvoiceStatus.partPaid => colors.warningOnSoft,
+      _ => colors.textMuted,
+    };
+    final muted = theme.textTheme.bodySmall!.copyWith(color: colors.textMuted);
+    final forfeited = r.status == InvoiceStatus.forfeited;
+    final partly =
+        r.status == InvoiceStatus.partPaid ||
+        (r.status == InvoiceStatus.overdue && r.paidMinor > 0);
+    return Semantics(
+      button: true,
+      child: InkWell(
+        key: Key('invoice-${r.id}'),
+        onTap: () => context.push(AppRoutes.consultingInvoice(r.id)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 64),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: ledgerGutter,
+              vertical: 10,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Tag(statusLabel(r), tone: _tone(r.status)),
-                if (extra != null) Text(extra),
+                BesideOrUnder(
+                  gap: 12,
+                  lead: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        showClient ? r.clientName : number,
+                        style: theme.textTheme.bodyLarge!.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      Text.rich(
+                        TextSpan(
+                          children: [
+                            if (showClient) TextSpan(text: '$number · '),
+                            TextSpan(
+                              text: statusLabel(r),
+                              style: TextStyle(
+                                color: statusInk,
+                                fontWeight: r.status == InvoiceStatus.overdue
+                                    ? FontWeight.w600
+                                    : null,
+                              ),
+                            ),
+                            if (extra != null)
+                              TextSpan(
+                                text: ' · ${maskAmountsIf(hidden, extra)}',
+                              ),
+                          ],
+                        ),
+                        style: muted,
+                      ),
+                    ],
+                  ),
+                  end: FigureText(
+                    maskAmountsIf(hidden, _money(r.totalMinor, r.currency)),
+                    style:
+                        AppTypography.rowAmount(
+                          forfeited
+                              ? colors.textMuted
+                              : theme.colorScheme.onSurface,
+                        ).copyWith(
+                          decoration: forfeited
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                  ),
+                ),
+                if (partly) ...[
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(2),
+                    child: LinearProgressIndicator(
+                      value: r.paidMinor / r.totalMinor,
+                      minHeight: 3,
+                      color: colors.success,
+                      backgroundColor: colors.border,
+                    ),
+                  ),
+                ],
               ],
             ),
-            if (r.status == InvoiceStatus.partPaid ||
-                (r.status == InvoiceStatus.overdue && r.paidMinor > 0)) ...[
-              const SizedBox(height: 6),
-              LinearProgressIndicator(
-                value: r.paidMinor / r.totalMinor,
-                color: colors.success,
-                backgroundColor: colors.border,
-              ),
-            ],
-          ],
+          ),
         ),
       ),
-      onTap: () => context.push(AppRoutes.consultingInvoice(r.id)),
     );
   }
 }
