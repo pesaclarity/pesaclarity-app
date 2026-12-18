@@ -18,6 +18,7 @@ import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
@@ -76,93 +77,92 @@ class _SpacesScreenState extends ConsumerState<SpacesScreen> {
     final activeId = ref.watch(openSpaceIdProvider);
     final kept = ref.watch(keptDataProvider).value ?? const [];
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Spaces'),
-        actions: [
-          AddButton(
-            tooltip: 'Add a space',
-            onPressed: () => context.push(AppRoutes.addSpace),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: ListView(
-        padding: _pad(context),
+      appBar: AppBar(title: const Text('Spaces')),
+      body: LedgerPageList(
+        top: 0,
         children: [
-          Text(
+          const LedgerNote(
             'Each space keeps its own records, locked on this phone. Nothing '
             'is shared between them.',
-            style: _muted(context),
           ),
-          const SizedBox(height: 16),
-          GroupedSection(
-            children: [
-              for (final space in spaces)
-                ValueTile(
-                  key: Key('spaces-${space.id}'),
-                  leading: InitialsBadge(space.initial),
-                  title: Text(space.name),
-                  subtitle: Text(space.kind.label),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (space.id == activeId) const Tag('Open now'),
-                      const Icon(Icons.chevron_right),
-                    ],
-                  ),
-                  onTap: () => context.push(AppRoutes.spaceSettings(space.id)),
+          ...ledgerGroup(null, [
+            for (final space in spaces)
+              ValueTile(
+                key: Key('spaces-${space.id}'),
+                leading: InitialsBadge(
+                  space.initial,
+                  tinted: space.id == activeId,
                 ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          GroupedSection(
-            children: [
-              ListTile(
-                key: const Key('spaces-open-in'),
-                title: const Text('Opens in'),
-                subtitle: Text(
-                  openChoiceLabel(ref.watch(openSpaceSettingProvider), spaces),
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => showOpenSpaceChoice(context),
-              ),
-              ListTile(
-                key: const Key('spaces-join'),
-                title: const Text('Join a shared space'),
-                subtitle: const Text('Send a join request to the owner'),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push(AppRoutes.joinRequest),
-              ),
-              ListTile(
-                key: const Key('spaces-recently-deleted'),
-                title: const Text('Recently deleted'),
-                subtitle: const Text('Kept for 30 days, then gone'),
+                title: Text(space.name),
+                subtitle: Text(space.kind.label),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (kept.isNotEmpty) Text('${kept.length}'),
+                    if (space.id == activeId) const Tag('Open now'),
                     const Icon(Icons.chevron_right),
                   ],
                 ),
-                onTap: () => context.push(AppRoutes.recentlyDeleted),
+                onTap: () => context.push(AppRoutes.spaceSettings(space.id)),
               ),
-              const _DeletedTransactionsTile(),
-            ],
-          ),
-          const SizedBox(height: 16),
-          GroupedSection(
+          ]),
+          LedgerActions(
+            top: 18,
             children: [
-              ListTile(
-                key: const Key('spaces-delete-all'),
-                title: Text(
-                  'Delete all my data',
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-                subtitle: const Text('Every space, and the app starts again'),
-                onTap: () => context.push(AppRoutes.deleteAll),
+              FilledButton.icon(
+                onPressed: () => context.push(AppRoutes.addSpace),
+                icon: const Icon(Icons.add, size: 20),
+                label: const Text('Add a space'),
               ),
             ],
           ),
+          ...ledgerGroup('Also', [
+            ListTile(
+              key: const Key('spaces-open-in'),
+              leading: const Icon(Icons.login_outlined),
+              title: const Text('Opens in'),
+              subtitle: Text(
+                openChoiceLabel(ref.watch(openSpaceSettingProvider), spaces),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showOpenSpaceChoice(context),
+            ),
+            ListTile(
+              key: const Key('spaces-join'),
+              leading: const Icon(Icons.group_add_outlined),
+              title: const Text('Join a shared space'),
+              subtitle: const Text('Send a join request to the owner'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push(AppRoutes.joinRequest),
+            ),
+            ListTile(
+              key: const Key('spaces-recently-deleted'),
+              leading: const Icon(Icons.archive_outlined),
+              title: const Text('Recently deleted'),
+              subtitle: const Text('Kept for 30 days, then gone'),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (kept.isNotEmpty) Text('${kept.length}'),
+                  const Icon(Icons.chevron_right),
+                ],
+              ),
+              onTap: () => context.push(AppRoutes.recentlyDeleted),
+            ),
+            const _DeletedTransactionsTile(),
+            ListTile(
+              key: const Key('spaces-delete-all'),
+              leading: Icon(
+                Icons.delete_outline,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              title: Text(
+                'Delete all my data',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+              subtitle: const Text('Every space, and the app starts again'),
+              onTap: () => context.push(AppRoutes.deleteAll),
+            ),
+          ]),
         ],
       ),
     );
@@ -908,6 +908,7 @@ class _DeletedTransactionsTile extends ConsumerWidget {
     final count = ref.watch(recentlyDeletedProvider).value?.length ?? 0;
     return ListTile(
       key: const Key('spaces-recently-deleted-transactions'),
+      leading: const Icon(Icons.restore_from_trash_outlined),
       title: const Text(DeletedText.title),
       subtitle: const Text(DeletedText.kept),
       trailing: Row(
