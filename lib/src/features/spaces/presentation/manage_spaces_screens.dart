@@ -79,13 +79,14 @@ class _SpacesScreenState extends ConsumerState<SpacesScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Spaces')),
       body: LedgerPageList(
+        lazy: false,
         top: 0,
         children: [
           const LedgerNote(
             'Each space keeps its own records, locked on this phone. Nothing '
             'is shared between them.',
           ),
-          ...ledgerGroup(null, [
+          ...ledgerGroup([
             for (final space in spaces)
               ValueTile(
                 key: Key('spaces-${space.id}'),
@@ -115,7 +116,7 @@ class _SpacesScreenState extends ConsumerState<SpacesScreen> {
               ),
             ],
           ),
-          ...ledgerGroup('Also', [
+          ...ledgerGroup(title: 'Also', [
             ListTile(
               key: const Key('spaces-open-in'),
               leading: const Icon(Icons.login_outlined),

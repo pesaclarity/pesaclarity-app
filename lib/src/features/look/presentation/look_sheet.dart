@@ -6,7 +6,7 @@ import '../../../domain/look/look_settings.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
-import '../../../shared/widgets/ledger_block.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/look_providers.dart';
 import 'colour_page.dart';
@@ -34,7 +34,7 @@ void showLookSheet(BuildContext context) {
         return SheetBody(
           title: 'Appearance',
           children: [
-            const LedgerBlockTitle('Look', flush: true),
+            const LedgerGroupTitle('Look', gutter: 0),
             const SizedBox(height: 8),
             AdaptiveSegmented<SurfaceLook>(
               key: const Key('look-surface'),
@@ -65,7 +65,7 @@ void showLookSheet(BuildContext context) {
                 onChanged: (t) => save(look.copyWith(theme: t)),
               ),
             ),
-            const LedgerBlockTitle('Accent', flush: true),
+            const LedgerGroupTitle('Accent', gutter: 0),
             const SizedBox(height: 8),
             AccentPresetRow(
               selected: look.accent,
@@ -92,7 +92,7 @@ void showLookSheet(BuildContext context) {
               'For the main button, chosen options and links. '
               'Problems always show in red.',
             ),
-            const LedgerBlockTitle('Text fields', flush: true),
+            const LedgerGroupTitle('Text fields', gutter: 0),
             const SizedBox(height: 8),
             AdaptiveSegmented<FieldStyle>(
               key: const Key('look-fields'),

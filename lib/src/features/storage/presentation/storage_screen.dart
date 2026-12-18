@@ -55,6 +55,7 @@ class _Body extends ConsumerWidget {
     final models = view.of(StorageKind.askModel).toList();
     final cache = view.bytesOf(StorageKind.cache);
     return LedgerPageList(
+      lazy: false,
       top: 0,
       children: [
         KeyedSubtree(
@@ -84,7 +85,7 @@ class _Body extends ConsumerWidget {
             ),
           ),
         const SizedBox(height: 12),
-        ...ledgerGroup(null, [
+        ...ledgerGroup([
           for (final db in view.of(StorageKind.moneyData))
             _Row(
               icon: Icons.storage_outlined,
@@ -149,7 +150,7 @@ class _Body extends ConsumerWidget {
         ]),
         if (models.isNotEmpty)
           ...ledgerGroup(
-            'Ask models',
+            title: 'Ask models',
             [
               for (final m in models)
                 _Row(
@@ -166,7 +167,7 @@ class _Body extends ConsumerWidget {
                 'Removing a model stops Ask answering offline with it '
                 'until you download it again.',
           ),
-        ...ledgerGroup('Clean up', [
+        ...ledgerGroup(title: 'Clean up', [
           SwitchListTile.adaptive(
             key: const Key('storage-auto-clear'),
             title: const Text('Clear cache automatically'),

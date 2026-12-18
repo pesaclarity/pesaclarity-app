@@ -7,8 +7,7 @@ import '../../../domain/export/export_tables.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_lines.dart';
-import '../../../shared/widgets/ledger_page_kit.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -306,7 +305,7 @@ class _CategoryMergeScreenState extends ConsumerState<CategoryMergeScreen> {
     return Scaffold(
       appBar: AppBar(title: Text('Merge ${from.name}')),
       // Ledger: the category it goes into as a line, then what moves.
-      body: LedgerListView(
+      body: LedgerPageList(
         top: 0,
         children: [
           const LedgerSection('Into'),
@@ -353,7 +352,7 @@ class _CategoryMergeScreenState extends ConsumerState<CategoryMergeScreen> {
             'follow. Every total stays the same. Undo right after merging.',
             top: 16,
           ),
-          LedgerInset(
+          LedgerPadded.tiles(
             FilledButton(
               key: const Key('merge-confirm'),
               onPressed: into == null || _busy ? null : _merge,
@@ -481,7 +480,7 @@ class _CategoryReorganiseScreenState
       // Ledger: each type's categories as lines under its title. A plain
       // list: a dragged row leaves it, so its rows set their own gutter.
       body: ListView(
-        padding: ledgerScreenList(context),
+        padding: ledgerList(context, top: 0),
         children: [
           const LedgerNote('Drag to reorder · tap to move', top: 0),
           for (final type in CategoryType.values)

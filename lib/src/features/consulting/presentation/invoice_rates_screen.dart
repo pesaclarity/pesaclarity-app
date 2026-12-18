@@ -11,6 +11,7 @@ import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
@@ -238,8 +239,8 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
       body: ListView(
         padding: ledgerList(context, top: 0),
         children: [
-          Gutter(InvoiceGapsCard(invoiceId: widget.invoiceId)),
-          Gutter(
+          LedgerPadded(InvoiceGapsCard(invoiceId: widget.invoiceId)),
+          LedgerPadded(
             Text(
               '${inv.clientName} · $cur'
               '${row?.dueOn == null ? '' : ' · due ${shortDate(row!.dueOn!)}'}',
@@ -332,12 +333,12 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
             ],
           ],
           if (_error != null)
-            Gutter(
+            LedgerPadded(
               top: 12,
               ProblemNote(_error!, key: const Key('rates-error')),
             ),
           if (inv.isDraft) ...[
-            Gutter(
+            LedgerPadded(
               top: 16,
               Text(
                 'Issuing assigns the next number and locks the rate. Time '
@@ -346,7 +347,7 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
                 style: muted.copyWith(height: 1.5),
               ),
             ),
-            Gutter(
+            LedgerPadded(
               top: 16,
               SizedBox(
                 width: double.infinity,
@@ -365,7 +366,7 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
               ),
             ),
             if (inv.needsRate && !_confirmed)
-              Gutter(
+              LedgerPadded(
                 top: 8,
                 Text(
                   'Tick "I confirm these rates" to issue',
@@ -375,7 +376,7 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
               ),
           ] else ...[
             InvoicePaymentActions(inv.id),
-            Gutter(
+            LedgerPadded(
               top: 16,
               Text(
                 "Issued invoices keep their rate. Changing the client's "
@@ -384,7 +385,7 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
               ),
             ),
           ],
-          Gutter(
+          LedgerPadded(
             top: 12,
             Row(
               children: [
@@ -431,7 +432,7 @@ class _Lines extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const LedgerSection('Lines'),
-        if (fees.isNotEmpty) const Gutter(top: 8, LedgerCaps('Fees')),
+        if (fees.isNotEmpty) const LedgerPadded(top: 8, LedgerCaps('Fees')),
         LedgerFigures([
           for (final l in fees)
             LabelValueRow(
@@ -445,7 +446,7 @@ class _Lines extends ConsumerWidget {
             ),
         ]),
         if (costs.isNotEmpty) ...[
-          const Gutter(top: 8, LedgerCaps('Reimbursable')),
+          const LedgerPadded(top: 8, LedgerCaps('Reimbursable')),
           LedgerFigures([
             for (final l in costs)
               LabelValueRow(

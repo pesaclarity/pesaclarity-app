@@ -16,7 +16,7 @@ import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_settings.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
@@ -101,7 +101,7 @@ class _Body extends ConsumerWidget {
             },
     );
 
-    return LedgerTileList(
+    return LedgerPageList(
       children: [
         if (next == null)
           const LedgerHero(

@@ -9,12 +9,12 @@ import '../../../domain/time/date_labels.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../tax/application/tax_providers.dart';
 import '../application/client_providers.dart';
 import '../application/timesheet_providers.dart' show consultingClientsProvider;
-import 'ledger_parts.dart';
 
 /// What mockup 20 says.
 abstract final class NewEngagementText {

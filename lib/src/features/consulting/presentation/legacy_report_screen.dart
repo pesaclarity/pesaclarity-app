@@ -5,6 +5,7 @@ import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../domain/consulting/billing/legacy_report.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -46,15 +47,15 @@ class LegacyReportScreen extends ConsumerWidget {
           : ListView(
               padding: EdgeInsets.only(bottom: Layout.listEnd(context)),
               children: [
-                const MoreNote(
+                const LedgerNote(
                   'Invoices made before consulting billing. A possible '
                   'duplicate counts in the Books twice until you say what '
                   'it is.',
                 ),
                 if (rows.isEmpty)
-                  const MoreGutter(EmptyNote('No older invoices.'))
+                  const LedgerPadded(EmptyNote('No older invoices.'))
                 else
-                  ...hairlined([for (final r in rows) _Row(r)]),
+                  ...ledgerLines([for (final r in rows) _Row(r)]),
               ],
             ),
     );

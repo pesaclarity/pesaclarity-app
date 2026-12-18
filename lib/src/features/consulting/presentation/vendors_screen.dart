@@ -6,10 +6,10 @@ import '../../../core/money/money_format.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/form_sheet_parts.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../application/vendor_providers.dart';
-import 'more_ledger_parts.dart';
 
 /// Vendors (doc 07 V1): the suppliers a consulting space pays, with what
 /// linked expenses came to. Archived vendors stay one tap away.
@@ -35,7 +35,7 @@ class _VendorsState extends ConsumerState<VendorsScreen> {
         padding: EdgeInsets.only(bottom: Layout.listEnd(context)),
         children: [
           if (loaded.hasError && !loaded.hasValue)
-            MoreGutter(
+            LedgerPadded(
               ErrorView(
                 'Vendors could not load.',
                 onRetry: () => ref.invalidate(vendorListProvider),
@@ -44,11 +44,11 @@ class _VendorsState extends ConsumerState<VendorsScreen> {
           else if (!loaded.hasValue)
             const LoadingView(inList: true)
           else if (items.isEmpty)
-            MoreGutter(
+            LedgerPadded(
               EmptyNote(_archived ? 'No archived vendors.' : 'No vendors yet.'),
             )
           else
-            ...hairlined([
+            ...ledgerLines([
               for (final i in items) _VendorTile(i, archived: _archived),
             ], indent: true),
           const SizedBox(height: 12),
@@ -63,7 +63,7 @@ class _VendorsState extends ConsumerState<VendorsScreen> {
             onTap: () => setState(() => _archived = !_archived),
           ),
           if (!_archived)
-            MoreGutter(
+            LedgerPadded(
               SizedBox(
                 height: Layout.minTouch,
                 child: FilledButton(

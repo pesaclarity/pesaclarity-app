@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/adaptive/adaptive.dart';
-import '../../../shared/widgets/ledger_block.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../model/ask_model_catalogue.dart';
@@ -208,7 +208,7 @@ class AskAnswersSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ...ledgerBlock(AskStrings.answers, [
+        ...ledgerGroup(title: AskStrings.answers, [
           for (final m in models)
             choice(
               key: Key('ask-model-${m.tier.name}'),
@@ -250,7 +250,7 @@ class AskAnswersSection extends ConsumerWidget {
             ),
         ]),
         if (credit != null)
-          LedgerBlockNote(
+          LedgerNote.atTiles(
             AskStrings.modelCredit(credit.credit, credit.licence),
           ),
       ],

@@ -5,18 +5,19 @@ import '../../theme/layout.dart';
 import '../../theme/pesa_colors.dart';
 import 'ledger.dart';
 
-/// Ledger pieces for pushed Settings pages: a list whose lines run to the
-/// screen's edges, a group of lines under a title, a quiet note, the
-/// screen's buttons and a flow's step marks.
+/// Ledger pieces for pushed pages: a list whose lines run to the screen's
+/// edges, groups of lines under a title, hairlines, a quiet note, a part
+/// kept in the gutter, the screen's buttons and a flow's step marks.
 
 /// A pushed page's list: no side padding, so hairlines reach the edge;
-/// list tiles keep the gutter. Settings pages are short, so every line is
-/// built at once.
+/// list tiles keep the gutter. [lazy] builds lines as they scroll in; a
+/// short page builds every line at once.
 class LedgerPageList extends StatelessWidget {
   const LedgerPageList({
     required this.children,
     this.top = 8,
     this.physics,
+    this.lazy = true,
     super.key,
   });
 
@@ -25,49 +26,165 @@ class LedgerPageList extends StatelessWidget {
 
   /// Such as always scrollable, for pull to refresh.
   final ScrollPhysics? physics;
+  final bool lazy;
 
   @override
-  Widget build(BuildContext context) => ListTileTheme(
-    data: const ListTileThemeData(
-      contentPadding: EdgeInsets.symmetric(horizontal: ledgerGutter),
-    ),
-    child: SingleChildScrollView(
-      physics: physics,
-      padding: EdgeInsets.only(top: top, bottom: Layout.listEnd(context)),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
-    ),
-  );
+  Widget build(BuildContext context) {
+    final padding = EdgeInsets.only(top: top, bottom: Layout.listEnd(context));
+    return ListTileTheme.merge(
+      contentPadding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+      child: lazy
+          ? ListView(physics: physics, padding: padding, children: children)
+          : SingleChildScrollView(
+              physics: physics,
+              padding: padding,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: children,
+              ),
+            ),
+    );
+  }
 }
 
-/// A group of lines: its [title] when it has one, then [rows] with
-/// hairlines between, and a muted [footer] under them.
-List<Widget> ledgerGroup(
-  String? title,
-  List<Widget> rows, {
-  String? note,
-  String? footer,
-}) => [
-  if (title != null) LedgerSection(title, note: note),
-  for (final (i, row) in rows.indexed) ...[if (i > 0) const LedgerHair(), row],
-  if (footer != null) LedgerNote(footer),
+/// A Ledger list's padding: no sides, as lines run to the edges.
+EdgeInsets ledgerList(BuildContext context, {double top = 8}) =>
+    EdgeInsets.only(top: top, bottom: Layout.listEnd(context));
+
+/// Where the rows' text starts: the list tiles' start padding here, 0 in
+/// a host that keeps its rows in the gutter itself.
+double ledgerTileStart(BuildContext context) {
+  final padding = ListTileTheme.of(context).contentPadding;
+  if (padding == null) return 16;
+  final direction = Directionality.of(context);
+  final resolved = padding.resolve(direction);
+  return direction == TextDirection.ltr ? resolved.left : resolved.right;
+}
+
+/// [rows] with a hairline between each, from the gutter or, with
+/// [indent], from past a leading icon.
+List<Widget> ledgerLines(Iterable<Widget> rows, {bool indent = false}) => [
+  for (final (i, row) in rows.indexed) ...[
+    if (i > 0) LedgerHair(indent: indent),
+    row,
+  ],
 ];
 
-/// A quiet paragraph in the gutter; [lead] for a screen's opening line,
-/// a step larger and in the text colour.
+/// A group of lines: its [title] with an optional [note] beside it, then
+/// [rows] with hairlines between, and a muted [footer] under them. The
+/// group starts at [gutter], or where the rows' text starts when null.
+List<Widget> ledgerGroup(
+  List<Widget> rows, {
+  String? title,
+  String? note,
+  String? footer,
+  double? gutter,
+}) => [
+  if (title != null) LedgerGroupTitle(title, note: note, gutter: gutter),
+  for (final (i, row) in rows.indexed) ...[
+    if (i > 0) LedgerGroupHair(gutter: gutter),
+    row,
+  ],
+  if (footer != null) LedgerNote.atTiles(footer, gutter: gutter),
+];
+
+/// A group's title in the display font, as [LedgerSection] draws it,
+/// starting at [gutter], or where the rows' text starts when null.
+class LedgerGroupTitle extends StatelessWidget {
+  const LedgerGroupTitle(this.title, {this.note, this.gutter, super.key});
+
+  final String title;
+  final String? note;
+  final double? gutter;
+
+  @override
+  Widget build(BuildContext context) {
+    final start = gutter ?? ledgerTileStart(context);
+    if (start == ledgerGutter) return LedgerSection(title, note: note);
+    return Padding(
+      padding: EdgeInsetsDirectional.fromSTEB(start, 26, start, 4),
+      child: Semantics(
+        header: true,
+        child: Text(
+          title,
+          style: Theme.of(context).textTheme.titleMedium!.copyWith(
+            fontFamily: BrandTokens.displayFont,
+            fontWeight: FontWeight.w600,
+            fontSize: 18,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The hairline between a group's rows, from where their text starts. At
+/// 0 the host keeps the group in the gutter, so the line runs on through
+/// the host's margin to the screen's edge, as [LedgerHair] does.
+class LedgerGroupHair extends StatelessWidget {
+  const LedgerGroupHair({this.gutter, super.key});
+
+  final double? gutter;
+
+  @override
+  Widget build(BuildContext context) {
+    final start = gutter ?? ledgerTileStart(context);
+    if (start == ledgerGutter) return const LedgerHair();
+    final line = Divider(
+      height: 1,
+      thickness: 1,
+      indent: start,
+      color: PesaColors.of(context).border,
+    );
+    if (start != 0) return line;
+    return LayoutBuilder(
+      builder: (context, constraints) => SizedBox(
+        height: 1,
+        child: OverflowBox(
+          alignment: AlignmentDirectional.centerStart,
+          minWidth: constraints.maxWidth + ledgerGutter,
+          maxWidth: constraints.maxWidth + ledgerGutter,
+          child: line,
+        ),
+      ),
+    );
+  }
+}
+
+/// A quiet paragraph in the gutter, such as a page's intro or the note
+/// under a group; [lead] for a screen's opening line, a step larger and in
+/// the text colour.
 class LedgerNote extends StatelessWidget {
-  const LedgerNote(this.text, {this.lead = false, this.icon, super.key});
+  const LedgerNote(
+    this.text, {
+    this.lead = false,
+    this.icon,
+    this.top = 14,
+    this.bottom = 14,
+    double this.gutter = ledgerGutter,
+    super.key,
+  });
+
+  /// Under a group of tiles: starts where the tiles' text starts, or at
+  /// [gutter].
+  const LedgerNote.atTiles(this.text, {this.gutter, super.key})
+    : lead = false,
+      icon = null,
+      top = 14,
+      bottom = 14;
 
   final String text;
   final bool lead;
   final IconData? icon;
+  final double top;
+  final double bottom;
+  final double? gutter;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
+    final start = gutter ?? ledgerTileStart(context);
     final style = lead
         ? theme.textTheme.bodyLarge!.copyWith(height: 1.45)
         : theme.textTheme.bodySmall!.copyWith(
@@ -76,14 +193,14 @@ class LedgerNote extends StatelessWidget {
           );
     final words = Text(text, style: style);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(ledgerGutter, 14, ledgerGutter, 14),
+      padding: EdgeInsetsDirectional.fromSTEB(start, top, start, bottom),
       child: icon == null
           ? words
           : Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.only(top: 1, right: 10),
+                  padding: const EdgeInsetsDirectional.only(top: 1, end: 10),
                   child: Icon(icon, size: 16, color: colors.textMuted),
                 ),
                 Expanded(child: words),
@@ -91,6 +208,34 @@ class LedgerNote extends StatelessWidget {
             ),
     );
   }
+}
+
+/// [child] inside the Ledger gutter: a field, a button, or a block that is
+/// not a line. [LedgerPadded.tiles] also lets its tiles start at the
+/// gutter, as the rows do.
+class LedgerPadded extends StatelessWidget {
+  const LedgerPadded(this.child, {this.top = 0, this.bottom = 0, super.key})
+    : tiles = false;
+
+  const LedgerPadded.tiles(
+    this.child, {
+    this.top = 0,
+    this.bottom = 0,
+    super.key,
+  }) : tiles = true;
+
+  final Widget child;
+  final double top;
+  final double bottom;
+  final bool tiles;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(ledgerGutter, top, ledgerGutter, bottom),
+    child: tiles
+        ? ListTileTheme.merge(contentPadding: EdgeInsets.zero, child: child)
+        : child,
+  );
 }
 
 /// The screen's buttons, full width in the gutter, one under another.

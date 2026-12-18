@@ -7,8 +7,7 @@ import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_lines.dart';
-import '../../../shared/widgets/ledger_settings.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../payees/presentation/transaction_sheet.dart';
@@ -25,7 +24,7 @@ class SortingScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Sorting')),
       body: ListView(
-        padding: ledgerScreenList(context).copyWith(top: 8),
+        padding: ledgerList(context, top: 0).copyWith(top: 8),
         children: [
           const SortFromSettings(),
           const LedgerHair(),
@@ -92,7 +91,7 @@ class SkippedScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text('Skipped (${skipped.length})')),
-      body: LedgerTileList(
+      body: LedgerPageList(
         children: [
           const LedgerNote(
             'In your totals and in Activity. Tap one to sort it; it leaves '

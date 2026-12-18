@@ -12,6 +12,7 @@ import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -217,7 +218,7 @@ class _Statement extends ConsumerWidget {
         moneyOrHidden(minor, hidden: hidden, withCurrency: false);
 
     return ListView(
-      padding: ledgerScreenList(context),
+      padding: ledgerList(context, top: 0),
       children: [
         LedgerHero(
           key: const Key('statement-owed'),

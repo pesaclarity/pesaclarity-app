@@ -5,7 +5,7 @@ import '../../../domain/habits/habit_settings.dart';
 import '../../../domain/habits/no_spend_days.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
-import '../../../shared/widgets/ledger_settings.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../reminders/application/reminders_controller.dart';
 import '../../settings/application/week_start_provider.dart';
 import '../application/habits_providers.dart';
@@ -30,7 +30,7 @@ class HabitsSettingsCard extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: ledgerGroup(
         title: HabitsText.habits,
-        note: HabitsText.settingsFooter,
+        footer: HabitsText.settingsFooter,
         gutter: 0,
         [
           SwitchListTile.adaptive(

@@ -6,13 +6,13 @@ import '../../../domain/consulting/kra_pin.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/client_providers.dart';
 import 'client_initials.dart';
 import 'clients_list_screen.dart';
-import 'ledger_parts.dart';
 
 /// A client's workspace (mockup 05): one stable record with its KRA PIN,
 /// what it owes per currency, engagements, invoices, hours and payments,

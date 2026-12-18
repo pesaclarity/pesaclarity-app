@@ -15,7 +15,7 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_page_kit.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
@@ -114,10 +114,10 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
                 : const LoadingView()
           // Ledger: the accounts read as lines, then M-Pesa, then the
           // ways to change them; older blocks keep the gutter.
-          : LedgerListView(
+          : LedgerPageList(
               children: [
                 if (families.isNotEmpty || saccoHoldings.isNotEmpty)
-                  LedgerInset(
+                  LedgerPadded.tiles(
                     OwnAndOweCard(families: families, saccos: saccoHoldings),
                     bottom: 8,
                   ),
@@ -131,7 +131,7 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
                 if (families.isNotEmpty || accounts.isNotEmpty) ...[
                   const LedgerSection('Read'),
                   for (final f in families)
-                    LedgerInset(
+                    LedgerPadded.tiles(
                       MpesaFamilyCard(
                         family: f,
                         name: named[f.wallet.account.id]?.name ?? 'M-Pesa',
@@ -151,7 +151,7 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
                       ),
                   ]),
                 ],
-                LedgerInset(
+                LedgerPadded.tiles(
                   SaccosCard(
                     onOpen: (id) => Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -164,7 +164,7 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
                   ),
                   top: 8,
                 ),
-                const LedgerInset(SavingsAccountsCard()),
+                const LedgerPadded.tiles(SavingsAccountsCard()),
                 // How accounts are told apart, under the accounts.
                 LedgerNote(
                   [
@@ -293,7 +293,7 @@ class _SplitOffer extends ConsumerWidget {
           'mixed and the balance jumps between the two.',
           top: 0,
         ),
-        LedgerInset(
+        LedgerPadded.tiles(
           ButtonPair(
             primary: FilledButton(
               key: const Key('lines-offer-split'),
@@ -459,7 +459,7 @@ class HiddenAccountsScreen extends ConsumerWidget {
     };
     return Scaffold(
       appBar: AppBar(title: const Text(AccountEditText.hiddenAccounts)),
-      body: LedgerListView(
+      body: LedgerPageList(
         children: [
           const LedgerNote(
             'They still count in totals and keep their history. Open one to '

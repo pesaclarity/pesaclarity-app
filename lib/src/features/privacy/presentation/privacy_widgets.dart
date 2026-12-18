@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/privacy/consent.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_block.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../auth/application/auth_controller.dart';
@@ -120,7 +120,7 @@ class ConsentSwitchesCard extends StatelessWidget {
           controlAffinity: ListTileControlAffinity.trailing,
         ),
     ];
-    final rows = ledgerBlock(null, tiles);
+    final rows = ledgerGroup(tiles);
     if (lined) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

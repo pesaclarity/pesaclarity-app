@@ -76,6 +76,7 @@ class _AddSpaceScreenState extends ConsumerState<AddSpaceScreen> {
       appBar: AppBar(title: const Text('Add a space')),
       body: SafeArea(
         child: LedgerPageList(
+          lazy: false,
           children: [
             gutter(
               LabeledField(
@@ -98,7 +99,7 @@ class _AddSpaceScreenState extends ConsumerState<AddSpaceScreen> {
               onChanged: (v) => setState(() => _kind = v ?? _kind),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: ledgerGroup(null, [
+                children: ledgerGroup([
                   for (final kind in SpaceKind.values)
                     RadioListTile<SpaceKind>(
                       key: Key('space-kind-${kind.name}'),

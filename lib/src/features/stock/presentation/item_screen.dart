@@ -12,6 +12,7 @@ import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../sales/presentation/records_sheets.dart';
@@ -81,7 +82,7 @@ class ItemScreen extends ConsumerWidget {
       // Ledger (mockup KItem): what is in stock as the one figure, Restock
       // and Count as chips, the item's details as lines, then its history.
       body: ListView(
-        padding: ledgerScreenList(context),
+        padding: ledgerList(context, top: 0),
         children: [
           if (item.isProduct) ...[
             LedgerHero(

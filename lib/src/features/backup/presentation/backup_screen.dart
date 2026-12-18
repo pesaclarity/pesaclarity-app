@@ -151,6 +151,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
     final folder = settings.folder;
     return LedgerPageList(
+      lazy: false,
       top: 0,
       children: [
         _Status(settings: settings, now: now),
@@ -172,7 +173,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             ),
           ],
         ),
-        ...ledgerGroup('Back up to', [
+        ...ledgerGroup(title: 'Back up to', [
           _DestinationTile(
             key: const Key('backup-vault'),
             icon: Icons.lock_outline,
@@ -219,7 +220,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
           ),
         ]),
         ...ledgerGroup(
-          'Restore from',
+          title: 'Restore from',
           [
             _SourceTile(
               icon: Icons.lock_outline,
@@ -284,7 +285,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
               'data stays until the restore succeeds.',
         ),
         if (settings.isSetUp || folder != null)
-          ...ledgerGroup('Keys', [
+          ...ledgerGroup(title: 'Keys', [
             if (settings.isSetUp)
               ListTile(
                 leading: const Icon(Icons.key_outlined),

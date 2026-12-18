@@ -9,8 +9,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_block.dart';
-import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../theme/brand_tokens.dart';
 import '../../../theme/pesa_colors.dart';
@@ -106,7 +105,7 @@ class _ConnectMessagesScreenState extends ConsumerState<ConnectMessagesScreen> {
         child: ListTileTheme.merge(
           contentPadding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
           child: ListView(
-            padding: ledgerScreenList(context).copyWith(top: 16),
+            padding: ledgerList(context, top: 0).copyWith(top: 16),
             children: [
               _Gutter(
                 Text(
@@ -146,7 +145,7 @@ class _ConnectMessagesScreenState extends ConsumerState<ConnectMessagesScreen> {
                         ),
                 ),
               ),
-              ...ledgerBlock('Three steps, once', [
+              ...ledgerGroup(title: 'Three steps, once', [
                 for (final (i, (title, detail)) in _steps.indexed)
                   ListTile(
                     leading: Container(
@@ -168,7 +167,7 @@ class _ConnectMessagesScreenState extends ConsumerState<ConnectMessagesScreen> {
                     subtitle: Text(detail),
                   ),
               ]),
-              const LedgerBlockNote(
+              const LedgerNote.atTiles(
                 'For past months, import a statement from Profile.',
               ),
               const SizedBox(height: 20),
@@ -187,7 +186,7 @@ class _ConnectMessagesScreenState extends ConsumerState<ConnectMessagesScreen> {
                       ),
               ),
               if (widget.onboarding) ...[
-                ...ledgerBlock('Past months, or without Shortcuts', [
+                ...ledgerGroup(title: 'Past months, or without Shortcuts', [
                   if (ref.watch(canImportStatementsProvider))
                     ListTile(
                       key: const Key('connect-import-past'),
@@ -207,7 +206,7 @@ class _ConnectMessagesScreenState extends ConsumerState<ConnectMessagesScreen> {
                     onTap: () => context.push(AppRoutes.onboardingPaste),
                   ),
                 ]),
-                const LedgerBlockNote(
+                const LedgerNote.atTiles(
                   'Shortcuts only passes new messages. A statement, or '
                   'messages you paste, bring in the ones before.',
                 ),

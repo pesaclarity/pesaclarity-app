@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/money/balance_visibility.dart';
 import '../../theme/app_typography.dart';
-import '../../theme/layout.dart';
 import '../../theme/pesa_colors.dart';
 import 'amounts_hidden.dart';
 import 'figures.dart';
@@ -11,11 +10,6 @@ import 'ledger.dart';
 /// More Ledger pieces for pushed detail screens: a row of round chips for
 /// the screen's actions, and quiet name and amount lines such as a
 /// statement's or a drawer count's.
-
-/// A pushed Ledger screen's list padding: lines run to the edges and keep
-/// the gutter themselves.
-EdgeInsets ledgerScreenList(BuildContext context) =>
-    EdgeInsets.only(bottom: Layout.listEnd(context));
 
 /// The screen's actions as round chips under its figure.
 class LedgerChips extends StatelessWidget {

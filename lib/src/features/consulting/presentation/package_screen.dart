@@ -11,13 +11,13 @@ import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../documents/application/document_providers.dart';
 import '../application/package_providers.dart';
 import 'invoices_screen.dart' show SaveButton;
-import 'ledger_parts.dart';
 
 String _money(int minor, String code) =>
     formatMoney(Money(minor, currency: code), alwaysShowMinorUnits: true);
@@ -60,7 +60,7 @@ class _PackageScreenState extends ConsumerState<PackageScreen> {
           : ListView(
               padding: ledgerList(context),
               children: [
-                Gutter(Text('${v.number} · ${v.client}', style: muted)),
+                LedgerPadded(Text('${v.number} · ${v.client}', style: muted)),
                 LedgerSection(
                   'In the package',
                   note:
@@ -113,7 +113,7 @@ class _PackageScreenState extends ConsumerState<PackageScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Gutter(
+                LedgerPadded(
                   SaveButton(
                     buttonKey: const Key('package-save'),
                     busy: false,
@@ -130,7 +130,7 @@ class _PackageScreenState extends ConsumerState<PackageScreen> {
                           },
                   ),
                 ),
-                Gutter(
+                LedgerPadded(
                   top: 8,
                   OutlinedButton(
                     key: const Key('package-add'),
@@ -143,7 +143,7 @@ class _PackageScreenState extends ConsumerState<PackageScreen> {
                 ),
                 const LedgerSection('eTIMS check'),
                 _Etims(v),
-                Gutter(
+                LedgerPadded(
                   top: 8,
                   OutlinedButton(
                     key: const Key('package-add-etims'),
@@ -157,7 +157,7 @@ class _PackageScreenState extends ConsumerState<PackageScreen> {
                     child: const Text('Add an eTIMS invoice'),
                   ),
                 ),
-                Gutter(
+                LedgerPadded(
                   top: 18,
                   FilledButton(
                     key: const Key('package-share'),
@@ -277,7 +277,7 @@ class _Etims extends StatelessWidget {
           ),
         ],
         if ((v.reimbursedReferenceMinor ?? 0) > 0)
-          Gutter(
+          LedgerPadded(
             top: 8,
             Text(
               maskAmountsIf(

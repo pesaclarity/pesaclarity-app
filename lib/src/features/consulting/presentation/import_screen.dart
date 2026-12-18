@@ -3,11 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/import_providers.dart';
-import 'more_ledger_parts.dart';
 
 /// Import (doc 07 V2): clients or vendors from a CSV or Excel file.
 /// Template, column mapping, preview with duplicates to merge or skip,
@@ -102,7 +102,7 @@ class _ImportState extends ConsumerState<ImportScreen> {
       body: ListView(
         padding: EdgeInsets.only(top: 12, bottom: Layout.listEnd(context)),
         children: [
-          MoreGutter(
+          LedgerPadded(
             Wrap(
               spacing: 8,
               children: [
@@ -119,7 +119,7 @@ class _ImportState extends ConsumerState<ImportScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          MoreGutter(
+          LedgerPadded(
             Row(
               children: [
                 Expanded(
@@ -173,7 +173,7 @@ class _ImportState extends ConsumerState<ImportScreen> {
               ),
             ),
           if (_done != null)
-            const MoreGutter(
+            const LedgerPadded(
               Notice(
                 'Import saved. Undo it below under Imports.',
                 key: Key('import-done'),
@@ -183,10 +183,10 @@ class _ImportState extends ConsumerState<ImportScreen> {
           if (file != null) ...[
             LedgerSection(file.name, note: '${file.rows.length - 1} rows'),
             if (file.sameAs != null)
-              const MoreNote('This file was imported before.'),
+              const LedgerNote('This file was imported before.'),
             Column(
               key: const Key('import-mapping'),
-              children: hairlined([
+              children: ledgerLines([
                 for (final f in _target.fields)
                   // The column choice drops below the label when large
                   // text leaves no room beside it.
@@ -229,7 +229,7 @@ class _ImportState extends ConsumerState<ImportScreen> {
               ]),
             ),
             if (!_mapping.containsKey(ImportField.name))
-              const MoreNote('Choose the column with the name.')
+              const LedgerNote('Choose the column with the name.')
             else ...[
               const LedgerSection('Preview'),
               Padding(
@@ -248,9 +248,9 @@ class _ImportState extends ConsumerState<ImportScreen> {
               ),
               Column(
                 key: const Key('import-preview'),
-                children: hairlined([for (final r in rows) _rowTile(r)]),
+                children: ledgerLines([for (final r in rows) _rowTile(r)]),
               ),
-              MoreGutter(
+              LedgerPadded(
                 SizedBox(
                   height: Layout.minTouch,
                   child: FilledButton(
@@ -308,9 +308,9 @@ class _History extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final batches = ref.watch(importBatchesProvider).value ?? const [];
-    if (batches.isEmpty) return const MoreNote('No imports yet.');
+    if (batches.isEmpty) return const LedgerNote('No imports yet.');
     return Column(
-      children: hairlined([
+      children: ledgerLines([
         for (final b in batches)
           LedgerRow(
             key: Key('import-batch-${b.id}'),

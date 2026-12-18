@@ -88,6 +88,7 @@ class _BackupSetupScreenState extends ConsumerState<BackupSetupScreen> {
   Widget _passphraseStep(BuildContext context) => Form(
     key: _formKey,
     child: LedgerPageList(
+      lazy: false,
       top: 0,
       children: [
         const LedgerSteps(count: 2, at: 0),
@@ -155,6 +156,7 @@ class _BackupSetupScreenState extends ConsumerState<BackupSetupScreen> {
     final theme = Theme.of(context);
     final groups = key.toDisplayString().split('-');
     return LedgerPageList(
+      lazy: false,
       top: 0,
       children: [
         const LedgerSteps(count: 2, at: 1),

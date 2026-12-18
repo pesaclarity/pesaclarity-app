@@ -6,7 +6,7 @@ import '../../../domain/income/income_sources.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_settings.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../theme/brand_tokens.dart';
 import '../../onboarding/presentation/setup_parts.dart';
 import '../application/income_providers.dart';
@@ -70,7 +70,7 @@ class _IncomeSourcesScreenState extends ConsumerState<IncomeSourcesScreen> {
         ),
       ),
       body: SafeArea(
-        child: LedgerTileList(
+        child: LedgerPageList(
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(

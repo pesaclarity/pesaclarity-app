@@ -13,7 +13,7 @@ import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
@@ -103,7 +103,7 @@ class _FullRecordsScreenState extends ConsumerState<FullRecordsScreen> {
       // Ledger (mockup KBook): each view's lines run to the edges with
       // hairlines between, no boxes; the rest keeps the gutter.
       body: ListView(
-        padding: ledgerScreenList(context),
+        padding: ledgerList(context, top: 0),
         children: [
           _pad(
             Align(

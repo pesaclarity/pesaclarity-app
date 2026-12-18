@@ -75,6 +75,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
       return Scaffold(
         appBar: AppBar(title: const Text('Support Pesa Clarity')),
         body: LedgerPageList(
+          lazy: false,
           children: [
             const LedgerNote('Giving is on the website.', lead: true),
             LedgerActions(
@@ -101,6 +102,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Support Pesa Clarity')),
       body: LedgerPageList(
+        lazy: false,
         top: 0,
         children: [
           const LedgerStepTitle(
@@ -170,7 +172,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
             'Opens the giving page in your browser. M-Pesa asks for your PIN '
             'as usual. Nothing from the app is shared.',
           ),
-          ...ledgerGroup(null, [
+          ...ledgerGroup([
             if (config.knowsGifts)
               ListTile(
                 key: const Key('support-gifts'),

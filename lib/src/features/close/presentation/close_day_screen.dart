@@ -18,6 +18,7 @@ import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
@@ -174,7 +175,7 @@ class _CloseDayScreenState extends ConsumerState<CloseDayScreen> {
       body: cash == null
           ? const LoadingView()
           : ListView(
-              padding: ledgerScreenList(context),
+              padding: ledgerList(context, top: 0),
               children: [
                 pad(
                   top: 4,

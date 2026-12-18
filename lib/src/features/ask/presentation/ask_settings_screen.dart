@@ -7,8 +7,7 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_block.dart';
-import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../application/ask_bar_setting.dart';
 import '../application/ask_providers.dart';
@@ -35,9 +34,9 @@ class AskSettingsScreen extends ConsumerWidget {
       body: ListTileTheme.merge(
         contentPadding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
         child: ListView(
-          padding: ledgerScreenList(context).copyWith(top: 8),
+          padding: ledgerList(context, top: 0).copyWith(top: 8),
           children: [
-            ...ledgerBlock(null, [
+            ...ledgerGroup([
               SwitchListTile.adaptive(
                 key: const Key('ask-show'),
                 title: const Text(AskStrings.showAsk),
@@ -89,7 +88,7 @@ class AskSettingsScreen extends ConsumerWidget {
             ]),
             const AskAnswersSection(),
             const SizedBox(height: 24),
-            ...ledgerBlock(null, [
+            ...ledgerGroup([
               ListTile(
                 key: const Key('ask-conversations-row'),
                 title: const Text(AskStrings.conversations),
@@ -115,7 +114,7 @@ class AskSettingsScreen extends ConsumerWidget {
                 },
               ),
             ]),
-            LedgerBlockNote(
+            LedgerNote.atTiles(
               '${AskStrings.keepFor}: '
               '${AskStrings.keepForLabels.values.join(', ')}. '
               '${AskStrings.settingsFootnote}',

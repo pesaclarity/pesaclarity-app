@@ -52,6 +52,7 @@ class GiftsScreen extends ConsumerWidget {
       ),
       body: AmountsHiddenScope(
         child: LedgerPageList(
+          lazy: false,
           children: [
             ...switch (gifts) {
               AsyncData(value: final list) when list.isEmpty => [
@@ -62,7 +63,6 @@ class GiftsScreen extends ConsumerWidget {
                 ),
               ],
               AsyncData(value: final list) => ledgerGroup(
-                null,
                 [for (final g in list) GiftRow(g)],
                 footer:
                     'No goods or services were given in return. Kept on this '

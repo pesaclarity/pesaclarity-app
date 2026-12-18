@@ -13,7 +13,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_page_kit.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../insights/application/insights_providers.dart';
@@ -144,10 +144,10 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     // title; System and Archived fold away, as before.
     return Scaffold(
       appBar: appBar,
-      body: LedgerListView(
+      body: LedgerPageList(
         top: 0,
         children: [
-          LedgerInset(
+          LedgerPadded.tiles(
             TextField(
               key: const Key('categories-search'),
               controller: _search,
@@ -395,7 +395,7 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
       ),
       // Ledger: what kind it is, its name as a line, and its
       // subcategories as lines under the category itself.
-      body: LedgerListView(
+      body: LedgerPageList(
         top: 0,
         children: [
           LedgerNote(
@@ -446,7 +446,7 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
             ),
           ],
           const LedgerHair(),
-          LedgerInset(
+          LedgerPadded.tiles(
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton.icon(
@@ -464,7 +464,7 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
             'adds up into ${category.name} in Insights, budgets and Ask.',
           ),
           const LedgerSection('Add subcategory'),
-          LedgerInset(
+          LedgerPadded.tiles(
             TextField(
               key: const Key('subcategory-name'),
               controller: _name,
@@ -477,7 +477,7 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
             ),
             top: 4,
           ),
-          LedgerInset(
+          LedgerPadded.tiles(
             FilledButton(
               key: const Key('add-to-category'),
               onPressed: _adding ? null : () => _add(category),

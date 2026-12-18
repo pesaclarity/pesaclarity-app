@@ -10,12 +10,12 @@ import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/client_providers.dart';
-import 'ledger_parts.dart';
 import 'retainer_link.dart';
 
 /// An engagement (mockup 06 A, B): budget against billed and collected in

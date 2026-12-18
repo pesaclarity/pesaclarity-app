@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/choice_menu.dart';
-import '../../../shared/widgets/ledger_block.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../application/app_lock_controller.dart';
 import '../application/security_actions.dart';
@@ -27,7 +27,7 @@ class SecuritySettingsCard extends ConsumerWidget {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: ledgerBlock('Security', [
+      children: ledgerGroup(title: 'Security', [
         SwitchListTile.adaptive(
           secondary: const RowIcon(Icons.lock_outline),
           title: const Text('App lock'),

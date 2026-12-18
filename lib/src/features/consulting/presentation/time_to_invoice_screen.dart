@@ -7,6 +7,7 @@ import '../../../domain/time/date_formats.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
@@ -96,13 +97,13 @@ class _TimeToInvoiceScreenState extends ConsumerState<TimeToInvoiceScreen> {
               padding: ledgerList(context),
               children: [
                 if (client != null)
-                  Gutter(Text(client.client.name, style: muted)),
+                  LedgerPadded(Text(client.client.name, style: muted)),
                 LedgerSection(
                   'Not billed',
                   note: v.entries.isEmpty ? null : '${v.entries.length}',
                 ),
                 if (v.entries.isEmpty)
-                  const Gutter(EmptyNote('No unbilled hours.')),
+                  const LedgerPadded(EmptyNote('No unbilled hours.')),
                 for (final (i, h) in v.entries.indexed) ...[
                   if (i > 0) const LedgerHair(),
                   pick(
@@ -121,7 +122,9 @@ class _TimeToInvoiceScreenState extends ConsumerState<TimeToInvoiceScreen> {
                   note: v.expenses.isEmpty ? null : '${v.expenses.length}',
                 ),
                 if (v.expenses.isEmpty)
-                  const Gutter(EmptyNote('No approved expenses to recharge.')),
+                  const LedgerPadded(
+                    EmptyNote('No approved expenses to recharge.'),
+                  ),
                 for (final (i, x) in v.expenses.indexed) ...[
                   if (i > 0) const LedgerHair(),
                   pick(
@@ -149,8 +152,8 @@ class _TimeToInvoiceScreenState extends ConsumerState<TimeToInvoiceScreen> {
                       value: '${expenses.length}',
                     ),
                 ]),
-                if (_error != null) Gutter(ProblemNote(_error!)),
-                Gutter(
+                if (_error != null) LedgerPadded(ProblemNote(_error!)),
+                LedgerPadded(
                   top: 8,
                   Text(
                     'The preview is a draft with no number. Issuing gives it '
@@ -159,7 +162,7 @@ class _TimeToInvoiceScreenState extends ConsumerState<TimeToInvoiceScreen> {
                     style: muted.copyWith(height: 1.5),
                   ),
                 ),
-                Gutter(
+                LedgerPadded(
                   top: 16,
                   SizedBox(
                     height: Layout.minTouch,

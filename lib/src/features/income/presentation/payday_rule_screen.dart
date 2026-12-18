@@ -10,7 +10,7 @@ import '../../../domain/time/date_labels.dart';
 import '../../../domain/time/week_start.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_settings.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/income_providers.dart';
 
@@ -79,7 +79,7 @@ class PaydayRuleScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Payday')),
-      body: LedgerTileList(
+      body: LedgerPageList(
         children: [
           if (first != null)
             LedgerHero(

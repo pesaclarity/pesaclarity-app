@@ -5,7 +5,7 @@ import '../../../domain/reminders/daily_amount_reminders.dart';
 import '../../../domain/reminders/reminder_settings.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/choice_menu.dart';
-import '../../../shared/widgets/ledger_block.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../application/reminders_controller.dart';
 import 'budget_share.dart';
@@ -41,7 +41,7 @@ class RemindersSettingsCard extends ConsumerWidget {
               : (on) => _setEnabled(context, ref, on),
         ),
         if (on && daily != null)
-          ...ledgerBlock('Your daily amount', [
+          ...ledgerGroup(title: 'Your daily amount', [
             SwitchListTile.adaptive(
               title: const Text('Daily safe-to-spend'),
               subtitle: const Text('What you can spend today'),
@@ -60,7 +60,7 @@ class RemindersSettingsCard extends ConsumerWidget {
           ]),
         if (settings != null) _BudgetAlertsSection(settings, set),
         if (on && daily != null) ...[
-          ...ledgerBlock('Money coming and going', [
+          ...ledgerGroup(title: 'Money coming and going', [
             SwitchListTile.adaptive(
               title: const Text('Bills'),
               subtitle: const Text('Unpaid bills in your plan'),
@@ -95,8 +95,8 @@ class RemindersSettingsCard extends ConsumerWidget {
             ),
             daily.milestones,
           ]),
-          ...ledgerBlock('Quiet and private', daily.quietRows),
-          const LedgerBlockNote(
+          ...ledgerGroup(title: 'Quiet and private', daily.quietRows),
+          const LedgerNote.atTiles(
             'All made on this phone; nothing comes from a server. Do not '
             'disturb is respected.',
           ),
@@ -175,7 +175,7 @@ class _DailyAmount {
 
   /// A time under the switch it belongs to, set in from the rows.
   Widget _at(String key, String help, int minute, void Function() onTap) {
-    final start = ledgerBlockStart(context);
+    final start = ledgerTileStart(context);
     return ListTile(
       key: Key(key),
       contentPadding: EdgeInsetsDirectional.only(start: start + 16, end: start),
@@ -299,7 +299,7 @@ class _BudgetAlertsSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ...ledgerBlock('Budget alerts', [
+        ...ledgerGroup(title: 'Budget alerts', [
           SwitchListTile.adaptive(
             key: const Key('budget-alerts'),
             title: const Text('Budget alerts'),
@@ -339,7 +339,7 @@ class _BudgetAlertsSection extends StatelessWidget {
           ],
         ]),
         if (settings.budgetAlerts)
-          const LedgerBlockNote(
+          const LedgerNote.atTiles(
             'A category can have its own share: tap it in Plan.',
           ),
       ],

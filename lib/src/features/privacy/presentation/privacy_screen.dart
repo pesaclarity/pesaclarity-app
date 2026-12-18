@@ -7,8 +7,7 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_block.dart';
-import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../app_status/application/update_check_choice.dart';
 import '../application/consent_controller.dart';
@@ -40,7 +39,7 @@ class PrivacyScreen extends ConsumerWidget {
       body: ListTileTheme.merge(
         contentPadding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
         child: ListView(
-          padding: ledgerScreenList(context).copyWith(top: 8),
+          padding: ledgerList(context, top: 0).copyWith(top: 8),
           children: [
             const LedgerSection('In plain words'),
             PrivacyPromisesCard(counts: reporting),
@@ -61,7 +60,7 @@ class PrivacyScreen extends ConsumerWidget {
                     .read(consentControllerProvider.notifier)
                     .setChoice(kind, value),
               ),
-            ...ledgerBlock('Documents', [
+            ...ledgerGroup(title: 'Documents', [
               ListTile(
                 leading: const RowIcon(Icons.description_outlined),
                 title: const Text('Read the full privacy policy'),

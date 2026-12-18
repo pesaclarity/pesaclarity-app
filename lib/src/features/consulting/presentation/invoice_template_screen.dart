@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/documents/document_settings.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_settings.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../documents/application/document_providers.dart';
 import '../../invoices/presentation/invoice_look_screen.dart';
@@ -56,7 +56,7 @@ class _InvoiceTemplateScreenState extends ConsumerState<InvoiceTemplateScreen> {
                     onRetry: () => ref.invalidate(documentSettingsProvider),
                   )
                 : const LoadingView()
-          : LedgerTileList(
+          : LedgerPageList(
               children: [
                 ...ledgerGroup(title: 'Look', [
                   ListTile(

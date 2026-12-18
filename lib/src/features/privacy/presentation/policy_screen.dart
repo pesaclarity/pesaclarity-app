@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/privacy/privacy_policy.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/brand_tokens.dart';
 import '../../../theme/pesa_colors.dart';
@@ -128,7 +128,7 @@ class PolicyText extends StatelessWidget {
     };
 
     return ListView(
-      padding: ledgerScreenList(context),
+      padding: ledgerList(context, top: 0),
       children: [
         // The app bar names the document (its title is the same); its
         // version and date lead.

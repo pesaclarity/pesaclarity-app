@@ -10,7 +10,7 @@ import '../../../domain/time/calendar.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/ledger_lines.dart';
-import '../../../shared/widgets/ledger_page_kit.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
 import '../../../theme/pesa_colors.dart';
@@ -119,7 +119,7 @@ class _ConverterScreenState extends ConsumerState<ConverterScreen> {
       appBar: AppBar(title: const Text('Currency converter')),
       // Ledger: the amount typed in, then the answer as the screen's one
       // big figure, then the other currencies as lines.
-      body: LedgerListView(
+      body: LedgerPageList(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(

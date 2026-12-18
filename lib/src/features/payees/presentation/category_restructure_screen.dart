@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/categories/category_templates.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_page_kit.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../application/category_restructure_providers.dart';
 
@@ -58,7 +58,7 @@ class _CategoryRestructureScreenState
                   )
                 : const LoadingView())
           // Ledger: each kind of change as a group of lines.
-          : LedgerListView(
+          : LedgerPageList(
               children: [
                 const LedgerNote(
                   'Categories move under parents and seeded names update. '
@@ -92,7 +92,7 @@ class _CategoryRestructureScreenState
                       onChanged: (v) => setState(() => _merge = v),
                     ),
                   ],
-                LedgerInset(
+                LedgerPadded.tiles(
                   FilledButton(
                     key: const Key('restructure-apply'),
                     onPressed: _busy || lines.isEmpty ? null : _apply,

@@ -10,6 +10,7 @@ import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
@@ -65,7 +66,7 @@ class ExpensesScreen extends ConsumerWidget {
               padding: EdgeInsets.only(bottom: Layout.listEnd(context)),
               children: [
                 if (list.isEmpty)
-                  const MoreGutter(
+                  const LedgerPadded(
                     EmptyNote(
                       'Costs you pass on to a client show here. Tap + to '
                       'add one.',
@@ -76,7 +77,7 @@ class ExpensesScreen extends ConsumerWidget {
                     'Reimbursables',
                     note: list.length == 1 ? '1 cost' : '${list.length} costs',
                   ),
-                  ...hairlined([
+                  ...ledgerLines([
                     for (final e in list) _ExpenseTile(e),
                   ], indent: true),
                   for (final MapEntry(key: c, value: v) in totals.entries) ...[

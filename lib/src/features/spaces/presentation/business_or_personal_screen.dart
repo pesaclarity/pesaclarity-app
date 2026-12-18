@@ -7,7 +7,7 @@ import '../../../domain/spaces/money_between_spaces.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_page_kit.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../accounts/application/institution_catalogue.dart';
 import '../../accounts/application/mpesa_lines_providers.dart';
@@ -75,7 +75,7 @@ class BusinessOrPersonalScreen extends ConsumerWidget {
           ? const LoadingView()
           // Ledger: each account a line with its choice, the lines under a
           // shared one beneath it, and what was learnt as its own group.
-          : LedgerListView(
+          : LedgerPageList(
               children: [
                 const LedgerNote(
                   "Choose where each account's money goes. Shared accounts "

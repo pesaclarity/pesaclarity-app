@@ -242,6 +242,7 @@ class _ShareBody extends ConsumerWidget {
       child: child,
     );
     return LedgerPageList(
+      lazy: false,
       top: 0,
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
@@ -254,9 +255,9 @@ class _ShareBody extends ConsumerWidget {
         ),
         if (syncShown) gutter(GroupSyncCard(space: space)),
         if (overview.shared) gutter(ApprovalsCard(spaceId: spaceId)),
-        if (!syncShown) ...ledgerGroup(null, files),
+        if (!syncShown) ...ledgerGroup(files),
         ...ledgerGroup(
-          'Members',
+          title: 'Members',
           [
             if (!overview.shared)
               const _MemberRow(
@@ -291,8 +292,8 @@ class _ShareBody extends ConsumerWidget {
           footer: 'A Household holds up to 6 people, a Savings group up to 30.',
         ),
         if (overview.shared)
-          ...ledgerGroup('More', [RulesRow(spaceId: spaceId)]),
-        if (syncShown) ...ledgerGroup('Update files', files),
+          ...ledgerGroup(title: 'More', [RulesRow(spaceId: spaceId)]),
+        if (syncShown) ...ledgerGroup(title: 'Update files', files),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
           child: syncOn
@@ -1309,6 +1310,7 @@ class _JoinRequestScreenState extends ConsumerState<JoinRequestScreen> {
   }
 
   Widget _ask() => LedgerPageList(
+    lazy: false,
     top: 0,
     children: [
       const LedgerSteps(count: 3, at: 0),
@@ -1352,6 +1354,7 @@ class _JoinRequestScreenState extends ConsumerState<JoinRequestScreen> {
       publicKey: pair.publicKey,
     );
     return LedgerPageList(
+      lazy: false,
       top: 0,
       children: [
         const LedgerSteps(count: 3, at: 1),
@@ -1493,6 +1496,7 @@ class _JoinSpaceScreenState extends ConsumerState<JoinSpaceScreen> {
     return Scaffold(
       appBar: AppBar(),
       body: LedgerPageList(
+        lazy: false,
         top: 0,
         children: [
           const LedgerSteps(count: 3, at: 2),
@@ -1524,7 +1528,6 @@ class _JoinSpaceScreenState extends ConsumerState<JoinSpaceScreen> {
             ),
           ),
           ...ledgerGroup(
-            null,
             [
               ListTile(
                 key: const Key('join-name'),

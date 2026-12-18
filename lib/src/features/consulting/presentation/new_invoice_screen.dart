@@ -12,6 +12,7 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -92,7 +93,7 @@ class _NewInvoiceScreenState extends ConsumerState<NewInvoiceScreen> {
               padding: ledgerList(context, top: 0),
               children: [
                 const LedgerSection('Client'),
-                Gutter(
+                LedgerPadded(
                   top: 8,
                   ClientPicker(
                     key: const Key('new-invoice-client'),
@@ -102,7 +103,7 @@ class _NewInvoiceScreenState extends ConsumerState<NewInvoiceScreen> {
                   ),
                 ),
                 const LedgerSection('Period'),
-                Gutter(
+                LedgerPadded(
                   top: 8,
                   Wrap(
                     spacing: 8,
@@ -123,7 +124,7 @@ class _NewInvoiceScreenState extends ConsumerState<NewInvoiceScreen> {
                   ),
                 ),
                 if (_period == _Period.custom) ...[
-                  Gutter(
+                  LedgerPadded(
                     top: 12,
                     DateField(
                       label: 'From',
@@ -133,7 +134,7 @@ class _NewInvoiceScreenState extends ConsumerState<NewInvoiceScreen> {
                       onChanged: (d) => setState(() => _from = d),
                     ),
                   ),
-                  Gutter(
+                  LedgerPadded(
                     top: 12,
                     DateField(
                       label: 'To',
@@ -144,7 +145,7 @@ class _NewInvoiceScreenState extends ConsumerState<NewInvoiceScreen> {
                     ),
                   ),
                 ],
-                Gutter(
+                LedgerPadded(
                   top: 10,
                   Text(
                     '${shortDate(range.from)} – ${shortDate(range.to)} '
@@ -181,14 +182,14 @@ class _NewInvoiceScreenState extends ConsumerState<NewInvoiceScreen> {
                     ),
                   ]),
                 ],
-                Gutter(
+                LedgerPadded(
                   top: 8,
                   Text(
                     'Saved as a draft. Outstanding changes only when you issue it.',
                     style: muted.copyWith(height: 1.5),
                   ),
                 ),
-                Gutter(
+                LedgerPadded(
                   top: 16,
                   SizedBox(
                     width: double.infinity,
@@ -217,7 +218,7 @@ class _NewInvoiceScreenState extends ConsumerState<NewInvoiceScreen> {
                   ),
                 ),
                 if (found != null && nothing)
-                  Gutter(
+                  LedgerPadded(
                     top: 8,
                     Text(
                       'Nothing to bill in this period.',

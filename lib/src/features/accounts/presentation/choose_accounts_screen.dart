@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_page_kit.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../savings/presentation/savings_accounts_card.dart';
 import '../../sms/presentation/read_again_card.dart';
 import '../../sms/presentation/scan_range_tile.dart';
@@ -28,7 +28,7 @@ class ChooseAccountsScreen extends ConsumerWidget {
       ),
       // Ledger: each account a line with its switch; the rest keeps the
       // gutter.
-      body: LedgerListView(
+      body: LedgerPageList(
         children: [
           const LedgerNote(
             'Pesa Clarity reads messages only from the accounts switched on '
@@ -42,9 +42,9 @@ class ChooseAccountsScreen extends ConsumerWidget {
           ),
           // A savings app, such as Chumz, can be added here, also after
           // "It's not mine".
-          const LedgerInset(SavingsAddCard(), top: 8),
-          const LedgerInset(ScanRangeTile(), top: 12),
-          const LedgerInset(ReadAgainCard(), top: 12),
+          const LedgerPadded.tiles(SavingsAddCard(), top: 8),
+          const LedgerPadded.tiles(ScanRangeTile(), top: 12),
+          const LedgerPadded.tiles(ReadAgainCard(), top: 12),
           if (noneOn ?? false)
             const LedgerNote(
               'All accounts are off, so no messages are read.',

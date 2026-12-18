@@ -12,6 +12,7 @@ import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
@@ -145,7 +146,7 @@ class _TimesheetScreenState extends ConsumerState<TimesheetScreen> {
       body: ListView(
         padding: ledgerList(context),
         children: [
-          Gutter(
+          LedgerPadded(
             AdaptiveSegmented<bool>(
               key: const Key('timesheet-week-month'),
               segments: const [(false, 'Week'), (true, 'Month')],
@@ -185,7 +186,7 @@ class _TimesheetScreenState extends ConsumerState<TimesheetScreen> {
             ),
           ),
           if (entries == null)
-            Gutter(
+            LedgerPadded(
               loaded.hasError
                   ? ErrorView(
                       'Your timesheet could not load.',
@@ -233,8 +234,10 @@ class _TimesheetScreenState extends ConsumerState<TimesheetScreen> {
     ];
     if (shown.isEmpty) {
       return [
-        const Gutter(EmptyNote('No time this week yet. Tap + to log some.')),
-        Gutter(
+        const LedgerPadded(
+          EmptyNote('No time this week yet. Tap + to log some.'),
+        ),
+        LedgerPadded(
           bottom: 12,
           SizedBox(
             width: double.infinity,
@@ -282,7 +285,7 @@ class _TimesheetScreenState extends ConsumerState<TimesheetScreen> {
         ),
       ],
       for (final MapEntry(key: day, value: list) in days.entries) ...[
-        Gutter(
+        LedgerPadded(
           top: 26,
           bottom: 4,
           LedgerCaps(
@@ -514,7 +517,7 @@ class _MonthTotals extends ConsumerWidget {
         if (!e.running) e,
     ];
     if (done.isEmpty) {
-      return const Gutter(EmptyNote('No time logged this month.'));
+      return const LedgerPadded(EmptyNote('No time logged this month.'));
     }
     int sum(Iterable<EntryView> l) => l.fold(0, (s, e) => s + e.minutes);
     final billable = done.where((e) => e.billable);
@@ -563,7 +566,7 @@ class _MonthTotals extends ConsumerWidget {
               ),
           ]),
           if (list.any((e) => e.billable && !e.billed))
-            Gutter(
+            LedgerPadded(
               top: 8,
               SizedBox(
                 width: double.infinity,

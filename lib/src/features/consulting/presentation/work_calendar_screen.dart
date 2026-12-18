@@ -10,6 +10,7 @@ import '../../../domain/time/work_calendar.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/form_sheet_parts.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -78,7 +79,7 @@ class _WorkCalendarState extends ConsumerState<WorkCalendarScreen> {
       body: ListView(
         padding: ledgerList(context),
         children: [
-          Gutter(
+          LedgerPadded(
             SegmentedButton<CalendarSpan>(
               key: const Key('calendar-span'),
               showSelectedIcon: false,
@@ -136,7 +137,7 @@ class _WorkCalendarState extends ConsumerState<WorkCalendarScreen> {
           if (running != null)
             RunningTimerCard(running, now: now)
           else
-            Gutter(
+            LedgerPadded(
               top: 8,
               SizedBox(
                 height: Layout.minTouch,
@@ -159,7 +160,7 @@ class _WorkCalendarState extends ConsumerState<WorkCalendarScreen> {
               }),
             ),
           if (loaded.hasError && !loaded.hasValue)
-            Gutter(
+            LedgerPadded(
               ErrorView(
                 'Time entries could not load.',
                 onRetry: () => ref.invalidate(timesheetProvider),
@@ -168,7 +169,7 @@ class _WorkCalendarState extends ConsumerState<WorkCalendarScreen> {
           else if (!loaded.hasValue)
             const LoadingView()
           else if (days.isEmpty)
-            const Gutter(EmptyNote('No time logged here.'))
+            const LedgerPadded(EmptyNote('No time logged here.'))
           else
             for (final d in days) ...[
               LedgerSection(
@@ -183,7 +184,7 @@ class _WorkCalendarState extends ConsumerState<WorkCalendarScreen> {
               ],
             ],
           if (clients.isNotEmpty)
-            Gutter(
+            LedgerPadded(
               top: 18,
               Wrap(
                 key: const Key('calendar-key'),

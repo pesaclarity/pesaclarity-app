@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/privacy/consent.dart';
-import '../../../shared/widgets/ledger_block.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../app_status/application/update_check_choice.dart';
 import '../../app_status/application/update_links.dart';
 import '../../counting/application/counting.dart';
@@ -53,7 +53,7 @@ class PrivacyChoicesCard extends ConsumerWidget {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: ledgerBlock(null, [
+      children: ledgerGroup([
         consent(ConsentKind.improveApp),
         consent(ConsentKind.licensedModels),
         if (fdroid)

@@ -6,6 +6,7 @@ import '../../../core/money/money_format.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -42,9 +43,9 @@ class ReconciliationScreen extends ConsumerWidget {
               children: [
                 const LedgerSection('Client says paid'),
                 if (v.reported.isEmpty)
-                  const MoreNote('No unverified reports.')
+                  const LedgerNote('No unverified reports.')
                 else
-                  ...hairlined([
+                  ...ledgerLines([
                     for (final r in v.reported)
                       MoreLine(
                         key: Key('recon-reported-${r.id}'),
@@ -54,15 +55,15 @@ class ReconciliationScreen extends ConsumerWidget {
                             'still owed · ${r.clientName} · not verified',
                       ),
                   ]),
-                const MoreNote(
+                const LedgerNote(
                   'A client saying they paid is a note only. It settles '
                   'nothing until you have the money or evidence.',
                 ),
                 const LedgerSection('Received, waiting to be matched'),
                 if (v.awaiting.isEmpty)
-                  const MoreNote('Nothing waiting.')
+                  const LedgerNote('Nothing waiting.')
                 else
-                  ...hairlined([
+                  ...ledgerLines([
                     for (final p in v.awaiting)
                       MoreLine(
                         key: Key('recon-awaiting-${p.paymentId}'),
@@ -77,9 +78,9 @@ class ReconciliationScreen extends ConsumerWidget {
                   ]),
                 const LedgerSection('Money in, not matched'),
                 if (v.unmatched.isEmpty)
-                  const MoreNote('All money in is matched.')
+                  const LedgerNote('All money in is matched.')
                 else
-                  ...hairlined([
+                  ...ledgerLines([
                     for (final r in v.unmatched)
                       MoreLine(
                         key: Key('recon-unmatched-${r.transactionId}'),
@@ -98,9 +99,9 @@ class ReconciliationScreen extends ConsumerWidget {
                   ]),
                 const LedgerSection('Matched'),
                 if (v.reconciled.isEmpty)
-                  const MoreNote('No matched payments yet.')
+                  const LedgerNote('No matched payments yet.')
                 else
-                  ...hairlined([
+                  ...ledgerLines([
                     for (final p in v.reconciled)
                       MoreLine(
                         key: Key('recon-matched-${p.paymentId}'),
@@ -118,9 +119,9 @@ class ReconciliationScreen extends ConsumerWidget {
                   ], indent: true),
                 const LedgerSection('Client credit'),
                 if (v.credits.isEmpty)
-                  const MoreNote('No client has credit.')
+                  const LedgerNote('No client has credit.')
                 else
-                  ...hairlined([
+                  ...ledgerLines([
                     for (final c in v.credits)
                       MoreLine(
                         key: Key('recon-credits-${c.clientId}'),
@@ -132,7 +133,7 @@ class ReconciliationScreen extends ConsumerWidget {
                       ),
                   ]),
                 const SizedBox(height: 8),
-                const MoreNote(
+                const LedgerNote(
                   'Undo puts a payment back to not matched and reopens the '
                   'invoice. Nothing is deleted.',
                 ),

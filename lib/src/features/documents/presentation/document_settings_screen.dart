@@ -9,7 +9,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
-import '../../../shared/widgets/ledger_settings.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
@@ -118,7 +118,7 @@ class DocumentSettingsScreen extends ConsumerWidget {
     );
     return Scaffold(
       appBar: AppBar(title: title),
-      body: LedgerTileList(
+      body: LedgerPageList(
         children: [
           ...ledgerGroup(title: 'Business details', [
             ListTile(

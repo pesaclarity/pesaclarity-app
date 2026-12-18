@@ -8,7 +8,7 @@ import '../../../domain/enums.dart';
 import '../../../domain/stock/stock.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/stock_providers.dart';
@@ -174,7 +174,7 @@ class _CountStockScreenState extends ConsumerState<CountStockScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Count stock')),
       body: ListView(
-        padding: ledgerScreenList(context),
+        padding: ledgerList(context, top: 0),
         children: [
           pad(
             top: 4,

@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/priorities/spending_priorities.dart';
 import '../../../shared/widgets/choice_menu.dart';
-import '../../../shared/widgets/ledger_settings.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../application/priorities_providers.dart';
 
 /// Settings › Space settings › Spending priorities (Personal; 10): the
@@ -31,7 +31,7 @@ class _SpendingPrioritiesScreenState
 
     return Scaffold(
       appBar: AppBar(title: const Text('Spending priorities')),
-      body: LedgerTileList(
+      body: LedgerPageList(
         children: [
           const LedgerNote(
             'Choose how essential each category is. Unset stays '

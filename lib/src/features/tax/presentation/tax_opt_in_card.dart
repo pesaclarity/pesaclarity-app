@@ -7,7 +7,7 @@ import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/app_sheet.dart';
-import '../../../shared/widgets/ledger_settings.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/tax_providers.dart';
@@ -82,7 +82,7 @@ class TaxOptInCard extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: ledgerGroup(
         title: TaxOptInText.tax,
-        note: TaxOptInText.consulting,
+        footer: TaxOptInText.consulting,
         gutter: 0,
         [
           MergeSemantics(

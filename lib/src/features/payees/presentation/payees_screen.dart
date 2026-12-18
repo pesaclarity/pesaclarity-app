@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/categories/default_categories.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_page_kit.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../export/application/export_service.dart';
@@ -51,7 +51,7 @@ class PayeesScreen extends ConsumerWidget {
     return Scaffold(
       appBar: appBar,
       // Ledger: two groups of lines, no boxes; each line opens its payee.
-      body: LedgerListView(
+      body: LedgerPageList(
         children: [
           if (unnamed.isNotEmpty) ...[
             LedgerSection('To name', note: '${unnamed.length}'),

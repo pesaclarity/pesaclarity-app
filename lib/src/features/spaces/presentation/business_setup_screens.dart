@@ -7,7 +7,7 @@ import '../../../domain/spaces/business_setup.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_settings.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -110,7 +110,7 @@ class _SetupPage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(title)),
     body: SafeArea(
-      child: LedgerTileList(children: [LedgerNote(intro), ...children]),
+      child: LedgerPageList(children: [LedgerNote(intro), ...children]),
     ),
   );
 }

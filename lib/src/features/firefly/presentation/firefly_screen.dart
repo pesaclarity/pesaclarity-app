@@ -10,7 +10,7 @@ import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/ledger_block.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
@@ -225,7 +225,7 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
           color: PesaColors.of(context).textMuted,
         ),
       ),
-      const LedgerBlockTitle('Your server', flush: true),
+      const LedgerGroupTitle('Your server', gutter: 0),
       const SizedBox(height: 8),
       ..._serverFields(context),
       OutlinedButton(
@@ -335,7 +335,7 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
   }) {
     final today = CalendarDate.local(ref.watch(clockProvider)());
     return [
-      ...ledgerBlock('What to send', [
+      ...ledgerGroup(title: 'What to send', [
         for (final choice in view.spaces)
           SwitchListTile.adaptive(
             key: Key('firefly-space-${choice.space.id}'),
@@ -379,7 +379,7 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
           ),
         ),
       ]),
-      const LedgerBlockNote(
+      const LedgerNote.atTiles(
         'Accounts, payees and categories are made in Firefly III as they '
         'are needed.',
       ),
@@ -388,7 +388,7 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
 
   /// The changes waiting, a line between hairlines.
   List<Widget> _waiting(String detail, int waiting) => [
-    const LedgerBlockHair(),
+    const LedgerGroupHair(),
     ListTile(
       key: const Key('firefly-waiting'),
       title: const Text('Changes waiting'),
@@ -398,7 +398,7 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
         style: AppTypography.rowAmount(Theme.of(context).colorScheme.onSurface),
       ),
     ),
-    const LedgerBlockHair(),
+    const LedgerGroupHair(),
   ];
 
   // On (mockup 3) and can't reach the server (mockup 4a).
@@ -453,7 +453,7 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
         view.waiting,
       ),
       if (view.refused.isNotEmpty)
-        ...ledgerBlock('Firefly III refused', [
+        ...ledgerGroup(title: 'Firefly III refused', [
           for (final r in view.refused)
             ListTile(
               title: Text(r.reason),
@@ -479,7 +479,7 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
         _checkNotice(),
       ],
       ..._whatToSend(context, view, setUp: false),
-      ...ledgerBlock('Your server', [
+      ...ledgerGroup(title: 'Your server', [
         ListTile(
           key: const Key('firefly-server-address'),
           title: const Text('Server address'),
@@ -518,7 +518,7 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
         problem: true,
       ),
     ),
-    const LedgerBlockTitle('Your server', flush: true),
+    const LedgerGroupTitle('Your server', gutter: 0),
     const SizedBox(height: 8),
     ..._serverFields(context, tokenRefused: _check is! FireflyConnected),
     OutlinedButton(
