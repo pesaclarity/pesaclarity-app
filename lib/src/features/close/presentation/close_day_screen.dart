@@ -15,14 +15,11 @@ import '../../../domain/time/business_day.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/app_sheet.dart';
-import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_lines.dart';
 import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../shared/widgets/value_tile.dart';
-import '../../../theme/app_typography.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/application/activity_providers.dart';
 import '../../documents/application/document_providers.dart';
@@ -164,47 +161,50 @@ class _CloseDayScreenState extends ConsumerState<CloseDayScreen> {
     final accounts = ref.watch(activityAccountsProvider).value ?? const {};
     final sales = ref.watch(salesTodayProvider).value?.day;
 
+    Widget pad(Widget child, {double top = 0}) => Padding(
+      padding: EdgeInsets.fromLTRB(ledgerGutter, top, ledgerGutter, 0),
+      child: child,
+    );
+
+    // Ledger (mockup KCloseDay): what the drawer should hold as the one
+    // figure, the count under it, then money still to match, today's sales
+    // and the close.
     return Scaffold(
       appBar: AppBar(title: const Text('Close the day')),
       body: cash == null
           ? const LoadingView()
           : ListView(
-              padding: Layout.screenList(context),
+              padding: ledgerScreenList(context),
               children: [
-                Text(
-                  business.endsAtHour == 0
-                      ? longDate(today)
-                      : '${longDate(today)} · business day until '
-                            '${business.endLabel}',
-                  key: const Key('close-day-date'),
-                  style: theme.textTheme.bodyLarge!.copyWith(
-                    color: colors.textMuted,
+                pad(
+                  top: 4,
+                  Text(
+                    business.endsAtHour == 0
+                        ? longDate(today)
+                        : '${longDate(today)} · business day until '
+                              '${business.endLabel}',
+                    key: const Key('close-day-date'),
+                    style: theme.textTheme.bodyMedium!.copyWith(
+                      color: colors.textMuted,
+                    ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Column(
-                    children: [
-                      LabelValueRow(
-                        key: const Key('close-expected'),
-                        label: 'Should be in the drawer',
-                        detail:
-                            'Start ${_plain(cash.startMinor)} + in '
-                            '${_plain(cash.inMinor)} − out '
-                            '${_plain(cash.outMinor)}',
-                        value: _plain(cash.expectedMinor),
-                      ),
-                      const Divider(height: 1),
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                        child: AmountField(
-                          key: const Key('close-counted'),
-                          controller: _counted,
-                          label: 'Cash you counted',
-                          allowZero: true,
-                        ),
-                      ),
-                    ],
+                LedgerHero(
+                  key: const Key('close-expected'),
+                  label: 'Should be in the drawer',
+                  text: _plain(cash.expectedMinor),
+                  caption:
+                      'Start ${_plain(cash.startMinor)} + in '
+                      '${_plain(cash.inMinor)} − out '
+                      '${_plain(cash.outMinor)}',
+                ),
+                pad(
+                  top: 18,
+                  AmountField(
+                    key: const Key('close-counted'),
+                    controller: _counted,
+                    label: 'Cash you counted',
+                    allowZero: true,
                   ),
                 ),
                 ListenableBuilder(
@@ -215,26 +215,35 @@ class _CloseDayScreenState extends ConsumerState<CloseDayScreen> {
                       return const SizedBox.shrink();
                     }
                     final gap = counted - cash.expectedMinor;
+                    final strong = theme.textTheme.bodyLarge!.copyWith(
+                      fontWeight: FontWeight.w600,
+                    );
                     if (gap == 0) {
-                      return const Padding(
-                        padding: EdgeInsets.only(top: 12),
-                        child: Notice(
+                      return pad(
+                        top: 12,
+                        Text(
                           'The drawer matches the records.',
-                          tone: Tone.success,
+                          style: strong.copyWith(color: colors.successText),
                         ),
                       );
                     }
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Column(
+                    return pad(
+                      top: 12,
+                      Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Notice(
-                            key: const Key('close-gap'),
+                          Text(
                             '${_plain(gap.abs())} ${gap > 0 ? 'more' : 'less'} '
-                            'than the records. Add a missed sale or cost '
-                            'with + if you know it, or keep it below.',
-                            tone: Tone.warning,
+                            'than the records.',
+                            key: const Key('close-gap'),
+                            style: strong.copyWith(color: colors.warningOnSoft),
+                          ),
+                          Text(
+                            'Add a missed sale or cost with + if you know '
+                            'it, or keep it below.',
+                            style: theme.textTheme.bodyMedium!.copyWith(
+                              color: colors.textMuted,
+                            ),
                           ),
                           const SizedBox(height: 12),
                           AdaptiveSegmented<_Difference>(
@@ -266,94 +275,87 @@ class _CloseDayScreenState extends ConsumerState<CloseDayScreen> {
                   },
                 ),
                 if (unmatched.isNotEmpty) ...[
-                  const SectionLabel('Payments not matched to a sale'),
-                  Card(
-                    child: Column(
-                      children: [
-                        for (final (i, e) in unmatched.indexed) ...[
-                          if (i > 0) const Divider(height: 1),
-                          ValueTile(
-                            key: Key('unmatched-${e.id}'),
-                            title: Text(
-                              e.payeeName ?? e.counterpartyName ?? 'Payment',
-                            ),
-                            subtitle: Text(
-                              '${accounts[e.accountId]?.name ?? 'Account'} · '
-                              '${formatTime(e.occurredAt)}',
-                            ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  _plain(e.amountMinor),
-                                  style: AppTypography.rowAmount(
-                                    theme.colorScheme.onSurface,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                PillButton(
-                                  label: 'Match',
-                                  onPressed: () => _match(e),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
+                  LedgerSection(
+                    'Payments not matched to a sale',
+                    note: '${unmatched.length} waiting',
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Match a payment to a sale, a customer who owes you, or '
-                    'keep it as other income.',
-                    style: theme.textTheme.bodySmall!.copyWith(
-                      color: colors.mutedSmall(theme.colorScheme.onSurface),
+                  for (final (i, e) in unmatched.indexed) ...[
+                    if (i > 0) const LedgerHair(indent: true),
+                    LedgerRow(
+                      key: Key('unmatched-${e.id}'),
+                      icon: Icons.schedule,
+                      tone: colors.warning,
+                      title: e.payeeName ?? e.counterpartyName ?? 'Payment',
+                      subtitle:
+                          '${accounts[e.accountId]?.name ?? 'Account'} · '
+                          '${formatTime(e.occurredAt)}',
+                      value: _plain(e.amountMinor),
+                      trailing: Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 10),
+                        child: PillButton(
+                          label: 'Match',
+                          onPressed: () => _match(e),
+                        ),
+                      ),
+                    ),
+                  ],
+                  pad(
+                    top: 4,
+                    Text(
+                      'Match a payment to a sale, a customer who owes you, '
+                      'or keep it as other income.',
+                      style: theme.textTheme.bodySmall!.copyWith(
+                        color: colors.mutedSmall(theme.colorScheme.onSurface),
+                      ),
                     ),
                   ),
                 ],
                 if (sales != null) ...[
                   const SizedBox(height: 16),
-                  Card(
-                    child: LabelValueRow(
-                      key: const Key('close-sales'),
-                      label: 'Total sales today',
-                      detail: sales.byWay.isEmpty
-                          ? null
-                          : [
-                              for (final MapEntry(:key, :value)
-                                  in sales.byWay.entries)
-                                '${methodLabel(key)} ${_plain(value)}',
-                            ].join(' · '),
-                      value: _plain(sales.totalMinor),
-                      valueColor: colors.successText,
-                    ),
+                  LedgerAmountLine(
+                    'Total sales today',
+                    _plain(sales.totalMinor),
+                    key: const Key('close-sales'),
+                    strong: true,
+                    detail: sales.byWay.isEmpty
+                        ? null
+                        : [
+                            for (final MapEntry(:key, :value)
+                                in sales.byWay.entries)
+                              '${methodLabel(key)} ${_plain(value)}',
+                          ].join(' · '),
+                    valueColor: colors.successText,
                   ),
                 ],
                 if (ref.watch(openTabsProvider).value case final tabs?
                     when tabs.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  _OpenTabsNote(tabs),
+                  const LedgerHair(),
+                  _OpenTabsLine(tabs),
                 ],
-                const SizedBox(height: 16),
-                ListenableBuilder(
-                  listenable: _counted,
-                  builder: (context, _) => FilledButton(
-                    key: const Key('close-day'),
-                    onPressed:
-                        _saving ||
-                            _counted.text.trim().isEmpty ||
-                            AmountField.amountFrom(_counted.text) == null
-                        ? null
-                        : () => _close(cash),
-                    child: const Text('Close the day'),
+                pad(
+                  top: 16,
+                  ListenableBuilder(
+                    listenable: _counted,
+                    builder: (context, _) => FilledButton(
+                      key: const Key('close-day'),
+                      onPressed:
+                          _saving ||
+                              _counted.text.trim().isEmpty ||
+                              AmountField.amountFrom(_counted.text) == null
+                          ? null
+                          : () => _close(cash),
+                      child: const Text('Close the day'),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  key: const Key('close-print'),
-                  onPressed: () => _print(cash, sales),
-                  icon: const Icon(Icons.print_outlined),
-                  label: const Text("Print the day's summary"),
+                pad(
+                  top: 12,
+                  OutlinedButton.icon(
+                    key: const Key('close-print'),
+                    onPressed: () => _print(cash, sales),
+                    icon: const Icon(Icons.print_outlined),
+                    label: const Text("Print the day's summary"),
+                  ),
                 ),
               ],
             ),
@@ -395,9 +397,10 @@ class _CloseDayScreenState extends ConsumerState<CloseDayScreen> {
   }
 }
 
-/// Tabs still open at the close, so none is missed.
-class _OpenTabsNote extends StatelessWidget {
-  const _OpenTabsNote(this.tabs);
+/// Tabs still open at the close, so none is missed: a line that opens
+/// them.
+class _OpenTabsLine extends StatelessWidget {
+  const _OpenTabsLine(this.tabs);
 
   final List<OpenTab> tabs;
 
@@ -411,26 +414,19 @@ class _OpenTabsNote extends StatelessWidget {
         ? names.single
         : '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';
     final one = tabs.length == 1;
-    return Column(
-      key: const Key('close-open-tabs'),
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Notice(
-          one
-              ? '1 tab is still open, $total: $who. Settle it, or keep it '
-                    'open for the next day.'
-              : '${tabs.length} tabs are still open, $total: $who. Settle '
-                    'them, or keep them open for the next day.',
-          tone: Tone.warning,
-        ),
-        TextButton(
-          key: const Key('close-see-tabs'),
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const OpenTabsScreen()),
-          ),
-          child: const Text('See the tabs'),
-        ),
-      ],
+    return LedgerRow(
+      key: const Key('close-see-tabs'),
+      icon: Icons.receipt_long_outlined,
+      tone: PesaColors.of(context).warning,
+      title: one ? 'A tab still open' : 'Tabs still open',
+      subtitle: one
+          ? '1 tab is still open, $total: $who. Settle it, or keep it '
+                'open for the next day.'
+          : '${tabs.length} tabs are still open, $total: $who. Settle '
+                'them, or keep them open for the next day.',
+      onTap: () => Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => const OpenTabsScreen())),
     );
   }
 }
