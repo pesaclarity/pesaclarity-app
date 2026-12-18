@@ -8,13 +8,13 @@ import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_labels.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/form_fields.dart';
-import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../tax/application/tax_providers.dart';
 import '../application/client_providers.dart';
 import '../application/timesheet_providers.dart' show consultingClientsProvider;
+import 'ledger_parts.dart';
 
 /// What mockup 20 says.
 abstract final class NewEngagementText {
@@ -196,145 +196,154 @@ class _NewEngagementScreenState extends ConsumerState<NewEngagementScreen> {
     }
     final whtRate = ref.watch(taxPackProvider).value?.withholdingRate ?? 500;
     final muted = TextStyle(color: colors.textMuted);
+    final note = Theme.of(context).textTheme.bodySmall!
+        .copyWith(color: colors.textMuted);
     return Scaffold(
       appBar: AppBar(title: const Text(NewEngagementText.title)),
+      // Ledger lines run to the screen's edges, so the list has no side
+      // padding; fields and lines keep the gutter themselves.
       body: ListView(
         key: const Key('new-engagement-list'),
-        padding: Layout.screenList(context),
+        padding: EdgeInsets.only(bottom: Layout.listEnd(context)),
         children: [
-          Text(
-            _step == 1 ? NewEngagementText.step1 : NewEngagementText.step2,
-            style: muted,
+          LedgerPadded(
+            top: 8,
+            bottom: 16,
+            Text(
+              _step == 1 ? NewEngagementText.step1 : NewEngagementText.step2,
+              style: muted,
+            ),
           ),
-          const SizedBox(height: 12),
           if (_step == 1)
             Form(
               key: _form1,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  DropdownButtonFormField<int>(
-                    key: const Key('engagement-client'),
-                    initialValue: _clientId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: NewEngagementText.client,
-                    ),
-                    items: [
-                      for (final c in clients)
-                        DropdownMenuItem(value: c.id, child: Text(c.name)),
-                    ],
-                    validator: (v) =>
-                        v == null ? NewEngagementText.needClient : null,
-                    onChanged: (v) => setState(() {
-                      _clientId = v;
-                      final c = clients.where((c) => c.id == v).firstOrNull;
-                      if (c?.currency case final cur?
-                          when _currencies.contains(cur)) {
-                        _currency = cur;
-                        _currencySet = true;
-                      }
-                    }),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    key: const Key('engagement-name'),
-                    controller: _name,
-                    decoration: const InputDecoration(
-                      labelText: NewEngagementText.name,
-                    ),
-                    validator: (v) => (v ?? '').trim().isEmpty
-                        ? NewEngagementText.needName
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: Key('engagement-currency-$_currency'),
-                    initialValue: _currency,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: NewEngagementText.currency,
-                    ),
-                    items: [
-                      for (final c in _currencies)
-                        DropdownMenuItem(value: c, child: Text(c)),
-                    ],
-                    onChanged: (v) => setState(() {
-                      _currency = v!;
-                      _currencySet = true;
-                    }),
-                  ),
-                  const SizedBox(height: 12),
-                  AmountField(
-                    key: const Key('engagement-quote'),
-                    controller: _quote,
-                    label: NewEngagementText.quote,
-                    currency: _currency,
-                    allowZero: true,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    key: const Key('engagement-due'),
-                    controller: _due,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(
-                      labelText: NewEngagementText.due,
-                      helperText: NewEngagementText.dueHint,
-                    ),
-                    validator: (v) => int.tryParse((v ?? '').trim()) == null
-                        ? NewEngagementText.needDays
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<bool>(
-                    key: const Key('engagement-withholds'),
-                    initialValue: _withholds,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: NewEngagementText.withholds,
-                    ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: false,
-                        child: Text(NewEngagementText.no),
+              child: LedgerPadded(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    DropdownButtonFormField<int>(
+                      key: const Key('engagement-client'),
+                      initialValue: _clientId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: NewEngagementText.client,
                       ),
-                      DropdownMenuItem(
-                        value: true,
-                        child: Text(
-                          NewEngagementText.yes(
-                            (whtRate / 100).toStringAsFixed(0),
+                      items: [
+                        for (final c in clients)
+                          DropdownMenuItem(value: c.id, child: Text(c.name)),
+                      ],
+                      validator: (v) =>
+                          v == null ? NewEngagementText.needClient : null,
+                      onChanged: (v) => setState(() {
+                        _clientId = v;
+                        final c = clients.where((c) => c.id == v).firstOrNull;
+                        if (c?.currency case final cur?
+                            when _currencies.contains(cur)) {
+                          _currency = cur;
+                          _currencySet = true;
+                        }
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: const Key('engagement-name'),
+                      controller: _name,
+                      decoration: const InputDecoration(
+                        labelText: NewEngagementText.name,
+                      ),
+                      validator: (v) => (v ?? '').trim().isEmpty
+                          ? NewEngagementText.needName
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: Key('engagement-currency-$_currency'),
+                      initialValue: _currency,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: NewEngagementText.currency,
+                      ),
+                      items: [
+                        for (final c in _currencies)
+                          DropdownMenuItem(value: c, child: Text(c)),
+                      ],
+                      onChanged: (v) => setState(() {
+                        _currency = v!;
+                        _currencySet = true;
+                      }),
+                    ),
+                    const SizedBox(height: 12),
+                    AmountField(
+                      key: const Key('engagement-quote'),
+                      controller: _quote,
+                      label: NewEngagementText.quote,
+                      currency: _currency,
+                      allowZero: true,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: const Key('engagement-due'),
+                      controller: _due,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      decoration: const InputDecoration(
+                        labelText: NewEngagementText.due,
+                        helperText: NewEngagementText.dueHint,
+                      ),
+                      validator: (v) => int.tryParse((v ?? '').trim()) == null
+                          ? NewEngagementText.needDays
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<bool>(
+                      key: const Key('engagement-withholds'),
+                      initialValue: _withholds,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: NewEngagementText.withholds,
+                      ),
+                      items: [
+                        const DropdownMenuItem(
+                          value: false,
+                          child: Text(NewEngagementText.no),
+                        ),
+                        DropdownMenuItem(
+                          value: true,
+                          child: Text(
+                            NewEngagementText.yes(
+                              (whtRate / 100).toStringAsFixed(0),
+                            ),
                           ),
                         ),
+                      ],
+                      onChanged: (v) => setState(() => _withholds = v!),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      key: const Key('engagement-retention'),
+                      controller: _retention,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
                       ),
-                    ],
-                    onChanged: (v) => setState(() => _withholds = v!),
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    key: const Key('engagement-retention'),
-                    controller: _retention,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                      decoration: const InputDecoration(
+                        labelText: NewEngagementText.retention,
+                        helperText: NewEngagementText.retentionHint,
+                      ),
                     ),
-                    decoration: const InputDecoration(
-                      labelText: NewEngagementText.retention,
-                      helperText: NewEngagementText.retentionHint,
+                    const SizedBox(height: 16),
+                    Text(NewEngagementText.shared, style: note),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      key: const Key('engagement-next'),
+                      onPressed: () {
+                        if (_form1.currentState!.validate()) {
+                          setState(() => _step = 2);
+                        }
+                      },
+                      child: const Text(NewEngagementText.next),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Notice(NewEngagementText.shared),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    key: const Key('engagement-next'),
-                    onPressed: () {
-                      if (_form1.currentState!.validate()) {
-                        setState(() => _step = 2);
-                      }
-                    },
-                    child: const Text(NewEngagementText.next),
-                  ),
-                ],
+                  ],
+                ),
               ),
             )
           else
@@ -343,96 +352,114 @@ class _NewEngagementScreenState extends ConsumerState<NewEngagementScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SectionTitle(NewEngagementText.basis),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final b in BillingBasis.values)
-                        ChoiceChip(
-                          key: Key('engagement-basis-${b.name}'),
-                          label: Text(b.label),
-                          selected: _basis == b,
-                          onSelected: (_) => setState(() => _basis = b),
+                  const LedgerSection(NewEngagementText.basis),
+                  LedgerPadded(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 4),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final b in BillingBasis.values)
+                              ChoiceChip(
+                                key: Key('engagement-basis-${b.name}'),
+                                label: Text(b.label),
+                                selected: _basis == b,
+                                onSelected: (_) => setState(() => _basis = b),
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  AmountField(
-                    key: const Key('engagement-rate'),
-                    controller: _rate,
-                    label: NewEngagementText.rate(_basis),
-                    currency: _currency,
-                    requireAmount: true,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  if (_basis == BillingBasis.day ||
-                      _basis == BillingBasis.hour) ...[
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      key: const Key('engagement-hours'),
-                      controller: _hours,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                      decoration: InputDecoration(
-                        labelText: NewEngagementText.hours,
-                        helperText: NewEngagementText.halfDay(
-                          int.tryParse(_hours.text) ?? 8,
+                        const SizedBox(height: 12),
+                        AmountField(
+                          key: const Key('engagement-rate'),
+                          controller: _rate,
+                          label: NewEngagementText.rate(_basis),
+                          currency: _currency,
+                          requireAmount: true,
+                          onChanged: (_) => setState(() {}),
                         ),
-                      ),
-                      onChanged: (_) => setState(() {}),
-                      validator: (v) {
-                        final h = int.tryParse((v ?? '').trim());
-                        return h == null || h < 1 || h > 24
-                            ? NewEngagementText.needAmount
-                            : null;
-                      },
+                        if (_basis == BillingBasis.day ||
+                            _basis == BillingBasis.hour) ...[
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            key: const Key('engagement-hours'),
+                            controller: _hours,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            decoration: InputDecoration(
+                              labelText: NewEngagementText.hours,
+                              helperText: NewEngagementText.halfDay(
+                                int.tryParse(_hours.text) ?? 8,
+                              ),
+                            ),
+                            onChanged: (_) => setState(() {}),
+                            validator: (v) {
+                              final h = int.tryParse((v ?? '').trim());
+                              return h == null || h < 1 || h > 24
+                                  ? NewEngagementText.needAmount
+                                  : null;
+                            },
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        DateField(
+                          key: const Key('engagement-rate-from'),
+                          label: NewEngagementText.rateFrom,
+                          value: _rateFrom ?? today,
+                          firstDate: CalendarDate(2000, 1, 1),
+                          lastDate: today.addDays(366),
+                          onChanged: (d) => setState(() => _rateFrom = d),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
                     ),
-                  ],
-                  const SizedBox(height: 12),
-                  DateField(
-                    key: const Key('engagement-rate-from'),
-                    label: NewEngagementText.rateFrom,
-                    value: _rateFrom ?? today,
-                    firstDate: CalendarDate(2000, 1, 1),
-                    lastDate: today.addDays(366),
-                    onChanged: (d) => setState(() => _rateFrom = d),
                   ),
+                  if (_basis == BillingBasis.day || _basis == BillingBasis.hour)
+                    ..._projectFields(),
                   const SizedBox(height: 8),
+                  const LedgerHair(),
                   if (_basis != BillingBasis.retainer)
                     SwitchListTile(
                       key: const Key('engagement-retainer-on'),
-                      contentPadding: EdgeInsets.zero,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: ledgerGutter,
+                      ),
                       title: const Text(NewEngagementText.retainer),
                       subtitle: const Text(NewEngagementText.retainerHint),
                       value: _retainerOn,
                       onChanged: (v) => setState(() => _retainerOn = v),
                     )
                   else
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text(NewEngagementText.retainer),
-                      subtitle: Text(
-                        NewEngagementText.retainerHint,
-                        style: muted,
-                      ),
+                    const LedgerRow(
+                      title: NewEngagementText.retainer,
+                      subtitle: NewEngagementText.retainerHint,
                     ),
-                  if (_basis == BillingBasis.day || _basis == BillingBasis.hour)
-                    ..._projectFields(),
                   if (_hasRetainer) ..._retainerFields(today),
-                  const SizedBox(height: 16),
-                  const Notice(NewEngagementText.yours),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    key: const Key('engagement-create'),
-                    onPressed: _saving ? null : () => _create(today, whtRate),
-                    child: const Text(NewEngagementText.create),
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton(
-                    key: const Key('engagement-back'),
-                    onPressed: () => setState(() => _step = 1),
-                    child: const Text(NewEngagementText.back),
+                  const LedgerNote(NewEngagementText.yours, top: 20),
+                  LedgerPadded(
+                    top: 8,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        FilledButton(
+                          key: const Key('engagement-create'),
+                          onPressed: _saving
+                              ? null
+                              : () => _create(today, whtRate),
+                          child: const Text(NewEngagementText.create),
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton(
+                          key: const Key('engagement-back'),
+                          onPressed: () => setState(() => _step = 1),
+                          child: const Text(NewEngagementText.back),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -449,59 +476,67 @@ class _NewEngagementScreenState extends ConsumerState<NewEngagementScreen> {
   }
 
   List<Widget> _projectFields() => [
-    const SizedBox(height: 8),
-    const SectionTitle(NewEngagementText.projects),
-    for (final (i, (n, r)) in _projects.indexed) ...[
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    const LedgerSection(NewEngagementText.projects),
+    LedgerPadded(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+          for (final (i, (n, r)) in _projects.indexed) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextFormField(
-                  key: Key('engagement-project-name-$i'),
-                  controller: n,
-                  decoration: const InputDecoration(
-                    labelText: NewEngagementText.projectName,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextFormField(
+                        key: Key('engagement-project-name-$i'),
+                        controller: n,
+                        decoration: const InputDecoration(
+                          labelText: NewEngagementText.projectName,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      AmountField(
+                        key: Key('engagement-project-rate-$i'),
+                        controller: r,
+                        label: NewEngagementText.projectRate,
+                        hint: NewEngagementText.engagementRate,
+                        currency: _currency,
+                        allowZero: true,
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 8),
-                AmountField(
-                  key: Key('engagement-project-rate-$i'),
-                  controller: r,
-                  label: NewEngagementText.projectRate,
-                  hint: NewEngagementText.engagementRate,
-                  currency: _currency,
-                  allowZero: true,
+                IconButton(
+                  key: Key('engagement-project-remove-$i'),
+                  tooltip: NewEngagementText.removeProject(i + 1),
+                  icon: const Icon(Icons.close),
+                  onPressed: () => setState(() {
+                    final (a, b) = _projects.removeAt(i);
+                    a.dispose();
+                    b.dispose();
+                  }),
                 ),
               ],
             ),
-          ),
-          IconButton(
-            key: Key('engagement-project-remove-$i'),
-            tooltip: NewEngagementText.removeProject(i + 1),
-            icon: const Icon(Icons.close),
-            onPressed: () => setState(() {
-              final (a, b) = _projects.removeAt(i);
-              a.dispose();
-              b.dispose();
-            }),
+            const SizedBox(height: 12),
+          ],
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('engagement-project-add'),
+              onPressed: () => setState(
+                () => _projects.add((
+                  TextEditingController(),
+                  TextEditingController(),
+                )),
+              ),
+              icon: const Icon(Icons.add),
+              label: const Text(NewEngagementText.addProject),
+            ),
           ),
         ],
-      ),
-      const SizedBox(height: 12),
-    ],
-    Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: TextButton.icon(
-        key: const Key('engagement-project-add'),
-        onPressed: () => setState(
-          () =>
-              _projects.add((TextEditingController(), TextEditingController())),
-        ),
-        icon: const Icon(Icons.add),
-        label: const Text(NewEngagementText.addProject),
       ),
     ),
   ];
@@ -514,71 +549,75 @@ class _NewEngagementScreenState extends ConsumerState<NewEngagementScreen> {
         : _amount(_retainerAmount);
     final shown = months.clamp(0, 36);
     return [
-      if (_basis != BillingBasis.retainer) ...[
-        const SizedBox(height: 8),
-        AmountField(
-          key: const Key('engagement-retainer-amount'),
-          controller: _retainerAmount,
-          label: NewEngagementText.amount,
-          currency: _currency,
-          requireAmount: true,
-          onChanged: (_) => setState(() {}),
-        ),
-      ],
-      const SizedBox(height: 12),
-      DropdownButtonFormField<YearMonth>(
-        key: const Key('engagement-first-month'),
-        initialValue: first,
-        isExpanded: true,
-        decoration: const InputDecoration(
-          labelText: NewEngagementText.firstMonth,
-        ),
-        items: [
-          for (var i = 0; i < 13; i++)
-            DropdownMenuItem(
-              value: today.yearMonth.addMonths(i),
-              child: Text(monthLabel(today.yearMonth.addMonths(i))),
+      LedgerPadded(
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_basis != BillingBasis.retainer) ...[
+              const SizedBox(height: 8),
+              AmountField(
+                key: const Key('engagement-retainer-amount'),
+                controller: _retainerAmount,
+                label: NewEngagementText.amount,
+                currency: _currency,
+                requireAmount: true,
+                onChanged: (_) => setState(() {}),
+              ),
+            ],
+            const SizedBox(height: 12),
+            DropdownButtonFormField<YearMonth>(
+              key: const Key('engagement-first-month'),
+              initialValue: first,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: NewEngagementText.firstMonth,
+              ),
+              items: [
+                for (var i = 0; i < 13; i++)
+                  DropdownMenuItem(
+                    value: today.yearMonth.addMonths(i),
+                    child: Text(monthLabel(today.yearMonth.addMonths(i))),
+                  ),
+              ],
+              onChanged: (v) => setState(() => _first = v),
             ),
-        ],
-        onChanged: (v) => setState(() => _first = v),
-      ),
-      const SizedBox(height: 12),
-      TextFormField(
-        key: const Key('engagement-months'),
-        controller: _months,
-        keyboardType: TextInputType.number,
-        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-        decoration: InputDecoration(
-          labelText: NewEngagementText.months,
-          helperText: shown < 1
-              ? null
-              : 'to ${monthLabel(first.addMonths(shown - 1))}',
+            const SizedBox(height: 12),
+            TextFormField(
+              key: const Key('engagement-months'),
+              controller: _months,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: InputDecoration(
+                labelText: NewEngagementText.months,
+                helperText: shown < 1
+                    ? null
+                    : 'to ${monthLabel(first.addMonths(shown - 1))}',
+              ),
+              onChanged: (_) => setState(() {}),
+              validator: (v) {
+                final n = int.tryParse((v ?? '').trim());
+                return n == null || n < 1 || n > 36
+                    ? NewEngagementText.needMonths
+                    : null;
+              },
+            ),
+          ],
         ),
-        onChanged: (_) => setState(() {}),
-        validator: (v) {
-          final n = int.tryParse((v ?? '').trim());
-          return n == null || n < 1 || n > 36
-              ? NewEngagementText.needMonths
-              : null;
-        },
       ),
       if (amount != null && amount > 0 && shown > 0) ...[
-        const SectionTitle(NewEngagementText.preview),
-        Card(
+        const LedgerSection(NewEngagementText.preview),
+        Column(
           key: const Key('engagement-preview'),
-          child: Column(
-            children: [
-              for (final i in [0, 1, if (shown > 2) shown - 1])
-                if (i < shown)
-                  ListTile(
-                    title: Text(
+          children: ledgerLines([
+            for (final i in [0, 1, if (shown > 2) shown - 1])
+              if (i < shown)
+                LedgerRow(
+                  title:
                       '${i == shown - 1 && shown > 2 ? '… ' : ''}'
                       '${monthLabel(first.addMonths(i))}',
-                    ),
-                    trailing: Text(moneyText(amount, _currency)),
-                  ),
-            ],
-          ),
+                  value: moneyText(amount, _currency),
+                ),
+          ]),
         ),
       ],
     ];
