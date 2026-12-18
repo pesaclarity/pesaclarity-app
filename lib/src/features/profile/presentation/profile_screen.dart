@@ -37,6 +37,7 @@ import '../../firefly/application/firefly_controller.dart';
 import '../../firefly/presentation/firefly_labels.dart';
 import '../../habits/presentation/habits_settings_card.dart';
 import '../../income/application/income_providers.dart';
+import '../../income/presentation/payday_rule_screen.dart';
 import '../../look/application/look_providers.dart';
 import '../../look/presentation/look_sheet.dart';
 import '../../onboarding/application/about_you_providers.dart';
@@ -103,6 +104,21 @@ class ProfileScreen extends ConsumerWidget {
       onTap: () => context.go(AppRoutes.categories),
     );
     final sources = ref.watch(incomeSourcesProvider).value;
+    final payday = ListTile(
+      key: const Key('profile-payday'),
+      leading: const RowIcon(Icons.event_repeat_outlined),
+      title: const Text('Payday'),
+      subtitle: Text(
+        paydaySummary(
+          ref.watch(paydayRuleProvider).value,
+          ref.watch(learntPaydayProvider).value,
+        ),
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => const PaydayRuleScreen())),
+    );
     final income = ListTile(
       key: const Key('profile-income'),
       leading: const RowIcon(Icons.payments_outlined),
@@ -373,8 +389,10 @@ class ProfileScreen extends ConsumerWidget {
       if (!business &&
           space.kind != SpaceKind.savingsGroup &&
           space.kind != SpaceKind.rentalProperty &&
-          space.kind != SpaceKind.farm)
+          space.kind != SpaceKind.farm) ...[
         income,
+        payday,
+      ],
       // About the person, so in every Personal space (D-4).
       if (space.kind == SpaceKind.personal) ...[aboutYou, priorities],
       currency,

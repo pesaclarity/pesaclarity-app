@@ -12,7 +12,7 @@ const paydayMinGapDays = 7;
 /// [incomePatternDays]. Null for irregular earners and new users, and once
 /// a payday is well overdue.
 class Payday {
-  const Payday({required this.last, required this.gapDays});
+  const Payday({required this.last, required this.gapDays, this.next});
 
   /// Finds the main payday in [history] up to [today]. Money in counts as
   /// [IncomePattern] counts it, grouped by who sent it.
@@ -61,11 +61,15 @@ class Payday {
   /// The usual days between paydays.
   final int gapDays;
 
+  /// The next payday when a rule in Settings › Payday sets it (see
+  /// PaydayRule); null when learnt from messages.
+  final CalendarDate? next;
+
   /// When it is next expected: tomorrow once overdue, as
   /// [IncomePattern.nextExpected].
   CalendarDate nextAfter(CalendarDate today) {
-    final next = last.addDays(gapDays);
-    return next.isAfter(today) ? next : today.addDays(1);
+    final due = next ?? last.addDays(gapDays);
+    return due.isAfter(today) ? due : today.addDays(1);
   }
 }
 

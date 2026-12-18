@@ -17,6 +17,7 @@ import '../../../domain/income/income_sources.dart';
 import '../../../domain/income/make_it_last.dart';
 import '../../../domain/income/money_purpose.dart';
 import '../../../domain/income/payday.dart';
+import '../../../domain/income/payday_rule.dart';
 import '../../../domain/income/week_by_week.dart';
 import '../../../domain/ledger/balances.dart';
 import '../../../domain/ledger/ledger_entry.dart';
@@ -52,6 +53,31 @@ class IncomeSourcesController extends AsyncNotifier<IncomeSources> {
     }
   }
 }
+
+/// Settings › Payday: how the person is paid (mockup 27). Null, the
+/// default, learns it from messages. Kept with the open space.
+class PaydayRuleController extends AsyncNotifier<PaydayRule?> {
+  static const settingsKey = 'income.paydayRule';
+
+  @override
+  Future<PaydayRule?> build() async => PaydayRule.fromJson(
+    await ref.watch(appSettingsRepositoryProvider).readJson(settingsKey),
+  );
+
+  /// Saves [rule], or goes back to messages for null. A failed write
+  /// throws and changes nothing.
+  Future<void> use(PaydayRule? rule) async {
+    await ref
+        .read(appSettingsRepositoryProvider)
+        .writeJson(settingsKey, rule?.toJson() ?? const {});
+    state = AsyncData(rule);
+  }
+}
+
+final paydayRuleProvider =
+    AsyncNotifierProvider<PaydayRuleController, PaydayRule?>(
+      PaydayRuleController.new,
+    );
 
 /// The daily amount chosen to make the latest money last.
 class MakeItLastController extends AsyncNotifier<MakeItLastPin?> {
@@ -176,17 +202,33 @@ final incomePatternProvider = FutureProvider<IncomePattern>((ref) async {
   return IncomePattern.of(entries, today: today);
 });
 
-/// The main regular payday, learnt from the last [incomePatternDays] on
-/// day-to-day accounts; null without a regular income.
-final paydayProvider = FutureProvider<Payday?>((ref) async {
+/// Money in on day-to-day accounts over the last [incomePatternDays].
+final _paydayHistoryProvider = FutureProvider<List<LedgerEntry>>((ref) async {
   ref.watch(ledgerChangesProvider);
   final today = CalendarDate.local(ref.watch(clockProvider)());
-  final entries = await _dayToDayEntries(
+  return _dayToDayEntries(
     ref,
     from: today.addDays(-incomePatternDays).startInstant,
     to: today.addDays(1).startInstant,
   );
+});
+
+/// The main regular payday as learnt from messages, whatever the rule in
+/// Settings › Payday; null without a regular income.
+final learntPaydayProvider = FutureProvider<Payday?>((ref) async {
+  final today = CalendarDate.local(ref.watch(clockProvider)());
+  final entries = await ref.watch(_paydayHistoryProvider.future);
   return Payday.of(entries, today: today);
+});
+
+/// The payday in force: by the rule in Settings › Payday when one is set,
+/// otherwise learnt from messages ([learntPaydayProvider]).
+final paydayProvider = FutureProvider<Payday?>((ref) async {
+  final rule = await ref.watch(paydayRuleProvider.future);
+  if (rule == null) return ref.watch(learntPaydayProvider.future);
+  final today = CalendarDate.local(ref.watch(clockProvider)());
+  final entries = await ref.watch(_paydayHistoryProvider.future);
+  return paydayFor(rule, entries, today: today);
 });
 
 /// How the plan finds the next money for these [sources] and [pattern].

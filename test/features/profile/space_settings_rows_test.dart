@@ -85,6 +85,7 @@ void main() {
       'Categories',
       'Payees',
       'Income sources',
+      'Payday',
       'About you',
       'Spending priorities',
       'Currency',
