@@ -29,6 +29,7 @@ import 'package:pesaclarity/src/features/sales/application/sales_providers.dart'
 import 'package:pesaclarity/src/features/sales/presentation/sell_screen.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
 import 'package:pesaclarity/src/features/stock/application/stock_providers.dart';
+import 'package:pesaclarity/src/features/stock/presentation/count_stock_screen.dart';
 import 'package:pesaclarity/src/features/stock/presentation/item_screen.dart';
 import 'package:pesaclarity/src/features/stock/presentation/stock_screen.dart';
 import 'package:pesaclarity/src/features/tax/presentation/tax_screen.dart';
@@ -653,6 +654,33 @@ void main() {
     );
     final tomatoes = items!.firstWhere((i) => i.name == 'Tomatoes');
     await _push(tester, shop, ItemScreen(itemId: tomatoes.id));
+    await snap(tester);
+  });
+
+  // A count with one item short, so its reason shows.
+  screenshot('count-stock', (tester) async {
+    final shop = await _open(tester);
+    final items = await tester.runAsync(
+      () => shop.c.read(itemsProvider.future),
+    );
+    final tomatoes = items!.firstWhere((i) => i.name == 'Tomatoes');
+    await _push(tester, shop, const CountStockScreen());
+    await tester.scrollUntilVisible(
+      find.byKey(Key('count-${tomatoes.id}')),
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(CountStockScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.enterText(
+      find.byKey(Key('count-${tomatoes.id}')),
+      quantityText(tomatoes.stockMilli - 2 * milli),
+    );
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settleFrames(tester);
     await snap(tester);
   });
 
