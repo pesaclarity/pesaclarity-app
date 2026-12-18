@@ -200,3 +200,46 @@ class LedgerStepTitle extends StatelessWidget {
     );
   }
 }
+
+/// Something to keep or check, such as a recovery key or safety words,
+/// ringed by a dashed line rather than set in a card.
+class LedgerKeyBox extends StatelessWidget {
+  const LedgerKeyBox({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _DashedRing(PesaColors.of(context).border),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+      child: child,
+    ),
+  );
+}
+
+class _DashedRing extends CustomPainter {
+  const _DashedRing(this.color);
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    final ring = Path()
+      ..addRRect(
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(16)),
+      );
+    for (final metric in ring.computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += 9) {
+        canvas.drawPath(metric.extractPath(d, d + 5), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedRing old) => old.color != color;
+}

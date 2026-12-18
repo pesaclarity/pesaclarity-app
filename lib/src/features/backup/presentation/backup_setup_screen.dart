@@ -16,7 +16,6 @@ import '../../../shared/widgets/ledger_lines.dart';
 import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/brand_tokens.dart';
-import '../../../theme/pesa_colors.dart';
 import '../application/backup_actions.dart';
 import '../application/backup_providers.dart';
 
@@ -154,7 +153,6 @@ class _BackupSetupScreenState extends ConsumerState<BackupSetupScreen> {
 
   Widget _keyStep(BuildContext context, RecoveryKey key) {
     final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
     final groups = key.toDisplayString().split('-');
     return LedgerPageList(
       top: 0,
@@ -166,25 +164,20 @@ class _BackupSetupScreenState extends ConsumerState<BackupSetupScreen> {
           lead: true,
         ),
         _Gutter(
-          // The key on its own, ringed by a dashed line, not in a card.
-          CustomPaint(
-            painter: _DashedRing(colors.border),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-              child: SelectableText(
-                [
-                  for (var i = 0; i < groups.length; i += 2)
-                    groups.skip(i).take(2).join('  '),
-                ].join('\n'),
-                key: const Key('recovery-key-text'),
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleMedium!.copyWith(
-                  fontFamily: 'monospace',
-                  fontFamilyFallback: const ['Courier', BrandTokens.bodyFont],
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.5,
-                  height: 1.7,
-                ),
+          LedgerKeyBox(
+            child: SelectableText(
+              [
+                for (var i = 0; i < groups.length; i += 2)
+                  groups.skip(i).take(2).join('  '),
+              ].join('\n'),
+              key: const Key('recovery-key-text'),
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium!.copyWith(
+                fontFamily: 'monospace',
+                fontFamilyFallback: const ['Courier', BrandTokens.bodyFont],
+                fontWeight: FontWeight.w600,
+                letterSpacing: 1.5,
+                height: 1.7,
               ),
             ),
           ),
@@ -295,31 +288,4 @@ class _Gutter extends StatelessWidget {
     padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
     child: child,
   );
-}
-
-/// A dashed rounded ring around the recovery key.
-class _DashedRing extends CustomPainter {
-  const _DashedRing(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    final ring = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(16)),
-      );
-    for (final metric in ring.computeMetrics()) {
-      for (var d = 0.0; d < metric.length; d += 9) {
-        canvas.drawPath(metric.extractPath(d, d + 5), paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashedRing old) => old.color != color;
 }
