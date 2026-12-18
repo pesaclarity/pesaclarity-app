@@ -6,7 +6,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
-import '../../../theme/app_typography.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/sales_providers.dart';
 import 'choose_payments_sheet.dart';
@@ -26,54 +26,32 @@ class WaitingPaymentsCard extends ConsumerWidget {
     final colors = PesaColors.of(context);
     final controller = ref.read(salesControllerProvider);
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Card(
-        key: const Key('waiting-payments'),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 2),
-              child: Text(
-                'Waiting for payment',
-                style: theme.textTheme.titleMedium,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-              child: Text(
-                'Each one matches on its own when the message comes.',
-                style: theme.textTheme.bodySmall!.copyWith(
-                  color: colors.textMuted,
-                ),
-              ),
-            ),
-            for (final w in waiting) ...[
-              const Divider(height: 1),
-              ListTile(
-                key: Key('waiting-${w.kind.name}-${w.id}'),
-                onTap: () => _choose(context, controller, w),
-                title: Text(waitingTitle(w)),
-                subtitle: Text(_detail(w)),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      shownMoney(context, w.amountMinor, currency: w.currency),
-                      style: AppTypography.rowAmount(
-                        theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Icon(Icons.chevron_right, color: colors.textMuted),
-                  ],
-                ),
-              ),
-            ],
-          ],
+    // Ledger: a section title with the count, then one line a payment.
+    return Column(
+      key: const Key('waiting-payments'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LedgerSection('Waiting for payment', note: '${waiting.length}'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(ledgerGutter, 0, ledgerGutter, 4),
+          child: Text(
+            'Each one matches on its own when the message comes.',
+            style: theme.textTheme.bodySmall!.copyWith(color: colors.textMuted),
+          ),
         ),
-      ),
+        for (final (i, w) in waiting.indexed) ...[
+          if (i > 0) const LedgerHair(indent: true),
+          LedgerRow(
+            key: Key('waiting-${w.kind.name}-${w.id}'),
+            onTap: () => _choose(context, controller, w),
+            icon: Icons.schedule,
+            tone: colors.warning,
+            title: waitingTitle(w),
+            subtitle: _detail(w),
+            value: shownMoney(context, w.amountMinor, currency: w.currency),
+          ),
+        ],
+      ],
     );
   }
 
