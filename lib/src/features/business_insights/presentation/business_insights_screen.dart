@@ -185,15 +185,13 @@ class _Profit extends ConsumerWidget {
     final profit = pnl.profitMinor;
     final before = report.previousProfitMinor;
     final onlySales = pnl.incomeMinor == report.salesMinor;
-    final change = before > 0 && pnl.income.isNotEmpty
-        ? ((profit - before) * 100 / before).round()
-        : null;
-    final compared = switch (change) {
-      null => null,
-      0 => 'same as ${report.previousLabel}',
-      > 0 => 'up $change% on ${report.previousLabel}',
-      _ => 'down ${-change}% on ${report.previousLabel}',
-    };
+    final compared = profitComparison(
+      profit: profit,
+      before: before,
+      hasIncome: pnl.income.isNotEmpty,
+      previousLabel: report.previousLabel,
+      plain: plain,
+    );
     final label = switch (range) {
       ReportRange.thisMonth => 'Profit this month',
       ReportRange.lastMonth => 'Profit last month',
@@ -506,4 +504,25 @@ class _TaxRow extends ConsumerWidget {
       onTap: () => context.push(AppRoutes.tax),
     );
   }
+}
+
+/// How [profit] compares with the period before, or null when there is
+/// nothing to compare: a percentage, or, for a loss after a profit, the
+/// profit before as money, since a fall past 100% says nothing.
+@visibleForTesting
+String? profitComparison({
+  required int profit,
+  required int before,
+  required bool hasIncome,
+  required String previousLabel,
+  required String Function(int minor) plain,
+}) {
+  if (before <= 0 || !hasIncome) return null;
+  if (profit < 0) return '${plain(before)} profit in $previousLabel';
+  final change = ((profit - before) * 100 / before).round();
+  return switch (change) {
+    0 => 'same as $previousLabel',
+    > 0 => 'up $change% on $previousLabel',
+    _ => 'down ${-change}% on $previousLabel',
+  };
 }
