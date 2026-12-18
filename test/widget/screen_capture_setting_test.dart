@@ -76,9 +76,12 @@ void main() {
     expect(find.text(_allowed), findsNothing);
     expect(phone.asked, isEmpty);
 
-    // In the Security card, after Hide balances on open.
+    // In the Security group, after Hide balances on open.
     expect(
-      find.descendant(of: find.byType(Card), matching: find.text(_title)),
+      find.descendant(
+        of: find.byType(SecuritySettingsCard),
+        matching: find.text(_title),
+      ),
       findsOneWidget,
     );
     expect(

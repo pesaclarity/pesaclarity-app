@@ -117,7 +117,7 @@ void main() {
       await pumpSecurity(tester);
       final title = tester.getRect(find.text('Lock after'));
       final pill = tester.getRect(find.byKey(const Key('lock-after')));
-      final card = tester.getRect(find.byType(Card));
+      final card = tester.getRect(find.byType(SecuritySettingsCard));
       expect(pill.center.dy, closeTo(title.center.dy, 0.5));
       expect(pill.right, card.right - 24);
     });
@@ -131,7 +131,7 @@ void main() {
       await pumpSecurity(tester);
       final title = tester.getRect(find.text('Lock after'));
       final pill = tester.getRect(find.byKey(const Key('lock-after')));
-      final card = tester.getRect(find.byType(Card));
+      final card = tester.getRect(find.byType(SecuritySettingsCard));
       expect(pill.top, greaterThanOrEqualTo(title.bottom));
       expect(pill.right, card.right - 24);
       // With the width to itself, the title is on one line.
