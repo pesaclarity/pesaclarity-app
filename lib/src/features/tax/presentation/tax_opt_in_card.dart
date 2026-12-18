@@ -7,8 +7,8 @@ import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/ledger_settings.dart';
 import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/tax_providers.dart';
 
@@ -54,7 +54,6 @@ class TaxOptInCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(taxSettingsProvider).value;
-    final colors = PesaColors.of(context);
     final on = settings?.optedIn ?? false;
     final since = _day(settings?.optedInOn);
     Future<void> set(bool value) async {
@@ -81,52 +80,41 @@ class TaxOptInCard extends ConsumerWidget {
     return Column(
       key: const Key('tax-opt-in'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SectionLabel(TaxOptInText.tax),
-        Card(
-          child: Column(
-            children: [
-              MergeSemantics(
-                child: ListTile(
-                  key: const Key('tax-opt-in-tile'),
-                  title: const Text(TaxOptInText.track),
-                  subtitle: Text(
-                    on
-                        ? since == null
-                              ? TaxOptInText.on
-                              : TaxOptInText.onSince(
-                                  '${shortDate(since)} ${since.year}',
-                                )
-                        : TaxOptInText.offDetail,
-                  ),
-                  trailing: Switch.adaptive(
-                    key: const Key('tax-opt-in-switch'),
-                    value: on,
-                    onChanged: settings == null ? null : set,
-                  ),
-                  onTap: settings == null ? null : () => set(!on),
-                ),
+      children: ledgerGroup(
+        title: TaxOptInText.tax,
+        note: TaxOptInText.consulting,
+        gutter: 0,
+        [
+          MergeSemantics(
+            child: ListTile(
+              key: const Key('tax-opt-in-tile'),
+              title: const Text(TaxOptInText.track),
+              subtitle: Text(
+                on
+                    ? since == null
+                          ? TaxOptInText.on
+                          : TaxOptInText.onSince(
+                              '${shortDate(since)} ${since.year}',
+                            )
+                    : TaxOptInText.offDetail,
               ),
-              if (on || settings != null) ...[
-                const Divider(height: 1),
-                ListTile(
-                  key: const Key('tax-opt-in-open'),
-                  title: Text(on ? TaxOptInText.open : TaxOptInText.records),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.push(AppRoutes.tax),
-                ),
-              ],
-            ],
+              trailing: Switch.adaptive(
+                key: const Key('tax-opt-in-switch'),
+                value: on,
+                onChanged: settings == null ? null : set,
+              ),
+              onTap: settings == null ? null : () => set(!on),
+            ),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          child: Text(
-            TaxOptInText.consulting,
-            style: TextStyle(color: colors.textMuted),
-          ),
-        ),
-      ],
+          if (on || settings != null)
+            ListTile(
+              key: const Key('tax-opt-in-open'),
+              title: Text(on ? TaxOptInText.open : TaxOptInText.records),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push(AppRoutes.tax),
+            ),
+        ],
+      ),
     );
   }
 }
