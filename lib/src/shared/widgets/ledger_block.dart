@@ -19,13 +19,16 @@ double ledgerBlockStart(BuildContext context) {
 
 /// A group's title in the display font, as LedgerSection draws it.
 class LedgerBlockTitle extends StatelessWidget {
-  const LedgerBlockTitle(this.title, {super.key});
+  const LedgerBlockTitle(this.title, {this.flush = false, super.key});
 
   final String title;
 
+  /// No side padding, for a sheet or page that pads its content itself.
+  final bool flush;
+
   @override
   Widget build(BuildContext context) {
-    final start = ledgerBlockStart(context);
+    final start = flush ? 0.0 : ledgerBlockStart(context);
     return Padding(
       padding: EdgeInsetsDirectional.fromSTEB(start, 26, start, 4),
       child: Semantics(

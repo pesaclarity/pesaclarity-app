@@ -1,5 +1,5 @@
 // Settings › App pages in the Ledger design (approved in the Ledger
-// artifact): Privacy and its documents, for the accessibility check and
+// artifact): Privacy and its documents and Appearance, for the accessibility check and
 // docs/audit/screenshots.
 import 'dart:convert';
 import 'dart:io';
@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/domain/privacy/privacy_policy.dart';
+import 'package:pesaclarity/src/features/look/presentation/look_sheet.dart';
 import 'package:pesaclarity/src/features/privacy/application/policy_providers.dart';
 import 'package:pesaclarity/src/features/privacy/presentation/policy_screen.dart';
 import 'package:pesaclarity/src/features/privacy/presentation/privacy_screen.dart';
@@ -43,11 +44,33 @@ Future<void> _page(WidgetTester tester, Widget screen) async {
   await snap(tester);
 }
 
+/// An empty page that opens a sheet once it is drawn.
+class _Opens extends StatefulWidget {
+  const _Opens(this.open);
+
+  final void Function(BuildContext context) open;
+
+  @override
+  State<_Opens> createState() => _OpensState();
+}
+
+class _OpensState extends State<_Opens> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.open(context));
+  }
+
+  @override
+  Widget build(BuildContext context) => const Scaffold();
+}
+
 void main() {
   for (final (name, screen) in [
     ('settings-privacy', const PrivacyScreen()),
     ('settings-policy', const PolicyScreen()),
     ('settings-terms', const TermsScreen()),
+    ('settings-appearance', const _Opens(showLookSheet)),
   ]) {
     screenshot(name, (tester) => _page(tester, screen));
   }

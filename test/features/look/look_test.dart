@@ -289,8 +289,14 @@ void main() {
     expect(find.text('Red · System theme · underlined fields'), findsOneWidget);
     await tester.tap(find.byKey(const Key('profile-look')));
     await tester.pumpAndSettle();
+    // The sheet is taller than the test's screen: each control is brought
+    // into view first.
+    await tester.ensureVisible(find.byKey(const Key('look-fields-boxed')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('look-fields-boxed')));
     await settleFrames(tester);
+    await tester.ensureVisible(find.byKey(const Key('look-theme')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('look-theme')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('look-theme-dark')));
