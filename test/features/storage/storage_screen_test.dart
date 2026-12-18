@@ -92,7 +92,7 @@ void main() {
     final actions = FakeActions();
     await tester.pumpWidget(app(sampleView(free: 900000000), actions));
     await tester.pumpAndSettle();
-    expect(find.text('1.79 GB used'), findsOneWidget);
+    expect(find.text('1.79 GB'), findsOneWidget);
     expect(find.byKey(const Key('storage-low')), findsOneWidget);
     expect(find.text('Your money data'), findsOneWidget);
     expect(find.textContaining("can't be cleared here"), findsOneWidget);
@@ -102,6 +102,7 @@ void main() {
     // No "Keep only in backup": a backup restores whole, not one file.
     expect(find.textContaining('only in backup'), findsNothing);
 
+    await tester.ensureVisible(find.text('Clear'));
     await tester.tap(find.text('Clear'));
     await tester.pumpAndSettle();
     expect(find.text('Clear 84 MB'), findsOneWidget);
@@ -120,12 +121,14 @@ void main() {
     await tester.pumpWidget(app(sampleView(flagged: true), actions));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('storage-low')), findsNothing);
+    await tester.ensureVisible(find.text('Remove now'));
     await tester.tap(find.text('Remove now'));
     await tester.pumpAndSettle();
     expect(find.textContaining('found something to look at'), findsWidgets);
     await tester.tap(find.text('Keep'));
     await tester.pumpAndSettle();
     expect(actions.calls, isEmpty);
+    await tester.ensureVisible(find.text('Remove now'));
     await tester.tap(find.text('Remove now'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(TextButton, 'Remove').last);
@@ -139,6 +142,7 @@ void main() {
     final actions = FakeActions();
     await tester.pumpWidget(app(sampleView(), actions));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('storage-auto-clear')));
     await tester.tap(find.byKey(const Key('storage-auto-clear')));
     expect(actions.calls, ['auto:false']);
   });

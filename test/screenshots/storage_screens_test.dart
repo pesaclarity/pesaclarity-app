@@ -19,6 +19,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     await snap(tester);
+    await tester.ensureVisible(find.text('Clear'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Clear'));
     await tester.pumpAndSettle();
     await snap(tester, variant: 'storage-clear');
