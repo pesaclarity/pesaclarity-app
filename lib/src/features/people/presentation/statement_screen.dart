@@ -10,12 +10,12 @@ import '../../../domain/time/date_labels.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
-import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_lines.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
+import '../../currency/application/currency_controller.dart';
 import '../../printing/presentation/print_sheet.dart';
 import '../../sales/presentation/records_sheets.dart';
 import '../../spaces/application/business_setup_providers.dart';
@@ -109,22 +109,23 @@ class CustomerStatementScreen extends ConsumerWidget {
               owedMinor: c.owedMinor,
               standing: customerStanding(c, today: today),
               history: c.history,
-              actions: ButtonPair(
-                primary: FilledButton(
-                  key: const Key('statement-got-paid'),
-                  onPressed: c.owedMinor > 0
-                      ? () => showGotPaidSheet(context, customer: c.name)
-                      : null,
-                  child: const Text('Got paid'),
-                ),
-                secondary: OutlinedButton(
-                  key: const Key('statement-remind'),
-                  onPressed: c.owedMinor > 0
-                      ? () => remindCustomer(context, ref, c)
-                      : null,
-                  child: const Text('Remind'),
-                ),
-              ),
+              actions: [
+                if (c.owedMinor > 0) ...[
+                  LedgerChip(
+                    key: const Key('statement-got-paid'),
+                    label: 'Got paid',
+                    primary: true,
+                    onPressed: () =>
+                        showGotPaidSheet(context, customer: c.name),
+                  ),
+                  LedgerChip(
+                    key: const Key('statement-remind'),
+                    label: 'Remind',
+                    icon: Icons.send_outlined,
+                    onPressed: () => remindCustomer(context, ref, c),
+                  ),
+                ],
+              ],
             ),
     );
   }
@@ -174,21 +175,23 @@ class SupplierStatementScreen extends ConsumerWidget {
                   ? 'Due today'
                   : 'Due ${dayLabel(due, thisYear: today.year)}',
               history: history,
-              actions: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  key: const Key('statement-paid'),
-                  onPressed: s == null
-                      ? null
-                      : () => showPaidSheet(context, debtId: debtId),
-                  child: const Text('Paid'),
-                ),
-              ),
+              actions: [
+                if (s != null)
+                  LedgerChip(
+                    key: const Key('statement-paid'),
+                    label: 'Paid',
+                    primary: true,
+                    onPressed: () => showPaidSheet(context, debtId: debtId),
+                  ),
+              ],
             ),
     );
   }
 }
 
+/// Ledger (mockup KCustomer and KSupplier): what is owed as the one
+/// figure, the actions as chips under it, then every credit sale, purchase
+/// and payment as a line.
 class _Statement extends ConsumerWidget {
   const _Statement({
     required this.headline,
@@ -203,78 +206,49 @@ class _Statement extends ConsumerWidget {
   final String standing;
   final List<StatementLine> history;
 
-  /// The buttons under the card: Got paid and Remind, or Paid.
-  final Widget actions;
+  /// The chips under the figure: Got paid and Remind, or Paid.
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     final hidden = AmountsHidden.of(context);
     String plain(int minor) =>
         moneyOrHidden(minor, hidden: hidden, withCurrency: false);
 
     return ListView(
-      padding: Layout.screenList(context),
+      padding: ledgerScreenList(context),
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(Layout.cardPadding),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  headline,
-                  style: theme.textTheme.bodyMedium!.copyWith(
-                    color: colors.textMuted,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  moneyOrHidden(owedMinor, hidden: hidden),
-                  style: AppTypography.headlineFigure(
-                    theme.colorScheme.onSurface,
-                  ),
-                ),
-                if (standing.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    standing,
-                    style: theme.textTheme.bodyMedium!.copyWith(
-                      color: colors.textMuted,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+        LedgerHero(
+          key: const Key('statement-owed'),
+          label: headline,
+          minor: owedMinor,
+          currency: ref.watch(baseCurrencyProvider),
+          caption: standing.isEmpty ? null : standing,
         ),
-        const SizedBox(height: Layout.cardGap),
-        actions,
-        const SectionLabel('History'),
-        Card(
-          child: Column(
-            children: [
-              for (final (i, line) in history.indexed) ...[
-                if (i > 0) const Divider(height: 1),
-                ListTile(
-                  title: Text(line.label),
-                  subtitle: Text(shortDate(line.date)),
-                  trailing: Text(
-                    line.amountMinor > 0
-                        ? '+${plain(line.amountMinor)}'
-                        : '-${plain(-line.amountMinor)}',
-                    style: AppTypography.rowAmount(
-                      line.amountMinor < 0
-                          ? colors.successText
-                          : theme.colorScheme.onSurface,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
+        if (actions.isNotEmpty) LedgerChips(children: actions),
+        LedgerSection(
+          'History',
+          note: history.isEmpty ? null : '${history.length}',
         ),
+        if (history.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: ledgerGutter),
+            child: EmptyNote('Credit sales and payments show here.'),
+          ),
+        for (final (i, line) in history.indexed) ...[
+          if (i > 0) const LedgerHair(indent: true),
+          LedgerRow(
+            icon: line.amountMinor < 0 ? Icons.south_west : Icons.north_east,
+            tone: line.amountMinor < 0 ? colors.successText : null,
+            title: line.label,
+            subtitle: shortDate(line.date),
+            value: line.amountMinor > 0
+                ? '+${plain(line.amountMinor)}'
+                : '-${plain(-line.amountMinor)}',
+            valueColor: line.amountMinor < 0 ? colors.successText : null,
+          ),
+        ],
       ],
     );
   }

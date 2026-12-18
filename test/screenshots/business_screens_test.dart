@@ -22,7 +22,9 @@ import 'package:pesaclarity/src/features/close/presentation/close_day_screen.dar
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
 import 'package:pesaclarity/src/features/documents/presentation/receipt_sheet.dart';
 import 'package:pesaclarity/src/features/home/presentation/home_screen.dart';
+import 'package:pesaclarity/src/features/people/application/people_providers.dart';
 import 'package:pesaclarity/src/features/people/presentation/people_screen.dart';
+import 'package:pesaclarity/src/features/people/presentation/statement_screen.dart';
 import 'package:pesaclarity/src/features/sales/application/sales_providers.dart';
 import 'package:pesaclarity/src/features/sales/presentation/sell_screen.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
@@ -616,6 +618,29 @@ void main() {
       '${day!.expectedMinor ~/ 100}',
     );
     FocusManager.instance.primaryFocus?.unfocus();
+    await snap(tester);
+  });
+
+  screenshot('customer', (tester) async {
+    final shop = await _open(tester);
+    await _push(
+      tester,
+      shop,
+      const CustomerStatementScreen(name: 'Peter Kamau'),
+    );
+    await snap(tester);
+  });
+
+  screenshot('supplier', (tester) async {
+    final shop = await _open(tester);
+    final suppliers = await tester.runAsync(
+      () => shop.c.read(suppliersProvider.future),
+    );
+    await _push(
+      tester,
+      shop,
+      SupplierStatementScreen(debtId: suppliers!.first.debt.id),
+    );
     await snap(tester);
   });
 
