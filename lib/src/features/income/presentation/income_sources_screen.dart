@@ -5,8 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/income/income_sources.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/semantic_ids.dart';
-import '../../../theme/layout.dart';
-import '../../../theme/pesa_colors.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_settings.dart';
+import '../../../theme/brand_tokens.dart';
 import '../../onboarding/presentation/setup_parts.dart';
 import '../application/income_providers.dart';
 
@@ -56,7 +57,6 @@ class _IncomeSourcesScreenState extends ConsumerState<IncomeSourcesScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
     // Only what is already read: answers saved earlier show once read, and
     // a read that fails or never ends keeps nobody from going on.
     final saved = ref.watch(incomeSourcesProvider).value;
@@ -70,69 +70,81 @@ class _IncomeSourcesScreenState extends ConsumerState<IncomeSourcesScreen> {
         ),
       ),
       body: SafeArea(
-        child: ListView(
-          padding: Layout.screenList(context),
+        child: LedgerTileList(
           children: [
-            Text(
-              'How does money usually come to you?',
-              style: theme.textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Choose all that fit. Pesa Clarity plans around them, and learns '
-              'from your messages too.',
-              style: theme.textTheme.bodyLarge!.copyWith(
-                color: colors.textMuted,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                ledgerGutter,
+                16,
+                ledgerGutter,
+                0,
+              ),
+              child: Text(
+                'How does money usually come to you?',
+                style: theme.textTheme.headlineSmall!.copyWith(
+                  fontFamily: BrandTokens.displayFont,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-            const SizedBox(height: 16),
-            Card(
-              child: Column(
-                children: [
-                  for (final (i, source) in IncomeSource.values.indexed) ...[
-                    if (i > 0) const Divider(height: 1),
-                    // Merged so the id lands on the node that carries the
-                    // checked state.
-                    MergeSemantics(
-                      child: Semantics(
-                        identifier: SemanticIds.incomeSource(source.name),
-                        child: CheckboxListTile(
-                          key: Key('income-${source.name}'),
-                          title: Text(source.label),
-                          subtitle: Text(source.hint),
-                          value: picked.contains(source),
-                          onChanged: (on) => setState(
-                            () => _picked = {
-                              ...picked.where((s) => s != source),
-                              if (on ?? false) source,
-                            },
-                          ),
-                        ),
+            const LedgerNote(
+              'Choose all that fit. Pesa Clarity plans around them, and '
+              'learns from your messages too.',
+            ),
+            ...ledgerGroup([
+              for (final source in IncomeSource.values)
+                // Merged so the id lands on the node that carries the
+                // checked state.
+                MergeSemantics(
+                  child: Semantics(
+                    identifier: SemanticIds.incomeSource(source.name),
+                    child: CheckboxListTile(
+                      key: Key('income-${source.name}'),
+                      title: Text(source.label),
+                      subtitle: Text(source.hint),
+                      value: picked.contains(source),
+                      onChanged: (on) => setState(
+                        () => _picked = {
+                          ...picked.where((s) => s != source),
+                          if (on ?? false) source,
+                        },
                       ),
                     ),
-                  ],
+                  ),
+                ),
+            ]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                ledgerGutter,
+                24,
+                ledgerGutter,
+                0,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SetupAction(
+                    identifier: SemanticIds.onboardingIncomeContinue,
+                    label: widget.onboarding ? 'Continue' : 'Save',
+                    busy: _saving,
+                    problem: _failed ? 'Your answer could not be saved.' : null,
+                    // In Profile, saving before the answers are read would
+                    // drop the ones not shown.
+                    onPressed:
+                        picked.isEmpty || (!widget.onboarding && saved == null)
+                        ? null
+                        : () => _continue(picked),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    picked.isEmpty
+                        ? 'Choose at least one to continue.'
+                        : 'You can change this any time in Profile.',
+                    style: theme.textTheme.bodySmall,
+                    textAlign: TextAlign.center,
+                  ),
                 ],
               ),
-            ),
-            const SizedBox(height: 24),
-            SetupAction(
-              identifier: SemanticIds.onboardingIncomeContinue,
-              label: widget.onboarding ? 'Continue' : 'Save',
-              busy: _saving,
-              problem: _failed ? 'Your answer could not be saved.' : null,
-              // In Profile, saving before the answers are read would drop
-              // the ones not shown.
-              onPressed: picked.isEmpty || (!widget.onboarding && saved == null)
-                  ? null
-                  : () => _continue(picked),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              picked.isEmpty
-                  ? 'Choose at least one to continue.'
-                  : 'You can change this any time in Profile.',
-              style: theme.textTheme.bodySmall,
-              textAlign: TextAlign.center,
             ),
           ],
         ),
