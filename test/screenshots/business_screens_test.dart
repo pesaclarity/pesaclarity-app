@@ -16,6 +16,7 @@ import 'package:pesaclarity/src/domain/spaces/space_categories.dart';
 import 'package:pesaclarity/src/domain/stock/stock.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/books/presentation/money_screen.dart';
+import 'package:pesaclarity/src/features/business_insights/presentation/business_insights_screen.dart';
 import 'package:pesaclarity/src/features/close/application/close_day_providers.dart';
 import 'package:pesaclarity/src/features/close/presentation/close_day_screen.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
@@ -546,6 +547,12 @@ void main() {
   screenshot('stock', (tester) async {
     final shop = await _open(tester);
     await _pump(tester, shop, _tab(const StockScreen(), 3));
+    await snap(tester);
+  });
+
+  screenshot('insights', (tester) async {
+    final shop = await _open(tester);
+    await _pump(tester, shop, _tab(const BusinessInsightsScreen(), 4));
     await snap(tester);
   });
 

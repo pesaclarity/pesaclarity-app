@@ -372,7 +372,8 @@ void main() {
     expect(find.byKey(const Key('range-dates')), findsNothing);
     await tester.tap(find.byKey(const Key('range-lastMonth')));
     await settleFrames(tester);
-    expect(find.text('Profit last month'), findsOneWidget);
+    // The lead figure's label, in small capitals (Ledger).
+    expect(find.text('PROFIT LAST MONTH'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const Key('range')),
