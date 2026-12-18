@@ -358,7 +358,7 @@ class _CashBook extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final day in book.days)
-          CashBookDayLines(
+          ...cashBookDayLines(
             day,
             today: today,
             accounts: accounts,

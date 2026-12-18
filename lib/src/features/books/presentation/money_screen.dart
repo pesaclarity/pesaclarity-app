@@ -172,7 +172,7 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
                 )
               else
                 for (final day in book.days)
-                  CashBookDayLines(
+                  ...cashBookDayLines(
                     day,
                     today: today,
                     accounts: accounts,
@@ -321,44 +321,30 @@ class _AmountLine extends StatelessWidget {
 }
 
 /// One day of the cash book in Ledger lines: the day as a section, with
-/// its money in and out, then each line.
-class CashBookDayLines extends StatelessWidget {
-  const CashBookDayLines(
-    this.day, {
-    required this.today,
-    required this.accounts,
-    required this.categories,
-    required this.plain,
-    super.key,
-  });
-
-  final CashBookDay day;
-  final CalendarDate today;
-  final Map<int, AccountInfo> accounts;
-  final Map<int, CategoryInfo> categories;
-  final String Function(int minor) plain;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      LedgerSection(
-        dayHeading(day.date, today: today),
-        note: 'In ${plain(day.inMinor)} · Out ${plain(day.outMinor)}',
-      ),
-      for (final (i, line) in day.lines.indexed) ...[
-        if (i > 0) const LedgerHair(),
-        CashBookRow(
-          line: line,
-          accounts: accounts,
-          categories: categories,
-          plain: plain,
-          gutter: ledgerGutter,
-        ),
-      ],
-    ],
-  );
-}
+/// its money in and out, then each line. Separate children, so a long book
+/// stays lazy in a list.
+List<Widget> cashBookDayLines(
+  CashBookDay day, {
+  required CalendarDate today,
+  required Map<int, AccountInfo> accounts,
+  required Map<int, CategoryInfo> categories,
+  required String Function(int minor) plain,
+}) => [
+  LedgerSection(
+    dayHeading(day.date, today: today),
+    note: 'In ${plain(day.inMinor)} · Out ${plain(day.outMinor)}',
+  ),
+  for (final (i, line) in day.lines.indexed) ...[
+    if (i > 0) const LedgerHair(),
+    CashBookRow(
+      line: line,
+      accounts: accounts,
+      categories: categories,
+      plain: plain,
+      gutter: ledgerGutter,
+    ),
+  ],
+];
 
 /// One cash book line: what it was, the account it moved through and when,
 /// and the amount in or out.
