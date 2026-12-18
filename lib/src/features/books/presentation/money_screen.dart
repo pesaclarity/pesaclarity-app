@@ -2,8 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/money/money.dart';
-import '../../../core/money/money_format.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/accounts/account_info.dart';
 import '../../../domain/books/business_report.dart';
@@ -23,7 +21,6 @@ import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/figures.dart';
-import '../../../shared/widgets/hero_figure_card.dart';
 import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
@@ -35,6 +32,7 @@ import '../../accounts/application/mpesa_lines_providers.dart';
 import '../../accounts/application/my_accounts_providers.dart';
 import '../../activity/application/activity_providers.dart';
 import '../../business_insights/application/business_report_providers.dart';
+import '../../currency/application/currency_controller.dart';
 import '../../payees/presentation/transaction_sheet.dart';
 import '../../sales/application/sales_providers.dart';
 import '../../spaces/application/business_setup_providers.dart';
@@ -230,21 +228,17 @@ class _MonthLines extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
-          child: HeroFigureCard(
-            key: const Key('money-profit'),
-            label: 'Profit this month',
-            figure: formatMoney(Money(profit)),
-            caption: profit < 0
-                ? 'Costs are more than sales'
-                : sales > 0
-                ? '${(profit * 100 / sales).round()}% of sales'
-                : null,
-            belowZero: profit < 0,
-            // The eye is in the top bar, or among the title's actions.
-            showEye: false,
-          ),
+        LedgerHero(
+          key: const Key('money-profit'),
+          label: 'Profit this month',
+          minor: profit,
+          currency: ref.watch(baseCurrencyProvider),
+          caption: profit < 0
+              ? 'Costs are more than sales'
+              : sales > 0
+              ? '${(profit * 100 / sales).round()}% of sales'
+              : null,
+          belowZero: profit < 0,
         ),
         LedgerSection(monthName(today.yearMonth)),
         LedgerRow(
