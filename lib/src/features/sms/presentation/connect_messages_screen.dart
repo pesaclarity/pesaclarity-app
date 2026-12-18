@@ -8,8 +8,11 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/semantic_ids.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_block.dart';
+import '../../../shared/widgets/ledger_lines.dart';
 import '../../../shared/widgets/marks.dart';
-import '../../../theme/layout.dart';
+import '../../../theme/brand_tokens.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../onboarding/application/onboarding_controller.dart';
 import '../../onboarding/presentation/setup_parts.dart';
@@ -99,84 +102,103 @@ class _ConnectMessagesScreenState extends ConsumerState<ConnectMessagesScreen> {
         ),
       ),
       body: SafeArea(
-        child: ListView(
-          padding: Layout.screenList(context),
-          children: [
-            Text('Connect your messages', style: theme.textTheme.headlineSmall),
-            const SizedBox(height: 8),
-            Text(
-              'A Shortcuts automation sends each M-Pesa or bank message to '
-              'Pesa Clarity as it arrives. It stays on this iPhone.',
-              style: theme.textTheme.bodyLarge!.copyWith(
-                color: colors.textMuted,
+        // Ledger lines run to the edges; rows keep the gutter themselves.
+        child: ListTileTheme.merge(
+          contentPadding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+          child: ListView(
+            padding: ledgerScreenList(context).copyWith(top: 16),
+            children: [
+              _Gutter(
+                Text(
+                  'Connect your messages',
+                  style: theme.textTheme.headlineSmall!.copyWith(
+                    fontFamily: BrandTokens.displayFont,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 16),
-            Semantics(
-              key: const Key('connect-status'),
-              container: true,
-              liveRegion: true,
-              child: connected
-                  ? Notice(
-                      'Connected. Last message ${arrivalLabel(last, now)}.',
-                      tone: Tone.success,
-                      icon: Icons.check_circle_outline,
-                    )
-                  : const Notice(
-                      'Waiting for your first message. Set up the '
-                      'automation below, once.',
-                      icon: Icons.schedule_outlined,
-                    ),
-            ),
-            GroupedSection(
-              header: 'Three steps, once',
-              footer: 'For past months, import a statement from Profile.',
-              children: [
+              const SizedBox(height: 8),
+              _Gutter(
+                Text(
+                  'A Shortcuts automation sends each M-Pesa or bank message to '
+                  'Pesa Clarity as it arrives. It stays on this iPhone.',
+                  style: theme.textTheme.bodyLarge!.copyWith(
+                    color: colors.textMuted,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              _Gutter(
+                Semantics(
+                  key: const Key('connect-status'),
+                  container: true,
+                  liveRegion: true,
+                  child: connected
+                      ? Notice(
+                          'Connected. Last message ${arrivalLabel(last, now)}.',
+                          tone: Tone.success,
+                          icon: Icons.check_circle_outline,
+                        )
+                      : const Notice(
+                          'Waiting for your first message. Set up the '
+                          'automation below, once.',
+                          icon: Icons.schedule_outlined,
+                        ),
+                ),
+              ),
+              ...ledgerBlock('Three steps, once', [
                 for (final (i, (title, detail)) in _steps.indexed)
                   ListTile(
-                    leading: CircleAvatar(
-                      radius: 12,
-                      backgroundColor: theme.colorScheme.primary,
-                      foregroundColor: theme.colorScheme.onPrimary,
+                    leading: Container(
+                      width: 36,
+                      height: 36,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: colors.selected,
+                      ),
                       child: Text(
                         '${i + 1}',
-                        style: theme.textTheme.labelMedium!.copyWith(
-                          color: theme.colorScheme.onPrimary,
+                        style: theme.textTheme.labelLarge!.copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
                     title: Text(title),
                     subtitle: Text(detail),
                   ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            if (widget.onboarding && connected)
-              FilledButton(onPressed: _finish, child: const Text('Continue'))
-            else
-              FilledButton(
-                key: const Key('connect-open-shortcuts'),
-                onPressed: ref.read(shortcutConnectionProvider).openShortcuts,
-                child: const Text('Open Shortcuts'),
+              ]),
+              const LedgerBlockNote(
+                'For past months, import a statement from Profile.',
               ),
-            if (widget.onboarding)
-              GroupedSection(
-                header: 'Past months, or without Shortcuts',
-                footer:
-                    'Shortcuts only passes new messages. A statement, or '
-                    'messages you paste, bring in the ones before.',
-                children: [
+              const SizedBox(height: 20),
+              _Gutter(
+                widget.onboarding && connected
+                    ? FilledButton(
+                        onPressed: _finish,
+                        child: const Text('Continue'),
+                      )
+                    : FilledButton(
+                        key: const Key('connect-open-shortcuts'),
+                        onPressed: ref
+                            .read(shortcutConnectionProvider)
+                            .openShortcuts,
+                        child: const Text('Open Shortcuts'),
+                      ),
+              ),
+              if (widget.onboarding) ...[
+                ...ledgerBlock('Past months, or without Shortcuts', [
                   if (ref.watch(canImportStatementsProvider))
                     ListTile(
                       key: const Key('connect-import-past'),
-                      leading: const Icon(Icons.upload_file_outlined),
+                      leading: const RowIcon(Icons.upload_file_outlined),
                       title: const Text('Import a statement'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: _importPastMonths,
                     ),
                   ListTile(
                     key: const Key('connect-paste'),
-                    leading: const Icon(Icons.content_paste_outlined),
+                    leading: const RowIcon(Icons.content_paste_outlined),
                     title: const Text('Paste messages'),
                     subtitle: const Text(
                       'Copy them in Messages, paste them here',
@@ -184,21 +206,41 @@ class _ConnectMessagesScreenState extends ConsumerState<ConnectMessagesScreen> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => context.push(AppRoutes.onboardingPaste),
                   ),
-                ],
-              ),
-            if (widget.onboarding && !connected) ...[
-              const SizedBox(height: 8),
-              Semantics(
-                identifier: SemanticIds.smsScanNotNow,
-                child: TextButton(
-                  onPressed: _finish,
-                  child: const Text('Do this later'),
+                ]),
+                const LedgerBlockNote(
+                  'Shortcuts only passes new messages. A statement, or '
+                  'messages you paste, bring in the ones before.',
                 ),
-              ),
+              ],
+              if (widget.onboarding && !connected) ...[
+                const SizedBox(height: 8),
+                _Gutter(
+                  Semantics(
+                    identifier: SemanticIds.smsScanNotNow,
+                    child: TextButton(
+                      onPressed: _finish,
+                      child: const Text('Do this later'),
+                    ),
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+/// Content that is not a line, kept in the gutter.
+class _Gutter extends StatelessWidget {
+  const _Gutter(this.child);
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+    child: child,
+  );
 }
