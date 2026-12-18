@@ -5,8 +5,7 @@ import '../../../domain/habits/habit_settings.dart';
 import '../../../domain/habits/no_spend_days.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
-import '../../../shared/widgets/sections.dart';
-import '../../../theme/pesa_colors.dart';
+import '../../../shared/widgets/ledger_settings.dart';
 import '../../reminders/application/reminders_controller.dart';
 import '../../settings/application/week_start_provider.dart';
 import '../application/habits_providers.dart';
@@ -14,6 +13,8 @@ import 'habits_text.dart';
 
 /// Profile › Habits: the no-spend card and the Sunday check-in on Home,
 /// each with its own switch, and when the check-in notification comes.
+/// A Ledger group: its title and lines with hairlines between, kept in the
+/// gutter by the screen that shows it.
 class HabitsSettingsCard extends ConsumerWidget {
   const HabitsSettingsCard({super.key});
 
@@ -22,79 +23,62 @@ class HabitsSettingsCard extends ConsumerWidget {
     final settings = ref.watch(habitSettingsProvider).value;
     final remindersOn =
         ref.watch(remindersControllerProvider).value?.enabled ?? false;
-    final theme = Theme.of(context);
     void set(HabitSettings Function(HabitSettings) update) =>
         ref.read(habitSettingsProvider.notifier).change(update);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SectionLabel(HabitsText.habits),
-        Card(
-          child: Column(
-            children: [
-              SwitchListTile.adaptive(
-                key: const Key('habits-no-spend'),
-                title: const Text(HabitsText.noSpendSetting),
-                subtitle: const Text(HabitsText.noSpendSettingDetail),
-                value: settings?.noSpendOnHome ?? true,
-                onChanged: settings == null
-                    ? null
-                    : (on) => set((s) => s.copyWith(noSpendOnHome: on)),
-              ),
-              const Divider(height: 1),
-              _SmallCashTile(settings: settings, onChanged: set),
-              const Divider(height: 1),
-              SwitchListTile.adaptive(
-                key: const Key('habits-check-in'),
-                title: const Text(HabitsText.checkInSetting),
-                subtitle: const Text(HabitsText.checkInSettingDetail),
-                value: settings?.sundayCheckIn ?? true,
-                onChanged: settings == null
-                    ? null
-                    : (on) => set((s) => s.copyWith(sundayCheckIn: on)),
-              ),
-              if (settings != null && settings.sundayCheckIn) ...[
-                const Divider(height: 1),
-                ChoiceTile<int?>(
-                  title: const Text(HabitsText.notifyMe),
-                  subtitle: remindersOn
-                      ? null
-                      : const Text(HabitsText.notifyNeedsReminders),
-                  trailing: ChoiceMenu<int?>(
-                    key: const Key('habits-notify'),
-                    name: HabitsText.notifyMe,
-                    options: [
-                      for (final minute in HabitSettings.notifyChoices)
-                        (
-                          minute,
-                          notifyLabel(
-                            minute,
-                            weekStartsOn: ref.watch(weekStartsOnProvider),
-                          ),
-                        ),
-                    ],
-                    value: settings.notifyMinuteOfDay,
-                    itemKey: (minute) =>
-                        Key('habits-notify-${minute ?? 'off'}'),
-                    onChanged: (minute) =>
-                        set((s) => s.copyWith(notifyMinuteOfDay: () => minute)),
-                  ),
-                ),
-              ],
-            ],
+      children: ledgerGroup(
+        title: HabitsText.habits,
+        note: HabitsText.settingsFooter,
+        gutter: 0,
+        [
+          SwitchListTile.adaptive(
+            key: const Key('habits-no-spend'),
+            title: const Text(HabitsText.noSpendSetting),
+            subtitle: const Text(HabitsText.noSpendSettingDetail),
+            value: settings?.noSpendOnHome ?? true,
+            onChanged: settings == null
+                ? null
+                : (on) => set((s) => s.copyWith(noSpendOnHome: on)),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
-          child: Text(
-            HabitsText.settingsFooter,
-            style: theme.textTheme.bodySmall!.copyWith(
-              color: PesaColors.of(context).textMuted,
+          _SmallCashTile(settings: settings, onChanged: set),
+          SwitchListTile.adaptive(
+            key: const Key('habits-check-in'),
+            title: const Text(HabitsText.checkInSetting),
+            subtitle: const Text(HabitsText.checkInSettingDetail),
+            value: settings?.sundayCheckIn ?? true,
+            onChanged: settings == null
+                ? null
+                : (on) => set((s) => s.copyWith(sundayCheckIn: on)),
+          ),
+          if (settings != null && settings.sundayCheckIn)
+            ChoiceTile<int?>(
+              title: const Text(HabitsText.notifyMe),
+              subtitle: remindersOn
+                  ? null
+                  : const Text(HabitsText.notifyNeedsReminders),
+              trailing: ChoiceMenu<int?>(
+                key: const Key('habits-notify'),
+                name: HabitsText.notifyMe,
+                options: [
+                  for (final minute in HabitSettings.notifyChoices)
+                    (
+                      minute,
+                      notifyLabel(
+                        minute,
+                        weekStartsOn: ref.watch(weekStartsOnProvider),
+                      ),
+                    ),
+                ],
+                value: settings.notifyMinuteOfDay,
+                itemKey: (minute) => Key('habits-notify-${minute ?? 'off'}'),
+                onChanged: (minute) =>
+                    set((s) => s.copyWith(notifyMinuteOfDay: () => minute)),
+              ),
             ),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
