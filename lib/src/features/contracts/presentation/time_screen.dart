@@ -12,21 +12,23 @@ import '../../../domain/hours/hours.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../routing/app_routes.dart';
-import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/contract_providers.dart';
 import '../application/engagement_providers.dart';
 import 'retainer_screen.dart';
 
-/// Time: a contract's month as a grid of days and projects, with how many
-/// days are worked against the contract, a quick "Log today" and "Fill the
-/// month", and the month's invoice.
+/// Time (Ledger): a contract's month, led by the days worked against the
+/// contract as its one figure, then the month as a grid of days and
+/// projects, a quick "Log today" and "Fill the month", the month's invoice
+/// and jobs by milestone as lines.
 class TimeScreen extends ConsumerStatefulWidget {
   const TimeScreen({this.asTab = false, super.key});
 
@@ -40,6 +42,12 @@ class TimeScreen extends ConsumerStatefulWidget {
 class _TimeScreenState extends ConsumerState<TimeScreen> {
   late YearMonth _month = YearMonth.local(ref.read(clockProvider)());
   int? _contract;
+
+  /// [child] in the gutter, lined up with the Ledger lines.
+  Widget _gutter(Widget child) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+    child: child,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -82,18 +90,21 @@ class _TimeScreenState extends ConsumerState<TimeScreen> {
               : _list(actions, [const LoadingView()], whole: true)
         : contracts.isEmpty
         ? _list(actions, [
-            const EmptyNote(
-              'Add a contract to log time by the day and invoice it at '
-              'month end.',
+            _gutter(
+              const EmptyNote(
+                'Add a contract to log time by the day and invoice it at '
+                'month end.',
+              ),
             ),
-            const SizedBox(height: 12),
-            FilledButton(
-              key: const Key('time-add-contract'),
-              onPressed: () => context.push(AppRoutes.contract('')),
-              child: const Text('Add a contract'),
+            _gutter(
+              FilledButton(
+                key: const Key('time-add-contract'),
+                onPressed: () => context.push(AppRoutes.contract('')),
+                child: const Text('Add a contract'),
+              ),
             ),
             const _Jobs(),
-          ], padding: const EdgeInsets.all(Layout.gutter))
+          ])
         : _body(
             actions,
             contracts.where((c) => c.id == _contract).firstOrNull ??
@@ -113,24 +124,32 @@ class _TimeScreenState extends ConsumerState<TimeScreen> {
 
   /// [children] as this screen's list: as the Work tab, headed by its
   /// title and [actions]. Pushed, a [whole] list is the one view (loading,
-  /// an error) and takes no list padding.
+  /// an error). Ledger lines run to the screen's edges, so the list has no
+  /// side padding; each line keeps the gutter itself.
   Widget _list(
     List<Widget> actions,
     List<Widget> children, {
-    EdgeInsets? padding,
     bool whole = false,
   }) {
     if (widget.asTab) {
       return ListView(
-        padding: Layout.tabList(context),
+        padding: EdgeInsets.fromLTRB(
+          0,
+          Layout.tabTop,
+          0,
+          Layout.tabEnd(context),
+        ),
         children: [
-          TabHeader('Work', actions: actions),
+          _gutter(TabHeader('Work', actions: actions)),
           ...children,
         ],
       );
     }
     if (whole) return children.single;
-    return ListView(padding: padding, children: children);
+    return ListView(
+      padding: EdgeInsets.only(top: 8, bottom: Layout.listEnd(context)),
+      children: children,
+    );
   }
 
   Widget _body(
@@ -141,29 +160,37 @@ class _TimeScreenState extends ConsumerState<TimeScreen> {
     final month = ref
         .watch(contractMonthProvider((contract: contract.id!, month: _month)))
         .value;
-    return _list(
-      actions,
-      padding: EdgeInsets.fromLTRB(
-        Layout.gutter,
-        8,
-        Layout.gutter,
-        Layout.listEnd(context),
-      ),
-      [
-        Row(
+    final muted = Theme.of(context).textTheme.bodySmall!
+        .copyWith(color: PesaColors.of(context).textMuted);
+    return _list(actions, [
+      // The contract at the start, the month and its arrows at the end,
+      // as the calendar's bar (Ledger).
+      Padding(
+        padding: const EdgeInsets.fromLTRB(ledgerGutter, 4, 8, 0),
+        child: Row(
           children: [
+            if (contracts.length > 1)
+              Flexible(
+                child: ChoiceMenu<int>(
+                  key: const Key('time-contract'),
+                  name: 'Contract',
+                  options: [for (final c in contracts) (c.id!, c.client)],
+                  value: contract.id!,
+                  onChanged: (id) => setState(() => _contract = id),
+                ),
+              ),
+            const Spacer(),
             IconButton(
               key: const Key('time-month-back'),
               tooltip: 'Month before',
               icon: const Icon(Icons.chevron_left),
               onPressed: () => setState(() => _month = _month.previous),
             ),
-            Expanded(
-              child: Text(
-                '${monthName(_month)} ${_month.year}',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
+            Text(
+              '${monthName(_month)} ${_month.year}',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyLarge!
+                  .copyWith(fontWeight: FontWeight.w600),
             ),
             IconButton(
               key: const Key('time-month-next'),
@@ -173,69 +200,82 @@ class _TimeScreenState extends ConsumerState<TimeScreen> {
             ),
           ],
         ),
-        if (contracts.length > 1)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: ChoiceMenu<int>(
-              key: const Key('time-contract'),
-              name: 'Contract',
-              options: [for (final c in contracts) (c.id!, c.client)],
-              value: contract.id!,
-              onChanged: (id) => setState(() => _contract = id),
-            ),
-          ),
-        const SizedBox(height: 8),
-        if (month == null)
-          const LoadingView(inList: true)
-        else ...[
-          if (contract.isRetainer)
+      ),
+      if (month == null)
+        const LoadingView(inList: true)
+      else ...[
+        if (contract.isRetainer)
+          _gutter(
             RetainerSummary(
               month,
               onTap: () =>
                   context.push(AppRoutes.retainer(contract.id!, _month.key)),
-            )
-          else
-            _Progress(month),
-          const SizedBox(height: 12),
-          if (month.contract.projects.every((p) => p.id == null))
+            ),
+          )
+        else
+          _Progress(month),
+        if (month.contract.projects.every((p) => p.id == null))
+          _gutter(
             EmptyNote(
               'Add a project to ${clientName(contract.client)}\'s contract '
               'to log time on it.',
-            )
-          else ...[
-            _Grid(month),
-            const SizedBox(height: 12),
-            FilledButton(
-              key: const Key('time-log-today'),
-              onPressed: () => _logToday(month),
-              child: const Text('Log today'),
             ),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              key: const Key('time-fill'),
-              onPressed: () => _fill(month),
-              child: const Text('Fill the month'),
+          )
+        else ...[
+          const LedgerSection('Days'),
+          _gutter(_Grid(month)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ledgerGutter,
+              16,
+              ledgerGutter,
+              0,
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Puts ${contract.hoursPerDay} h on empty working days, up to '
-              'the days you choose. Tap a day to change it.',
-              style: Theme.of(context).textTheme.bodySmall!
-                  .copyWith(color: PesaColors.of(context).textMuted),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton(
+                  key: const Key('time-log-today'),
+                  onPressed: () => _logToday(month),
+                  child: const Text('Log today'),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  key: const Key('time-fill'),
+                  onPressed: () => _fill(month),
+                  child: const Text('Fill the month'),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Puts ${contract.hoursPerDay} h on empty working days, up '
+                  'to the days you choose. Tap a day to change it.',
+                  style: muted,
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            ..._invoiceButtons(month),
-          ],
-          const SizedBox(height: 8),
-          TextButton(
-            key: const Key('time-edit-contract'),
-            onPressed: () => context.push(AppRoutes.contract(contract.client)),
-            child: const Text('Edit the contract'),
+          ),
+          const LedgerSection('Invoice'),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _invoiceButtons(month),
+            ),
           ),
         ],
-        const _Jobs(),
+        const SizedBox(height: 8),
+        const LedgerHair(),
+        LedgerRow(
+          key: const Key('time-edit-contract'),
+          icon: Icons.edit_note_rounded,
+          title: 'Edit the contract',
+          subtitle: clientName(contract.client),
+          onTap: () => context.push(AppRoutes.contract(contract.client)),
+        ),
+        const LedgerHair(),
       ],
-    );
+      const _Jobs(),
+    ]);
   }
 
   /// "Make the invoice", one a currency when projects bill in more than
@@ -321,29 +361,30 @@ class _Jobs extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final views = ref.watch(jobViewsProvider).value ?? const [];
-    final colors = PesaColors.of(context);
     String money(int minor, String cur) =>
         formatMoney(Money(minor, currency: cur));
-    return GroupedSection(
-      header: 'Jobs by milestone',
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final v in views)
-          ListTile(
+        const LedgerSection('Jobs by milestone'),
+        for (final v in views) ...[
+          LedgerRow(
             key: Key('time-job-${v.job.id}'),
-            title: Text(v.job.name),
-            subtitle: Text(
-              '${clientShort(v.job.client)} · '
-              '${money(v.paidMinor, v.job.currency)} paid of '
-              '${money(v.job.totalMinor, v.job.currency)}',
-            ),
-            trailing: Icon(Icons.chevron_right, color: colors.textMuted),
+            icon: Icons.flag_outlined,
+            title: v.job.name,
+            subtitle:
+                '${clientShort(v.job.client)} · '
+                '${money(v.paidMinor, v.job.currency)} paid of '
+                '${money(v.job.totalMinor, v.job.currency)}',
             onTap: () => context.push(AppRoutes.job(v.job.id!)),
           ),
-        TextButton.icon(
+          const LedgerHair(indent: true),
+        ],
+        LedgerRow(
           key: const Key('time-add-job'),
-          onPressed: () => context.push(AppRoutes.jobForm()),
-          icon: const Icon(Icons.add),
-          label: const Text('Add a job by milestones'),
+          icon: Icons.add,
+          title: 'Add a job by milestones',
+          onTap: () => context.push(AppRoutes.jobForm()),
         ),
       ],
     );
@@ -379,62 +420,66 @@ class _Progress extends StatelessWidget {
       else if (month.invoiced)
         'Invoiced',
     ].join(' · ');
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(Layout.cardPadding),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+    // The month's one figure (Ledger): days worked, then the bar to the
+    // contract's days with its minimum marked, and what is left to do.
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(ledgerGutter, 16, ledgerGutter, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LedgerCaps('${clientShort(c.client)} · days worked'),
+          const SizedBox(height: 8),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              range == null ? worked : '$worked of $range',
+              key: const Key('time-days'),
+              style: AppTypography.amount(
+                size: ledgerHeroSize,
+                color: theme.colorScheme.onSurface,
+              ).copyWith(letterSpacing: -1.5, height: 1),
+            ),
+          ),
+          if (note.isNotEmpty) ...[
+            const SizedBox(height: 8),
             Text(
-              '${clientShort(c.client)} · days worked',
+              note,
+              key: const Key('time-note'),
               style: theme.textTheme.bodyMedium!.copyWith(
                 color: colors.textMuted,
               ),
             ),
-            Text(
-              range == null ? worked : '$worked of $range',
-              key: const Key('time-days'),
-              style: theme.textTheme.headlineMedium,
-            ),
-            if (top > 0)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: SizedBox(
-                  height: 8,
-                  child: LayoutBuilder(
-                    builder: (context, box) => Stack(
-                      children: [
-                        Positioned.fill(
-                          child: LinearProgressIndicator(
-                            value: (billed / top).clamp(0, 1).toDouble(),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
+          ],
+          if (top > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: SizedBox(
+                height: 6,
+                child: LayoutBuilder(
+                  builder: (context, box) => Stack(
+                    children: [
+                      Positioned.fill(
+                        child: LinearProgressIndicator(
+                          value: (billed / top).clamp(0, 1).toDouble(),
+                          backgroundColor: colors.selected,
+                          borderRadius: BorderRadius.circular(3),
                         ),
-                        if (c.minDays != null && c.maxDays != null)
-                          Positioned(
-                            left: box.maxWidth * c.minDays! / c.maxDays! - 1,
-                            top: 0,
-                            bottom: 0,
-                            width: 2,
-                            child: ColoredBox(
-                              color: theme.colorScheme.onSurface,
-                            ),
-                          ),
-                      ],
-                    ),
+                      ),
+                      if (c.minDays != null && c.maxDays != null)
+                        Positioned(
+                          left: box.maxWidth * c.minDays! / c.maxDays! - 1,
+                          top: 0,
+                          bottom: 0,
+                          width: 2,
+                          child: ColoredBox(color: theme.colorScheme.onSurface),
+                        ),
+                    ],
                   ),
                 ),
               ),
-            if (note.isNotEmpty)
-              Text(
-                note,
-                key: const Key('time-note'),
-                style: theme.textTheme.bodySmall!.copyWith(
-                  color: colors.textMuted,
-                ),
-              ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
