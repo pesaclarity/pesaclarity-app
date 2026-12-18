@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/adaptive/adaptive.dart';
+import '../../../shared/widgets/ledger_block.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../model/ask_model_catalogue.dart';
@@ -204,14 +205,10 @@ class AskAnswersSection extends ConsumerWidget {
       );
     }
 
-    return Padding(
-      padding: const EdgeInsets.only(top: Layout.cardGap),
-      child: GroupedSection(
-        header: AskStrings.answers,
-        footer: credit == null
-            ? null
-            : AskStrings.modelCredit(credit.credit, credit.licence),
-        children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...ledgerBlock(AskStrings.answers, [
           for (final m in models)
             choice(
               key: Key('ask-model-${m.tier.name}'),
@@ -251,8 +248,12 @@ class AskAnswersSection extends ConsumerWidget {
                 if (sure) await controller.deleteModel();
               },
             ),
-        ],
-      ),
+        ]),
+        if (credit != null)
+          LedgerBlockNote(
+            AskStrings.modelCredit(credit.credit, credit.licence),
+          ),
+      ],
     );
   }
 }

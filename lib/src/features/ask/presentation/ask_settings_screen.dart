@@ -6,7 +6,9 @@ import '../../../core/time/clock.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/choice_menu.dart';
-import '../../../theme/layout.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_block.dart';
+import '../../../shared/widgets/ledger_lines.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../application/ask_bar_setting.dart';
 import '../application/ask_providers.dart';
@@ -14,7 +16,7 @@ import '../application/ask_settings.dart';
 import 'ask_model_card.dart';
 import 'ask_strings.dart';
 
-/// Ask's settings for the open space.
+/// Ask's settings for the open space, as Ledger groups.
 class AskSettingsScreen extends ConsumerWidget {
   const AskSettingsScreen({super.key});
 
@@ -29,16 +31,13 @@ class AskSettingsScreen extends ConsumerWidget {
     final danger = theme.colorScheme.error;
     return Scaffold(
       appBar: AppBar(title: const Text(AskStrings.settings)),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          Layout.gutter,
-          8,
-          Layout.gutter,
-          Layout.listEnd(context),
-        ),
-        children: [
-          GroupedSection(
-            children: [
+      // Ledger lines run to the edges; rows keep the gutter themselves.
+      body: ListTileTheme.merge(
+        contentPadding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+        child: ListView(
+          padding: ledgerScreenList(context).copyWith(top: 8),
+          children: [
+            ...ledgerBlock(null, [
               SwitchListTile.adaptive(
                 key: const Key('ask-show'),
                 title: const Text(AskStrings.showAsk),
@@ -87,27 +86,16 @@ class AskSettingsScreen extends ConsumerWidget {
                 value: settings.charts,
                 onChanged: (v) => controller.save(settings.copyWith(charts: v)),
               ),
-            ],
-          ),
-          const AskAnswersSection(),
-          const SizedBox(height: Layout.cardGap),
-          GroupedSection(
-            children: [
+            ]),
+            const AskAnswersSection(),
+            const SizedBox(height: 24),
+            ...ledgerBlock(null, [
               ListTile(
                 key: const Key('ask-conversations-row'),
                 title: const Text(AskStrings.conversations),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push(AppRoutes.askConversations),
               ),
-            ],
-          ),
-          const SizedBox(height: Layout.cardGap),
-          GroupedSection(
-            footer:
-                '${AskStrings.keepFor}: '
-                '${AskStrings.keepForLabels.values.join(', ')}. '
-                '${AskStrings.settingsFootnote}',
-            children: [
               ListTile(
                 key: const Key('ask-delete-all'),
                 title: Text(
@@ -126,9 +114,14 @@ class AskSettingsScreen extends ConsumerWidget {
                   ref.read(askControllerProvider.notifier).startNew();
                 },
               ),
-            ],
-          ),
-        ],
+            ]),
+            LedgerBlockNote(
+              '${AskStrings.keepFor}: '
+              '${AskStrings.keepForLabels.values.join(', ')}. '
+              '${AskStrings.settingsFootnote}',
+            ),
+          ],
+        ),
       ),
     );
   }
