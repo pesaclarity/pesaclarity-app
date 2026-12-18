@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/domain/budget/safe_to_spend.dart';
 import 'package:pesaclarity/src/domain/budget/until_next_money.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/home/home_period.dart';
@@ -152,6 +153,24 @@ void main() {
       find.text('3 not yet sorted, Food at 80% and 2 more'),
       findsOneWidget,
     );
+  });
+
+  testAppWidgets('in a pay cycle, safe to spend says when payday is', (
+    tester,
+  ) async {
+    final cycle = SafeToSpend.calculate(
+      budgetMinor: 3000000,
+      entries: const [],
+      today: _today,
+      periodFirst: CalendarDate(2026, 10, 29),
+      periodLast: CalendarDate(2026, 12, 4),
+    );
+    await _pump(
+      tester,
+      entries: _history,
+      safe: HomeSafe(monthly: cycle),
+    );
+    expect(find.textContaining('to payday by 5 Dec'), findsOneWidget);
   });
 
   testAppWidgets('safe to spend is the red lead card', (tester) async {

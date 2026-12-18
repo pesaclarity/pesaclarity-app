@@ -384,7 +384,12 @@ class _SafeTodayState extends ConsumerState<_SafeToday> {
           ? (monthly.payCycle
                 ? "This pay cycle's day-to-day budget is used up"
                 : "This month's day-to-day budget is used up")
-          : about(days <= 0 ? left : left ~/ days, days <= 0 ? 1 : days);
+          : [
+              about(days <= 0 ? left : left ~/ days, days <= 0 ? 1 : days),
+              // A pay cycle runs to the next payday (mockup 27 C).
+              if (monthly.payCycle && monthly.periodLast != null)
+                'to payday by ${shortDate(monthly.periodLast!.addDays(1))}',
+            ].join(', ');
     } else {
       return const Padding(
         padding: EdgeInsets.symmetric(horizontal: ledgerGutter),
