@@ -346,6 +346,9 @@ void main() {
     await tester.tap(_key('calendar-span-day'));
     await _wait(tester);
     await snap(tester, variant: 'exp-work-calendar-day');
+    await tester.tap(_key('calendar-span-month'));
+    await _wait(tester);
+    await snap(tester, variant: 'exp-work-calendar-month');
   });
 
   screenshot('exp-invoices-filters', (tester) async {

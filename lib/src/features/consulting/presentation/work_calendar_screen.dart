@@ -9,10 +9,12 @@ import '../../../domain/time/date_formats.dart';
 import '../../../domain/time/work_calendar.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/form_sheet_parts.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
+import '../../../theme/pesa_colors.dart';
 import '../application/timesheet_providers.dart';
+import 'ledger_parts.dart';
 import 'time_entry_sheet.dart';
 import 'timesheet_screen.dart' show RunningTimerCard;
 
@@ -63,95 +65,143 @@ class _WorkCalendarState extends ConsumerState<WorkCalendarScreen> {
     final title = range.from == range.to
         ? shortDate(range.from)
         : '${shortDate(range.from)} – ${shortDate(range.to)}';
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall!.copyWith(
+      color: PesaColors.of(context).textMuted,
+    );
+    final clients = <int, String>{
+      for (final d in days)
+        for (final e in byDay[d]!) e.clientId: e.clientName,
+    };
     return Scaffold(
       appBar: AppBar(title: const Text('Calendar')),
       body: ListView(
-        padding: Layout.screenList(context),
+        padding: ledgerList(context),
         children: [
-          SegmentedButton<CalendarSpan>(
-            key: const Key('calendar-span'),
-            segments: [
-              for (final s in CalendarSpan.values)
-                ButtonSegment(
-                  value: s,
-                  label: Text(s.label, key: Key('calendar-span-${s.name}')),
-                ),
-            ],
-            selected: {_span},
-            onSelectionChanged: (s) => setState(() => _span = s.single),
+          Gutter(
+            SegmentedButton<CalendarSpan>(
+              key: const Key('calendar-span'),
+              showSelectedIcon: false,
+              segments: [
+                for (final s in CalendarSpan.values)
+                  ButtonSegment(
+                    value: s,
+                    label: Text(s.label, key: Key('calendar-span-${s.name}')),
+                  ),
+              ],
+              selected: {_span},
+              onSelectionChanged: (s) => setState(() => _span = s.single),
+            ),
           ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              IconButton(
-                key: const Key('calendar-prev'),
-                tooltip: 'Earlier',
-                icon: const Icon(Icons.chevron_left),
-                onPressed: () =>
-                    setState(() => _anchor = _span.step(anchor, -1)),
-              ),
-              Expanded(
-                child: Text(
-                  title,
-                  key: const Key('calendar-title'),
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleMedium,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                IconButton(
+                  key: const Key('calendar-prev'),
+                  tooltip: 'Earlier ${_span.label.toLowerCase()}',
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: () =>
+                      setState(() => _anchor = _span.step(anchor, -1)),
                 ),
-              ),
-              IconButton(
-                key: const Key('calendar-next'),
-                tooltip: 'Later',
-                icon: const Icon(Icons.chevron_right),
-                onPressed: () =>
-                    setState(() => _anchor = _span.step(anchor, 1)),
-              ),
-            ],
+                Expanded(
+                  child: Column(
+                    children: [
+                      Text(
+                        title,
+                        key: const Key('calendar-title'),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      Text(
+                        'Total ${hoursAndMinutes(total)}',
+                        key: const Key('calendar-total'),
+                        textAlign: TextAlign.center,
+                        style: muted,
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  key: const Key('calendar-next'),
+                  tooltip: 'Later ${_span.label.toLowerCase()}',
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: () =>
+                      setState(() => _anchor = _span.step(anchor, 1)),
+                ),
+              ],
+            ),
           ),
-          Text(
-            'Total ${hoursAndMinutes(total)}',
-            key: const Key('calendar-total'),
-          ),
-          const SizedBox(height: 12),
           if (running != null)
             RunningTimerCard(running, now: now)
           else
-            SizedBox(
-              height: Layout.minTouch,
-              child: OutlinedButton(
-                key: const Key('calendar-timer'),
-                onPressed: () => showTimeEntrySheet(context, day: today),
-                child: const Text('Start timer'),
+            Gutter(
+              top: 8,
+              SizedBox(
+                height: Layout.minTouch,
+                child: OutlinedButton(
+                  key: const Key('calendar-timer'),
+                  onPressed: () => showTimeEntrySheet(context, day: today),
+                  child: const Text('Start timer'),
+                ),
               ),
             ),
-          const SizedBox(height: 12),
+          if (_span == CalendarSpan.month && loaded.hasValue)
+            _MonthGrid(
+              from: range.from,
+              to: range.to,
+              today: today,
+              byDay: byDay,
+              onDay: (d) => setState(() {
+                _anchor = d;
+                _span = CalendarSpan.day;
+              }),
+            ),
           if (loaded.hasError && !loaded.hasValue)
-            ErrorView(
-              'Time entries could not load.',
-              onRetry: () => ref.invalidate(timesheetProvider),
+            Gutter(
+              ErrorView(
+                'Time entries could not load.',
+                onRetry: () => ref.invalidate(timesheetProvider),
+              ),
             )
           else if (!loaded.hasValue)
             const LoadingView()
           else if (days.isEmpty)
-            const EmptyNote('No time logged here.')
+            const Gutter(EmptyNote('No time logged here.'))
           else
             for (final d in days) ...[
-              SectionLabel(
-                shortDate(d),
-                trailing: Text(
-                  hoursAndMinutes(
-                    byDay[d]!.fold<int>(0, (s, e) => s + e.minutes),
-                  ),
+              LedgerSection(
+                '${weekdayName(d).substring(0, 3)} ${shortDate(d)}',
+                note: hoursAndMinutes(
+                  byDay[d]!.fold<int>(0, (s, e) => s + e.minutes),
                 ),
               ),
-              Card(
-                child: Column(
-                  children: [
-                    for (final e in byDay[d]!..sort(_byStart)) _EntryTile(e),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
+              for (final (i, e) in (byDay[d]!..sort(_byStart)).indexed) ...[
+                if (i > 0) const LedgerHair(indent: true),
+                _EntryTile(e),
+              ],
             ],
+          if (clients.isNotEmpty)
+            Gutter(
+              top: 18,
+              Wrap(
+                key: const Key('calendar-key'),
+                spacing: 14,
+                runSpacing: 6,
+                children: [
+                  for (final MapEntry(key: id, value: name) in clients.entries)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ClientDot(id, size: 8),
+                        const SizedBox(width: 6),
+                        Text(name, style: muted),
+                      ],
+                    ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -180,17 +230,136 @@ class _EntryTile extends StatelessWidget {
       _ when e.running => 'Running since ${clockTime(e.timerStartedAt!)}',
       _ => 'No start or end',
     };
-    return ListTile(
+    return LedgerRow(
       key: Key('calendar-entry-${e.id}'),
-      title: Text(e.task),
-      subtitle: Text('${e.clientName} · $when'),
-      trailing: Text(hoursAndMinutes(e.minutes)),
+      leading: SizedBox(width: 36, child: Center(child: ClientDot(e.clientId))),
+      title: e.task,
+      subtitle: '${e.clientName} · $when',
+      value: hoursAndMinutes(e.minutes),
       onTap: e.billed || e.running
           ? null
           : () => showAppSheet<void>(
               context: context,
               builder: (_) => _TimesSheet(e),
             ),
+    );
+  }
+}
+
+/// The month as a grid, each day with a dot in the colour of each client
+/// worked for; a day opens on its own.
+class _MonthGrid extends StatelessWidget {
+  const _MonthGrid({
+    required this.from,
+    required this.to,
+    required this.today,
+    required this.byDay,
+    required this.onDay,
+  });
+
+  final CalendarDate from;
+  final CalendarDate to;
+  final CalendarDate today;
+  final Map<CalendarDate, List<EntryView>> byDay;
+  final ValueChanged<CalendarDate> onDay;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
+    final small = theme.textTheme.labelSmall!.copyWith(color: colors.textMuted);
+    final lead = from.weekday - 1;
+    final count = to.day;
+    final cells = <Widget>[
+      for (final h in const ['M', 'T', 'W', 'T', 'F', 'S', 'S'])
+        ExcludeSemantics(
+          child: Center(child: Text(h, style: small)),
+        ),
+      for (var i = 0; i < lead; i++) const SizedBox.shrink(),
+      for (var i = 0; i < count; i++) _day(context, from.addDays(i)),
+    ];
+    return Padding(
+      key: const Key('calendar-month-grid'),
+      padding: const EdgeInsets.fromLTRB(ledgerGutter, 16, ledgerGutter, 0),
+      child: Column(
+        children: [
+          for (var r = 0; r * 7 < cells.length; r++)
+            Row(
+              children: [
+                for (var c = 0; c < 7; c++)
+                  Expanded(
+                    child: r * 7 + c < cells.length
+                        ? cells[r * 7 + c]
+                        : const SizedBox.shrink(),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _day(BuildContext context, CalendarDate d) {
+    final theme = Theme.of(context);
+    final list = byDay[d] ?? const <EntryView>[];
+    final ids = {for (final e in list) e.clientId}.take(3);
+    final names = {for (final e in list) e.clientName};
+    final isToday = d == today;
+    return Semantics(
+      button: true,
+      label:
+          '${weekdayName(d)} ${shortDate(d)}'
+          '${names.isEmpty ? '' : ', ${names.join(', ')}'}',
+      excludeSemantics: true,
+      child: InkWell(
+        key: Key('calendar-day-${d.day}'),
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => onDay(d),
+        child: SizedBox(
+          height: 52,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: isToday
+                    ? BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: theme.colorScheme.primary,
+                      )
+                    : null,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    '${d.day}',
+                    maxLines: 1,
+                    style: theme.textTheme.bodyMedium!.copyWith(
+                      color: isToday ? theme.colorScheme.onPrimary : null,
+                      fontWeight: isToday ? FontWeight.w700 : null,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 3),
+              SizedBox(
+                height: 6,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final id in ids)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 1),
+                        child: ClientDot(id, size: 6),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
