@@ -22,6 +22,7 @@ class ConsultingHomeView {
     required this.unmatched,
     required this.reported,
     this.received = const {},
+    this.owedInvoices = const [],
   });
 
   /// Outstanding by currency, then by age.
@@ -44,6 +45,9 @@ class ConsultingHomeView {
 
   /// Received from clients this month, per currency.
   final Map<String, int> received;
+
+  /// The issued invoices behind [owed], each with something still to pay.
+  final List<InvoiceRowView> owedInvoices;
 }
 
 OwedAge _age(InvoiceRowView r) {
@@ -61,9 +65,11 @@ final consultingHomeProvider = FutureProvider<ConsultingHomeView>((ref) async {
   final rows = await ref.watch(invoiceRowsProvider(null).future);
   final recon = await ref.watch(reconciliationProvider.future);
   final owed = <String, Map<OwedAge, int>>{};
+  final owedInvoices = <InvoiceRowView>[];
   for (final r in rows) {
     if (r.number == null || r.outstandingMinor <= 0) continue;
     if (r.status == InvoiceStatus.forfeited) continue;
+    owedInvoices.add(r);
     final m = owed.putIfAbsent(r.currency, () => {});
     m[_age(r)] = (m[_age(r)] ?? 0) + r.outstandingMinor;
   }
@@ -90,6 +96,7 @@ final consultingHomeProvider = FutureProvider<ConsultingHomeView>((ref) async {
     unmatched: recon.unmatched.length,
     reported: recon.reported.length,
     received: await repo.receivedBetween(today.yearMonth.firstDay, today),
+    owedInvoices: owedInvoices,
   );
 });
 
