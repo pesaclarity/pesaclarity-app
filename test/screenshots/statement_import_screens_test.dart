@@ -1,6 +1,5 @@
 // Import statement: before a file is chosen, and what an import found.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/statements/application/statement_import_controller.dart';
 import 'package:pesaclarity/src/features/statements/application/statement_importer.dart';
