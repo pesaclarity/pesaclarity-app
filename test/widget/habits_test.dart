@@ -287,7 +287,7 @@ void main() {
     );
     await tapText(tester, 'More for this space');
 
-    await scrollTo(tester, find.text('HABITS'));
+    await scrollTo(tester, find.text('Habits'));
     expect(find.text('Days within your daily amount on Home'), findsOneWidget);
     expect(find.text('Sunday at 18:00'), findsOneWidget);
     await tapText(tester, 'Weekly check-in');
