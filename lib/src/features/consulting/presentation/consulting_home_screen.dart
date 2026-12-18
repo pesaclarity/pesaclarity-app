@@ -21,30 +21,13 @@ import '../application/client_providers.dart';
 import '../application/home_providers.dart';
 import '../application/timesheet_providers.dart';
 import 'client_initials.dart';
+import 'owed_age.dart';
 
 String _money(int minor, String code) =>
     formatMoney(Money(minor, currency: code), alwaysShowMinorUnits: true);
 
 String _hours(int minutes) =>
     '${minutes ~/ 60} h ${(minutes % 60).toString().padLeft(2, '0')} min';
-
-const _ages = {
-  OwedAge.notDue: 'Not due yet',
-  OwedAge.upTo30: '1 to 30 days late',
-  OwedAge.upTo60: '31 to 60 days late',
-  OwedAge.over60: 'Over 60 days late',
-};
-
-/// Each age's colour on the bar: calm while not due, warmer as it ages.
-Color _ageColor(BuildContext context, OwedAge age) {
-  final colors = PesaColors.of(context);
-  return switch (age) {
-    OwedAge.notDue => colors.textMuted,
-    OwedAge.upTo30 => colors.warning,
-    OwedAge.upTo60 => Theme.of(context).colorScheme.error,
-    OwedAge.over60 => colors.danger,
-  };
-}
 
 /// The currency the lead figure is in: the one most unpaid invoices are
 /// in. The others are lines under it; currencies are never added up.
@@ -290,7 +273,8 @@ class ConsultingHomeScreen extends ConsumerWidget {
             title: 'Also owed in ${c.key}',
             subtitle: [
               for (final a in OwedAge.values)
-                if (c.value[a] case final m?) '${_ages[a]} ${_money(m, c.key)}',
+                if (c.value[a] case final m?)
+                  '${owedAgeLabels[a]} ${_money(m, c.key)}',
             ].join(' · '),
             value: _money(c.value.values.fold(0, (s, m) => s + m), c.key),
           ),
@@ -444,7 +428,7 @@ class _OutstandingState extends State<_Outstanding> {
                                   Expanded(
                                     flex: math.max(1, m * 1000 ~/ total),
                                     child: ColoredBox(
-                                      color: _ageColor(context, a),
+                                      color: owedAgeColor(context, a),
                                     ),
                                   ),
                                 ],
@@ -488,11 +472,13 @@ class _OutstandingState extends State<_Outstanding> {
                                 height: 8,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
-                                  color: _ageColor(context, a),
+                                  color: owedAgeColor(context, a),
                                 ),
                               ),
                               const SizedBox(width: 10),
-                              Expanded(child: Text(_ages[a]!, style: muted)),
+                              Expanded(
+                                child: Text(owedAgeLabels[a]!, style: muted),
+                              ),
                               const SizedBox(width: 12),
                               FigureText(
                                 maskAmountsIf(hidden, _money(m, code)),

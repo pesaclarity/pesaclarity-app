@@ -50,7 +50,9 @@ class ConsultingHomeView {
   final List<InvoiceRowView> owedInvoices;
 }
 
-OwedAge _age(InvoiceRowView r) {
+/// The age bucket an invoice's unpaid part falls in: the one source for
+/// Home's Outstanding and the Invoices list's aging bar.
+OwedAge owedAgeOf(InvoiceRowView r) {
   final d = r.daysLate;
   if (d == null || d <= 0) return OwedAge.notDue;
   if (d <= 30) return OwedAge.upTo30;
@@ -71,7 +73,7 @@ final consultingHomeProvider = FutureProvider<ConsultingHomeView>((ref) async {
     if (r.status == InvoiceStatus.forfeited) continue;
     owedInvoices.add(r);
     final m = owed.putIfAbsent(r.currency, () => {});
-    m[_age(r)] = (m[_age(r)] ?? 0) + r.outstandingMinor;
+    m[owedAgeOf(r)] = (m[owedAgeOf(r)] ?? 0) + r.outstandingMinor;
   }
   final entries = await repo.entries(from: CalendarDate(2000, 1, 1), to: today);
   final recharge = <String, int>{};

@@ -28,8 +28,10 @@ import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
+import '../application/home_providers.dart' show OwedAge, owedAgeOf;
 import '../application/invoice_filter.dart';
 import '../application/invoice_providers.dart';
+import 'owed_age.dart';
 
 String _money(int minor, String code) =>
     formatMoney(Money(minor, currency: code), alwaysShowMinorUnits: true);
@@ -288,21 +290,15 @@ class _ConsultingInvoicesScreenState
           r.outstandingMinor <= 0) {
         continue;
       }
-      final late = r.daysLate ?? 0;
-      final parts = byCurrency.putIfAbsent(r.currency, () => [0, 0, 0]);
-      parts[late <= 0
-              ? 0
-              : late <= 30
-              ? 1
-              : 2] +=
-          r.outstandingMinor;
+      byCurrency.putIfAbsent(
+        r.currency,
+        () => List.filled(OwedAge.values.length, 0),
+      )[owedAgeOf(r).index] += r.outstandingMinor;
     }
     if (byCurrency.isEmpty) return const [];
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     final hidden = AmountsHidden.of(context);
-    final tones = [colors.textMuted, colors.warning, theme.colorScheme.error];
-    const labels = ['Not due yet', '1 to 30 days late', 'Over 30 days late'];
     return [
       for (final MapEntry(key: code, value: parts) in byCurrency.entries)
         Padding(
@@ -325,7 +321,9 @@ class _ConsultingInvoicesScreenState
                               const SizedBox(width: 2),
                             Expanded(
                               flex: v,
-                              child: ColoredBox(color: tones[i]),
+                              child: ColoredBox(
+                                color: owedAgeColor(context, OwedAge.values[i]),
+                              ),
                             ),
                           ],
                       ],
@@ -339,7 +337,9 @@ class _ConsultingInvoicesScreenState
                   hidden,
                   [
                     for (final (i, v) in parts.indexed)
-                      if (v > 0) '${labels[i]} ${_money(v, code)}',
+                      if (v > 0)
+                        '${owedAgeLabels[OwedAge.values[i]]} '
+                            '${_money(v, code)}',
                   ].join(' · '),
                 ),
                 style: theme.textTheme.bodySmall!.copyWith(
