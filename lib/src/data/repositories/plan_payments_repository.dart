@@ -262,7 +262,11 @@ class PlanPaymentsRepository {
   /// changing anything: payments whose transaction has not been found, so
   /// a bill marked paid is not still due and nothing counts twice. Plan
   /// reads the same once [matchWaiting] has run.
-  Future<Map<int?, int>> markedPaidMinor(MonthPlan plan) async {
+  Future<Map<int?, int>> markedPaidMinor(MonthPlan plan) async =>
+      markedPaidTotals(await markedPaidBills(plan));
+
+  /// The bills behind [markedPaidMinor], each with the day it was paid.
+  Future<List<MarkedPaidBill>> markedPaidBills(MonthPlan plan) async {
     final marked = await inMonth(plan.month);
     final found = <int, int>{};
     for (final p in marked) {
@@ -272,7 +276,7 @@ class PlanPaymentsRepository {
       final transaction = await findMatch(p);
       if (transaction != null) found[p.id] = transaction;
     }
-    return markedPaidByCategory(plan, marked, found);
+    return markedPaidBillsOf(plan, marked, found);
   }
 
   /// Matches every waiting payment that has its transaction now. A final
@@ -303,8 +307,15 @@ Map<int?, int> markedPaidByCategory(
   MonthPlan plan,
   Iterable<PlanPayment> marked,
   Map<int, int> duplicates,
+) => markedPaidTotals(markedPaidBillsOf(plan, marked, duplicates));
+
+/// The bills behind [markedPaidByCategory], each with the day it was paid.
+List<MarkedPaidBill> markedPaidBillsOf(
+  MonthPlan plan,
+  Iterable<PlanPayment> marked,
+  Map<int, int> duplicates,
 ) {
-  final out = <int?, int>{};
+  final out = <MarkedPaidBill>[];
   for (final p in marked) {
     if (p.status == 'matched' || duplicates.containsKey(p.id)) continue;
     final line = plan.lines
@@ -315,7 +326,13 @@ Map<int?, int> markedPaidByCategory(
         )
         .firstOrNull;
     if (line == null) continue;
-    out[line.categoryId] = (out[line.categoryId] ?? 0) + p.amountMinor;
+    out.add(
+      MarkedPaidBill(
+        categoryId: line.categoryId,
+        paidOn: CalendarDate.local(p.paidOn),
+        amountMinor: p.amountMinor,
+      ),
+    );
   }
   return out;
 }

@@ -7,6 +7,7 @@ import 'package:pesaclarity/src/domain/insights/leakage.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/plan/month_plan.dart';
 import 'package:pesaclarity/src/domain/plan/plan_inputs.dart';
+import 'package:pesaclarity/src/domain/plan/plan_payment.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
 import '../books/journal_test.dart' as messy;
@@ -169,6 +170,41 @@ void main() {
           paid(rent, 5000, eat(2026, 10, 6)),
         ],
         asOf: CalendarDate(2026, 10, 8),
+      );
+      expect(inputs.billsDue, 1);
+      expect(inputs.billsPaidOnTime, 0);
+    });
+
+    test('a bill marked paid by its due date is paid on time', () {
+      // Rent (due 5 Oct) marked paid on 4 Oct with no message yet.
+      final inputs = HealthInputs.forMonth(
+        plan: plan,
+        history: const [],
+        asOf: CalendarDate(2026, 10, 8),
+        markedPaid: [
+          MarkedPaidBill(
+            categoryId: rent,
+            paidOn: CalendarDate(2026, 10, 4),
+            amountMinor: kes(25000),
+          ),
+        ],
+      );
+      expect(inputs.billsDue, 1);
+      expect(inputs.billsPaidOnTime, 1);
+    });
+
+    test('a bill marked paid after its due date is late', () {
+      final inputs = HealthInputs.forMonth(
+        plan: plan,
+        history: const [],
+        asOf: CalendarDate(2026, 10, 8),
+        markedPaid: [
+          MarkedPaidBill(
+            categoryId: rent,
+            paidOn: CalendarDate(2026, 10, 7),
+            amountMinor: kes(25000),
+          ),
+        ],
       );
       expect(inputs.billsDue, 1);
       expect(inputs.billsPaidOnTime, 0);

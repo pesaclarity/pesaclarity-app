@@ -51,6 +51,7 @@ final monthCloseProvider = FutureProvider<List<YearMonth>>((ref) async {
     firstMonth: first,
     now: now,
     journal: await readJournal(ref),
+    markedPaid: ref.watch(planPaymentsRepositoryProvider).markedPaidMinor,
   );
 });
 
@@ -63,6 +64,7 @@ final carriedArrearsProvider = FutureProvider<void>((ref) async {
   final plan = ref.watch(planRepositoryProvider);
   final transactions = ref.watch(transactionsRepositoryProvider);
   final journal = await readJournal(ref);
+  final payments = ref.watch(planPaymentsRepositoryProvider);
   // All of it or none: an arrear lowered in one month changes the next.
   await ref
       .watch(appDatabaseProvider)
@@ -71,6 +73,7 @@ final carriedArrearsProvider = FutureProvider<void>((ref) async {
           plan: plan,
           transactions: transactions,
           journal: journal,
+          markedPaid: payments.markedPaidMinor,
         ),
       );
 });
@@ -271,7 +274,14 @@ final paydayProvider = FutureProvider<PaydayProposal?>((ref) async {
   final debtsRepository = ref.watch(debtsRepositoryProvider);
   final preference = await ref.watch(debtPreferenceProvider.future);
   final checklist = PaydayChecklist.propose(
-    review: MonthReview.of(plan, entries, journal: await readJournal(ref)),
+    review: MonthReview.of(
+      plan,
+      entries,
+      journal: await readJournal(ref),
+      markedPaidMinor: await ref
+          .watch(planPaymentsRepositoryProvider)
+          .markedPaidMinor(plan),
+    ),
     incomeMinor: payday.amountMinor,
     debts: await debtsRepository.debts(today: today),
     strategy: preference.strategy,

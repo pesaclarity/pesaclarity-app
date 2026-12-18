@@ -9,18 +9,24 @@ import '../../../domain/plan/month_snapshot.dart';
 import '../../../domain/plan/plan_inputs.dart';
 import '../../../domain/time/calendar.dart';
 
+/// What bills marked paid without a transaction add to each category of a
+/// month's plan (`PlanPaymentsRepository.markedPaidMinor`).
+typedef MarkedPaid = Future<Map<int?, int>> Function(MonthPlan plan);
+
 /// Freezes every month that has ended since the last snapshot, oldest first,
 /// so each month's arrears reach the next month's plan before it is frozen.
 ///
 /// [firstMonth] is where history starts, used when nothing is frozen yet.
 /// With the space's [journal], actuals are read from its postings (see
-/// [MonthReview.of]). Returns the months frozen.
+/// [MonthReview.of]). With [markedPaid], a bill marked paid is paid, not
+/// carried on as an arrear. Returns the months frozen.
 Future<List<YearMonth>> closeFinishedMonths({
   required PlanRepository plan,
   required TransactionsRepository transactions,
   required YearMonth firstMonth,
   required DateTime now,
   JournalBalances? journal,
+  MarkedPaid? markedPaid,
 }) async {
   final months = monthsToFreeze(
     firstMonth: firstMonth,
@@ -32,10 +38,12 @@ Future<List<YearMonth>> closeFinishedMonths({
       from: month.startInstant,
       to: month.endInstant,
     );
+    final monthPlan = await plan.monthPlan(month);
     final review = MonthReview.of(
-      await plan.monthPlan(month),
+      monthPlan,
       entries,
       journal: journal,
+      markedPaidMinor: await markedPaid?.call(monthPlan) ?? const {},
     );
     await plan.saveSnapshot(MonthSnapshot.freeze(review, now: now));
   }
@@ -73,10 +81,12 @@ Future<List<YearMonth>> closeFinishedMonths({
 /// alone, one they deleted stays deleted, and an amount they gave one is
 /// its new cap. The closed months' frozen figures stay as they were.
 /// Running it again changes nothing. Returns whether any arrear changed.
+/// With [markedPaid], bills marked paid count as paid.
 Future<bool> settleCarriedArrears({
   required PlanRepository plan,
   required TransactionsRepository transactions,
   JournalBalances? journal,
+  MarkedPaid? markedPaid,
 }) async {
   final kept = await plan.carriedArrears();
   final carrying = {
@@ -140,10 +150,12 @@ Future<bool> settleCarriedArrears({
       for (final a in [...handedOn, ...tracked.where((a) => a.month == month)])
         if (a.leftMinor != a.frozenMinor) a.categoryId,
     };
+    final monthPlan = await plan.monthPlan(month);
     final review = MonthReview.of(
-      await plan.monthPlan(month),
+      monthPlan,
       entries,
       journal: journal,
+      markedPaidMinor: await markedPaid?.call(monthPlan) ?? const {},
     );
     for (final category in review.categories) {
       final id = category.categoryId;
