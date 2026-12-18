@@ -355,6 +355,8 @@ void main() {
       _consulting(db, now, const ConsultingInvoicesScreen()),
     );
     await _wait(tester);
+    await tester.tap(_key('invoices-status'));
+    await settleFrames(tester);
     await tester.tap(_key('invoices-filter-issued'));
     await settleFrames(tester);
     await snap(tester);
