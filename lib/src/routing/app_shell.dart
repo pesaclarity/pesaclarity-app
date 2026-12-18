@@ -254,9 +254,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
     final m = n.metrics;
     final pixels = m.pixels;
-    final last = _lastPixels ?? pixels;
+    // The move itself, so the first one after a reset counts too.
+    final delta = n.scrollDelta ?? pixels - (_lastPixels ?? pixels);
     _lastPixels = pixels;
-    final delta = pixels - last;
     // Distance travelled in the current direction.
     _travel = (delta >= 0) == (_travel >= 0) ? _travel + delta : delta;
     var compact = _compact;

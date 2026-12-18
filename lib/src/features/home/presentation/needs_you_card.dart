@@ -274,7 +274,7 @@ class FinancialHealthCard extends ConsumerWidget {
       key: const Key('home-financial-health'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const LedgerSection('Financial health'),
+        const LedgerSection('Data checks'),
         for (final (i, item) in items.indexed) ...[
           if (i > 0) const LedgerHair(),
           ListTile(
