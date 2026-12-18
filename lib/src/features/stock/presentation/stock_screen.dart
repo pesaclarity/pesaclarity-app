@@ -10,17 +10,18 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/choice_menu.dart';
-import '../../../shared/widgets/figures.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../shared/widgets/value_tile.dart';
 import '../../../theme/layout.dart';
+import '../../../theme/pesa_colors.dart';
 import '../../spaces/application/business_setup_providers.dart';
 import '../application/stock_providers.dart';
 import 'item_sheet.dart';
 
-/// Stock tab: what the business sells, products and services. A services
+/// Stock tab (Ledger): what the business sells, products and services,
+/// each on a line, under one line saying how the stock stands. A services
 /// business calls it Services.
 class StockScreen extends ConsumerStatefulWidget {
   const StockScreen({super.key});
@@ -34,6 +35,8 @@ class _StockScreenState extends ConsumerState<StockScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
     final hidden = AmountsHidden.of(context);
     final services =
         ref.watch(businessSetupProvider).value?.sells == BusinessSells.services;
@@ -52,116 +55,121 @@ class _StockScreenState extends ConsumerState<StockScreen> {
 
     return Scaffold(
       body: TabBody(
+        // Lines run to the screen's edges; each keeps the gutter itself.
         child: ListView(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            Layout.tabTop,
-            20,
-            Layout.tabEnd(context),
+          padding: EdgeInsets.only(
+            top: Layout.tabTop,
+            bottom: Layout.tabEnd(context),
           ),
           children: [
-            TabHeader(
-              services ? 'Services' : 'Stock',
-              semanticsId: SemanticIds.titleStock,
-              actions: [
-                if (services) ...[
-                  PillButton(
-                    key: const Key('services-hours'),
-                    label: 'Hours',
-                    onPressed: () => context.push(AppRoutes.hours),
+            _gutter(
+              TabHeader(
+                services ? 'Services' : 'Stock',
+                semanticsId: SemanticIds.titleStock,
+                actions: [
+                  if (services) ...[
+                    PillButton(
+                      key: const Key('services-hours'),
+                      label: 'Hours',
+                      onPressed: () => context.push(AppRoutes.hours),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (products.isNotEmpty) ...[
+                    PillButton(
+                      key: const Key('count-stock'),
+                      label: 'Count stock',
+                      onPressed: () => context.push(AppRoutes.countStock),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  AddButton(
+                    key: const Key('add-item'),
+                    tooltip: 'Add an item',
+                    onPressed: () =>
+                        showItemSheet(context, servicesOnly: services),
                   ),
-                  const SizedBox(width: 8),
+                  const AmountsEye(),
                 ],
-                if (products.isNotEmpty) ...[
-                  PillButton(
-                    key: const Key('count-stock'),
-                    label: 'Count stock',
-                    onPressed: () => context.push(AppRoutes.countStock),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                AddButton(
-                  key: const Key('add-item'),
-                  tooltip: 'Add an item',
-                  onPressed: () =>
-                      showItemSheet(context, servicesOnly: services),
-                ),
-                const AmountsEye(),
-              ],
+              ),
             ),
             if (itemsAsync.hasError && !itemsAsync.hasValue)
-              ErrorView(
-                services
-                    ? 'Your services could not load.'
-                    : 'Your stock could not load.',
-                onRetry: () => ref.invalidate(itemsProvider),
+              _gutter(
+                ErrorView(
+                  services
+                      ? 'Your services could not load.'
+                      : 'Your stock could not load.',
+                  onRetry: () => ref.invalidate(itemsProvider),
+                ),
               )
             else if (items == null)
               const LoadingView(inList: true)
             else ...[
-              if (products.isNotEmpty) ...[
-                FigureRow(
-                  children: [
-                    FigureTile(
-                      label: 'Stock value',
-                      value: moneyOrHidden(
-                        value,
-                        hidden: hidden,
-                        withCurrency: false,
-                      ),
+              // Ledger: no lead figure here; one muted line says how the
+              // stock stands.
+              if (products.isNotEmpty)
+                _gutter(
+                  Text(
+                    [
+                      if (low > 0) '$low running low',
+                      products.length == 1
+                          ? '1 item'
+                          : '${products.length} items',
+                      'worth ${moneyOrHidden(value, hidden: hidden, withCurrency: false)} at cost',
+                    ].join(' · '),
+                    key: const Key('stock-summary'),
+                    style: theme.textTheme.bodySmall!.copyWith(
+                      color: colors.textMuted,
                     ),
-                    FigureTile(
-                      label: 'Running low',
-                      value: low == 1 ? '1 item' : '$low items',
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-              ],
-              if (!services && items.isNotEmpty)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: ChoiceMenu<ItemKind?>(
-                    key: const Key('stock-kind'),
-                    name: 'Show',
-                    options: const [
-                      (null, 'All'),
-                      (ItemKind.product, 'Products'),
-                      (ItemKind.service, 'Services'),
-                    ],
-                    value: _kind,
-                    highlight: _kind != null,
-                    highlightAs: ChoiceHighlight.text,
-                    itemKey: (kind) => Key('stock-kind-${kind?.name ?? 'all'}'),
-                    onChanged: (kind) => setState(() => _kind = kind),
                   ),
                 ),
-              const SizedBox(height: 12),
+              if (!services && items.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    ledgerGutter,
+                    12,
+                    ledgerGutter,
+                    4,
+                  ),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: ChoiceMenu<ItemKind?>(
+                      key: const Key('stock-kind'),
+                      name: 'Show',
+                      options: const [
+                        (null, 'All'),
+                        (ItemKind.product, 'Products'),
+                        (ItemKind.service, 'Services'),
+                      ],
+                      value: _kind,
+                      highlight: _kind != null,
+                      highlightAs: ChoiceHighlight.text,
+                      itemKey: (kind) =>
+                          Key('stock-kind-${kind?.name ?? 'all'}'),
+                      onChanged: (kind) => setState(() => _kind = kind),
+                    ),
+                  ),
+                ),
               if (items.isEmpty)
-                EmptyNote(
-                  services
-                      ? 'Add what you offer and your rates, and Sell shows '
-                            'them as tiles.'
-                      : 'Add what you sell, and Sell shows each item as a '
-                            'tile. Stock goes down as you sell and up as '
-                            'you restock.',
+                _gutter(
+                  EmptyNote(
+                    services
+                        ? 'Add what you offer and your rates, and Sell shows '
+                              'them as tiles.'
+                        : 'Add what you sell, and Sell shows each item as a '
+                              'tile. Stock goes down as you sell and up as '
+                              'you restock.',
+                  ),
                 )
               else
-                Card(
-                  child: Column(
-                    children: [
-                      for (final (i, item) in shown.indexed) ...[
-                        if (i > 0) const Divider(height: 1),
-                        _ItemRow(
-                          item,
-                          measures:
-                              ref.watch(measuresProvider).value?[item.id] ??
-                              const [],
-                        ),
-                      ],
-                    ],
+                for (final (i, item) in shown.indexed) ...[
+                  if (i > 0) const LedgerHair(),
+                  _ItemRow(
+                    item,
+                    measures:
+                        ref.watch(measuresProvider).value?[item.id] ?? const [],
                   ),
-                ),
+                ],
             ],
           ],
         ),
@@ -169,6 +177,12 @@ class _StockScreenState extends ConsumerState<StockScreen> {
     );
   }
 }
+
+/// [child] inside the gutter, for a part that is not a line.
+Widget _gutter(Widget child) => Padding(
+  padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+  child: child,
+);
 
 class _ItemRow extends StatelessWidget {
   const _ItemRow(this.item, {required this.measures});
@@ -180,43 +194,31 @@ class _ItemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
     final sells = item.priceMinor == null
         ? 'Price varies'
         : 'Sells ${priceText(item, (m) => shownMoney(context, m, withCurrency: false))}';
-    return ValueTile(
+    return LedgerRow(
       key: Key('item-${item.id}'),
       onTap: () => context.push(AppRoutes.item(item.id)),
-      // The tag beside the name while it fits, else under it, as with a
-      // long name or large text.
-      title: Wrap(
-        spacing: 8,
-        runSpacing: 4,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-          if (item.isLow) const Tag('Running low', tone: Tone.warning),
-          if (!item.isProduct) const Tag('Service'),
-        ],
-      ),
-      subtitle: Text(
-        item.isProduct
-            ? '$sells · costs '
-                  '${shownMoney(context, item.averageCostMinor, withCurrency: false)}'
-            : sells,
-      ),
-      // A quantity, not an amount: it keeps the row title's size.
-      trailing: item.isProduct
-          ? Text(
-              stockInMeasures(
-                    item.stockMilli,
-                    unit: item.unit,
-                    measures: measures,
-                  ) ??
-                  stockText(item),
-              style: theme.textTheme.titleMedium,
-            )
+      title: item.name,
+      subtitle: [
+        if (item.isLow) 'Low',
+        if (!item.isProduct) 'Service',
+        sells,
+        if (item.isProduct)
+          'costs ${shownMoney(context, item.averageCostMinor, withCurrency: false)}',
+      ].join(' · '),
+      // A quantity, in the warning colour while it runs low.
+      value: item.isProduct
+          ? stockInMeasures(
+                  item.stockMilli,
+                  unit: item.unit,
+                  measures: measures,
+                ) ??
+                stockText(item)
           : null,
+      valueColor: item.isLow ? colors.warningOnSoft : null,
     );
   }
 }
