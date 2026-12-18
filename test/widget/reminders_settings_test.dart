@@ -31,8 +31,9 @@ void main() {
     await pumpApp(tester, db: db, notifications: notifications);
     await openProfile(tester);
 
-    await scrollTo(tester, find.text('REMINDERS'));
-    expect(find.text('REMINDERS'), findsOneWidget);
+    final toggle = find.widgetWithText(SwitchListTile, 'Reminders');
+    await scrollTo(tester, toggle);
+    expect(toggle, findsOneWidget);
     expect(find.text('Bills'), findsNothing);
 
     await toggleReminders(tester);
