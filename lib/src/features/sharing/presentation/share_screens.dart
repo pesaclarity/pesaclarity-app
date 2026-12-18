@@ -824,17 +824,25 @@ class _AddMemberSheetState extends ConsumerState<AddMemberSheet> {
             'Let their phone scan the code, or send the invite file. '
             'Only their phone can open it.',
         children: [
-          _card(context, [
-            Text(
-              'Read these out once they open it. They should see the same.',
-              style: _muted(context),
+          const LedgerSteps(count: 3, at: 2, gutter: 0),
+          const SizedBox(height: 16),
+          LedgerKeyBox(
+            child: Column(
+              children: [
+                Text(
+                  'Read these out once they open it. They should see the '
+                  'same.',
+                  textAlign: TextAlign.center,
+                  style: _muted(context),
+                ),
+                const SizedBox(height: 6),
+                SafetyWordsText(words),
+                const SizedBox(height: 12),
+                ShareQrCode(text, size: 220),
+              ],
             ),
-            const SizedBox(height: 6),
-            SafetyWordsText(words),
-            const SizedBox(height: 12),
-            ShareQrCode(text, size: 220),
-          ]),
-          const SizedBox(height: 12),
+          ),
+          const SizedBox(height: 16),
           FilledButton(
             key: const Key('share-invite-send'),
             onPressed: () => _sendInvite(text, member.name),
@@ -851,14 +859,14 @@ class _AddMemberSheetState extends ConsumerState<AddMemberSheet> {
         title: 'Add $name',
         subtitle: '${_role.label} · ${widget.spaceName}',
         children: [
-          _card(context, [
-            Text(
-              'Check these words match their screen',
-              style: _muted(context),
-            ),
-            const SizedBox(height: 6),
-            SafetyWordsText(words),
-          ]),
+          const LedgerSteps(count: 3, at: 1, gutter: 0),
+          const LedgerStepTitle(
+            'Check the key, once per person',
+            detail: 'Check these words match their screen',
+            gutter: 0,
+          ),
+          const SizedBox(height: 8),
+          LedgerKeyBox(child: SafetyWordsText(words)),
           if (_problem != null) ...[
             const SizedBox(height: 8),
             Notice(_problem!, problem: true),
@@ -880,28 +888,38 @@ class _AddMemberSheetState extends ConsumerState<AddMemberSheet> {
         ],
       );
     }
+    final roles = [
+      for (final r in ShareRole.offeredIn(widget.kind))
+        if (r != ShareRole.owner) r,
+    ];
     return SheetBody(
       title: 'Add a member',
       children: [
-        const SectionLabel('Role', padding: EdgeInsets.only(bottom: 8)),
-        GroupedSection(
-          children: [
-            for (final r in ShareRole.offeredIn(widget.kind))
-              if (r != ShareRole.owner)
-                LinePick(
-                  key: Key('share-invite-${r.name}'),
-                  title: r.label,
-                  hint: r.hint,
-                  chosen: _role == r,
-                  onTap: () => setState(() => _role = r),
-                ),
-          ],
-        ),
-        const SectionLabel('Ask them for their join request'),
-        Text(
-          'On their phone: Profile, Spaces, Join a shared space, then Send '
-          'this to the owner. Their key stays on their phone.',
-          style: _muted(context),
+        const LedgerSteps(count: 3, at: 0, gutter: 0),
+        const SizedBox(height: 18),
+        const LedgerCaps('Role'),
+        const SizedBox(height: 4),
+        for (final (i, r) in roles.indexed) ...[
+          if (i > 0)
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: PesaColors.of(context).border,
+            ),
+          LinePick(
+            key: Key('share-invite-${r.name}'),
+            title: r.label,
+            hint: r.hint,
+            chosen: _role == r,
+            onTap: () => setState(() => _role = r),
+          ),
+        ],
+        const LedgerStepTitle(
+          'Ask them for their join request',
+          detail:
+              'On their phone: Profile, Spaces, Join a shared space, then Send '
+              'this to the owner. Their key stays on their phone.',
+          gutter: 0,
         ),
         if (_problem != null) ...[
           const SizedBox(height: 8),

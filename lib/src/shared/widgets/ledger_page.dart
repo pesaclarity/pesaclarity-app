@@ -123,12 +123,20 @@ class LedgerActions extends StatelessWidget {
 
 /// A flow's steps as short bars, those reached in the accent colour.
 class LedgerSteps extends StatelessWidget {
-  const LedgerSteps({required this.count, required this.at, super.key});
+  const LedgerSteps({
+    required this.count,
+    required this.at,
+    this.gutter = ledgerGutter,
+    super.key,
+  });
 
   final int count;
 
   /// The step shown, from 0.
   final int at;
+
+  /// Side padding; 0 in a sheet, which pads itself.
+  final double gutter;
 
   @override
   Widget build(BuildContext context) {
@@ -137,7 +145,7 @@ class LedgerSteps extends StatelessWidget {
     return Semantics(
       label: 'Step ${at + 1} of $count',
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(ledgerGutter, 6, ledgerGutter, 0),
+        padding: EdgeInsets.fromLTRB(gutter, 6, gutter, 0),
         child: Row(
           children: [
             for (var i = 0; i < count; i++) ...[
@@ -161,16 +169,24 @@ class LedgerSteps extends StatelessWidget {
 
 /// A step's question in the display size, in the gutter.
 class LedgerStepTitle extends StatelessWidget {
-  const LedgerStepTitle(this.text, {this.detail, super.key});
+  const LedgerStepTitle(
+    this.text, {
+    this.detail,
+    this.gutter = ledgerGutter,
+    super.key,
+  });
 
   final String text;
   final String? detail;
+
+  /// Side padding; 0 in a sheet, which pads itself.
+  final double gutter;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(ledgerGutter, 24, ledgerGutter, 6),
+      padding: EdgeInsets.fromLTRB(gutter, 24, gutter, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
