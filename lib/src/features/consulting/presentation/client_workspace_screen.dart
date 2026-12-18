@@ -6,11 +6,11 @@ import '../../../domain/consulting/kra_pin.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/ledger.dart';
-import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/client_providers.dart';
+import 'client_initials.dart';
 import 'clients_list_screen.dart';
 import 'ledger_parts.dart';
 
@@ -368,53 +368,61 @@ class MergeReviewScreen extends ConsumerWidget {
       body: kept == null || merged == null || impact == null
           ? const LoadingView()
           : ListView(
-              padding: Layout.screenList(context),
+              padding: EdgeInsets.only(bottom: Layout.listEnd(context)),
               children: [
-                const Text('Nothing moves until you confirm.'),
-                const SectionTitle('Keep'),
-                Card(
-                  child: ListTile(
-                    title: Text(kept.client.name),
-                    subtitle: Text(_pinLine(kept)),
+                const LedgerNote('Nothing moves until you confirm.'),
+                const LedgerSection('Keep'),
+                LedgerRow(
+                  leading: ClientInitials(kept.client.name),
+                  title: kept.client.name,
+                  subtitle: _pinLine(kept),
+                ),
+                const LedgerSection('Merge into it'),
+                LedgerRow(
+                  leading: ClientInitials(merged.client.name),
+                  title: merged.client.name,
+                  subtitle: _pinLine(merged),
+                ),
+                const LedgerSection('What will happen'),
+                LedgerPadded(
+                  top: 4,
+                  Text(
+                    key: const Key('merge-impact'),
+                    impact.isEmpty
+                        ? 'No records move; ${merged.client.name} is archived.'
+                        : '${[for (final MapEntry(key: t, value: n) in impact.entries) '$n ${t.replaceAll('_', ' ')}'].join(', ')} '
+                              'move to ${kept.client.name}. Invoice numbers '
+                              'and amounts stay the same. You can undo for '
+                              '$mergeUndoDays days.',
                   ),
                 ),
-                const SectionTitle('Merge into it'),
-                Card(
-                  child: ListTile(
-                    title: Text(merged.client.name),
-                    subtitle: Text(_pinLine(merged)),
+                LedgerPadded(
+                  top: 24,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FilledButton(
+                        key: const Key('merge-confirm'),
+                        onPressed: () async {
+                          await ref
+                              .read(clientActionsProvider)
+                              .merge(keptId: keptId, mergedId: mergedId);
+                          if (context.mounted) context.pop();
+                        },
+                        child: Text('Merge into ${kept.client.name}'),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        onPressed: () async {
+                          await ref
+                              .read(clientActionsProvider)
+                              .keepApart(keptId, mergedId);
+                          if (context.mounted) context.pop();
+                        },
+                        child: const Text('Not the same client'),
+                      ),
+                    ],
                   ),
-                ),
-                const SectionTitle('What will happen'),
-                Text(
-                  key: const Key('merge-impact'),
-                  impact.isEmpty
-                      ? 'No records move; ${merged.client.name} is archived.'
-                      : '${[for (final MapEntry(key: t, value: n) in impact.entries) '$n ${t.replaceAll('_', ' ')}'].join(', ')} '
-                            'move to ${kept.client.name}. Invoice numbers '
-                            'and amounts stay the same. You can undo for '
-                            '$mergeUndoDays days.',
-                ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  key: const Key('merge-confirm'),
-                  onPressed: () async {
-                    await ref
-                        .read(clientActionsProvider)
-                        .merge(keptId: keptId, mergedId: mergedId);
-                    if (context.mounted) context.pop();
-                  },
-                  child: Text('Merge into ${kept.client.name}'),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: () async {
-                    await ref
-                        .read(clientActionsProvider)
-                        .keepApart(keptId, mergedId);
-                    if (context.mounted) context.pop();
-                  },
-                  child: const Text('Not the same client'),
                 ),
               ],
             ),
