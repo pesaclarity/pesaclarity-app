@@ -26,7 +26,7 @@ void main() {
     await pumpApp(tester, db: openTestDatabase());
     await openPrivacy(tester);
 
-    expect(find.text('IN PLAIN WORDS'), findsOneWidget);
+    expect(find.text('In plain words'), findsOneWidget);
     expect(
       find.text('Your transactions, payees and debts stay on this phone.'),
       findsOneWidget,
