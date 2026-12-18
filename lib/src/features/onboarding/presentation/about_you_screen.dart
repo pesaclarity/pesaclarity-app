@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/about_you/about_you.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../theme/brand_tokens.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/about_you_providers.dart';
@@ -134,54 +136,76 @@ class _AboutYouScreenState extends ConsumerState<AboutYouScreen> {
         ),
         body: SafeArea(
           child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              Layout.gutter,
-              8,
-              Layout.gutter,
-              Layout.listEnd(context),
-            ),
+            padding: EdgeInsets.only(top: 8, bottom: Layout.listEnd(context)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '${_step + 1} of 3',
-                  style: theme.textTheme.bodySmall!.copyWith(
-                    color: colors.textMuted,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    ledgerGutter,
+                    16,
+                    ledgerGutter,
+                    0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        '${_step + 1} of 3',
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          color: colors.textMuted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Semantics(
+                        header: true,
+                        child: Text(
+                          title,
+                          style: theme.textTheme.headlineSmall!.copyWith(
+                            fontFamily: BrandTokens.displayFont,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        intro,
+                        style: theme.textTheme.bodyLarge!.copyWith(
+                          color: colors.textMuted,
+                        ),
+                      ),
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton.icon(
+                          key: const Key('about-why'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: theme.colorScheme.onSurface,
+                            padding: EdgeInsets.zero,
+                          ),
+                          onPressed: () => setState(() => _why = !_why),
+                          icon: Icon(
+                            _why ? Icons.expand_less : Icons.expand_more,
+                          ),
+                          label: const Text('Why we ask'),
+                        ),
+                      ),
+                      if (_why)
+                        Padding(
+                          padding: const EdgeInsetsDirectional.only(
+                            start: 24,
+                            bottom: 8,
+                          ),
+                          child: Text(
+                            _whys[_step],
+                            style: theme.textTheme.bodySmall!.copyWith(
+                              color: colors.textMuted,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 4),
-                Semantics(
-                  header: true,
-                  child: Text(title, style: theme.textTheme.headlineSmall),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  intro,
-                  style: theme.textTheme.bodyLarge!.copyWith(
-                    color: colors.textMuted,
-                  ),
-                ),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    key: const Key('about-why'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: theme.colorScheme.onSurface,
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                    ),
-                    onPressed: () => setState(() => _why = !_why),
-                    icon: Icon(_why ? Icons.expand_less : Icons.expand_more),
-                    label: const Text('Why we ask'),
-                  ),
-                ),
-                if (_why)
-                  Padding(
-                    padding: const EdgeInsetsDirectional.only(
-                      start: 28,
-                      bottom: 8,
-                    ),
-                    child: Text(_whys[_step], style: theme.textTheme.bodySmall),
-                  ),
                 const SizedBox(height: 4),
                 switch (_step) {
                   0 => _Picks(
@@ -214,8 +238,7 @@ class _AboutYouScreenState extends ConsumerState<AboutYouScreen> {
                         ),
                     ],
                   ),
-                  _ => _Picks(
-                    twoToARow: true,
+                  _ => _Chips(
                     items: [
                       for (final p in RegularPayment.values)
                         _Item(
@@ -228,34 +251,48 @@ class _AboutYouScreenState extends ConsumerState<AboutYouScreen> {
                     ],
                   ),
                 },
-                const SizedBox(height: 20),
-                SetupAction(
-                  key: const Key('about-continue'),
-                  label: 'Continue',
-                  busy: _saving,
-                  problem: _failed ? 'Your answers could not be saved.' : null,
-                  onPressed: _next,
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  key: const Key('about-skip'),
-                  onPressed: _saving
-                      ? null
-                      : () {
-                          // Skip leaves this question's answer as it was.
-                          setState(() {
-                            switch (_step) {
-                              case 0:
-                                _whoTouched = false;
-                              case 1:
-                                _matters = null;
-                              default:
-                                _pays = null;
-                            }
-                          });
-                          _next();
-                        },
-                  child: const Text('Skip'),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    ledgerGutter,
+                    20,
+                    ledgerGutter,
+                    0,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SetupAction(
+                        key: const Key('about-continue'),
+                        label: 'Continue',
+                        busy: _saving,
+                        problem: _failed
+                            ? 'Your answers could not be saved.'
+                            : null,
+                        onPressed: _next,
+                      ),
+                      const SizedBox(height: 8),
+                      TextButton(
+                        key: const Key('about-skip'),
+                        onPressed: _saving
+                            ? null
+                            : () {
+                                // Skip leaves this question's answer as it was.
+                                setState(() {
+                                  switch (_step) {
+                                    case 0:
+                                      _whoTouched = false;
+                                    case 1:
+                                      _matters = null;
+                                    default:
+                                      _pays = null;
+                                  }
+                                });
+                                _next();
+                              },
+                        child: const Text('Skip'),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -285,75 +322,23 @@ class _Item {
   final VoidCallback onTap;
 }
 
-/// The answers in a card: each a row, picked ones in red with a check and
-/// no fill. [twoToARow] sets them side by side while every word fits.
+/// The answers as Ledger lines: each a row, with hairlines between and
+/// picked ones in red with a check and no fill.
 class _Picks extends StatelessWidget {
-  const _Picks({
-    required this.items,
-    this.single = false,
-    this.twoToARow = false,
-  });
+  const _Picks({required this.items, this.single = false});
 
   final List<_Item> items;
   final bool single;
-  final bool twoToARow;
 
   @override
-  Widget build(BuildContext context) => Card(
-    child: LayoutBuilder(
-      builder: (context, constraints) {
-        final half = constraints.maxWidth / 2;
-        final style = Theme.of(context).textTheme.bodyLarge!;
-        final scaler = MediaQuery.textScalerOf(context);
-        final fits =
-            twoToARow &&
-            items.every(
-              (i) => i.label.split(' ').every((word) {
-                final painter = TextPainter(
-                  text: TextSpan(text: word, style: style),
-                  textDirection: Directionality.of(context),
-                  textScaler: scaler,
-                )..layout();
-                final width = painter.width;
-                painter.dispose();
-                // Padding on both sides and the check.
-                return width <= half - 2 * Layout.cardPadding - 32;
-              }),
-            );
-        Widget row(_Item item) => _PickRow(item, single: single);
-        if (!fits) {
-          return Column(
-            children: [
-              for (final (i, item) in items.indexed) ...[
-                if (i > 0) const Divider(height: 1),
-                row(item),
-              ],
-            ],
-          );
-        }
-        return Column(
-          children: [
-            for (var i = 0; i < items.length; i += 2) ...[
-              if (i > 0) const Divider(height: 1),
-              IntrinsicHeight(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(child: row(items[i])),
-                    const VerticalDivider(width: 1),
-                    Expanded(
-                      child: i + 1 < items.length
-                          ? row(items[i + 1])
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ],
-        );
-      },
-    ),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (i, item) in items.indexed) ...[
+        if (i > 0) const LedgerHair(),
+        _PickRow(item, single: single),
+      ],
+    ],
   );
 }
 
@@ -376,10 +361,10 @@ class _PickRow extends StatelessWidget {
           key: Key(item.key),
           onTap: item.onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: Layout.minTouch),
+            constraints: const BoxConstraints(minHeight: 60),
             child: Padding(
               padding: const EdgeInsets.symmetric(
-                horizontal: Layout.cardPadding,
+                horizontal: ledgerGutter,
                 vertical: 10,
               ),
               child: Row(
@@ -397,7 +382,12 @@ class _PickRow extends StatelessWidget {
                           ),
                         ),
                         if (item.hint != null)
-                          Text(item.hint!, style: theme.textTheme.bodySmall),
+                          Text(
+                            item.hint!,
+                            style: theme.textTheme.bodySmall!.copyWith(
+                              color: colors.textMuted,
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -407,6 +397,70 @@ class _PickRow extends StatelessWidget {
                     Icons.check,
                     size: 20,
                     color: item.on ? colors.link : Colors.transparent,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Short answers as round chips, picked ones filled.
+class _Chips extends StatelessWidget {
+  const _Chips({required this.items});
+
+  final List<_Item> items;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(ledgerGutter, 8, ledgerGutter, 0),
+    child: Wrap(spacing: 8, children: [for (final item in items) _Chip(item)]),
+  );
+}
+
+/// A chip drawn 38 high, with a 48 high target.
+class _Chip extends StatelessWidget {
+  const _Chip(this.item);
+
+  final _Item item;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
+    final ink = theme.colorScheme.onSurface;
+    return MergeSemantics(
+      child: Semantics(
+        checked: item.on,
+        child: InkWell(
+          key: Key(item.key),
+          onTap: item.onTap,
+          customBorder: const StadiumBorder(),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 38),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              decoration: ShapeDecoration(
+                color: item.on ? ink : null,
+                shape: StadiumBorder(
+                  side: BorderSide(color: item.on ? ink : colors.border),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      item.label,
+                      style: theme.textTheme.bodyMedium!.copyWith(
+                        color: item.on ? theme.colorScheme.surface : ink,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
                   ),
                 ],
               ),
