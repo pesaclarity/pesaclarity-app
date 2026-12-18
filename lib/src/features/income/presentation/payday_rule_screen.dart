@@ -9,8 +9,8 @@ import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_labels.dart';
 import '../../../domain/time/week_start.dart';
 import '../../../shared/widgets/choice_menu.dart';
-import '../../../shared/widgets/sections.dart';
-import '../../../theme/layout.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_settings.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/income_providers.dart';
 
@@ -74,66 +74,93 @@ class PaydayRuleScreen extends ConsumerWidget {
     final next =
         rule?.upcoming(today) ?? [if (learnt != null) learnt.nextAfter(today)];
 
+    final first = next.isEmpty ? null : next.first;
+    final inDays = first == null ? 0 : today.daysUntil(first);
+
     return Scaffold(
       appBar: AppBar(title: const Text('Payday')),
-      body: ListView(
-        padding: Layout.screenList(context),
+      body: LedgerTileList(
         children: [
-          Card(
-            margin: EdgeInsets.zero,
-            child: RadioGroup<_Kind>(
-              groupValue: kind,
-              onChanged: (k) {
-                if (k == null || k == kind) return;
-                use(k == _Kind.messages ? null : starting(k));
-              },
-              child: Column(
-                children: [
-                  for (final (i, (k, title, detail)) in options.indexed) ...[
-                    if (i > 0) const Divider(height: 1),
-                    RadioListTile<_Kind>(
-                      key: Key('payday-${k.name}'),
-                      value: k,
-                      title: Text(title),
-                      subtitle: k == kind && k != _Kind.messages
-                          ? null
-                          : Text(detail),
-                    ),
-                    if (k == kind && rule != null)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(56, 0, 16, 16),
-                        child: _RuleFields(rule: rule, onChanged: use),
+          if (first != null)
+            LedgerHero(
+              label: rule is PayWindow ? 'Next payday, by' : 'Next payday',
+              text: dayLabel(first),
+              caption: [
+                weekdayFullName(first.weekday),
+                switch (inDays) {
+                      0 => 'today',
+                      1 => 'in 1 day',
+                      _ => 'in $inDays days',
+                    } +
+                    (rule is PayWindow && inDays > 0 ? ' at the latest' : ''),
+              ].join(' · '),
+            ),
+          RadioGroup<_Kind>(
+            groupValue: kind,
+            onChanged: (k) {
+              if (k == null || k == kind) return;
+              use(k == _Kind.messages ? null : starting(k));
+            },
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: ledgerGroup(title: 'Paid', [
+                for (final (k, title, detail) in options)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      RadioListTile<_Kind>(
+                        key: Key('payday-${k.name}'),
+                        value: k,
+                        title: Text(title),
+                        subtitle: k == kind && k != _Kind.messages
+                            ? null
+                            : Text(detail),
                       ),
-                  ],
-                ],
-              ),
+                      if (k == kind && rule != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            ledgerGutter + 56,
+                            0,
+                            ledgerGutter,
+                            16,
+                          ),
+                          child: _RuleFields(rule: rule, onChanged: use),
+                        ),
+                    ],
+                  ),
+              ]),
             ),
           ),
           if (next.isNotEmpty) ...[
-            const SectionLabel('Next paydays'),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final d in next)
-                  Chip(
-                    label: Text(
-                      '${weekdayNames[d.weekday - 1].substring(0, 3)} '
-                      '${dayLabel(d)}',
+            const LedgerSection('Next paydays'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                ledgerGutter,
+                8,
+                ledgerGutter,
+                0,
+              ),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final d in next)
+                    Chip(
+                      label: Text(
+                        '${weekdayNames[d.weekday - 1].substring(0, 3)} '
+                        '${dayLabel(d)}',
+                      ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ],
-          const SizedBox(height: 12),
-          Text(
+          LedgerNote(
             [
               'Safe to spend and Since payday run to your next payday.',
               ?_weekendNote(rule, today),
             ].join(' '),
             key: const Key('payday-note'),
-            style: Theme.of(context).textTheme.bodySmall!
-                .copyWith(color: PesaColors.of(context).textMuted),
           ),
         ],
       ),

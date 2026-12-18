@@ -120,14 +120,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('No steady pay found yet'), findsOneWidget);
-    expect(find.text('NEXT PAYDAYS'), findsNothing);
+    expect(find.text('Next paydays'), findsNothing);
 
     await tester.tap(find.byKey(const Key('payday-window')));
     await tester.pumpAndSettle();
     final rule = c.read(paydayRuleProvider).value;
     expect(rule, isA<PayWindow>());
     expect(find.textContaining('plans run to the 5th'), findsOneWidget);
-    expect(find.text('NEXT PAYDAYS'), findsOneWidget);
+    expect(find.text('Next paydays'), findsOneWidget);
     expect(find.text('Thu 5 Nov'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('payday-date')));
