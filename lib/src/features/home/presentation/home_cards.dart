@@ -192,8 +192,7 @@ class HomeComingUp extends StatelessWidget {
                       12,
                     ),
                     child: Text(
-                      'Bills due in the next two weeks show here. '
-                      'Add them in Plan.',
+                      'No bills due soon. Add them in Plan.',
                       style: theme.textTheme.bodyMedium!.copyWith(
                         color: colors.textMuted,
                       ),

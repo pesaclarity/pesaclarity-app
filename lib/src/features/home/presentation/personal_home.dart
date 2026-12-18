@@ -91,16 +91,23 @@ class PersonalHome extends ConsumerWidget {
         pad(const CashBelowZeroCard()),
         pad(const WhatWasThisCard()),
         pad(const ReviewSpikeCard()),
-        LedgerSection(
-          view?.sincePayday ?? false ? 'Since payday' : 'This month',
-          note: view == null
-              ? null
-              : view.sincePayday
-              ? '${shortDate(view.span.first)} – ${shortDate(view.span.last)}'
-              : '1 – ${shortDate(view.span.last)}',
-        ),
-        _InOutCard(view: view),
-        const LedgerHair(),
+        // Before anything is read, how to start, in place of three zeros:
+        // an empty section takes space (Ledger).
+        if (isNew) ...[
+          pad(const _NewUserCard()),
+          const LedgerHair(),
+        ] else ...[
+          LedgerSection(
+            view?.sincePayday ?? false ? 'Since payday' : 'This month',
+            note: view == null
+                ? null
+                : view.sincePayday
+                ? '${shortDate(view.span.first)} – ${shortDate(view.span.last)}'
+                : '1 – ${shortDate(view.span.last)}',
+          ),
+          _InOutCard(view: view),
+          const LedgerHair(),
+        ],
         if (things.isNotEmpty)
           LedgerRow(
             key: const Key('home-things-to-sort'),
@@ -126,13 +133,12 @@ class PersonalHome extends ConsumerWidget {
           ),
         ],
         if (things.isNotEmpty || over.isNotEmpty) const LedgerHair(),
-        if (isNew) pad(const _NewUserCard()),
         HomeComingUp(bills: bills, today: today),
         const ForYouShelf(),
         pad(const YourWeekCard()),
         pad(const YourYearHomeCard()),
         // Routine checks, once, at the foot (mockup 01 B).
-        pad(const FinancialHealthCard()),
+        const FinancialHealthCard(),
       ],
     );
   }
@@ -385,8 +391,7 @@ class _SafeTodayState extends ConsumerState<_SafeToday> {
         child: HeroFigureCard(
           key: Key('home-safe'),
           label: 'Safe to spend today',
-          caption:
-              'Shows once your messages have been read and Plan has a budget.',
+          caption: 'Needs your messages and a budget in Plan.',
           showEye: false,
         ),
       );
@@ -487,34 +492,32 @@ class _NewUserCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    return Padding(
       key: const Key('home-new-user'),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Shows once this space has transactions. Read your M-Pesa '
-              'messages, or add one by hand.',
-              style: theme.textTheme.bodyMedium!.copyWith(
-                color: PesaColors.of(context).textMuted,
-              ),
+      padding: const EdgeInsets.symmetric(vertical: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'No transactions yet',
+              style: theme.textTheme.titleMedium,
             ),
-            const SizedBox(height: 16),
-            FilledButton(
-              key: const Key('home-read-messages'),
-              onPressed: () => context.go(AppRoutes.myAccounts),
-              child: const Text('Read my messages'),
-            ),
-            const SizedBox(height: 8),
-            TextButton(
-              key: const Key('home-add-by-hand'),
-              onPressed: () => showAddTransactionSheet(context),
-              child: const Text('Add by hand'),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            key: const Key('home-read-messages'),
+            onPressed: () => context.go(AppRoutes.myAccounts),
+            child: const Text('Read my messages'),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            key: const Key('home-add-by-hand'),
+            onPressed: () => showAddTransactionSheet(context),
+            child: const Text('Add by hand'),
+          ),
+        ],
       ),
     );
   }

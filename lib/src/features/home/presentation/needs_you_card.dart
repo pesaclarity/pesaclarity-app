@@ -12,6 +12,7 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -268,53 +269,39 @@ class FinancialHealthCard extends ConsumerWidget {
     );
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Layout.cardGap),
-      child: Card(
-        key: const Key('home-financial-health'),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: Layout.cardPadding,
-                ),
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    'FINANCIAL HEALTH',
-                    style: theme.textTheme.labelMedium,
+    // Ledger: a section title in sentence case, then rows on the gutter.
+    return Column(
+      key: const Key('home-financial-health'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const LedgerSection('Financial health'),
+        for (final (i, item) in items.indexed) ...[
+          if (i > 0) const LedgerHair(),
+          ListTile(
+            key: Key('needs-you-${item.key}'),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: ledgerGutter,
+            ),
+            title: Text(
+              item.title,
+              style: item.important
+                  ? TextStyle(color: theme.colorScheme.error)
+                  : null,
+            ),
+            subtitle: Text(item.detail),
+            trailing: item.ok
+                ? const Tag('OK', tone: Tone.success)
+                : Text(
+                    item.action,
+                    style: theme.textTheme.labelLarge!.copyWith(
+                      color: colors.link,
+                    ),
                   ),
-                ),
-              ),
-              for (final (i, item) in items.indexed) ...[
-                if (i > 0) const Divider(height: 1),
-                ListTile(
-                  key: Key('needs-you-${item.key}'),
-                  title: Text(
-                    item.title,
-                    style: item.important
-                        ? TextStyle(color: theme.colorScheme.error)
-                        : null,
-                  ),
-                  subtitle: Text(item.detail),
-                  trailing: item.ok
-                      ? const Tag('OK', tone: Tone.success)
-                      : Text(
-                          item.action,
-                          style: theme.textTheme.labelLarge!.copyWith(
-                            color: colors.link,
-                          ),
-                        ),
-                  onTap: () => item.onTap(context),
-                ),
-              ],
-            ],
+            onTap: () => item.onTap(context),
           ),
-        ),
-      ),
+        ],
+        const SizedBox(height: Layout.cardGap),
+      ],
     );
   }
 }

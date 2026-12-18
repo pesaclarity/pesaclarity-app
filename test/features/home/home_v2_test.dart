@@ -183,9 +183,11 @@ void main() {
     );
   });
 
-  testAppWidgets('a new person sees zeros and how to start', (tester) async {
+  testAppWidgets('a new person sees how to start, not zeros', (tester) async {
     await _pump(tester);
-    expect(find.text('0'), findsNWidgets(3));
+    expect(find.text('No transactions yet'), findsOneWidget);
+    expect(find.text('0'), findsNothing);
+    expect(find.text('This month'), findsNothing);
     expect(find.text('Read my messages'), findsOneWidget);
     expect(find.text('Add by hand'), findsOneWidget);
     expect(find.text('Charts'), findsNothing);
