@@ -102,10 +102,6 @@ class _ImportState extends ConsumerState<ImportScreen> {
       body: ListView(
         padding: EdgeInsets.only(top: 12, bottom: Layout.listEnd(context)),
         children: [
-          const MoreNote(
-            'Clients or vendors from a CSV or Excel file. You see every row '
-            'before it is saved.',
-          ),
           MoreGutter(
             Wrap(
               spacing: 8,

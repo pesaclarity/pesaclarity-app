@@ -74,8 +74,6 @@ class _VendorsState extends ConsumerState<VendorsScreen> {
               ),
               top: 16,
             ),
-          if (!_archived && items.isNotEmpty)
-            const MoreNote('A vendor is anyone the business pays.'),
         ],
       ),
     );
