@@ -348,6 +348,29 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     builder: (context, state) => const ProfileScreen(),
                     routes: [
                       AppRoute(
+                        path: 'space',
+                        builder: (context, state) =>
+                            const SettingsSpaceScreen(),
+                      ),
+                      AppRoute(
+                        path: 'reminders',
+                        builder: (context, state) =>
+                            const SettingsRemindersScreen(),
+                      ),
+                      AppRoute(
+                        path: 'privacy-security',
+                        builder: (context, state) =>
+                            const SettingsSafetyScreen(),
+                      ),
+                      AppRoute(
+                        path: 'data',
+                        builder: (context, state) => const SettingsDataScreen(),
+                      ),
+                      AppRoute(
+                        path: 'app',
+                        builder: (context, state) => const SettingsAppScreen(),
+                      ),
+                      AppRoute(
                         path: 'sorting',
                         builder: (context, state) => const SortingScreen(),
                         routes: [

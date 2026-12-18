@@ -7,9 +7,21 @@ import '../helpers/fake_reminders.dart';
 import '../helpers/test_app.dart';
 
 void main() {
+  // Settings › Reminders (Ledger Settings).
   Future<void> openProfile(WidgetTester tester) async {
     await finishOnboarding(tester);
     await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await scrollTo(tester, find.byKey(const Key('settings-reminders')));
+    await tester.tap(find.byKey(const Key('settings-reminders')));
+    await tester.pumpAndSettle();
+  }
+
+  // The Reminders switch, not the page's title.
+  Future<void> toggleReminders(WidgetTester tester) async {
+    final toggle = find.widgetWithText(SwitchListTile, 'Reminders');
+    await scrollTo(tester, toggle);
+    await tester.tap(toggle);
     await tester.pumpAndSettle();
   }
 
@@ -23,7 +35,7 @@ void main() {
     expect(find.text('REMINDERS'), findsOneWidget);
     expect(find.text('Bills'), findsNothing);
 
-    await tapText(tester, 'Reminders');
+    await toggleReminders(tester);
     expect(notifications.permissionRequests, 1);
     expect(find.text('Bills'), findsOneWidget);
     expect(find.text('Card charges'), findsOneWidget);
@@ -58,7 +70,7 @@ void main() {
     );
     await openProfile(tester);
 
-    await tapText(tester, 'Reminders');
+    await toggleReminders(tester);
     expect(find.text('Bills'), findsNothing);
     expect(
       find.text(

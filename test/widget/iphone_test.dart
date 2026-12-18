@@ -237,6 +237,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('MONEY'), findsNothing);
+      await tapText(tester, 'More app settings');
       await tapText(tester, 'Connect messages');
       expect(find.text('Connect your messages'), findsOneWidget);
     });

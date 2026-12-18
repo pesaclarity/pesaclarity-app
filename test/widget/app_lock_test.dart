@@ -229,6 +229,7 @@ void main() {
     await finishOnboarding(tester);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
+    await tapText(tester, 'Privacy and security');
 
     await tapSetting(tester, 'App lock');
     expect(find.text('Choose a 6-digit PIN'), findsOneWidget);

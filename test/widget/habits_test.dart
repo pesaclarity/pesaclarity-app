@@ -257,7 +257,7 @@ void main() {
     expect(find.byKey(const Key('home-check-in')), findsNothing);
   });
 
-  testAppWidgets('Profile › Habits turns each off and sets the notification', (
+  testAppWidgets('Settings › Habits turns each off and sets the notification', (
     tester,
   ) async {
     final db = openTestDatabase();
@@ -267,7 +267,9 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
+    // Settings › Reminders, then back and into More for this space.
     await tapText(tester, 'Reminders');
+    await tester.tap(find.widgetWithText(SwitchListTile, 'Reminders'));
     await settleFrames(tester);
     expect(
       notifications.scheduled.where(
@@ -275,6 +277,15 @@ void main() {
       ),
       hasLength(1),
     );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    // Back on Settings, which is scrolled down to Reminders.
+    await tester.scrollUntilVisible(
+      find.text('More for this space'),
+      -200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tapText(tester, 'More for this space');
 
     await scrollTo(tester, find.text('HABITS'));
     expect(find.text('Days within your daily amount on Home'), findsOneWidget);

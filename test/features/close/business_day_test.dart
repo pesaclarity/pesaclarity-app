@@ -186,41 +186,47 @@ void main() {
     });
   });
 
-  testAppWidgets('Profile: a business chooses when its day ends', (
-    tester,
-  ) async {
-    final db = openTestDatabase();
-    addTearDown(db.close);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          ...appLockOverrides(store: MemorySecureStore()),
-          deviceIntegrityCheckerProvider.overrideWithValue(const _CleanPhone()),
-          activeSpaceProvider.overrideWithValue(
-            const Space(
-              id: 'abc123',
-              name: 'Corner bar',
-              kind: SpaceKind.business,
+  testAppWidgets(
+    'Settings › More for this space: a business chooses when its day ends',
+    (tester) async {
+      final db = openTestDatabase();
+      addTearDown(db.close);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            ...appLockOverrides(store: MemorySecureStore()),
+            deviceIntegrityCheckerProvider.overrideWithValue(
+              const _CleanPhone(),
             ),
+            activeSpaceProvider.overrideWithValue(
+              const Space(
+                id: 'abc123',
+                name: 'Corner bar',
+                kind: SpaceKind.business,
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: const SettingsSpaceScreen(),
           ),
-        ],
-        child: MaterialApp(theme: AppTheme.light, home: const ProfileScreen()),
-      ),
-    );
-    await settleFrames(tester);
-    await scrollTo(tester, find.byKey(const Key('profile-day-ends')));
-    expect(find.text('Midnight'), findsOneWidget);
-    await tester.tap(find.text('Midnight'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('day-ends-6')));
-    await settleFrames(tester);
-    expect(find.text('6 am'), findsOneWidget);
-    final saved = await tester.runAsync(
-      () =>
-          DriftAppSettingsRepository(db)
-              .readJson(BusinessDayController.settingsKey),
-    );
-    expect(BusinessDay.fromJson(saved), const BusinessDay(endsAtHour: 6));
-  });
+        ),
+      );
+      await settleFrames(tester);
+      await scrollTo(tester, find.byKey(const Key('profile-day-ends')));
+      expect(find.text('Midnight'), findsOneWidget);
+      await tester.tap(find.text('Midnight'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('day-ends-6')));
+      await settleFrames(tester);
+      expect(find.text('6 am'), findsOneWidget);
+      final saved = await tester.runAsync(
+        () =>
+            DriftAppSettingsRepository(db)
+                .readJson(BusinessDayController.settingsKey),
+      );
+      expect(BusinessDay.fromJson(saved), const BusinessDay(endsAtHour: 6));
+    },
+  );
 }

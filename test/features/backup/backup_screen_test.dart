@@ -641,12 +641,25 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    // Under App settings › Data & backup since the Settings regroup (D-N).
+    // On the hub's Backup and data row (Ledger Settings)…
     await tester.scrollUntilVisible(
-      find.byKey(const Key('profile-last-backup')),
+      find.text('SD card · today'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    expect(find.text('SD card · today'), findsOneWidget);
+    // …and on the Backup and restore row under it.
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: h.overrides(AppFlavor.foss),
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const SettingsDataScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('profile-last-backup')), findsOneWidget);
     expect(find.text('SD card · today'), findsOneWidget);
     // Unmount so the database's stream queries close inside the fake clock.
     await tester.pumpWidget(const SizedBox.shrink());

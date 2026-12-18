@@ -12,7 +12,9 @@ void main() {
     await finishOnboarding(tester);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tapText(tester, 'Privacy');
+    await tapText(tester, 'Privacy and security');
+    await tester.tap(find.widgetWithText(ListTile, 'Privacy'));
+    await tester.pumpAndSettle();
   }
 
   CheckboxListTile choice(WidgetTester tester, String title) =>

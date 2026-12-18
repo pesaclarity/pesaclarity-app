@@ -12,7 +12,7 @@ import 'package:pesaclarity/src/features/security/data/secure_store.dart';
 import 'package:pesaclarity/src/features/security/domain/device_integrity.dart';
 import 'package:pesaclarity/src/features/spaces/application/business_setup_providers.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
-import 'package:pesaclarity/src/shared/adaptive/adaptive.dart';
+import 'package:pesaclarity/src/shared/widgets/ledger.dart';
 import 'package:pesaclarity/src/shared/widgets/value_tile.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
@@ -47,36 +47,41 @@ void main() {
     tester.view.physicalSize = const Size(800, 6000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          ...appLockOverrides(store: MemorySecureStore()),
-          deviceIntegrityCheckerProvider.overrideWithValue(const _CleanPhone()),
-          activeSpaceProvider.overrideWithValue(
-            Space(id: 'abc123', name: 'Test space', kind: kind),
-          ),
-        ],
-        child: MaterialApp(theme: AppTheme.light, home: const ProfileScreen()),
-      ),
+    Widget app(Widget home) => ProviderScope(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        ...appLockOverrides(store: MemorySecureStore()),
+        deviceIntegrityCheckerProvider.overrideWithValue(const _CleanPhone()),
+        activeSpaceProvider.overrideWithValue(
+          Space(id: 'abc123', name: 'Test space', kind: kind),
+        ),
+      ],
+      child: MaterialApp(theme: AppTheme.light, home: home),
     );
+    await tester.pumpWidget(app(const ProfileScreen()));
     await settleFrames(tester);
-    // The titles of the Space settings group, in order.
-    final group = tester.widget<GroupedSection>(
-      find
-          .ancestor(
-            of: find.byKey(const Key('profile-categories')),
-            matching: find.byType(GroupedSection),
-          )
-          .first,
-    );
-    String titleOf(Widget row) => switch (row) {
+    String? titleOf(Widget row) => switch (row) {
       ListTile(:final Text title) => title.data!,
       ValueTile(:final Text title) => title.data!,
       Semantics(:final ListTile child) => (child.title! as Text).data!,
-      _ => '?',
+      _ => null,
     };
-    return [for (final row in group.children) titleOf(row)];
+    List<Widget> lines() =>
+        (tester.widget<ListView>(find.byType(ListView).first).childrenDelegate
+                as SliverChildListDelegate)
+            .children;
+    // The hub's This space group, in order.
+    final hub = lines();
+    final from = hub.indexWhere(
+      (w) => w is LedgerSection && w.title == 'This space',
+    );
+    final to = hub.indexWhere((w) => w is LedgerSection, from + 1);
+    final titles = [for (final w in hub.sublist(from + 1, to)) ?titleOf(w)];
+    // Then the rows of More for this space.
+    expect(find.byKey(const Key('settings-more-for-space')), findsOneWidget);
+    await tester.pumpWidget(app(const SettingsSpaceScreen()));
+    await settleFrames(tester);
+    return [...titles, '›', for (final w in lines()) ?titleOf(w)];
   }
 
   testAppWidgets('Personal', (tester) async {
@@ -84,11 +89,15 @@ void main() {
       'Accounts',
       'Categories',
       'Payees',
+      'Currency',
+      'More for this space',
+      '›',
       'Income sources',
       'Payday',
       'About you',
       'Spending priorities',
-      'Currency',
+      'Subscriptions',
+      'Sorting',
     ]);
   });
 
@@ -101,8 +110,12 @@ void main() {
         'Categories',
         'Payees',
         'Currency',
+        'More for this space',
+        '›',
         'Billing',
         'Invoices',
+        'Subscriptions',
+        'Sorting',
       ],
     );
   });
@@ -116,21 +129,20 @@ void main() {
         'Categories',
         'Payees',
         'Currency',
+        'More for this space',
+        '›',
         'Sales',
         'Receipts',
         'Business day',
+        'Subscriptions',
+        'Sorting',
       ],
     );
   });
 
-  testAppWidgets('Balances, Sorting and Subscriptions left Settings', (
-    tester,
-  ) async {
+  testAppWidgets('Balances is not a Settings row', (tester) async {
     final titles = await rows(tester, SpaceKind.personal);
     expect(titles, isNot(contains('Balances')));
-    expect(titles, isNot(contains('Sorting')));
-    expect(titles, isNot(contains('Subscriptions')));
-    expect(find.text('Spending priorities'), findsOneWidget);
   });
 
   testAppWidgets('no Spending priorities for a business', (tester) async {

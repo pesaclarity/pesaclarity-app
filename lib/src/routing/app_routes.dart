@@ -67,6 +67,13 @@ abstract final class AppRoutes {
   static String reviewMessage(int id) => '/home/review/$id';
   static const profile = '/home/profile';
 
+  /// Pages under the Settings hub (Ledger).
+  static const settingsSpace = '/home/profile/space';
+  static const settingsReminders = '/home/profile/reminders';
+  static const settingsSafety = '/home/profile/privacy-security';
+  static const settingsData = '/home/profile/data';
+  static const settingsApp = '/home/profile/app';
+
   /// Profile › Sorting, and what was skipped.
   static const sorting = '/home/profile/sorting';
   static const skipped = '/home/profile/sorting/skipped';

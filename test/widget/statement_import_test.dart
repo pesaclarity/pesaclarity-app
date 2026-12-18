@@ -50,6 +50,7 @@ void main() {
     await finishOnboarding(tester);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
+    await tapText(tester, 'Backup and data');
     await tapText(tester, 'Import statement');
     expect(find.text('Fill gaps from a statement'), findsOneWidget);
   }
@@ -204,6 +205,7 @@ void _withoutEngineTests() {
     await finishOnboarding(tester);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
+    await tapText(tester, 'Backup and data');
     await scrollTo(tester, find.text('Backup and restore'));
     expect(find.text('Import statement'), findsNothing);
     expect(find.text('Backup and restore'), findsOneWidget);

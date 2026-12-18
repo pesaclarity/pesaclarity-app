@@ -162,7 +162,7 @@ void main() {
     }),
   );
 
-  testAppWidgets('Profile has the switch, and it works there', (tester) async {
+  testAppWidgets('Settings has the switch, and it works there', (tester) async {
     await pumpApp(
       tester,
       db: openTestDatabase(),
@@ -172,6 +172,7 @@ void main() {
     await finishOnboarding(tester);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
+    await tapText(tester, 'Privacy and security');
 
     await tapText(tester, _title);
     expect(switchedOn(tester), isTrue);
