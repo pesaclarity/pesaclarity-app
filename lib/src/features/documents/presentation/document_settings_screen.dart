@@ -9,9 +9,9 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger_settings.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../printing/application/printing_providers.dart';
 import '../../printing/presentation/receipt_printer_screen.dart';
@@ -118,293 +118,277 @@ class DocumentSettingsScreen extends ConsumerWidget {
     );
     return Scaffold(
       appBar: AppBar(title: title),
-      body: ListView(
-        padding: Layout.screenList(context),
+      body: LedgerTileList(
         children: [
-          GroupedSection(
-            children: [
-              ListTile(
-                key: const Key('documents-logo'),
-                leading: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: SizedBox.square(
-                    dimension: 52,
-                    child: logo != null && logo.isImage
-                        ? Image(
-                            image: ResizeImage(
-                              MemoryImage(logo.bytes),
-                              // A phone photo decodes to tens of megabytes;
-                              // the tile is 52 points. Four times its size
-                              // keeps the shorter side sharp under cover
-                              // for any picture up to 4:1.
-                              width: _logoDecodeSize(context),
-                              height: _logoDecodeSize(context),
-                              policy: ResizeImagePolicy.fit,
-                            ),
-                            fit: BoxFit.cover,
-                            // A picture that will not open shows the initials.
-                            errorBuilder: (_, _, _) => initialsTile,
-                          )
-                        : initialsTile,
+          ...ledgerGroup(title: 'Business details', [
+            ListTile(
+              key: const Key('documents-logo'),
+              leading: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox.square(
+                  dimension: 52,
+                  child: logo != null && logo.isImage
+                      ? Image(
+                          image: ResizeImage(
+                            MemoryImage(logo.bytes),
+                            // A phone photo decodes to tens of megabytes;
+                            // the tile is 52 points. Four times its size
+                            // keeps the shorter side sharp under cover
+                            // for any picture up to 4:1.
+                            width: _logoDecodeSize(context),
+                            height: _logoDecodeSize(context),
+                            policy: ResizeImagePolicy.fit,
+                          ),
+                          fit: BoxFit.cover,
+                          // A picture that will not open shows the initials.
+                          errorBuilder: (_, _, _) => initialsTile,
+                        )
+                      : initialsTile,
+                ),
+              ),
+              title: const Text('Logo'),
+              subtitle: Text(
+                'Your initials, or a photo from this phone',
+                style: muted,
+              ),
+              trailing: const TrailingLink('Change'),
+              onTap: () => _picture(
+                context,
+                ref,
+                DocumentFileKind.logo,
+                title: 'Logo',
+                has: logo != null,
+                removeLabel: 'Use my initials',
+              ),
+            ),
+            ListTile(
+              key: const Key('documents-details'),
+              title: const Text('Business details'),
+              subtitle: Text(
+                [name, ?s.place, ?s.phone, ?s.email].join(' · '),
+                style: muted,
+              ),
+              trailing: const TrailingLink('Edit'),
+              onTap: () async {
+                final v = await _fields(context, 'Business details', [
+                  _Field('Name', name),
+                  _Field('Place', s.place),
+                  _Field('Phone', s.phone, keyboard: TextInputType.phone),
+                  _Field(
+                    'Email',
+                    s.email,
+                    keyboard: TextInputType.emailAddress,
                   ),
-                ),
-                title: const Text('Logo'),
-                subtitle: Text(
-                  'Your initials, or a photo from this phone',
-                  style: muted,
-                ),
-                trailing: const TrailingLink('Change'),
-                onTap: () => _picture(
-                  context,
+                ]);
+                if (v == null) return;
+                await _save(
                   ref,
-                  DocumentFileKind.logo,
-                  title: 'Logo',
-                  has: logo != null,
-                  removeLabel: 'Use my initials',
-                ),
+                  s.copyWith(
+                    business: () => v[0].isEmpty || v[0] == space ? null : v[0],
+                    place: () => _orNull(v[1]),
+                    phone: () => _orNull(v[2]),
+                    email: () => _orNull(v[3]),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              key: const Key('documents-kra'),
+              title: const Text('KRA PIN'),
+              subtitle: Text(
+                s.kraPin == null ? 'Show on documents' : s.kraPin!,
+                style: muted,
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          GroupedSection(
-            children: [
-              ListTile(
-                key: const Key('documents-details'),
-                title: const Text('Business details'),
-                subtitle: Text(
-                  [name, ?s.place, ?s.phone, ?s.email].join(' · '),
-                  style: muted,
-                ),
-                trailing: const TrailingLink('Edit'),
-                onTap: () async {
-                  final v = await _fields(context, 'Business details', [
-                    _Field('Name', name),
-                    _Field('Place', s.place),
-                    _Field('Phone', s.phone, keyboard: TextInputType.phone),
-                    _Field(
-                      'Email',
-                      s.email,
-                      keyboard: TextInputType.emailAddress,
-                    ),
-                  ]);
-                  if (v == null) return;
-                  await _save(
-                    ref,
-                    s.copyWith(
-                      business: () =>
-                          v[0].isEmpty || v[0] == space ? null : v[0],
-                      place: () => _orNull(v[1]),
-                      phone: () => _orNull(v[2]),
-                      email: () => _orNull(v[3]),
-                    ),
-                  );
-                },
+              trailing: TrailingLink(
+                s.showKraPin && s.kraPin != null ? 'Edit' : 'Add',
               ),
-              ListTile(
-                key: const Key('documents-pay'),
-                title: const Text('Payment details'),
-                subtitle: Text(
-                  s.payLine ?? 'Till or Paybill, and bank',
-                  style: muted,
-                ),
-                trailing: const TrailingLink('Edit'),
-                onTap: () async {
-                  final v = await _fields(context, 'Payment details', [
-                    _Field(
-                      'Till or Paybill',
-                      s.till,
-                      hint:
-                          'Such as Till 000000, or Paybill 000000 account 123',
-                    ),
-                    _Field(
-                      'Bank details',
-                      s.bank,
-                      hint: 'Bank, account name and number',
-                    ),
-                  ]);
-                  if (v == null) return;
-                  await _save(
-                    ref,
-                    s.copyWith(
-                      till: () => _orNull(v[0]),
-                      bank: () => _orNull(v[1]),
-                    ),
-                  );
-                },
-              ),
-              ListTile(
-                key: const Key('documents-qr'),
-                title: const Text('M-PESA QR on invoices'),
-                subtitle: Text(
-                  'Your QR from the M-PESA business app',
-                  style: muted,
-                ),
-                trailing: TrailingLink(qr == null ? 'Add' : 'Change'),
-                onTap: () => _picture(
-                  context,
+              onTap: () async {
+                final v = await _fields(context, 'KRA PIN', [
+                  _Field(
+                    'KRA PIN',
+                    s.kraPin,
+                    hint: 'Shows on documents once added',
+                  ),
+                ]);
+                if (v == null) return;
+                final pin = _orNull(v[0]);
+                await _save(
                   ref,
-                  DocumentFileKind.mpesaQr,
-                  title: 'M-PESA QR',
-                  has: qr != null,
-                  removeLabel: 'Leave the QR off',
-                ),
+                  s.copyWith(kraPin: () => pin, showKraPin: pin != null),
+                );
+              },
+            ),
+          ]),
+          ...ledgerGroup(title: 'Payment', [
+            ListTile(
+              key: const Key('documents-pay'),
+              title: const Text('Payment details'),
+              subtitle: Text(
+                s.payLine ?? 'Till or Paybill, and bank',
+                style: muted,
               ),
-              ListTile(
-                key: const Key('documents-kra'),
-                title: const Text('KRA PIN'),
-                subtitle: Text(
-                  s.kraPin == null ? 'Show on documents' : s.kraPin!,
-                  style: muted,
-                ),
-                trailing: TrailingLink(
-                  s.showKraPin && s.kraPin != null ? 'Edit' : 'Add',
-                ),
-                onTap: () async {
-                  final v = await _fields(context, 'KRA PIN', [
-                    _Field(
-                      'KRA PIN',
-                      s.kraPin,
-                      hint: 'Shows on documents once added',
+              trailing: const TrailingLink('Edit'),
+              onTap: () async {
+                final v = await _fields(context, 'Payment details', [
+                  _Field(
+                    'Till or Paybill',
+                    s.till,
+                    hint: 'Such as Till 000000, or Paybill 000000 account 123',
+                  ),
+                  _Field(
+                    'Bank details',
+                    s.bank,
+                    hint: 'Bank, account name and number',
+                  ),
+                ]);
+                if (v == null) return;
+                await _save(
+                  ref,
+                  s.copyWith(
+                    till: () => _orNull(v[0]),
+                    bank: () => _orNull(v[1]),
+                  ),
+                );
+              },
+            ),
+            ListTile(
+              key: const Key('documents-qr'),
+              title: const Text('M-PESA QR on invoices'),
+              subtitle: Text(
+                'Your QR from the M-PESA business app',
+                style: muted,
+              ),
+              trailing: TrailingLink(qr == null ? 'Add' : 'Change'),
+              onTap: () => _picture(
+                context,
+                ref,
+                DocumentFileKind.mpesaQr,
+                title: 'M-PESA QR',
+                has: qr != null,
+                removeLabel: 'Leave the QR off',
+              ),
+            ),
+          ]),
+          ...ledgerGroup(title: 'Receipts', [
+            ListTile(
+              key: const Key('documents-footer'),
+              title: const Text('Receipt footer'),
+              subtitle: Text(
+                s.footer.isEmpty ? 'None' : s.footer,
+                style: muted,
+              ),
+              trailing: const TrailingLink('Edit'),
+              onTap: () async {
+                final v = await _fields(context, 'Receipt footer', [
+                  _Field('Footer', s.footer),
+                ]);
+                if (v == null) return;
+                await _save(ref, s.copyWith(footer: v[0]));
+              },
+            ),
+            SwitchListTile.adaptive(
+              key: const Key('documents-offer'),
+              title: const Text('Offer a receipt after each sale'),
+              value: s.offerReceipt,
+              onChanged: (on) => _save(ref, s.copyWith(offerReceipt: on)),
+            ),
+            Consumer(
+              builder: (context, ref, _) {
+                final printer = ref.watch(printerSettingsProvider).value;
+                return ListTile(
+                  key: const Key('documents-printer'),
+                  title: const Text('Receipt printer'),
+                  subtitle: Text(
+                    printer?.name == null
+                        ? 'A Bluetooth printer at your counter'
+                        : '${printer!.name} · ${printer.paperMm} mm',
+                    style: muted,
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ReceiptPrinterScreen(),
                     ),
-                  ]);
-                  if (v == null) return;
-                  final pin = _orNull(v[0]);
-                  await _save(
-                    ref,
-                    s.copyWith(kraPin: () => pin, showKraPin: pin != null),
-                  );
-                },
+                  ),
+                );
+              },
+            ),
+            ChoiceTile<ReceiptFormat>(
+              title: const Text('Send receipts as'),
+              subtitle: Text('Picture, PDF or text', style: muted),
+              trailing: ChoiceMenu<ReceiptFormat>(
+                key: const Key('documents-send-as'),
+                name: 'Send receipts as',
+                options: [for (final f in ReceiptFormat.values) (f, f.label)],
+                value: s.sendAs,
+                itemKey: (f) => Key('send-as-${f.name}'),
+                onChanged: (f) => _save(ref, s.copyWith(sendAs: f)),
               ),
-              ListTile(
-                key: const Key('documents-numbering'),
-                title: const Text('Numbering'),
-                subtitle: Text(
-                  '${s.numberLabel(space, s.nextReceipt)} next',
-                  style: muted,
-                ),
-                trailing: const TrailingLink('Edit'),
-                onTap: () async {
-                  final v = await _fields(context, 'Numbering', [
-                    _Field(
-                      'Before each number',
-                      s.prefixFor(space),
-                      hint: 'Such as VS-',
-                    ),
-                  ]);
-                  if (v == null) return;
-                  await _save(ref, s.copyWith(prefix: () => _orNull(v[0])));
-                },
+            ),
+          ]),
+          ...ledgerGroup(title: 'Look', [
+            ListTile(
+              key: const Key('documents-numbering'),
+              title: const Text('Numbering'),
+              subtitle: Text(
+                '${s.numberLabel(space, s.nextReceipt)} next',
+                style: muted,
               ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          GroupedSection(
-            children: [
-              ListTile(
-                key: const Key('documents-footer'),
-                title: const Text('Receipt footer'),
-                subtitle: Text(
-                  s.footer.isEmpty ? 'None' : s.footer,
-                  style: muted,
-                ),
-                trailing: const TrailingLink('Edit'),
-                onTap: () async {
-                  final v = await _fields(context, 'Receipt footer', [
-                    _Field('Footer', s.footer),
-                  ]);
-                  if (v == null) return;
-                  await _save(ref, s.copyWith(footer: v[0]));
-                },
+              trailing: const TrailingLink('Edit'),
+              onTap: () async {
+                final v = await _fields(context, 'Numbering', [
+                  _Field(
+                    'Before each number',
+                    s.prefixFor(space),
+                    hint: 'Such as VS-',
+                  ),
+                ]);
+                if (v == null) return;
+                await _save(ref, s.copyWith(prefix: () => _orNull(v[0])));
+              },
+            ),
+            ChoiceTile<ReceiptColour>(
+              title: const Text('Receipt colour'),
+              subtitle: Text(
+                'Black and white suits a till printer',
+                style: muted,
               ),
-              SwitchListTile.adaptive(
-                key: const Key('documents-offer'),
-                title: const Text('Offer a receipt after each sale'),
-                value: s.offerReceipt,
-                onChanged: (on) => _save(ref, s.copyWith(offerReceipt: on)),
+              trailing: ChoiceMenu<ReceiptColour>(
+                key: const Key('documents-receipt-colour'),
+                name: 'Receipt colour',
+                options: [for (final c in ReceiptColour.values) (c, c.label)],
+                value: s.receiptColour,
+                itemKey: (c) => Key('receipt-colour-${c.name}'),
+                onChanged: (c) => _save(ref, s.copyWith(receiptColour: c)),
               ),
-              Consumer(
-                builder: (context, ref, _) {
-                  final printer = ref.watch(printerSettingsProvider).value;
-                  return ListTile(
-                    key: const Key('documents-printer'),
-                    title: const Text('Receipt printer'),
-                    subtitle: Text(
-                      printer?.name == null
-                          ? 'A Bluetooth printer at your counter'
-                          : '${printer!.name} · ${printer.paperMm} mm',
-                      style: muted,
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const ReceiptPrinterScreen(),
-                      ),
-                    ),
-                  );
-                },
+            ),
+            ListTile(
+              key: const Key('documents-invoice-look'),
+              title: const Text('Invoice look'),
+              subtitle: Text(
+                '${s.invoiceLayout.label} · ${s.invoiceColour.label}',
+                style: muted,
               ),
-              ChoiceTile<ReceiptFormat>(
-                title: const Text('Send receipts as'),
-                subtitle: Text('Picture, PDF or text', style: muted),
-                trailing: ChoiceMenu<ReceiptFormat>(
-                  key: const Key('documents-send-as'),
-                  name: 'Send receipts as',
-                  options: [for (final f in ReceiptFormat.values) (f, f.label)],
-                  value: s.sendAs,
-                  itemKey: (f) => Key('send-as-${f.name}'),
-                  onChanged: (f) => _save(ref, s.copyWith(sendAs: f)),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          GroupedSection(
-            children: [
-              ChoiceTile<ReceiptColour>(
-                title: const Text('Receipt colour'),
-                subtitle: Text(
-                  'Black and white suits a till printer',
-                  style: muted,
-                ),
-                trailing: ChoiceMenu<ReceiptColour>(
-                  key: const Key('documents-receipt-colour'),
-                  name: 'Receipt colour',
-                  options: [for (final c in ReceiptColour.values) (c, c.label)],
-                  value: s.receiptColour,
-                  itemKey: (c) => Key('receipt-colour-${c.name}'),
-                  onChanged: (c) => _save(ref, s.copyWith(receiptColour: c)),
-                ),
-              ),
-              ListTile(
-                key: const Key('documents-invoice-look'),
-                title: const Text('Invoice look'),
-                subtitle: Text(
-                  '${s.invoiceLayout.label} · ${s.invoiceColour.label}',
-                  style: muted,
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => context.push(AppRoutes.invoiceLook),
-              ),
-              SwitchListTile.adaptive(
-                key: const Key('documents-signature'),
-                title: const Text('Space to sign and stamp invoices'),
-                value: s.signature,
-                onChanged: (on) => _save(ref, s.copyWith(signature: on)),
-              ),
-              SwitchListTile.adaptive(
-                key: const Key('documents-branding'),
-                title: const Text('Made with Pesa Clarity, at the foot'),
-                subtitle: Text('On invoices and statements', style: muted),
-                value: s.branding,
-                onChanged: (on) => _save(ref, s.copyWith(branding: on)),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => context.push(AppRoutes.invoiceLook),
+            ),
+            SwitchListTile.adaptive(
+              key: const Key('documents-signature'),
+              title: const Text('Space to sign and stamp invoices'),
+              value: s.signature,
+              onChanged: (on) => _save(ref, s.copyWith(signature: on)),
+            ),
+            SwitchListTile.adaptive(
+              key: const Key('documents-branding'),
+              title: const Text('Made with Pesa Clarity, at the foot'),
+              subtitle: Text('On invoices and statements', style: muted),
+              value: s.branding,
+              onChanged: (on) => _save(ref, s.copyWith(branding: on)),
+            ),
+          ]),
+          const LedgerNote(
             'Receipts and invoices are made on this phone and never sent to '
             'us. They are business documents, not eTIMS tax invoices.',
-            style: theme.textTheme.bodySmall!.copyWith(color: colors.textMuted),
           ),
         ],
       ),
