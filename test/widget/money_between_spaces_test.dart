@@ -163,6 +163,8 @@ void main() {
   testWidgets("the stall's Money: On your M-Pesa 650 beside Cash and Bank, "
       'and the sale tagged Your M-Pesa', (tester) async {
     await _pump(tester, const MoneyScreen(), inStall: true);
+    // Balances sit under the month and closing the day (Ledger).
+    await tester.scrollUntilVisible(find.text('On your M-Pesa'), 200);
     expect(find.text('On your M-Pesa'), findsOneWidget);
     expect(find.text('650'), findsWidgets);
     expect(find.textContaining('Your M-Pesa'), findsWidgets);
