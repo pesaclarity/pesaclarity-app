@@ -15,12 +15,11 @@ import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
-import '../../../shared/widgets/hero_figure_card.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_settings.dart';
 import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../reminders/application/reminders_controller.dart';
 import '../application/subscriptions_providers.dart';
@@ -81,111 +80,85 @@ class _Body extends ConsumerWidget {
     final next = overview.next;
     final reminders = ref.watch(remindersControllerProvider).value;
 
-    return ListView(
-      padding: EdgeInsets.fromLTRB(
-        Layout.gutter,
-        8,
-        Layout.gutter,
-        Layout.listEnd(context),
+    final remind = SwitchListTile.adaptive(
+      key: const Key('subscription-reminders'),
+      title: Text(
+        reminders == null
+            ? 'Remind me before each charge'
+            : 'Remind me ${leadDaysLabel(reminders.leadDays).toLowerCase()}',
       ),
+      value: (reminders?.enabled ?? false) && reminders!.cardCharges,
+      onChanged: reminders == null
+          ? null
+          : (on) async {
+              final controller = ref.read(remindersControllerProvider.notifier);
+              if (on &&
+                  !reminders.enabled &&
+                  !await controller.setEnabled(true)) {
+                return;
+              }
+              await controller.change((s) => s.copyWith(cardCharges: on));
+            },
+    );
+
+    return LedgerTileList(
       children: [
         if (next == null)
-          const HeroFigureCard(
+          const LedgerHero(
             label: 'Every month',
             caption:
                 'Add a subscription, or track a charge found in your '
                 'messages, to see what they cost each month.',
           )
         else
-          HeroFigureCard(
+          LedgerHero(
             label: '${overview.lines.length} active · every month',
-            figure: shownMoney(
-              context,
-              overview.monthlyTotalMinor,
-              currency: overview.currency,
-              withCurrency: true,
-            ),
+            minor: overview.monthlyTotalMinor,
+            currency: overview.currency,
             caption:
                 '${_amount(context, overview.yearlyTotalMinor)} a year · next: '
                 '${next.subscription.name} '
                 '${relativeDays(next.nextDate, today: today)}',
           ),
-        if (overview.suggestions.isNotEmpty) ...[
-          const SectionLabel('Found in your messages'),
-          for (final (i, charge) in overview.suggestions.indexed) ...[
-            if (i > 0) const SizedBox(height: Layout.cardGap),
-            _SuggestionCard(charge),
-          ],
-        ],
-        if (overview.lines.isNotEmpty) ...[
-          const SizedBox(height: Layout.cardGap),
-          Card(
-            child: Column(
-              children: [
-                for (final (i, line) in overview.lines.indexed) ...[
-                  if (i > 0) const Divider(height: 1),
-                  ListTile(
-                    title: Text(line.subscription.name),
-                    subtitle: Text(
-                      line.previousAmountMinor == null
-                          ? '${frequencyLabels[line.subscription.frequency]} · '
-                                '${shortDate(line.nextDate)}'
-                          : 'Now ${_amount(context, line.amountMinor)}, was '
-                                '${_amount(context, line.previousAmountMinor!)} · '
-                                '${shortDate(line.nextDate)}',
-                      style: line.previousAmountMinor == null
-                          ? null
-                          : TextStyle(color: colors.warning),
-                    ),
-                    trailing: Text(
-                      _amount(context, line.amountMinor),
-                      style: AppTypography.rowAmount(
-                        theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    onTap: () => showSubscriptionSheet(
-                      context,
-                      subscription: line.subscription,
-                    ),
-                  ),
-                ],
-              ],
+        const SizedBox(height: 8),
+        ...ledgerGroup([
+          for (final line in overview.lines)
+            ListTile(
+              title: Text(line.subscription.name),
+              subtitle: Text(
+                line.previousAmountMinor == null
+                    ? '${frequencyLabels[line.subscription.frequency]} · '
+                          '${shortDate(line.nextDate)}'
+                    : 'Now ${_amount(context, line.amountMinor)}, was '
+                          '${_amount(context, line.previousAmountMinor!)} · '
+                          '${shortDate(line.nextDate)}',
+                style: line.previousAmountMinor == null
+                    ? null
+                    : TextStyle(color: colors.warning),
+              ),
+              trailing: Text(
+                _amount(context, line.amountMinor),
+                style: AppTypography.rowAmount(theme.colorScheme.onSurface),
+              ),
+              onTap: () => showSubscriptionSheet(
+                context,
+                subscription: line.subscription,
+              ),
             ),
-          ),
-        ],
-        const SizedBox(height: Layout.cardGap),
-        Card(
-          child: SwitchListTile.adaptive(
-            key: const Key('subscription-reminders'),
-            title: Text(
-              reminders == null
-                  ? 'Remind me before each charge'
-                  : 'Remind me ${leadDaysLabel(reminders.leadDays).toLowerCase()}',
-            ),
-            value: (reminders?.enabled ?? false) && reminders!.cardCharges,
-            onChanged: reminders == null
-                ? null
-                : (on) async {
-                    final controller = ref.read(
-                      remindersControllerProvider.notifier,
-                    );
-                    if (on &&
-                        !reminders.enabled &&
-                        !await controller.setEnabled(true)) {
-                      return;
-                    }
-                    await controller.change((s) => s.copyWith(cardCharges: on));
-                  },
-          ),
-        ),
+          remind,
+        ]),
+        if (overview.suggestions.isNotEmpty)
+          ...ledgerGroup(title: 'Found in your messages', [
+            for (final charge in overview.suggestions) _SuggestionRow(charge),
+          ]),
       ],
     );
   }
 }
 
 /// A repeat charge found in messages: tapping it asks whether to track it.
-class _SuggestionCard extends ConsumerWidget {
-  const _SuggestionCard(this.charge);
+class _SuggestionRow extends ConsumerWidget {
+  const _SuggestionRow(this.charge);
 
   final RecurringCharge charge;
 
@@ -195,35 +168,33 @@ class _SuggestionCard extends ConsumerWidget {
     final detail =
         '${_amount(context, charge.amountMinor)} on the '
         '${charge.lastDate.day}, two months running';
-    return Card(
-      child: ListTile(
-        title: Text(charge.name),
-        subtitle: Text(detail),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => showAppSheet<void>(
-          context: context,
-          builder: (context) => SheetBody(
-            title: charge.name,
-            subtitle: '$detail. Track it to see it here each month.',
-            children: [
-              ButtonPair(
-                primary: FilledButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    subscriptions.track(charge);
-                  },
-                  child: const Text('Track it'),
-                ),
-                secondary: OutlinedButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    subscriptions.dismiss(charge);
-                  },
-                  child: const Text('One-off'),
-                ),
+    return ListTile(
+      title: Text(charge.name),
+      subtitle: Text(detail),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => showAppSheet<void>(
+        context: context,
+        builder: (context) => SheetBody(
+          title: charge.name,
+          subtitle: '$detail. Track it to see it here each month.',
+          children: [
+            ButtonPair(
+              primary: FilledButton(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  subscriptions.track(charge);
+                },
+                child: const Text('Track it'),
               ),
-            ],
-          ),
+              secondary: OutlinedButton(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  subscriptions.dismiss(charge);
+                },
+                child: const Text('One-off'),
+              ),
+            ),
+          ],
         ),
       ),
     );
