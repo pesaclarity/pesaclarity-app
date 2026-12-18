@@ -24,6 +24,7 @@ Future<void> showPlanItemSheet(
   BuildContext context, {
   required YearMonth month,
   PlanLine? line,
+  PlanItemDraft? draft,
 }) async {
   final container = ProviderScope.containerOf(context);
   plan.RecurringBill? bill;
@@ -36,11 +37,30 @@ Future<void> showPlanItemSheet(
   if (!context.mounted) return;
   await showAppSheet<void>(
     context: context,
-    builder: (context) => PlanItemForm(month: month, line: line, bill: bill),
+    builder: (context) =>
+        PlanItemForm(month: month, line: line, bill: bill, draft: draft),
   );
 }
 
 enum _Kind { repeats, oneOff }
+
+/// What a new item starts with, such as a one-off in a budget's category,
+/// or a monthly budget for spending that has none.
+class PlanItemDraft {
+  const PlanItemDraft({
+    this.categoryId,
+    this.name,
+    this.amountMinor,
+    this.oneOff = false,
+  });
+
+  final int? categoryId;
+  final String? name;
+  final int? amountMinor;
+
+  /// Starts as a one-off for this month, not a repeating item.
+  final bool oneOff;
+}
 
 const _frequencyLabels = {
   RecurrenceFrequency.weekly: 'Every week',
@@ -52,7 +72,13 @@ const _frequencyLabels = {
 /// Add or edit one plan item: a recurring bill or income, a one-off, or a
 /// carried-forward arrear.
 class PlanItemForm extends ConsumerStatefulWidget {
-  const PlanItemForm({required this.month, this.line, this.bill, super.key});
+  const PlanItemForm({
+    required this.month,
+    this.line,
+    this.bill,
+    this.draft,
+    super.key,
+  });
 
   final YearMonth month;
 
@@ -61,6 +87,9 @@ class PlanItemForm extends ConsumerStatefulWidget {
 
   /// The recurring bill behind [line], when it is one.
   final plan.RecurringBill? bill;
+
+  /// What a new item starts with; ignored when editing.
+  final PlanItemDraft? draft;
 
   @override
   ConsumerState<PlanItemForm> createState() => _PlanItemFormState();
@@ -84,17 +113,24 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
     super.initState();
     final line = widget.line;
     final bill = widget.bill;
-    _name = TextEditingController(text: bill?.name ?? line?.name ?? '');
-    final amount = bill?.amountMinor ?? line?.amountMinor;
+    final draft = line == null ? widget.draft : null;
+    _name = TextEditingController(
+      text: bill?.name ?? line?.name ?? draft?.name ?? '',
+    );
+    final amount = bill?.amountMinor ?? line?.amountMinor ?? draft?.amountMinor;
     _amount = TextEditingController(
       text: amount == null
           ? ''
           : formatMoney(Money(amount), withCurrency: false),
     );
-    _kind = line == null || line.source == PlanLineSource.recurring
+    _kind = line == null
+        ? (draft?.oneOff ?? false)
+              ? _Kind.oneOff
+              : _Kind.repeats
+        : line.source == PlanLineSource.recurring
         ? _Kind.repeats
         : _Kind.oneOff;
-    _categoryId = bill?.categoryId ?? line?.categoryId;
+    _categoryId = bill?.categoryId ?? line?.categoryId ?? draft?.categoryId;
     _frequency = bill?.frequency ?? RecurrenceFrequency.monthly;
     _paid = line?.isMarkedPaid ?? false;
     final today = CalendarDate.local(ref.read(clockProvider)());

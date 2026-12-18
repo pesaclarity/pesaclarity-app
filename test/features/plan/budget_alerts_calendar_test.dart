@@ -33,9 +33,14 @@ void main() {
     final transport = find.text('Transport').first;
     await tester.ensureVisible(transport);
     await tester.pumpAndSettle();
+    // The row opens in place; its alert share is one of its actions.
     await tester.tap(transport);
     await tester.pumpAndSettle();
-    expect(find.text('Warn me at'), findsOneWidget);
+    final warn = find.text('Warn me at');
+    await tester.ensureVisible(warn);
+    await tester.pumpAndSettle();
+    await tester.tap(warn);
+    await tester.pumpAndSettle();
     expect(find.text('Same as all (80%)'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('category-warn-at')));

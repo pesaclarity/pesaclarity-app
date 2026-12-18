@@ -219,6 +219,38 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
   );
 });
 
+/// Where each category's money went in a month, and in the month before,
+/// for Plan's budget rows. Read only when a row opens or a group expands,
+/// so Plan itself stays as quick as before.
+class PlanPayees {
+  const PlanPayees({required this.now, required this.before});
+
+  final Map<int?, List<PayeeSpend>> now;
+  final Map<int?, List<PayeeSpend>> before;
+
+  /// What [name] took from [categoryId] the month before; null if nothing.
+  PayeeSpend? beforeOf(int? categoryId, String name) =>
+      before[categoryId]?.where((p) => p.name == name).firstOrNull;
+}
+
+final planPayeesProvider = FutureProvider.family<PlanPayees, YearMonth>((
+  ref,
+  month,
+) async {
+  ref.watch(ledgerChangesProvider);
+  final transactions = ref.watch(transactionsRepositoryProvider);
+  final journal = await readJournal(ref);
+  final previous = month.previous;
+  final entries = await transactions.categoryEntries(
+    from: previous.startInstant,
+    to: month.endInstant,
+  );
+  return PlanPayees(
+    now: payeeSpending(month, entries, journal: journal),
+    before: payeeSpending(previous, entries, journal: journal),
+  );
+});
+
 /// This month's payday and its proposed checklist, with what is ticked.
 class PaydayProposal {
   const PaydayProposal({

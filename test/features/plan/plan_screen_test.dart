@@ -401,4 +401,71 @@ void main() {
     expect(after.single.undoneAt, isNotNull);
     expect(find.text('Mark paid'), findsOneWidget);
   });
+
+  testAppWidgets('a budget opens in place: why, lines, where it went', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() => seedNovember(db));
+    await pumpScreen(tester, db, const PlanScreen());
+
+    // Rent is paid; what is left of the month's bills is still due.
+    expect(find.textContaining('bills due'), findsNothing);
+    expect(find.text('Paid'), findsOneWidget);
+
+    final eating = find.text('Eating out').first;
+    await tester.ensureVisible(eating);
+    await tester.tap(eating);
+    await tester.pumpAndSettle();
+    expect(find.text('WHY'), findsOneWidget);
+    expect(find.text('LINES'), findsOneWidget);
+    expect(find.text('WHERE IT WENT'), findsOneWidget);
+    expect(find.text('All 1'), findsOneWidget);
+    expect(find.text('1×'), findsOneWidget);
+    expect(find.text('Add item'), findsOneWidget);
+
+    // One open at a time.
+    await tester.tap(find.text('Transport').first);
+    await tester.pumpAndSettle();
+    expect(find.text('WHY'), findsNothing);
+    expect(find.text('Warn me at'), findsOneWidget);
+  });
+
+  testAppWidgets('spending with no plan line folds under Not in a budget', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() async {
+      await seedNovember(db);
+      final account = (await db.select(db.accounts).get()).first.id;
+      await spend(
+        db,
+        account,
+        'airtime_data',
+        800,
+        DateTime.utc(2026, 11, 14, 9),
+      );
+    });
+    await pumpScreen(tester, db, const PlanScreen());
+
+    final group = find.byKey(const Key('plan-not-in-budget'));
+    await tester.ensureVisible(group);
+    expect(find.text('1 category'), findsOneWidget);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(
+      Key(
+        'plan-unplanned-${await tester.runAsync(() => categoryId(db, 'airtime_data'))}',
+      ),
+    );
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.text('See transactions'), findsOneWidget);
+    await tester.tap(find.text('Make a budget'));
+    await tester.pumpAndSettle();
+    // A monthly budget for it starts at a round 1,000.
+    expect(find.text('1,000'), findsOneWidget);
+  });
 }
