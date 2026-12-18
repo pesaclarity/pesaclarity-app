@@ -46,12 +46,6 @@ String statusLabel(InvoiceRowView r) => switch (r.status) {
   InvoiceStatus.forfeited => 'Forfeited',
 };
 
-Tone _tone(InvoiceStatus s) => switch (s) {
-  InvoiceStatus.paid => Tone.success,
-  InvoiceStatus.overdue || InvoiceStatus.partPaid => Tone.warning,
-  _ => Tone.info,
-};
-
 /// Invoices by status (mockup 16 A). Overdue is worked out from the due
 /// date; it cannot be set by hand.
 class ConsultingInvoicesScreen extends ConsumerStatefulWidget {
@@ -762,7 +756,7 @@ class _RecordPaymentSheetState extends ConsumerState<RecordPaymentSheet>
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 16),
-        Text('ARRIVED IN', style: Theme.of(context).textTheme.labelMedium),
+        const LedgerCaps('Arrived in'),
         const SizedBox(height: 4),
         FutureBuilder<List<ReceiptView>>(
           future: _candidates(),
@@ -1028,53 +1022,57 @@ class InvoicePaymentActions extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          children: [Tag(statusLabel(row), tone: _tone(row.status))],
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: Layout.minTouch,
-          child: OutlinedButton(
-            key: const Key('invoice-package'),
-            onPressed: () =>
-                context.push(AppRoutes.consultingPackage(invoiceId)),
-            child: const Text('Package', maxLines: 1),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(ledgerGutter, 18, ledgerGutter, 8),
+          child: Row(
+            children: [
+              if (row.outstandingMinor > 0) ...[
+                Expanded(
+                  child: SizedBox(
+                    height: Layout.minTouch,
+                    child: FilledButton(
+                      key: const Key('invoice-pay'),
+                      onPressed: () => showAppSheet<void>(
+                        context: context,
+                        builder: (_) => RecordPaymentSheet(row),
+                      ),
+                      child: const Text('Record payment', maxLines: 1),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: SizedBox(
+                  height: Layout.minTouch,
+                  child: OutlinedButton.icon(
+                    key: const Key('invoice-package'),
+                    onPressed: () =>
+                        context.push(AppRoutes.consultingPackage(invoiceId)),
+                    icon: const Icon(Icons.send_outlined, size: 18),
+                    label: const Text('Package', maxLines: 1),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
         if (row.outstandingMinor > 0) ...[
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: Layout.minTouch,
-            child: FilledButton(
-              key: const Key('invoice-pay'),
-              onPressed: () => showAppSheet<void>(
-                context: context,
-                builder: (_) => RecordPaymentSheet(row),
-              ),
-              child: const Text('Record payment', maxLines: 1),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            height: Layout.minTouch,
-            child: OutlinedButton(
-              key: const Key('invoice-forfeit'),
-              onPressed: () => showAppSheet<void>(
-                context: context,
-                builder: (_) => ForfeitSheet(row),
-              ),
-              child: const Text('Mark as forfeited', maxLines: 1),
+          const SizedBox(height: 6),
+          LedgerRow(
+            key: const Key('invoice-forfeit'),
+            icon: Icons.close,
+            title: 'Mark as forfeited',
+            subtitle: 'Keeps the invoice; it stops counting as owed',
+            onTap: () => showAppSheet<void>(
+              context: context,
+              builder: (_) => ForfeitSheet(row),
             ),
           ),
         ],
         if (history != null &&
             (history.payments.isNotEmpty || history.writeOffs.isNotEmpty)) ...[
-          const SizedBox(height: 16),
-          Text('HISTORY', style: Theme.of(context).textTheme.labelMedium),
+          const LedgerSection('History'),
           for (final p in history.payments)
             _HistoryCard(
               key: Key('payment-${p.partIds.first}'),
@@ -1174,31 +1172,43 @@ class _HistoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.only(top: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(Layout.cardPadding),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            BesideOrUnder(
-              lead: Text(title, style: Theme.of(context).textTheme.titleSmall),
+    const inner = EdgeInsets.symmetric(horizontal: Layout.cardPadding);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        ledgerGutter - Layout.cardPadding,
+        10,
+        ledgerGutter - Layout.cardPadding,
+        0,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: inner,
+            child: BesideOrUnder(
+              lead: Text(
+                title,
+                style: Theme.of(context).textTheme.bodyLarge!
+                    .copyWith(fontWeight: FontWeight.w600),
+              ),
               end: Tag(tag, tone: tone),
             ),
-            for (final (label, value) in lines)
-              LabelValueRow(label: label, value: value),
-            if (note != null) Text(note!),
-            if (onReverse != null)
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  key: reverseKey,
-                  onPressed: onReverse,
-                  child: const Text('Reverse'),
-                ),
+          ),
+          for (final (label, value) in lines)
+            LabelValueRow(label: label, value: value),
+          if (note != null) Padding(padding: inner, child: Text(note!)),
+          if (onReverse != null)
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton(
+                key: reverseKey,
+                onPressed: onReverse,
+                child: const Text('Reverse'),
               ),
-          ],
-        ),
+            ),
+          const SizedBox(height: 6),
+          const Padding(padding: inner, child: Divider(height: 1)),
+        ],
       ),
     );
   }
@@ -1228,59 +1238,71 @@ class SettlementPanel extends ConsumerWidget {
       withCurrency: false,
       alwaysShowMinorUnits: true,
     );
-    return Card(
+    const inner = EdgeInsets.symmetric(horizontal: Layout.cardPadding);
+    return Padding(
       key: Key('settlement-$paymentId'),
-      margin: const EdgeInsets.only(top: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(Layout.cardPadding),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'SETTLEMENT · ${shortDate(on).toUpperCase()}',
-              style: theme.textTheme.labelMedium,
-            ),
-            const SizedBox(height: 8),
+      padding: const EdgeInsets.fromLTRB(
+        ledgerGutter - Layout.cardPadding,
+        14,
+        ledgerGutter - Layout.cardPadding,
+        0,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: inner,
+            child: LedgerCaps('Settlement · ${shortDate(on)}'),
+          ),
+          const SizedBox(height: 8),
+          LabelValueRow(
+            label: 'Invoice amount',
+            value: _money(s.appliedMinor, s.invoiceCurrency),
+          ),
+          LabelValueRow(
+            label: 'Received',
+            value: _money(s.receivedMinor, s.receivedCurrency),
+          ),
+          if (rate != null)
             LabelValueRow(
-              label: 'Invoice amount',
-              value: _money(s.appliedMinor, s.invoiceCurrency),
+              label: rate.enteredRate == null
+                  ? 'Settlement rate'
+                  : 'Settlement rate, yours',
+              value:
+                  '1 ${rate.fromCurrency} = '
+                  '${rate.enteredRate ?? formatRateMicros(rate.rateMicros)} '
+                  '${rate.toCurrency}',
             ),
-            LabelValueRow(
-              label: 'Received',
-              value: _money(s.receivedMinor, s.receivedCurrency),
-            ),
-            if (rate != null)
-              LabelValueRow(
-                label: rate.enteredRate == null
-                    ? 'Settlement rate'
-                    : 'Settlement rate, yours',
-                value:
-                    '1 ${rate.fromCurrency} = '
-                    '${rate.enteredRate ?? formatRateMicros(rate.rateMicros)} '
-                    '${rate.toCurrency}',
-              ),
-            LabelValueRow(
-              label: '$base at invoice rate · saved when issued',
-              value: plain(s.atInvoiceRateMinor, base),
-            ),
-            if (s.inBaseMinor case final v?)
-              LabelValueRow(label: '$base received', value: plain(v, base)),
-            if (gain == null)
-              const Text(
+          LabelValueRow(
+            label: '$base at invoice rate · saved when issued',
+            value: plain(s.atInvoiceRateMinor, base),
+          ),
+          if (s.inBaseMinor case final v?)
+            LabelValueRow(label: '$base received', value: plain(v, base)),
+          if (gain == null)
+            const Padding(
+              padding: inner,
+              child: Text(
                 'No rate to value this in your home currency yet, so no '
                 'FX gain or loss is counted.',
-              )
-            else
-              LabelValueRow(
-                key: const Key('settlement-gain'),
-                label: gain >= 0 ? 'Realised FX gain' : 'Realised FX loss',
-                value: '${gain >= 0 ? '+ ' : '− '}${_money(gain.abs(), base)}',
-                strong: true,
               ),
-            const Divider(height: 24),
-            Text('STATUTORY RATE (TAX)', style: theme.textTheme.labelMedium),
-            const SizedBox(height: 4),
-            BesideOrUnder(
+            )
+          else
+            LabelValueRow(
+              key: const Key('settlement-gain'),
+              label: gain >= 0 ? 'Realised FX gain' : 'Realised FX loss',
+              value: '${gain >= 0 ? '+ ' : '− '}${_money(gain.abs(), base)}',
+              strong: true,
+            ),
+          const Padding(padding: inner, child: Divider(height: 24)),
+          const Padding(
+            padding: inner,
+            child: LedgerCaps('Statutory rate (tax)'),
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: inner,
+            child: BesideOrUnder(
               gap: 8,
               lead: Text(
                 statutory == null
@@ -1291,16 +1313,19 @@ class SettlementPanel extends ConsumerWidget {
               ),
               end: const Tag('Verify with KRA', tone: Tone.warning),
             ),
-            const SizedBox(height: 4),
-            Text(
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: inner,
+            child: Text(
               'Used for tax figures only. It does not change the invoice or '
               'the FX gain above.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.textMuted,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
