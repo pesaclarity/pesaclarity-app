@@ -8,13 +8,13 @@ import '../../../domain/books/report_setup.dart';
 import '../../../domain/spaces/space_categories.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
-import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/figures.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_lines.dart';
 import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -100,33 +100,42 @@ class _FullRecordsScreenState extends ConsumerState<FullRecordsScreen> {
         title: const Text('Full records'),
         actions: const [AmountsEye(), SizedBox(width: 8)],
       ),
+      // Ledger (mockup KBook): each view's lines run to the edges with
+      // hairlines between, no boxes; the rest keeps the gutter.
       body: ListView(
-        padding: Layout.screenList(context),
+        padding: ledgerScreenList(context),
         children: [
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: ChoiceMenu<_View>(
-              key: const Key('records-view'),
-              name: 'Show',
-              options: [for (final v in _View.values) (v, v.label)],
-              value: _view,
-              itemKey: (v) => Key('records-${v.name}'),
-              onChanged: (v) => setState(() => _view = v),
+          _pad(
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ChoiceMenu<_View>(
+                key: const Key('records-view'),
+                name: 'Show',
+                options: [for (final v in _View.values) (v, v.label)],
+                value: _view,
+                itemKey: (v) => Key('records-${v.name}'),
+                onChanged: (v) => setState(() => _view = v),
+              ),
             ),
+            top: 8,
           ),
-          const SizedBox(height: 16),
-          Text(
-            periodText(period, thisYear: today.year),
-            style: theme.textTheme.bodyMedium!.copyWith(
-              color: colors.textMuted,
+          _pad(
+            Text(
+              periodText(period, thisYear: today.year),
+              style: theme.textTheme.bodyMedium!.copyWith(
+                color: colors.textMuted,
+              ),
             ),
+            top: 16,
           ),
           const SizedBox(height: 8),
-          const BooksGapsSection(),
+          _pad(const BooksGapsSection()),
           if (report == null && loaded.hasError)
-            ErrorView(
-              'Your records could not load.',
-              onRetry: () => ref.invalidate(businessReportProvider(period)),
+            _pad(
+              ErrorView(
+                'Your records could not load.',
+                onRetry: () => ref.invalidate(businessReportProvider(period)),
+              ),
             )
           else if (report == null)
             const LoadingView(inList: true)
@@ -168,27 +177,59 @@ class _FullRecordsScreenState extends ConsumerState<FullRecordsScreen> {
                 plain: plain,
               ),
             },
-          const SizedBox(height: 16),
-          ButtonPair(
-            primary: OutlinedButton(
-              key: const Key('records-share-pdf'),
-              onPressed: _busy || report == null
-                  ? null
-                  : () => _share(period, csv: false),
-              child: const Text('Share PDF'),
-            ),
-            secondary: OutlinedButton(
-              key: const Key('records-csv'),
-              onPressed: _busy || report == null
-                  ? null
-                  : () => _share(period, csv: true),
-              child: const Text('CSV'),
+          _pad(
+            top: 16,
+            ButtonPair(
+              primary: OutlinedButton(
+                key: const Key('records-share-pdf'),
+                onPressed: _busy || report == null
+                    ? null
+                    : () => _share(period, csv: false),
+                child: const Text('Share PDF'),
+              ),
+              secondary: OutlinedButton(
+                key: const Key('records-csv'),
+                onPressed: _busy || report == null
+                    ? null
+                    : () => _share(period, csv: true),
+                child: const Text('CSV'),
+              ),
             ),
           ),
         ],
       ),
     );
   }
+}
+
+/// [child] inside the Ledger gutter, [top] below what is above it.
+Widget _pad(Widget child, {double top = 0}) => Padding(
+  padding: EdgeInsets.fromLTRB(ledgerGutter, top, ledgerGutter, 0),
+  child: child,
+);
+
+/// Rows on lines with hairlines between them, in place of a grouped box:
+/// each row's own padding plus this makes the Ledger gutter.
+class _Lines extends StatelessWidget {
+  const _Lines({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (i, child) in children.indexed) ...[
+        if (i > 0) const LedgerHair(),
+        Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: ledgerGutter - Layout.cardPadding,
+          ),
+          child: child,
+        ),
+      ],
+    ],
+  );
 }
 
 class _ProfitAndLoss extends StatelessWidget {
@@ -210,7 +251,7 @@ class _ProfitAndLoss extends StatelessWidget {
         : '${named[0].toUpperCase()}${named.substring(1)}';
     return Column(
       children: [
-        GroupedSection(
+        _Lines(
           children: [
             if (pnl.income.isEmpty && pnl.costs.isEmpty)
               const LabelValueRow(
@@ -239,8 +280,9 @@ class _ProfitAndLoss extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        GroupedSection(
+        const SizedBox(height: 16),
+        const LedgerHair(),
+        _Lines(
           children: [
             LabelValueRow(
               label: 'Cash, M-Pesa and bank',
@@ -292,8 +334,6 @@ class _CashBook extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
     final loaded = ref.watch(reportCashBookProvider(period));
     final book = loaded.value;
     final accounts = ref.watch(accountInfosProvider).value ?? const {};
@@ -301,40 +341,30 @@ class _CashBook extends ConsumerWidget {
         ref.watch(activityCategoryInfosProvider).value ?? const {};
     final today = CalendarDate.local(ref.watch(clockProvider)());
     if (book == null && loaded.hasError) {
-      return ErrorView(
-        'The cash book could not load.',
-        onRetry: () => ref.invalidate(reportCashBookProvider(period)),
+      return _pad(
+        ErrorView(
+          'The cash book could not load.',
+          onRetry: () => ref.invalidate(reportCashBookProvider(period)),
+        ),
       );
     }
     if (book == null) return const LoadingView(inList: true);
     if (book.days.isEmpty) {
-      return const EmptyNote('Money in and out for this period shows here.');
+      return _pad(
+        const EmptyNote('Money in and out for this period shows here.'),
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final day in book.days) ...[
-          SectionLabel(
-            dayHeading(day.date, today: today),
-            trailing: Text(
-              'In ${plain(day.inMinor)} · Out ${plain(day.outMinor)}',
-              style: theme.textTheme.bodyMedium!.copyWith(
-                color: colors.textMuted,
-              ),
-            ),
+        for (final day in book.days)
+          CashBookDayLines(
+            day,
+            today: today,
+            accounts: accounts,
+            categories: categories,
+            plain: plain,
           ),
-          GroupedSection(
-            children: [
-              for (final line in day.lines)
-                CashBookRow(
-                  line: line,
-                  accounts: accounts,
-                  categories: categories,
-                  plain: plain,
-                ),
-            ],
-          ),
-        ],
       ],
     );
   }
@@ -357,9 +387,9 @@ class _Owed extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (rows.isEmpty) return EmptyNote(empty);
+    if (rows.isEmpty) return _pad(EmptyNote(empty));
     final total = rows.fold(0, (sum, r) => sum + r.owed);
-    return GroupedSection(
+    return _Lines(
       children: [
         for (final r in rows)
           LabelValueRow(

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/accounts/account_info.dart';
 import '../../../domain/books/business_report.dart';
-import '../../../domain/books/cash_book.dart' show CashColumn;
+import '../../../domain/books/cash_book.dart' show CashBookDay, CashColumn;
 import '../../../domain/categories/category_info.dart';
 import '../../../domain/enums.dart';
 import '../../../domain/ledger/activity_feed.dart';
@@ -171,24 +171,14 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
                   ),
                 )
               else
-                for (final day in book.days) ...[
-                  LedgerSection(
-                    dayHeading(day.date, today: today),
-                    note:
-                        'In ${plain(day.inMinor)} · '
-                        'Out ${plain(day.outMinor)}',
+                for (final day in book.days)
+                  CashBookDayLines(
+                    day,
+                    today: today,
+                    accounts: accounts,
+                    categories: categories,
+                    plain: plain,
                   ),
-                  for (final (i, line) in day.lines.indexed) ...[
-                    if (i > 0) const LedgerHair(),
-                    CashBookRow(
-                      line: line,
-                      accounts: accounts,
-                      categories: categories,
-                      plain: plain,
-                      gutter: ledgerGutter,
-                    ),
-                  ],
-                ],
               const SizedBox(height: 16),
               Center(
                 child: TextButton(
@@ -328,6 +318,46 @@ class _AmountLine extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One day of the cash book in Ledger lines: the day as a section, with
+/// its money in and out, then each line.
+class CashBookDayLines extends StatelessWidget {
+  const CashBookDayLines(
+    this.day, {
+    required this.today,
+    required this.accounts,
+    required this.categories,
+    required this.plain,
+    super.key,
+  });
+
+  final CashBookDay day;
+  final CalendarDate today;
+  final Map<int, AccountInfo> accounts;
+  final Map<int, CategoryInfo> categories;
+  final String Function(int minor) plain;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      LedgerSection(
+        dayHeading(day.date, today: today),
+        note: 'In ${plain(day.inMinor)} · Out ${plain(day.outMinor)}',
+      ),
+      for (final (i, line) in day.lines.indexed) ...[
+        if (i > 0) const LedgerHair(),
+        CashBookRow(
+          line: line,
+          accounts: accounts,
+          categories: categories,
+          plain: plain,
+          gutter: ledgerGutter,
+        ),
+      ],
+    ],
+  );
 }
 
 /// One cash book line: what it was, the account it moved through and when,
