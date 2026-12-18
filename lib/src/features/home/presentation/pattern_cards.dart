@@ -126,14 +126,21 @@ class ForYouShelf extends ConsumerWidget {
     ];
     if (items.isEmpty) return const SizedBox.shrink();
     // Wider at larger text, and never narrower than the longest word in
-    // a title plus the item's padding, so no word breaks.
+    // a title plus the item's padding, so no word breaks. Each line fits
+    // on one line where it can, up to [_widestItem]; past that it wraps.
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.7);
     final titleStyle = Theme.of(context).textTheme.titleSmall;
+    final lineStyle = Theme.of(context).textTheme.bodySmall;
     final widest = items.fold(
       0.0,
       (w, i) => math.max(w, RowName.widestWord(context, i.title, titleStyle)),
     );
+    final longestLine = items.fold(
+      0.0,
+      (w, i) => math.max(w, _oneLineWidth(context, i.line, lineStyle)),
+    );
     final width = math.max(
-      156 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.7),
+      math.max(156 * scale, math.min(longestLine + 24, _widestItem * scale)),
       widest + 24,
     );
     return Column(
@@ -160,6 +167,26 @@ class ForYouShelf extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// The widest a For you item grows to fit its line on one line, at 1x
+/// text.
+const _widestItem = 220.0;
+
+/// How wide [text] is on one line in [style] at the person's text size.
+double _oneLineWidth(BuildContext context, String text, TextStyle? style) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: DefaultTextStyle.of(context).style.merge(style),
+    ),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
 }
 
 /// `Friday` for [weekday], [DateTime.monday] to [DateTime.sunday].
