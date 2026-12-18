@@ -8,14 +8,15 @@ import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/beside_or_under.dart';
-import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/expense_providers.dart';
 import '../application/timesheet_providers.dart';
+import 'more_ledger_parts.dart';
 import 'time_entry_sheet.dart' show ClientPicker;
 
 String _money(int minor, String code) =>
@@ -33,7 +34,6 @@ class ExpensesScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final loaded = ref.watch(expensesProvider(clientId));
     final list = loaded.value;
-    final theme = Theme.of(context);
     final totals = <String, int>{};
     for (final e in list ?? const <ExpenseView>[]) {
       final c = e.reimbursedCurrency;
@@ -62,46 +62,32 @@ class ExpensesScreen extends ConsumerWidget {
                   )
                 : const LoadingView()
           : ListView(
-              padding: Layout.screenList(context),
+              padding: EdgeInsets.only(bottom: Layout.listEnd(context)),
               children: [
                 if (list.isEmpty)
-                  const EmptyNote(
-                    'Costs you pass on to a client show here. Tap + to add '
-                    'one.',
-                  )
-                else
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: Layout.cardPadding,
-                            ),
-                            child: Text(
-                              'REIMBURSABLES',
-                              style: theme.textTheme.labelMedium,
-                            ),
-                          ),
-                          for (final e in list) _ExpenseTile(e),
-                          for (final MapEntry(key: c, value: v)
-                              in totals.entries)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: Layout.cardPadding,
-                              ),
-                              child: LabelValueRow(
-                                label: 'Total approved',
-                                strong: true,
-                                value: _money(v, c),
-                              ),
-                            ),
-                        ],
-                      ),
+                  const MoreGutter(
+                    EmptyNote(
+                      'Costs you pass on to a client show here. Tap + to '
+                      'add one.',
                     ),
+                  )
+                else ...[
+                  LedgerSection(
+                    'Reimbursables',
+                    note: list.length == 1 ? '1 cost' : '${list.length} costs',
                   ),
+                  ...hairlined([
+                    for (final e in list) _ExpenseTile(e),
+                  ], indent: true),
+                  for (final MapEntry(key: c, value: v) in totals.entries) ...[
+                    const LedgerHair(),
+                    LedgerRow(
+                      title: 'Total approved',
+                      subtitle: c,
+                      value: _money(v, c),
+                    ),
+                  ],
+                ],
               ],
             ),
     );
@@ -115,43 +101,34 @@ class _ExpenseTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final reimbursed = e.reimbursedMinor;
-    return ListTile(
+    return MoreLine(
       key: Key('expense-${e.id}'),
-      title: BesideOrUnder(
-        gap: 8,
-        lead: Text(e.supplier),
-        end: Text(
-          reimbursed == null
-              ? _money(e.amountMinor, e.currency)
-              : _money(reimbursed, e.reimbursedCurrency!),
-        ),
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Wrap(
-          spacing: 6,
-          runSpacing: 4,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              '${shortDate(e.spentOn)} · ${_money(e.amountMinor, e.currency)} '
-              'original',
-            ),
-            Tag(
-              e.stage == ExpenseStage.billed && e.invoiceNumber != null
-                  ? 'Billed · ${e.invoiceNumber}'
-                  : e.stage.label,
-              tone: e.stage == ExpenseStage.recorded
-                  ? Tone.warning
-                  : Tone.success,
-            ),
-            Tag(
-              basisLabel(e.basis),
-              key: Key('expense-basis-${e.id}'),
-              tone: e.basis == null ? Tone.warning : Tone.info,
-            ),
-          ],
-        ),
+      icon: Icons.receipt_outlined,
+      title: e.supplier,
+      subtitle:
+          '${shortDate(e.spentOn)} · ${_money(e.amountMinor, e.currency)} '
+          'original',
+      value: reimbursed == null
+          ? _money(e.amountMinor, e.currency)
+          : _money(reimbursed, e.reimbursedCurrency!),
+      below: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          Tag(
+            e.stage == ExpenseStage.billed && e.invoiceNumber != null
+                ? 'Billed · ${e.invoiceNumber}'
+                : e.stage.label,
+            tone: e.stage == ExpenseStage.recorded
+                ? Tone.warning
+                : Tone.success,
+          ),
+          Tag(
+            basisLabel(e.basis),
+            key: Key('expense-basis-${e.id}'),
+            tone: e.basis == null ? Tone.warning : Tone.info,
+          ),
+        ],
       ),
       onTap:
           e.stage == ExpenseStage.recorded || e.stage == ExpenseStage.approved
@@ -452,9 +429,11 @@ class _ApproveExpenseSheetState extends ConsumerState<ApproveExpenseSheet> {
                 '"to classify", never as income.',
         }),
         const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          height: Layout.minTouch,
+        ConstrainedBox(
+          constraints: const BoxConstraints(
+            minWidth: double.infinity,
+            minHeight: Layout.minTouch,
+          ),
           child: FilledButton(
             key: const Key('approve-save'),
             onPressed: amount == null
@@ -471,7 +450,11 @@ class _ApproveExpenseSheetState extends ConsumerState<ApproveExpenseSheet> {
                     }
                     if (context.mounted) Navigator.of(context).pop();
                   },
-            child: Text('Approve ${_money(amount ?? 0, code)}', maxLines: 1),
+            // The amount wraps under Approve at large text, never cut.
+            child: Text(
+              'Approve ${_money(amount ?? 0, code)}',
+              textAlign: TextAlign.center,
+            ),
           ),
         ),
       ],
