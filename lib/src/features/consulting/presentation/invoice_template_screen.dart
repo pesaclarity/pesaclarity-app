@@ -5,9 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/documents/document_settings.dart';
 import '../../../routing/app_routes.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_settings.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
 import '../../documents/application/document_providers.dart';
 import '../../invoices/presentation/invoice_look_screen.dart';
 
@@ -56,12 +56,10 @@ class _InvoiceTemplateScreenState extends ConsumerState<InvoiceTemplateScreen> {
                     onRetry: () => ref.invalidate(documentSettingsProvider),
                   )
                 : const LoadingView()
-          : ListView(
-              padding: Layout.screenList(context),
+          : LedgerTileList(
               children: [
-                const SectionTitle('Look'),
-                Card(
-                  child: ListTile(
+                ...ledgerGroup(title: 'Look', [
+                  ListTile(
                     key: const Key('template-look'),
                     title: const Text('Invoice look'),
                     subtitle: Text(
@@ -70,130 +68,143 @@ class _InvoiceTemplateScreenState extends ConsumerState<InvoiceTemplateScreen> {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => context.push(AppRoutes.invoiceLook),
                   ),
-                ),
-                const SectionTitle('Supplier'),
-                Card(
-                  child: Column(
-                    children: [
-                      ListTile(
-                        title: const Text('Business name'),
-                        subtitle: Text(s.business ?? 'Your space name'),
-                      ),
-                      ListTile(
-                        title: const Text('KRA PIN'),
-                        subtitle: Text(
-                          s.kraPin == null
-                              ? 'Not set'
-                              : '${s.kraPin}'
-                                    '${s.showKraPin ? '' : ' · not shown'}',
-                        ),
-                      ),
-                      ListTile(
-                        key: const Key('template-identity'),
-                        title: const Text('Logo and details'),
-                        subtitle: const Text('Edit in Receipts and invoices'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => context.push(AppRoutes.documentSettings),
-                      ),
-                    ],
+                ]),
+                ...ledgerGroup(title: 'Supplier', [
+                  ListTile(
+                    title: const Text('Business name'),
+                    subtitle: Text(s.business ?? 'Your space name'),
                   ),
-                ),
-                const SectionTitle('Payment instructions'),
-                Card(
-                  child: Column(
-                    children: [
-                      ListTile(
-                        title: const Text('Bank transfer'),
-                        subtitle: Text(s.bank ?? 'Not set'),
-                      ),
-                      ListTile(
-                        title: const Text('M-Pesa'),
-                        subtitle: Text(s.till ?? 'Not set'),
-                      ),
-                    ],
-                  ),
-                ),
-                const SectionTitle('Terms'),
-                TextField(
-                  key: const Key('template-due'),
-                  controller: _due,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(labelText: 'Days to pay'),
-                  onChanged: (v) {
-                    final n = int.tryParse(v);
-                    if (n != null && n >= 1 && n <= 365) {
-                      _save(s.copyWith(dueDays: n));
-                    }
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('template-note'),
-                  controller: _note,
-                  decoration: const InputDecoration(
-                    labelText: 'Invoice note',
-                    hintText: 'Export of service',
-                  ),
-                  onChanged: (v) => _save(
-                    s.copyWith(
-                      invoiceNote: () => v.trim().isEmpty ? null : v.trim(),
+                  ListTile(
+                    title: const Text('KRA PIN'),
+                    subtitle: Text(
+                      s.kraPin == null
+                          ? 'Not set'
+                          : '${s.kraPin}'
+                                '${s.showKraPin ? '' : ' · not shown'}',
                     ),
                   ),
-                ),
-                const SectionTitle('Attached timesheet'),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final (summary, label) in [
-                      (true, 'Summary'),
-                      (false, 'Detailed'),
-                    ])
-                      ChoiceChip(
-                        key: Key('template-layout-$label'),
-                        label: Text(label),
-                        selected: s.timesheetSummary == summary,
-                        onSelected: (_) =>
-                            _save(s.copyWith(timesheetSummary: summary)),
+                  ListTile(
+                    key: const Key('template-identity'),
+                    title: const Text('Logo and details'),
+                    subtitle: const Text('Edit in Receipts and invoices'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => context.push(AppRoutes.documentSettings),
+                  ),
+                ]),
+                ...ledgerGroup(title: 'Payment instructions', [
+                  ListTile(
+                    title: const Text('Bank transfer'),
+                    subtitle: Text(s.bank ?? 'Not set'),
+                  ),
+                  ListTile(
+                    title: const Text('M-Pesa'),
+                    subtitle: Text(s.till ?? 'Not set'),
+                  ),
+                ]),
+                const LedgerSection('Terms'),
+                _Gutter(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 8),
+                      TextField(
+                        key: const Key('template-due'),
+                        controller: _due,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: const InputDecoration(
+                          labelText: 'Days to pay',
+                        ),
+                        onChanged: (v) {
+                          final n = int.tryParse(v);
+                          if (n != null && n >= 1 && n <= 365) {
+                            _save(s.copyWith(dueDays: n));
+                          }
+                        },
                       ),
-                  ],
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const Key('template-note'),
+                        controller: _note,
+                        decoration: const InputDecoration(
+                          labelText: 'Invoice note',
+                          hintText: 'Export of service',
+                        ),
+                        onChanged: (v) => _save(
+                          s.copyWith(
+                            invoiceNote: () =>
+                                v.trim().isEmpty ? null : v.trim(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 8),
-                const Text(
+                const LedgerSection('Attached timesheet'),
+                _Gutter(
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final (summary, label) in [
+                        (true, 'Summary'),
+                        (false, 'Detailed'),
+                      ])
+                        ChoiceChip(
+                          key: Key('template-layout-$label'),
+                          label: Text(label),
+                          selected: s.timesheetSummary == summary,
+                          onSelected: (_) =>
+                              _save(s.copyWith(timesheetSummary: summary)),
+                        ),
+                    ],
+                  ),
+                ),
+                ...ledgerGroup([
+                  SwitchListTile(
+                    key: const Key('template-repeat'),
+                    value: s.repeatHeader,
+                    onChanged: (on) => _save(s.copyWith(repeatHeader: on)),
+                    title: const Text('Repeat table header'),
+                    subtitle: const Text('on every page'),
+                  ),
+                  const ListTile(
+                    title: Text('Page footer'),
+                    subtitle: Text('"Page n of N", on every page'),
+                  ),
+                ]),
+                const LedgerNote(
                   'Detailed: one row per entry with hours. Summary: one row '
                   'per project.',
                 ),
-                const SizedBox(height: 8),
-                Card(
-                  child: Column(
-                    children: [
-                      SwitchListTile(
-                        key: const Key('template-repeat'),
-                        value: s.repeatHeader,
-                        onChanged: (on) => _save(s.copyWith(repeatHeader: on)),
-                        title: const Text('Repeat table header'),
-                        subtitle: const Text('on every page'),
+                _Gutter(
+                  OutlinedButton.icon(
+                    key: const Key('template-preview'),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const InvoicePreviewScreen(),
                       ),
-                      const ListTile(
-                        title: Text('Page footer'),
-                        subtitle: Text('"Page n of N", on every page'),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                OutlinedButton.icon(
-                  key: const Key('template-preview'),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const InvoicePreviewScreen(),
                     ),
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: const Text('Preview on A4'),
                   ),
-                  icon: const Icon(Icons.picture_as_pdf_outlined),
-                  label: const Text('Preview on A4'),
                 ),
               ],
             ),
     );
   }
+}
+
+/// Content kept in the gutter.
+class _Gutter extends StatelessWidget {
+  const _Gutter(this.child);
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+    child: child,
+  );
 }
