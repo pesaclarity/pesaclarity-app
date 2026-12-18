@@ -28,6 +28,8 @@ import 'package:pesaclarity/src/features/people/presentation/statement_screen.da
 import 'package:pesaclarity/src/features/sales/application/sales_providers.dart';
 import 'package:pesaclarity/src/features/sales/presentation/sell_screen.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
+import 'package:pesaclarity/src/features/stock/application/stock_providers.dart';
+import 'package:pesaclarity/src/features/stock/presentation/item_screen.dart';
 import 'package:pesaclarity/src/features/stock/presentation/stock_screen.dart';
 import 'package:pesaclarity/src/features/tax/presentation/tax_screen.dart';
 import 'package:pesaclarity/src/routing/app_shell.dart';
@@ -641,6 +643,16 @@ void main() {
       shop,
       SupplierStatementScreen(debtId: suppliers!.first.debt.id),
     );
+    await snap(tester);
+  });
+
+  screenshot('item', (tester) async {
+    final shop = await _open(tester);
+    final items = await tester.runAsync(
+      () => shop.c.read(itemsProvider.future),
+    );
+    final tomatoes = items!.firstWhere((i) => i.name == 'Tomatoes');
+    await _push(tester, shop, ItemScreen(itemId: tomatoes.id));
     await snap(tester);
   });
 
