@@ -13,10 +13,18 @@ import 'ledger.dart';
 /// list tiles keep the gutter. Settings pages are short, so every line is
 /// built at once.
 class LedgerPageList extends StatelessWidget {
-  const LedgerPageList({required this.children, this.top = 8, super.key});
+  const LedgerPageList({
+    required this.children,
+    this.top = 8,
+    this.physics,
+    super.key,
+  });
 
   final List<Widget> children;
   final double top;
+
+  /// Such as always scrollable, for pull to refresh.
+  final ScrollPhysics? physics;
 
   @override
   Widget build(BuildContext context) => ListTileTheme(
@@ -24,6 +32,7 @@ class LedgerPageList extends StatelessWidget {
       contentPadding: EdgeInsets.symmetric(horizontal: ledgerGutter),
     ),
     child: SingleChildScrollView(
+      physics: physics,
       padding: EdgeInsets.only(top: top, bottom: Layout.listEnd(context)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

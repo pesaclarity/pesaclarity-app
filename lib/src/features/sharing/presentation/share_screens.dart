@@ -20,6 +20,8 @@ import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/selector_field.dart';
@@ -202,8 +204,6 @@ class _ShareBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final muted = _muted(context);
     final owner = overview.myRole == ShareRole.owner;
     final lastSent = _latest(overview, sent: true);
     final lastFrom = _latest(overview, sent: false);
@@ -211,64 +211,53 @@ class _ShareBody extends ConsumerWidget {
     final sync = ref.watch(groupSyncProvider).value;
     final syncShown = sync != null && sync.phase != GroupSyncPhase.hidden;
     final syncOn = syncShown && sync.on;
-    final files = GroupedSection(
-      children: [
-        _IconRow(
-          Icons.upload_file_outlined,
-          'Share an update file',
-          viewer
-              ? 'Viewers receive updates only'
-              : syncOn
-              ? 'Still works, for anyone not syncing'
-              : lastSent == null
-              ? null
-              : 'Last sent to ${overview.nameOf(lastSent.$1)} · '
-                    '${_day(lastSent.$2)}',
-          key: const Key('share-send'),
-          onTap: viewer ? null : () => _send(context, ref, overview),
-        ),
-        _IconRow(
-          Icons.file_download_outlined,
-          'Add an update from someone',
-          lastFrom == null
-              ? null
-              : 'Last from ${overview.nameOf(lastFrom.$1)} · '
-                    '${_day(lastFrom.$2)}',
-          key: const Key('share-receive'),
-          onTap: () => receiveShareFile(context, ref),
-        ),
-      ],
+    final files = [
+      _IconRow(
+        Icons.upload_file_outlined,
+        'Share an update file',
+        viewer
+            ? 'Viewers receive updates only'
+            : syncOn
+            ? 'Still works, for anyone not syncing'
+            : lastSent == null
+            ? null
+            : 'Last sent to ${overview.nameOf(lastSent.$1)} · '
+                  '${_day(lastSent.$2)}',
+        key: const Key('share-send'),
+        onTap: viewer ? null : () => _send(context, ref, overview),
+      ),
+      _IconRow(
+        Icons.file_download_outlined,
+        'Add an update from someone',
+        lastFrom == null
+            ? null
+            : 'Last from ${overview.nameOf(lastFrom.$1)} · '
+                  '${_day(lastFrom.$2)}',
+        key: const Key('share-receive'),
+        onTap: () => receiveShareFile(context, ref),
+      ),
+    ];
+    Widget gutter(Widget child) => Padding(
+      padding: const EdgeInsets.fromLTRB(ledgerGutter, 0, ledgerGutter, 12),
+      child: child,
     );
-    return ListView(
+    return LedgerPageList(
+      top: 0,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: _pad(context),
       children: [
-        Text(
+        LedgerNote(
           syncShown
               ? 'Everyone keeps their own copy. With sync on, changes reach '
                     'the others by themselves.'
               : 'Everyone keeps their own copy. Send an update file when you '
                     'add things; open the ones others send.',
-          style: muted,
         ),
-        const SizedBox(height: 12),
-        if (syncShown) ...[
-          GroupSyncCard(space: space),
-          const SizedBox(height: 12),
-        ],
-        if (overview.shared) ApprovalsCard(spaceId: spaceId),
-        if (!syncShown) files,
-        SectionLabel(
+        if (syncShown) gutter(GroupSyncCard(space: space)),
+        if (overview.shared) gutter(ApprovalsCard(spaceId: spaceId)),
+        if (!syncShown) ...ledgerGroup(null, files),
+        ...ledgerGroup(
           'Members',
-          trailing: Text(
-            '${overview.count} of ${overview.limit}',
-            style: theme.textTheme.labelLarge!.copyWith(
-              color: PesaColors.of(context).textMuted,
-            ),
-          ),
-        ),
-        GroupedSection(
-          children: [
+          [
             if (!overview.shared)
               const _MemberRow(
                 letter: 'Y',
@@ -290,15 +279,6 @@ class _ShareBody extends ConsumerWidget {
                       ? () => showRoleSheet(context, m)
                       : null,
                 ),
-          ],
-        ),
-        if (overview.shared) ...[
-          const SizedBox(height: 12),
-          RulesRow(spaceId: spaceId),
-        ],
-        const SizedBox(height: 12),
-        GroupedSection(
-          children: [
             _IconRow(
               Icons.qr_code_scanner,
               'Add a member',
@@ -307,19 +287,18 @@ class _ShareBody extends ConsumerWidget {
               onTap: owner ? () => _addMember(context, ref, overview) : null,
             ),
           ],
+          note: '${overview.count} of ${overview.limit}',
+          footer: 'A Household holds up to 6 people, a Savings group up to 30.',
         ),
-        const SizedBox(height: 8),
-        Text(
-          'A Household holds up to 6 people, a Savings group up to 30.',
-          style: theme.textTheme.bodySmall!.copyWith(
-            color: PesaColors.of(context).textMuted,
-          ),
+        if (overview.shared)
+          ...ledgerGroup('More', [RulesRow(spaceId: spaceId)]),
+        if (syncShown) ...ledgerGroup('Update files', files),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+          child: syncOn
+              ? const SharePrivacyNote(text: syncPrivacyNote)
+              : const SharePrivacyNote(),
         ),
-        if (syncShown) ...[const SectionLabel('Update files'), files],
-        if (syncOn)
-          const SharePrivacyNote(text: syncPrivacyNote)
-        else
-          const SharePrivacyNote(),
       ],
     );
   }
