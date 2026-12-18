@@ -136,13 +136,13 @@ void main() {
 
     expect(find.text('Backup and restore'), findsOneWidget);
     expect(find.textContaining('Set up encrypted backups.'), findsOneWidget);
-    expect(find.text('BACK UP TO'), findsOneWidget);
+    expect(find.text('Back up to'), findsOneWidget);
     expect(find.text('Pesa Clarity vault'), findsOneWidget);
     expect(find.text('Available when the vault service opens'), findsOneWidget);
     expect(find.text('Phone or SD card'), findsOneWidget);
     expect(find.text('Back up now'), findsOneWidget);
     expect(find.text('Share a copy'), findsOneWidget);
-    expect(find.text('RESTORE FROM'), findsOneWidget);
+    expect(find.text('Restore from'), findsOneWidget);
     expect(find.text('A file on this phone'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.textContaining('Your current data stays until the restore'),
@@ -279,11 +279,9 @@ void main() {
     await _settleWork(tester);
 
     expect(h.documents.written.keys, ['pesaclarity-2026-10-26-1800.pcbackup']);
+    expect(find.text('Today, 18:00'), findsOneWidget);
     expect(
-      find.text(
-        'Backed up today, 18:00. Encrypted with your passphrase before '
-        'upload.',
-      ),
+      find.text('SD card · Encrypted with your passphrase before upload.'),
       findsOneWidget,
     );
   });
@@ -592,6 +590,7 @@ void main() {
     final original = h.data.contents;
     h.data.contents = [9, 9, 9];
 
+    await tester.ensureVisible(find.text('See backups'));
     await tester.tap(find.text('See backups'));
     await _settleWork(tester);
     expect(find.text('Backups in Pesa Clarity'), findsOneWidget);

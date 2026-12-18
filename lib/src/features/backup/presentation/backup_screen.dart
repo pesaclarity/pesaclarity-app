@@ -8,10 +8,10 @@ import '../../../domain/backup/backup_settings.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/semantic_ids.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../app_status/application/upgrade_recovery.dart';
 import '../application/backup_labels.dart';
@@ -149,79 +149,80 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final now = ref.watch(clockProvider)();
     final enabled = settings.enabled;
 
-    return ListView(
-      padding: Layout.screenList(context),
+    final folder = settings.folder;
+    return LedgerPageList(
+      top: 0,
       children: [
-        _StatusCard(settings: settings, now: now),
-        if (_busy) ...[
-          const SizedBox(height: 12),
-          const LinearProgressIndicator(),
-        ],
-        const SectionLabel('Back up to'),
-        GroupedSection(
+        _Status(settings: settings, now: now),
+        if (_busy)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(ledgerGutter, 16, ledgerGutter, 0),
+            child: LinearProgressIndicator(),
+          ),
+        LedgerActions(
           children: [
-            _DestinationTile(
-              key: const Key('backup-vault'),
-              title: BackupLocationId.vault.label,
-              subtitle: !availability.vault
-                  ? 'Available when the vault service opens'
-                  : availability.signedIn
-                  ? 'Encrypted copies on the Pesa Clarity server'
-                  : 'Sign in from Profile to use it',
-              value:
-                  availability.vaultReady &&
-                  enabled.contains(BackupLocationId.vault),
-              onChanged: availability.vaultReady && !_busy
-                  ? (on) => _toggle(settings, BackupLocationId.vault, on)
-                  : null,
+            FilledButton.icon(
+              onPressed: _busy ? null : () => _backUpNow(settings),
+              icon: const Icon(Icons.cloud_upload_outlined, size: 20),
+              label: const Text('Back up now'),
             ),
-            if (driveAllowed)
-              _DestinationTile(
-                key: const Key('backup-drive'),
-                title: BackupLocationId.drive.label,
-                subtitle: availability.drive
-                    ? 'Your own account · '
-                          '${enabled.contains(BackupLocationId.drive) ? 'connected' : 'not connected'}'
-                    : 'Your own account · coming soon',
-                value:
-                    availability.drive &&
-                    enabled.contains(BackupLocationId.drive),
-                onChanged: availability.drive && !_busy
-                    ? (on) => _toggle(settings, BackupLocationId.drive, on)
-                    : null,
-              ),
-            _DestinationTile(
-              key: const Key('backup-device'),
-              title: BackupLocationId.deviceFolder.label,
-              subtitle: settings.folder == null
-                  ? '.pcbackup file in a folder you choose · offline'
-                  : '.pcbackup file in ${settings.folder!.name} · offline',
-              value: enabled.contains(BackupLocationId.deviceFolder),
-              onChanged: _busy
-                  ? null
-                  : (on) =>
-                        _toggle(settings, BackupLocationId.deviceFolder, on),
+            OutlinedButton(
+              onPressed: _busy ? null : () => _share(settings),
+              child: const Text('Share a copy'),
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        ButtonPair(
-          primary: FilledButton(
-            onPressed: _busy ? null : () => _backUpNow(settings),
-            child: const Text('Back up now'),
+        ...ledgerGroup('Back up to', [
+          _DestinationTile(
+            key: const Key('backup-vault'),
+            icon: Icons.lock_outline,
+            title: BackupLocationId.vault.label,
+            subtitle: !availability.vault
+                ? 'Available when the vault service opens'
+                : availability.signedIn
+                ? 'Encrypted copies on the Pesa Clarity server'
+                : 'Sign in from Profile to use it',
+            value:
+                availability.vaultReady &&
+                enabled.contains(BackupLocationId.vault),
+            onChanged: availability.vaultReady && !_busy
+                ? (on) => _toggle(settings, BackupLocationId.vault, on)
+                : null,
           ),
-          secondary: OutlinedButton(
-            onPressed: _busy ? null : () => _share(settings),
-            child: const Text('Share a copy'),
+          if (driveAllowed)
+            _DestinationTile(
+              key: const Key('backup-drive'),
+              icon: Icons.public,
+              title: BackupLocationId.drive.label,
+              subtitle: availability.drive
+                  ? 'Your own account · '
+                        '${enabled.contains(BackupLocationId.drive) ? 'connected' : 'not connected'}'
+                  : 'Your own account · coming soon',
+              value:
+                  availability.drive &&
+                  enabled.contains(BackupLocationId.drive),
+              onChanged: availability.drive && !_busy
+                  ? (on) => _toggle(settings, BackupLocationId.drive, on)
+                  : null,
+            ),
+          _DestinationTile(
+            key: const Key('backup-device'),
+            icon: Icons.smartphone_outlined,
+            title: BackupLocationId.deviceFolder.label,
+            subtitle: folder == null
+                ? '.pcbackup file in a folder you choose · offline'
+                : '.pcbackup file in ${folder.name} · offline',
+            value: enabled.contains(BackupLocationId.deviceFolder),
+            onChanged: _busy
+                ? null
+                : (on) => _toggle(settings, BackupLocationId.deviceFolder, on),
           ),
-        ),
-        const SectionLabel('Restore from'),
-        GroupedSection(
-          footer:
-              'Restores need your passphrase or recovery key. Your current '
-              'data stays until the restore succeeds.',
-          children: [
+        ]),
+        ...ledgerGroup(
+          'Restore from',
+          [
             _SourceTile(
+              icon: Icons.lock_outline,
               title: 'Vault',
               trailing: !availability.vault
                   ? 'Coming soon'
@@ -238,6 +239,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             ),
             if (driveAllowed)
               _SourceTile(
+                icon: Icons.public,
                 title: 'Google Drive',
                 trailing: availability.drive ? 'Sign in' : 'Coming soon',
                 onTap: availability.drive && !_busy
@@ -252,48 +254,54 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             if (ref.watch(preUpdateCopyProvider).value ?? false)
               _SourceTile(
                 key: const Key('backup-pre-update-copy'),
+                icon: Icons.history,
                 title: 'Restore pre-update copy',
                 trailing: 'Restore',
                 onTap: _busy ? null : _restorePreUpdate,
               ),
-            if (settings.folder != null)
+            if (folder != null)
               _SourceTile(
-                title: settings.folder!.name,
+                icon: Icons.folder_outlined,
+                title: folder.name,
                 trailing: 'See backups',
                 onTap: _busy
                     ? null
                     : () => _restoreFrom(
                         settings,
                         BackupLocationId.deviceFolder,
-                        'Backups in ${settings.folder!.name}',
+                        'Backups in ${folder.name}',
                       ),
               ),
             _SourceTile(
+              icon: Icons.smartphone_outlined,
               title: 'A file on this phone',
               trailing: 'Choose file',
               onTap: _busy ? null : () => restoreFromPickedFile(context, ref),
             ),
           ],
+          footer:
+              'Restores need your passphrase or recovery key. Your current '
+              'data stays until the restore succeeds.',
         ),
-        const SizedBox(height: 8),
-        if (settings.folder != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: _busy ? null : _controller.changeFolder,
-              child: const Text('Change backup folder'),
-            ),
-          ),
-        if (settings.isSetUp)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => context.push<bool>(AppRoutes.backupSetup),
-              child: const Text('Change passphrase and recovery key'),
-            ),
-          ),
+        if (settings.isSetUp || folder != null)
+          ...ledgerGroup('Keys', [
+            if (settings.isSetUp)
+              ListTile(
+                leading: const Icon(Icons.key_outlined),
+                title: const Text('Change passphrase and recovery key'),
+                trailing: const Icon(Icons.chevron_right),
+                enabled: !_busy,
+                onTap: () => context.push<bool>(AppRoutes.backupSetup),
+              ),
+            if (folder != null)
+              ListTile(
+                leading: const Icon(Icons.drive_folder_upload_outlined),
+                title: const Text('Change backup folder'),
+                trailing: const Icon(Icons.chevron_right),
+                enabled: !_busy,
+                onTap: _controller.changeFolder,
+              ),
+          ]),
       ],
     );
   }
@@ -316,8 +324,10 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 }
 
-class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.settings, required this.now});
+/// The last backup as the screen's figure, with how copies are locked
+/// under it, and Set up until backups are set up.
+class _Status extends StatelessWidget {
+  const _Status({required this.settings, required this.now});
 
   final BackupSettings settings;
   final DateTime now;
@@ -325,41 +335,43 @@ class _StatusCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final last = settings.lastSuccessAt;
-    final (Tone tone, IconData icon, String text) = switch ((
-      settings.isSetUp,
-      last,
-    )) {
-      (_, final DateTime at) => (
-        Tone.success,
-        Icons.check,
-        'Backed up ${backupTimeLabel(at, now)}. Encrypted with your '
-            'passphrase before upload.',
-      ),
-      (true, null) => (
-        Tone.info,
-        Icons.lock_outline,
+    final where = [
+      for (final id in BackupLocationId.values)
+        if (settings.lastSuccessTo.contains(id)) id.shortLabel,
+    ].join(' + ');
+    final caption = switch ((settings.isSetUp, last)) {
+      (_, DateTime()) => [
+        if (where.isNotEmpty) where,
+        'Encrypted with your passphrase before upload.',
+      ].join(' · '),
+      (true, null) =>
         'Ready to back up. Every copy is encrypted with your passphrase on '
             'this phone.',
-      ),
-      (false, null) => (
-        Tone.info,
-        Icons.lock_outline,
+      (false, null) =>
         'Set up encrypted backups. Choose a passphrase and save your '
             'recovery key to start.',
-      ),
     };
-
+    final label = last == null ? null : backupTimeLabel(last, now);
     return Column(
       key: const Key('backup-status'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Notice(text, tone: tone, icon: icon),
+        LedgerHero(
+          label: 'Last backup',
+          text: label == null
+              ? 'Not yet'
+              : label[0].toUpperCase() + label.substring(1),
+          caption: caption,
+        ),
         if (!settings.isSetUp)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              onPressed: () => context.push<bool>(AppRoutes.backupSetup),
-              child: const Text('Set up'),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: ledgerGutter - 12),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                onPressed: () => context.push<bool>(AppRoutes.backupSetup),
+                child: const Text('Set up'),
+              ),
             ),
           ),
       ],
@@ -369,6 +381,7 @@ class _StatusCard extends StatelessWidget {
 
 class _DestinationTile extends StatelessWidget {
   const _DestinationTile({
+    required this.icon,
     required this.title,
     required this.subtitle,
     required this.value,
@@ -376,6 +389,7 @@ class _DestinationTile extends StatelessWidget {
     super.key,
   });
 
+  final IconData icon;
   final String title;
   final String subtitle;
   final bool value;
@@ -387,6 +401,7 @@ class _DestinationTile extends StatelessWidget {
     return SwitchListTile.adaptive(
       value: value,
       onChanged: onChanged,
+      secondary: Icon(icon),
       title: Text(
         title,
         style: Theme.of(context).textTheme.bodyMedium!
@@ -403,12 +418,14 @@ class _DestinationTile extends StatelessWidget {
 
 class _SourceTile extends StatelessWidget {
   const _SourceTile({
+    required this.icon,
     required this.title,
     required this.trailing,
     required this.onTap,
     super.key,
   });
 
+  final IconData icon;
   final String title;
   final String trailing;
   final VoidCallback? onTap;
@@ -418,6 +435,7 @@ class _SourceTile extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     return ListTile(
+      leading: Icon(icon),
       title: Text(title, style: theme.textTheme.bodyMedium),
       // What a tap does, or why the row is off.
       trailing: onTap == null
