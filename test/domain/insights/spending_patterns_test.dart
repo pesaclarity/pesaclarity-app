@@ -104,13 +104,23 @@ void main() {
   group('dearestWeekdayOf', () {
     final today = CalendarDate(2026, 12, 7);
 
+    /// [amount] on [weekday] in each of the [weeks] weeks before [today].
+    List<LedgerEntry> weekly(int weekday, int amount, {int weeks = 4}) => [
+      for (var w = 1; w <= weeks; w++)
+        paid(
+          'Shop',
+          today
+              .addDays(-7 * w + (weekday - today.weekday))
+              .startInstant
+              .add(const Duration(hours: 12)),
+          amount,
+        ),
+    ];
+
     test('names the dearest and cheapest days', () {
       final found = dearestWeekdayOf([
-        // Fridays and Tuesdays.
-        paid('Bar', eat(2026, 12, 4), kes(2000)),
-        paid('Bar', eat(2026, 11, 27), kes(2000)),
-        paid('Shop', eat(2026, 12, 1), kes(1000)),
-        paid('Shop', eat(2026, 11, 24), kes(1000)),
+        ...weekly(DateTime.friday, kes(2000)),
+        ...weekly(DateTime.tuesday, kes(1000)),
       ], today: today)!;
       expect(found.dearest, DateTime.friday);
       expect(found.cheapest, DateTime.tuesday);
@@ -120,8 +130,26 @@ void main() {
     test('says nothing when days cost much the same', () {
       expect(
         dearestWeekdayOf([
-          paid('Shop', eat(2026, 12, 4), kes(1100)),
-          paid('Shop', eat(2026, 12, 1), kes(1000)),
+          ...weekly(DateTime.friday, kes(1100)),
+          ...weekly(DateTime.tuesday, kes(1000)),
+        ], today: today),
+        isNull,
+      );
+    });
+
+    test('leaves out a weekday spent on in fewer than half the weeks', () {
+      // One small Tuesday against regular Fridays once read "86.3×".
+      final found = dearestWeekdayOf([
+        ...weekly(DateTime.friday, kes(2000)),
+        ...weekly(DateTime.wednesday, kes(1000)),
+        paid('Kiosk', eat(2026, 12, 1), kes(50)),
+      ], today: today)!;
+      expect(found.cheapest, DateTime.wednesday);
+      expect(found.timesLabel, '2×');
+      expect(
+        dearestWeekdayOf([
+          ...weekly(DateTime.friday, kes(2000)),
+          paid('Kiosk', eat(2026, 12, 1), kes(50)),
         ], today: today),
         isNull,
       );
