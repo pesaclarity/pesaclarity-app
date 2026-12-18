@@ -116,28 +116,32 @@ class _TimesheetScreenState extends ConsumerState<TimesheetScreen> {
               icon: const Icon(Icons.calendar_month_outlined),
               onPressed: () => context.push(AppRoutes.consultingCalendar),
             ),
-            IconButton(
-              key: const Key('timesheet-home'),
-              tooltip: 'Consulting overview',
-              icon: const Icon(Icons.dashboard_outlined),
-              onPressed: () => context.push(AppRoutes.consultingHome),
-            ),
-            IconButton(
-              key: const Key('timesheet-invoices'),
-              tooltip: 'Invoices',
-              icon: const Icon(Icons.description_outlined),
-              onPressed: () => context.push(AppRoutes.consultingInvoices),
-            ),
-            IconButton(
-              key: const Key('timesheet-expenses'),
-              tooltip: 'Expenses',
-              icon: const Icon(Icons.receipt),
-              onPressed: () => context.push(AppRoutes.consultingExpenses),
-            ),
             AddButton(
               key: const Key('timesheet-add'),
               tooltip: 'New entry',
               onPressed: () => showTimeEntrySheet(context, day: _day),
+            ),
+            PopupMenuButton<String>(
+              key: const Key('timesheet-more'),
+              tooltip: 'More',
+              onSelected: (route) => context.push(route),
+              itemBuilder: (context) => const [
+                PopupMenuItem(
+                  key: Key('timesheet-home'),
+                  value: AppRoutes.consultingHome,
+                  child: Text('Consulting overview'),
+                ),
+                PopupMenuItem(
+                  key: Key('timesheet-invoices'),
+                  value: AppRoutes.consultingInvoices,
+                  child: Text('Invoices'),
+                ),
+                PopupMenuItem(
+                  key: Key('timesheet-expenses'),
+                  value: AppRoutes.consultingExpenses,
+                  child: Text('Expenses'),
+                ),
+              ],
             ),
           ],
           const SizedBox(width: 8),

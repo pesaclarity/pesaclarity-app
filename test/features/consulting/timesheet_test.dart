@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -12,6 +13,7 @@ import 'package:pesaclarity/src/features/consulting/application/timesheet_provid
 import 'package:pesaclarity/src/features/consulting/presentation/timesheet_screen.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
+import '../../helpers/app_fonts.dart';
 import '../../helpers/test_app.dart';
 
 /// A synthetic client at EUR 60 a day from 1 Jan 2026 with two entries
@@ -63,13 +65,19 @@ void main() {
   });
 
   group('timesheet', () {
+    // The app's own fonts, so a title takes the width it takes on a phone.
+    setUpAll(loadAppFonts);
     late AppDatabase db;
     final now = DateTime.utc(2026, 12, 1, 9);
 
     setUp(() => db = openTestDatabase());
 
-    Future<void> pump(WidgetTester tester, {bool month = false}) async {
-      tester.view.physicalSize = const Size(900, 2400);
+    Future<void> pump(
+      WidgetTester tester, {
+      bool month = false,
+      Size size = const Size(900, 2400),
+    }) async {
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final router = GoRouter(
@@ -111,6 +119,27 @@ void main() {
       expect(find.text('Unbilled'), findsNWidgets(2));
       expect(find.text('Non-billable'), findsOneWidget);
     });
+
+    testAppWidgets(
+      'on a phone the title fits; the other screens are under More',
+      (tester) async {
+        await pump(tester, size: const Size(360, 780));
+        final title = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text('Timesheet'),
+          ),
+        );
+        expect(title.didExceedMaxLines, isFalse);
+        expect(find.byKey(const Key('timesheet-calendar')), findsOneWidget);
+        expect(find.byKey(const Key('timesheet-add')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('timesheet-more')));
+        await tester.pumpAndSettle();
+        expect(find.text('Consulting overview'), findsOneWidget);
+        expect(find.text('Invoices'), findsOneWidget);
+        expect(find.text('Expenses'), findsOneWidget);
+      },
+    );
 
     testAppWidgets('a new entry shows its read-only rate and amount', (
       tester,
