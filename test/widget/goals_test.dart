@@ -150,6 +150,9 @@ void main() {
       fieldLabelled('Saved so far', type: TextFormField),
       '45,000',
     );
+    // Under Add money and Withdraw: scrolled into view first.
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await settle(tester);
     expect(find.text('Reached'), findsOneWidget);
