@@ -176,6 +176,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             : 'Every category is done.',
       ),
       PlanNotInBudget(view: view, names: names),
+      PlanArchived(view: view, names: names),
       const SectionTitle('Income and plan'),
       if (view.plan.month == ref.watch(currentMonthProvider)) ...[
         const _MyPlanEntry(),

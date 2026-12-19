@@ -579,4 +579,153 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testAppWidgets('a budget breaks down into parts that never add to it', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    late int transport;
+    late int uber;
+    await tester.runAsync(() async {
+      await seedNovember(db);
+      transport = await categoryId(db, 'transport');
+      uber = await db
+          .into(db.categories)
+          .insert(
+            CategoriesCompanion.insert(
+              name: 'Uber',
+              type: CategoryType.expense,
+              isDailySpending: const Value(true),
+              parentId: Value(transport),
+            ),
+          );
+      final account = (await db.select(db.accounts).get()).first.id;
+      await db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: account,
+              occurredAt: DateTime.utc(2026, 11, 13, 9),
+              amountMinor: 200000,
+              direction: TransactionDirection.outflow,
+              kind: const Value(TransactionKind.till),
+              categoryOverrideId: Value(uber),
+              source: TransactionSource.sms,
+            ),
+          );
+    });
+    await pumpScreen(tester, db, const PlanScreen());
+
+    await tester.tap(find.text('Transport').first);
+    await tester.pumpAndSettle();
+    final split = find.byKey(Key('plan-split-$transport'));
+    await tester.ensureVisible(split);
+    expect(find.text('Break down'), findsOneWidget);
+    await tester.tap(split);
+    await tester.pumpAndSettle();
+
+    // Its subcategory is offered, and the whole budget is suggested.
+    expect(find.byKey(Key('plan-part-sub-$uber')), findsOneWidget);
+    final amount = find.descendant(
+      of: find.byKey(const Key('plan-part-amount')),
+      matching: find.byType(TextFormField),
+    );
+    expect(find.text('12000'), findsOneWidget);
+    await tester.enterText(amount, '4000');
+    await tester.tap(find.byKey(const Key('plan-part-save')));
+    await _reload(tester);
+
+    expect(find.text('PARTS'), findsOneWidget);
+    expect(
+      find.textContaining('2,000 of 4,000', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text('8,000 not in a part'), findsOneWidget);
+    // The budget plans what it did.
+    expect(
+      find.textContaining('8,960 of 12,000', findRichText: true),
+      findsOneWidget,
+    );
+
+    // A new part makes its subcategory.
+    final add = find.byKey(Key('plan-split-$transport'));
+    await tester.ensureVisible(add);
+    expect(find.text('Add part'), findsOneWidget);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('plan-part-name')), 'Matatu');
+    await tester.enterText(amount, '3000');
+    await tester.tap(find.byKey(const Key('plan-part-save')));
+    await _reload(tester);
+    expect(
+      find.textContaining('0 of 3,000', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text('5,000 not in a part'), findsOneWidget);
+    final matatu = (await tester.runAsync(
+      () => (db.select(
+        db.categories,
+      )..where((c) => c.name.equals('Matatu'))).getSingle(),
+    ))!;
+    expect(matatu.parentId, transport);
+
+    // Removing a part.
+    final row = find.byKey(Key('plan-part-$uber'));
+    await Scrollable.ensureVisible(tester.element(row), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('plan-part-remove')));
+    await _reload(tester);
+    expect(find.byKey(Key('plan-part-$uber')), findsNothing);
+    expect(find.text('9,000 not in a part'), findsOneWidget);
+  });
+
+  testAppWidgets('an archived budget leaves Plan and comes back on restore', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() => seedNovember(db));
+    await pumpScreen(tester, db, const PlanScreen());
+    final eatingOut = await tester.runAsync(() => categoryId(db, 'eating_out'));
+
+    final eating = find.text('Eating out').first;
+    await tester.ensureVisible(eating);
+    await tester.tap(eating);
+    await tester.pumpAndSettle();
+    final more = find.byKey(Key('plan-more-$eatingOut'));
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await _reload(tester);
+
+    expect(find.text('Eating out archived'), findsOneWidget);
+    expect(find.byKey(Key('plan-category-$eatingOut')), findsNothing);
+    // Its spending is now not in a budget.
+    await tester.scrollUntilVisible(
+      find.text('Not in a budget'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Not in a budget'), findsOneWidget);
+    final archived = find.byKey(const Key('plan-archived'));
+    await tester.ensureVisible(archived);
+    expect(find.text('Archived · 1'), findsOneWidget);
+    await tester.tap(archived);
+    await tester.pumpAndSettle();
+
+    final row = (await tester.runAsync(
+      () => db.select(db.budgetArchives).getSingle(),
+    ))!;
+    final restore = find.byKey(Key('plan-restore-${row.id}'));
+    await Scrollable.ensureVisible(tester.element(restore), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(restore);
+    await _reload(tester);
+    expect(find.byKey(Key('plan-category-$eatingOut')), findsOneWidget);
+    expect(find.text('Archived · 1'), findsNothing);
+    // Its lines were kept.
+    expect(find.textContaining('of 5,000', findRichText: true), findsOneWidget);
+  });
 }

@@ -20,6 +20,7 @@ import '../application/plan_providers.dart';
 import 'budget_alert_cards.dart';
 import 'plan_item_sheet.dart';
 import 'plan_move_sheet.dart';
+import 'plan_part_sheet.dart';
 import 'plan_screen.dart' show dayLabel;
 
 /// Plan's budget rows (Ledger): each row is a category's spent of planned
@@ -332,6 +333,21 @@ class _BudgetBody extends ConsumerWidget {
       for (final m in view.plan.moves)
         if (m.fromCategoryId == id || m.toCategoryId == id) m,
     ];
+    // Parts split a top-level day-to-day budget by its subcategories.
+    final all = ref.watch(planCategoryInfosProvider);
+    final topLevel =
+        id != null && all.any((c) => c.id == id && c.parentId == null);
+    final parts = view.plan.partsOf(id);
+    final canSplit = canMove && topLevel;
+    final free = [
+      for (final c in all)
+        if (c.parentId == id &&
+            !c.archived &&
+            !parts.any((p) => p.categoryId == c.id))
+          c,
+    ];
+    final split = parts.fold<int>(0, (s, p) => s + p.amountMinor);
+    final unsplit = row.plannedMinor - split;
 
     return Padding(
       key: Key('plan-budget-body-${id ?? 'none'}'),
@@ -357,6 +373,40 @@ class _BudgetBody extends ConsumerWidget {
                         month: month,
                         line: l.line,
                       ),
+              ),
+          ],
+          if (parts.isNotEmpty) ...[
+            const _Cap('Parts'),
+            for (final p in parts)
+              _PartRow(
+                part: p,
+                name: planCategoryName(p.categoryId, names),
+                spentMinor: payees?.subcategories[p.categoryId] ?? 0,
+                onTap: canSplit
+                    ? () => showPartSheet(
+                        context,
+                        month: month,
+                        budgetId: id,
+                        free: free,
+                        first: false,
+                        part: p,
+                        partName: planCategoryName(p.categoryId, names),
+                      )
+                    : null,
+              ),
+            if (unsplit != 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  unsplit > 0
+                      ? '${_amount(context, unsplit)} not in a part'
+                      : 'Parts are ${_amount(context, -unsplit)} over',
+                  style: Theme.of(context).textTheme.bodySmall!.copyWith(
+                    color: unsplit > 0
+                        ? PesaColors.of(context).textMuted
+                        : Theme.of(context).colorScheme.error,
+                  ),
+                ),
               ),
           ],
           if (top.isNotEmpty) ...[
@@ -429,6 +479,19 @@ class _BudgetBody extends ConsumerWidget {
                     amountMinor: over ? overBy : null,
                   ),
                 ),
+              if (canSplit)
+                LedgerChip(
+                  key: Key('plan-split-$id'),
+                  label: parts.isEmpty ? 'Break down' : 'Add part',
+                  onPressed: () => showPartSheet(
+                    context,
+                    month: month,
+                    budgetId: id,
+                    free: free,
+                    first: parts.isEmpty,
+                    suggestMinor: unsplit > 0 ? unsplit : 0,
+                  ),
+                ),
               if (!view.isClosed)
                 LedgerChip(
                   key: Key('plan-add-item-${id ?? 'none'}'),
@@ -452,9 +515,143 @@ class _BudgetBody extends ConsumerWidget {
                     plannedMinor: row.plannedMinor,
                   ),
                 ),
+              if (canMove)
+                _MoreButton(
+                  key: Key('plan-more-$id'),
+                  name: name,
+                  onArchive: () => _archive(
+                    context,
+                    month: month,
+                    categoryId: id,
+                    name: name,
+                  ),
+                ),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Archives day-to-day budget [categoryId] from [month] on, then says so
+/// with Undo.
+Future<void> _archive(
+  BuildContext context, {
+  required YearMonth month,
+  required int categoryId,
+  required String name,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final container = ProviderScope.containerOf(context, listen: false);
+  final actions = container.read(planActionsProvider);
+  final id = await actions.archiveBudget(categoryId: categoryId, month: month);
+  refreshPlanIn(container);
+  showNoteOn(
+    messenger,
+    '$name archived',
+    action: 'Undo',
+    onAction: () async {
+      await actions.restoreBudget(id);
+      refreshPlanIn(container);
+    },
+  );
+}
+
+enum _More { archive }
+
+/// The rest of an open budget's actions, behind one button.
+class _MoreButton extends StatelessWidget {
+  const _MoreButton({required this.name, required this.onArchive, super.key});
+
+  final String name;
+  final VoidCallback onArchive;
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<_More>(
+    tooltip: 'More for $name',
+    position: PopupMenuPosition.under,
+    icon: const Icon(Icons.more_horiz),
+    onSelected: (_) => onArchive(),
+    itemBuilder: (context) => const [
+      PopupMenuItem(value: _More.archive, child: Text('Archive')),
+    ],
+  );
+}
+
+/// One part inside an open budget: its name, spent of its amount, and a
+/// thin bar.
+class _PartRow extends StatelessWidget {
+  const _PartRow({
+    required this.part,
+    required this.name,
+    required this.spentMinor,
+    this.onTap,
+  });
+
+  final BudgetPart part;
+  final String name;
+  final int spentMinor;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
+    final over = spentMinor > part.amountMinor;
+    return InkWell(
+      key: Key('plan-part-${part.categoryId}'),
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                  ),
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: _amount(context, spentMinor),
+                          style: AppTypography.rowAmount(
+                            theme.colorScheme.onSurface,
+                          ),
+                        ),
+                        TextSpan(
+                          text: ' of ${_amount(context, part.amountMinor)}',
+                          style: theme.textTheme.bodySmall!.copyWith(
+                            color: colors.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ExcludeSemantics(
+                child: LinearProgressIndicator(
+                  value: (spentMinor / part.amountMinor).clamp(0.0, 1.0),
+                  minHeight: 3,
+                  color: over ? theme.colorScheme.error : colors.successText,
+                  backgroundColor: colors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -737,82 +934,47 @@ class _PlanNotInBudgetState extends ConsumerState<PlanNotInBudget> {
     final total = groups.fold<int>(0, (s, c) => s + c.actualMinor);
     final month = widget.view.plan.month;
     final payees = _open ? ref.watch(planPayeesProvider(month)).value : null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const Divider(height: 1),
-        Semantics(
-          button: true,
-          expanded: _open,
-          child: InkWell(
-            key: const Key('plan-not-in-budget'),
-            onTap: () => setState(() => _open = !_open),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Not in a budget',
-                          style: theme.textTheme.bodyLarge!.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          groups.length == 1
-                              ? '1 category'
-                              : '${groups.length} categories',
-                          style: theme.textTheme.bodySmall!.copyWith(
-                            color: colors.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    _amount(context, total),
-                    style: AppTypography.rowAmount(theme.colorScheme.onSurface),
-                  ),
-                  const SizedBox(width: 4),
-                  ExcludeSemantics(
-                    child: AnimatedRotation(
-                      turns: _open ? 0.5 : 0,
-                      duration: const Duration(milliseconds: 180),
-                      child: Icon(
-                        Icons.expand_more,
-                        size: 20,
-                        color: colors.textMuted,
-                      ),
-                    ),
-                  ),
-                ],
+    return _Fold(
+      tapKey: const Key('plan-not-in-budget'),
+      open: _open,
+      onTap: () => setState(() => _open = !_open),
+      header: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Not in a budget',
+                style: theme.textTheme.bodyLarge!.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
+              Text(
+                groups.length == 1
+                    ? '1 category'
+                    : '${groups.length} categories',
+                style: theme.textTheme.bodySmall!.copyWith(
+                  color: colors.textMuted,
+                ),
+              ),
+            ],
           ),
         ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 200),
-          alignment: Alignment.topCenter,
-          child: !_open
-              ? const SizedBox(width: double.infinity)
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final c in groups)
-                      _UnplannedRow(
-                        progress: c,
-                        name: planCategoryName(c.categoryId, widget.names),
-                        payees: payees?.now[c.categoryId],
-                        month: month,
-                        canPlan: !widget.view.isClosed,
-                      ),
-                    const SizedBox(height: 8),
-                  ],
-                ),
+        Text(
+          _amount(context, total),
+          style: AppTypography.rowAmount(theme.colorScheme.onSurface),
         ),
+        const SizedBox(width: 4),
+      ],
+      children: [
+        for (final c in groups)
+          _UnplannedRow(
+            progress: c,
+            name: planCategoryName(c.categoryId, widget.names),
+            payees: payees?.now[c.categoryId],
+            month: month,
+            canPlan: !widget.view.isClosed,
+          ),
       ],
     );
   }
@@ -914,4 +1076,155 @@ class _UnplannedRow extends StatelessWidget {
     const step = 50000;
     return ((minor + step - 1) ~/ step) * step;
   }
+}
+
+/// Day-to-day budgets archived by this month, folded under one row; each
+/// can be restored.
+class PlanArchived extends StatefulWidget {
+  const PlanArchived({required this.view, required this.names, super.key});
+
+  final PlanView view;
+  final Map<int, String> names;
+
+  @override
+  State<PlanArchived> createState() => _PlanArchivedState();
+}
+
+class _PlanArchivedState extends State<PlanArchived> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final archives = widget.view.plan.archives;
+    if (archives.isEmpty || widget.view.isClosed) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
+    return _Fold(
+      tapKey: const Key('plan-archived'),
+      open: _open,
+      onTap: () => setState(() => _open = !_open),
+      header: [
+        Expanded(
+          child: Text(
+            'Archived · ${archives.length}',
+            style: theme.textTheme.bodyLarge!.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+      children: [
+        for (final a in archives)
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          planCategoryName(a.categoryId, widget.names),
+                          style: theme.textTheme.bodyMedium,
+                        ),
+                        if (a.archivedAt case final at?)
+                          Text(
+                            dayLabel(CalendarDate.local(at)),
+                            style: theme.textTheme.bodySmall!.copyWith(
+                              color: colors.textMuted,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  LedgerChip(
+                    key: Key('plan-restore-${a.id}'),
+                    label: 'Restore',
+                    onPressed: () async {
+                      final container = ProviderScope.containerOf(
+                        context,
+                        listen: false,
+                      );
+                      await container
+                          .read(planActionsProvider)
+                          .restoreBudget(a.id!);
+                      refreshPlanIn(container);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// A row that opens and closes the [children] under it, between dividers.
+class _Fold extends StatelessWidget {
+  const _Fold({
+    required this.tapKey,
+    required this.open,
+    required this.onTap,
+    required this.header,
+    required this.children,
+  });
+
+  final Key tapKey;
+  final bool open;
+  final VoidCallback onTap;
+  final List<Widget> header;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const Divider(height: 1),
+      Semantics(
+        button: true,
+        expanded: open,
+        child: InkWell(
+          key: tapKey,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  ...header,
+                  ExcludeSemantics(
+                    child: AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 180),
+                      child: Icon(
+                        Icons.expand_more,
+                        size: 20,
+                        color: PesaColors.of(context).textMuted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      AnimatedSize(
+        duration: const Duration(milliseconds: 200),
+        alignment: Alignment.topCenter,
+        child: !open
+            ? const SizedBox(width: double.infinity)
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [...children, const SizedBox(height: 8)],
+              ),
+      ),
+    ],
+  );
 }
