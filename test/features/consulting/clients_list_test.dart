@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/data/repositories/consulting_billing_repository.dart';
+import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/client_workspace_screen.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/clients_list_screen.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
@@ -30,6 +32,10 @@ void main() {
           builder: (_, s) => ClientWorkspaceScreen(
             clientId: int.parse(s.pathParameters['id']!),
           ),
+        ),
+        GoRoute(
+          path: '/stock/consulting/client/:id/to-invoice',
+          builder: (_, s) => Text('To invoice ${s.pathParameters['id']}'),
         ),
       ],
     );
@@ -58,6 +64,39 @@ void main() {
     );
     await settleFrames(tester);
   }
+
+  testAppWidgets('a client with unbilled time offers Prepare invoice', (
+    tester,
+  ) async {
+    late int busy;
+    await tester.runAsync(() async {
+      final repo = ConsultingBillingRepository(db);
+      busy = await repo.addClient(name: 'Northwind Sample', at: now);
+      await repo.addClient(name: 'Contoso Sample', at: now);
+      await repo.addDayRate(
+        clientId: busy,
+        amountMinor: 6000,
+        currency: 'EUR',
+        effectiveFrom: CalendarDate(2026, 1, 1),
+        at: now,
+      );
+      await repo.logTime(
+        clientId: busy,
+        date: CalendarDate(2026, 11, 20),
+        minutes: 450,
+        task: 'Advisory',
+        at: now,
+      );
+    });
+    await pump(tester);
+    expect(find.textContaining('7.5 h unbilled'), findsOneWidget);
+    // Only the client with time waiting gets the action.
+    expect(find.text('Prepare invoice'), findsOneWidget);
+
+    await tester.tap(find.byKey(Key('client-prepare-$busy')));
+    await settleFrames(tester);
+    expect(find.text('To invoice $busy'), findsOneWidget);
+  });
 
   testAppWidgets('creates clients, searches, archives and restores', (
     tester,

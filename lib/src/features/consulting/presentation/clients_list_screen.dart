@@ -8,6 +8,7 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/form_sheet_parts.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_lines.dart';
 import '../../../shared/widgets/search_decoration.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
@@ -167,8 +168,11 @@ class _ClientTile extends ConsumerWidget {
         item.overdue ? 'Overdue' : 'Not due yet'
       else if (n > 0)
         'Nothing due',
-      if (n == 0 && !owes) 'No work yet',
+      if (n == 0 && !owes && item.unbilledMinutes == 0) 'No work yet',
+      if (item.unbilledMinutes > 0)
+        '${hoursOf(item.unbilledMinutes)} h unbilled',
     ].join(' · ');
+    final prepare = !archived && item.unbilledMinutes > 0;
     return LedgerRow(
       key: Key('client-row-${c.id}'),
       leading: ClientInitials(c.name),
@@ -184,8 +188,19 @@ class _ClientTile extends ConsumerWidget {
               onPressed: () => archiveClient(ref, c.id, restore: true),
               child: const Text('Restore'),
             )
+          : prepare
+          ? Padding(
+              padding: const EdgeInsetsDirectional.only(start: 10),
+              child: LedgerChip(
+                key: Key('client-prepare-${c.id}'),
+                label: 'Prepare invoice',
+                primary: true,
+                onPressed: () =>
+                    context.push(AppRoutes.consultingToInvoice(c.id)),
+              ),
+            )
           : null,
-      chevron: !archived,
+      chevron: !archived && !prepare,
       onTap: () => context.push(AppRoutes.consultingClient(c.id)),
     );
   }
