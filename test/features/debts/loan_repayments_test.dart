@@ -56,11 +56,12 @@ void main() {
     await _settle(tester);
   }
 
-  testAppWidgets('Record repayment takes it off what is owed, and it shows '
-      'in Repayments', (tester) async {
+  testAppWidgets('Record repayment takes it off what is owed; the one '
+      'before moves to Earlier repayments', (tester) async {
     final (db, id) = await loan(tester);
     await pump(tester, db, id);
-    expect(find.text('Repayments · 1'), findsOneWidget);
+    // One payment is Last payment, with nothing earlier.
+    expect(find.byKey(const Key('loan-repayments')), findsNothing);
 
     await tester.tap(find.byKey(const Key('loan-record-repayment')));
     await tester.pumpAndSettle();
@@ -76,18 +77,20 @@ void main() {
     ))!.single;
     expect(debt.balanceMinor, 10050000 - 500000 - 300000);
     expect(debt.payments.first.amountMinor, 300000);
-    expect(find.text('Repayments · 2'), findsOneWidget);
+    expect(find.text('Earlier repayments · 1'), findsOneWidget);
+    expect(find.text('Sat, 3 Jan'), findsOneWidget);
     expect(find.text('Paid 3,000 to KCB'), findsOneWidget);
   });
 
-  testAppWidgets('more than six repayments show the latest six, then all', (
+  testAppWidgets('more than six earlier repayments show six, then all', (
     tester,
   ) async {
-    final (db, id) = await loan(tester, paid: 8);
+    final (db, id) = await loan(tester, paid: 9);
     await pump(tester, db, id);
-    expect(find.text('Repayments · 8'), findsOneWidget);
-    // Newest first: August is shown, January waits for Show all.
-    expect(find.textContaining('3 Aug'), findsWidgets);
+    // September is Last payment; the eight before it are earlier.
+    expect(find.text('Earlier repayments · 8'), findsOneWidget);
+    expect(find.textContaining('3 Aug'), findsOneWidget);
+    expect(find.textContaining('3 Feb'), findsNothing);
     expect(find.textContaining('3 Jan'), findsNothing);
 
     await tester.tap(find.byKey(const Key('loan-repayments-all')));

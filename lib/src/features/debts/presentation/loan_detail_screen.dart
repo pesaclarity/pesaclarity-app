@@ -97,7 +97,8 @@ class LoanDetailScreen extends ConsumerWidget {
                 ],
                 const SizedBox(height: Layout.cardGap),
                 _ScheduleCard(debt: debt, today: overview.today),
-                if (debt.payments.isNotEmpty)
+                // The latest is Last payment above; these are the rest.
+                if (debt.payments.length > 1)
                   _Repayments(debt: debt, today: overview.today),
               ],
             ),
@@ -248,7 +249,8 @@ class _ScheduleCard extends ConsumerWidget {
   }
 }
 
-/// Every repayment, newest first: the latest few, and the rest on asking.
+/// The repayments before the last one, newest first: the latest few, and
+/// the rest on asking.
 class _Repayments extends StatefulWidget {
   const _Repayments({required this.debt, required this.today});
 
@@ -266,7 +268,7 @@ class _RepaymentsState extends State<_Repayments> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final payments = widget.debt.payments;
+    final payments = widget.debt.payments.skip(1).toList();
     final shown = _all ? payments : payments.take(_first).toList();
     return Column(
       key: const Key('loan-repayments'),
@@ -275,7 +277,7 @@ class _RepaymentsState extends State<_Repayments> {
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
           child: Text(
-            'Repayments · ${payments.length}',
+            'Earlier repayments · ${payments.length}',
             style: theme.textTheme.titleSmall,
           ),
         ),
