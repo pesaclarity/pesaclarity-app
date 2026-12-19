@@ -240,7 +240,9 @@ class _GoalSheetState extends ConsumerState<GoalSheet> {
         children: [
           // Money in or out first; the details below edit the goal.
           if (goal != null) ...[
-            LedgerChips(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 LedgerChip(
                   key: const Key('goal-sheet-add'),
