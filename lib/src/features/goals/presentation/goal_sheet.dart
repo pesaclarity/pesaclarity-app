@@ -10,6 +10,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger_lines.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/selector_field.dart';
 import '../../currency/application/currency_controller.dart';
@@ -18,17 +19,29 @@ import '../../savings/presentation/savings_text.dart';
 import '../application/goal_actions.dart';
 import '../application/goals_aside_providers.dart';
 import '../application/goals_overview_provider.dart';
+import 'goal_add_sheet.dart';
 import 'goals_aside_text.dart';
 
-/// Opens the sheet to add a goal, or to edit or delete [goal].
+/// Opens the sheet to add a goal, or to edit or delete [goal]. Add money
+/// and Withdraw close it first, so its form never saves an old amount.
 Future<void> showGoalSheet(
   BuildContext context, {
   required CalendarDate today,
   SavingsGoal? goal,
-}) => showAppSheet<void>(
-  context: context,
-  builder: (context) => GoalSheet(today: today, goal: goal),
-);
+}) async {
+  final next = await showAppSheet<_Next>(
+    context: context,
+    builder: (context) => GoalSheet(today: today, goal: goal),
+  );
+  if (goal == null || next == null || !context.mounted) return;
+  await switch (next) {
+    _Next.add => showGoalAddSheet(context, goal),
+    _Next.withdraw => showGoalWithdrawSheet(context, goal),
+  };
+}
+
+/// What the goal sheet opens once it closes.
+enum _Next { add, withdraw }
 
 /// Name, target, what is saved so far and an optional date for a goal.
 class GoalSheet extends ConsumerStatefulWidget {
@@ -225,6 +238,27 @@ class _GoalSheetState extends ConsumerState<GoalSheet> {
       child: SheetBody(
         title: goal == null ? 'Add a goal' : 'Edit ${goal.name}',
         children: [
+          // Money in or out first; the details below edit the goal.
+          if (goal != null) ...[
+            LedgerChips(
+              children: [
+                LedgerChip(
+                  key: const Key('goal-sheet-add'),
+                  label: 'Add money',
+                  primary: true,
+                  onPressed: () => Navigator.of(context).pop(_Next.add),
+                ),
+                LedgerChip(
+                  key: const Key('goal-sheet-withdraw'),
+                  label: 'Withdraw',
+                  onPressed: goal.savedMinor > 0
+                      ? () => Navigator.of(context).pop(_Next.withdraw)
+                      : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ],
           LabeledField(
             label: 'What are you saving for?',
             child: TextFormField(

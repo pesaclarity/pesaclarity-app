@@ -17,12 +17,24 @@ Future<void> showGoalAddSheet(BuildContext context, SavingsGoal goal) =>
       builder: (context) => GoalAddSheet(goal: goal),
     );
 
-/// An amount added to what [goal] has saved. A goal kept in a savings
-/// pocket follows that pocket, so it says where to put the money instead.
+/// Opens "Withdraw from [goal]": an amount taken off what is saved, with
+/// Undo.
+Future<void> showGoalWithdrawSheet(BuildContext context, SavingsGoal goal) =>
+    showAppSheet<void>(
+      context: context,
+      builder: (context) => GoalAddSheet(goal: goal, withdraw: true),
+    );
+
+/// An amount added to, or with [withdraw] taken from, what [goal] has
+/// saved. A goal kept in a savings pocket follows that pocket, so it says
+/// where to put or take the money instead.
 class GoalAddSheet extends ConsumerStatefulWidget {
-  const GoalAddSheet({required this.goal, super.key});
+  const GoalAddSheet({required this.goal, this.withdraw = false, super.key});
 
   final SavingsGoal goal;
+
+  /// Takes money out rather than putting it in.
+  final bool withdraw;
 
   @override
   ConsumerState<GoalAddSheet> createState() => _GoalAddSheetState();
@@ -57,11 +69,14 @@ class _GoalAddSheetState extends ConsumerState<GoalAddSheet> {
       refreshGoals(container);
     }
 
-    await put(goal.savedMinor + amount);
+    final out = widget.withdraw;
+    await put(goal.savedMinor + (out ? -amount : amount));
     if (mounted) Navigator.of(context).pop();
     showNoteOn(
       messenger,
-      'Added $shown to ${goal.name}',
+      out
+          ? 'Withdrew $shown from ${goal.name}'
+          : 'Added $shown to ${goal.name}',
       action: 'Undo',
       onAction: () => put(goal.savedMinor),
     );
@@ -70,14 +85,17 @@ class _GoalAddSheetState extends ConsumerState<GoalAddSheet> {
   @override
   Widget build(BuildContext context) {
     final goal = widget.goal;
+    final out = widget.withdraw;
+    final title = out ? 'Withdraw from ${goal.name}' : 'Add to ${goal.name}';
     final backing = goal.backing;
     if (backing != null) {
       return SheetBody(
-        title: 'Add to ${goal.name}',
+        title: title,
         children: [
           Text(
             '${goal.name} follows ${backing.pocketName} in '
-            '${backing.accountName}. Money you put there shows here.',
+            '${backing.accountName}. Money you '
+            '${out ? 'take out' : 'put'} there shows here.',
             key: const Key('goal-add-follows'),
           ),
           const SizedBox(height: 16),
@@ -91,7 +109,7 @@ class _GoalAddSheetState extends ConsumerState<GoalAddSheet> {
     return Form(
       key: _form,
       child: SheetBody(
-        title: 'Add to ${goal.name}',
+        title: title,
         children: [
           AmountField(
             key: const Key('goal-add-amount'),
@@ -100,12 +118,18 @@ class _GoalAddSheetState extends ConsumerState<GoalAddSheet> {
             currency: goal.currency,
             requireAmount: true,
             autofocus: true,
+            // No more out than is saved.
+            validator: out
+                ? (amount) => amount > goal.savedMinor
+                      ? 'Only ${shownMoney(context, goal.savedMinor, currency: goal.currency)} saved.'
+                      : null
+                : null,
           ),
           const SizedBox(height: 16),
           FilledButton(
             key: const Key('goal-add-save'),
             onPressed: _busy ? null : _add,
-            child: const Text('Add'),
+            child: Text(out ? 'Withdraw' : 'Add'),
           ),
         ],
       ),
