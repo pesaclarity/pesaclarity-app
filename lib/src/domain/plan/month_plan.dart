@@ -55,6 +55,7 @@ class MonthPlan {
     this.moves = const [],
     this.parts = const [],
     this.archives = const [],
+    this.rollovers = const {},
   });
 
   /// Builds [month]'s plan. Budget items for other months are ignored.
@@ -66,6 +67,7 @@ class MonthPlan {
     Iterable<BudgetMove> moves = const [],
     Iterable<BudgetPart> parts = const [],
     Iterable<BudgetArchive> archives = const [],
+    Iterable<int> rollovers = const [],
   }) {
     final byId = {for (final c in categories) c.id: c};
     bool dayToDay(int id) {
@@ -157,6 +159,10 @@ class MonthPlan {
       moves: List.unmodifiable(kept),
       parts: List.unmodifiable(split),
       archives: List.unmodifiable(away),
+      rollovers: Set.unmodifiable({
+        for (final id in rollovers)
+          if (open(id)) id,
+      }),
     );
   }
 
@@ -186,6 +192,13 @@ class MonthPlan {
 
   /// Day-to-day budgets archived by this month, which plan nothing in it.
   final List<BudgetArchive> archives;
+
+  /// Open day-to-day budgets that show what was left of them last month.
+  /// What rolls over is only shown: it adds to no plan, so safe-to-spend
+  /// stays the same.
+  final Set<int> rollovers;
+
+  bool rollsOver(int? budgetId) => rollovers.contains(budgetId);
 
   /// Lines in income categories.
   Iterable<PlanLine> get incomeLines => lines.where(isIncome);

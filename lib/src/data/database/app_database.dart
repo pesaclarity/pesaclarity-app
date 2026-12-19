@@ -149,13 +149,14 @@ part 'app_database.g.dart';
     BudgetMoves,
     BudgetParts,
     BudgetArchives,
+    BudgetRollovers,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 94;
+  static const latestSchemaVersion = 95;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -908,6 +909,11 @@ class AppDatabase extends _$AppDatabase {
           if (from < 94 && _at(94)) {
             await transaction(
               () => _createTablesIfMissing(m, [budgetParts, budgetArchives]),
+            );
+          }
+          if (from < 95 && _at(95)) {
+            await transaction(
+              () => _createTablesIfMissing(m, [budgetRollovers]),
             );
           }
           // Plain English names: the seeded giving category, unless renamed.

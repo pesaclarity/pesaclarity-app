@@ -221,8 +221,12 @@ class DriftCategoriesRepository implements CategoriesRepository {
     );
     // A part is for the subcategory itself, so it goes with it; its money
     // was always inside the parent's budget. Its lines now belong to the
-    // parent, so an archive of it goes too.
-    for (final table in ['budget_parts', 'budget_archives']) {
+    // parent, so an archive or rollover of it goes too.
+    for (final table in [
+      'budget_parts',
+      'budget_archives',
+      'budget_rollovers',
+    ]) {
       await _db.customStatement('DELETE FROM $table WHERE category_id = ?', [
         id,
       ]);

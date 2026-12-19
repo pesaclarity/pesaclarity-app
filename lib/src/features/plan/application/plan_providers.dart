@@ -233,6 +233,24 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
   );
 });
 
+/// What was left of budget [categoryId] the month before [month], for a
+/// budget that rolls over; zero when it was used up or overspent. Shown
+/// only: it adds to no plan, so safe-to-spend stays the same.
+final planCarryProvider = FutureProvider.family<int, (YearMonth, int)>((
+  ref,
+  key,
+) async {
+  final (month, categoryId) = key;
+  final before = await ref.watch(planViewProvider(month.previous).future);
+  for (final row in before.categoryRows) {
+    if (row.categoryId == categoryId) {
+      final left = row.plannedMinor - row.actualMinor;
+      return left > 0 ? left : 0;
+    }
+  }
+  return 0;
+});
+
 /// Where each category's money went in a month, and in the month before,
 /// for Plan's budget rows. Read only when a row opens or a group expands,
 /// so Plan itself stays as quick as before.
@@ -488,6 +506,13 @@ class PlanActions {
 
   /// Restores archive [id].
   Future<void> restoreBudget(int id) => _plan.restoreBudget(id);
+
+  /// Turns rollover on or off for a day-to-day budget from [month] on.
+  Future<void> setRollover({
+    required int categoryId,
+    required YearMonth month,
+    required bool on,
+  }) => _plan.setRollover(categoryId: categoryId, month: month, on: on);
 
   /// The share of a surplus that goes to debt, in basis points.
   Future<void> setSurplusDebtShareBasisPoints(int basisPoints) =>

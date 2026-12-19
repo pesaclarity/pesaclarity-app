@@ -117,6 +117,16 @@ abstract interface class PlanRepository {
   /// something in it again.
   Future<void> restoreBudgetsOf(int categoryId);
 
+  /// Turns rollover on or off for day-to-day budget [categoryId] from
+  /// [month] on (version 95); earlier months keep theirs. Rollover is only
+  /// shown and adds to no plan. Throws [ArgumentError] for anything but a
+  /// day-to-day budget.
+  Future<void> setRollover({
+    required int categoryId,
+    required YearMonth month,
+    required bool on,
+  });
+
   /// The share of a surplus that goes to debt, in basis points.
   Future<int> surplusDebtShareBasisPoints();
 
@@ -136,11 +146,12 @@ class DriftPlanRepository implements PlanRepository {
   Future<MonthPlan> monthPlan(YearMonth month) async {
     // Moves are read alongside the categories, so a plan takes no longer
     // to read than before they existed.
-    final (categories, moves, budgetParts, archives) = await (
+    final (categories, moves, budgetParts, archives, rollovers) = await (
       _db.select(_db.categories).get(),
       _moves(month),
       _partsIn(month),
       _archivesBy(month),
+      _rolloversIn(month),
     ).wait;
     final parentOf = {for (final c in categories) c.id: c.parentId};
     final recurring =
@@ -196,8 +207,60 @@ class DriftPlanRepository implements PlanRepository {
             ),
       ],
       archives: archives,
+      rollovers: [for (final r in rollovers) r.categoryId],
     );
   }
+
+  /// Rollovers that count in [month].
+  Future<List<BudgetRollover>> _rolloversIn(YearMonth month) =>
+      (_db.select(_db.budgetRollovers)..where(
+            (r) =>
+                r.fromMonth.isSmallerOrEqualValue(month.key) &
+                (r.toMonth.isNull() |
+                    r.toMonth.isBiggerOrEqualValue(month.key)),
+          ))
+          .get();
+
+  @override
+  Future<void> setRollover({
+    required int categoryId,
+    required YearMonth month,
+    required bool on,
+  }) => _db.transaction(() async {
+    if (!await _isDayToDay(categoryId)) {
+      throw ArgumentError('Only a day-to-day budget rolls over');
+    }
+    final current = [
+      for (final r in await _rolloversIn(month))
+        if (r.categoryId == categoryId) r,
+    ];
+    if (on) {
+      if (current.isNotEmpty) return;
+      await _db
+          .into(_db.budgetRollovers)
+          .insert(
+            BudgetRolloversCompanion.insert(
+              categoryId: categoryId,
+              fromMonth: month.key,
+            ),
+          );
+      return;
+    }
+    for (final r in current) {
+      // A rollover that began this month or later never counted before it.
+      if (r.fromMonth >= month.key) {
+        await (_db.delete(
+          _db.budgetRollovers,
+        )..where((x) => x.id.equals(r.id))).go();
+      } else {
+        await (_db.update(
+          _db.budgetRollovers,
+        )..where((x) => x.id.equals(r.id))).write(
+          BudgetRolloversCompanion(toMonth: Value(month.previous.key)),
+        );
+      }
+    }
+  });
 
   /// Parts that count in [month].
   Future<List<BudgetPart>> _partsIn(YearMonth month) =>

@@ -1029,6 +1029,22 @@ class BudgetArchives extends Table {
   DateTimeColumn get restoredAt => dateTime().nullable()();
 }
 
+/// Version 95: a day-to-day budget shows what was left of it the month
+/// before, from [fromMonth] up to [toMonth] (`yyyymm`, null for no end).
+/// It is only shown and adds to no plan. Turning it off from a later month
+/// ends the row, so earlier months keep theirs.
+class BudgetRollovers extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get categoryId => integer().references(Categories, #id)();
+  IntColumn get fromMonth => integer()();
+  IntColumn get toMonth => integer().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (to_month IS NULL OR to_month >= from_month)',
+  ];
+}
+
 /// Frozen month-end results per category; a null category is Uncategorised.
 class BudgetSnapshots extends Table {
   IntColumn get id => integer().autoIncrement()();

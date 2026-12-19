@@ -545,6 +545,7 @@ void main() {
       List<BudgetPart> parts = const [],
       List<BudgetArchive> archives = const [],
       List<BudgetMove> moves = const [],
+      List<int> rollovers = const [],
     }) => MonthPlan.build(
       month: october,
       recurring: [...recurring, monthly(7, eating, 2000)],
@@ -553,6 +554,7 @@ void main() {
       moves: moves,
       parts: parts,
       archives: archives,
+      rollovers: rollovers,
     );
     BudgetPart part(int sub, int parent, int shillings, {YearMonth? to}) =>
         BudgetPart(
@@ -606,6 +608,26 @@ void main() {
       expect([for (final a in plan.archives) a.categoryId], [eating]);
       expect(plan.moved, isEmpty);
       expect(plan.parts, isEmpty);
+    });
+
+    test('only open day-to-day budgets roll over, and it adds to no plan', () {
+      final before = planWith();
+      final plan = planWith(
+        rollovers: [food, eating, rent],
+        archives: [
+          BudgetArchive(categoryId: eating, fromMonth: YearMonth(2026, 10)),
+        ],
+      );
+      expect(plan.rollovers, {food});
+      expect(plan.rollsOver(food), isTrue);
+      expect(
+        planWith(rollovers: [food]).dayToDayBudgetMinor,
+        before.dayToDayBudgetMinor,
+      );
+      expect(
+        planWith(rollovers: [food]).plannedOutgoingMinor,
+        before.plannedOutgoingMinor,
+      );
     });
 
     test('a subcategory spends only what was spent in it', () {
