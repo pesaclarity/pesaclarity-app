@@ -338,6 +338,16 @@ void refreshPlan(WidgetRef ref) {
   ref.invalidate(cashFlowForecastProvider);
 }
 
+/// [refreshPlan] on [container], for a step that outlives its screen or
+/// sheet, such as Undo on a note.
+void refreshPlanIn(ProviderContainer container) {
+  container
+    ..invalidate(planViewProvider)
+    ..invalidate(paydayProvider)
+    ..invalidate(safeToSpendTodayProvider)
+    ..invalidate(cashFlowForecastProvider);
+}
+
 /// What the person does with the plan and the payday checklist. Each is
 /// the repository's own step (see [PlanRepository] and [PaydayRepository]);
 /// the screens ask for it here, and reload with [refreshPlan] after.

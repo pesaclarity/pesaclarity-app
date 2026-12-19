@@ -127,6 +127,17 @@ Future<void> seedNovember(AppDatabase db, {DateTime? start}) async {
   await spend(db, account, 'transport', 6960, DateTime.utc(2026, 11, 12, 9));
 }
 
+/// Lets the plan reload from the database after a change.
+Future<void> _reload(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump();
+  }
+  await tester.pumpAndSettle();
+}
+
 Future<void> pumpScreen(
   WidgetTester tester,
   AppDatabase db,
@@ -467,5 +478,105 @@ void main() {
     await tester.pumpAndSettle();
     // A monthly budget for it starts at a round 1,000.
     expect(find.text('1,000'), findsOneWidget);
+  });
+
+  testAppWidgets('an over budget is covered from another for this month', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() => seedNovember(db));
+    await pumpScreen(tester, db, const PlanScreen());
+    final eatingOut = await tester.runAsync(() => categoryId(db, 'eating_out'));
+
+    final eating = find.text('Eating out').first;
+    await tester.ensureVisible(eating);
+    await tester.tap(eating);
+    await tester.pumpAndSettle();
+    // Eating out is 1,420 over; Transport has 5,040 left.
+    final cover = find.byKey(Key('plan-cover-$eatingOut'));
+    await tester.ensureVisible(cover);
+    expect(find.text('Move 1,420 from Transport'), findsOneWidget);
+    await tester.tap(cover);
+    await _reload(tester);
+
+    expect(find.text('Moved 1,420 from Transport'), findsOneWidget);
+    expect(find.textContaining('of 6,420', findRichText: true), findsOneWidget);
+    expect(
+      find.textContaining('of 10,580', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Over by'), findsNothing);
+    expect(find.text('From Transport'), findsOneWidget);
+
+    // Undo in the open budget puts both back.
+    final moved = (await tester.runAsync(
+      () => db.select(db.budgetMoves).getSingle(),
+    ))!;
+    final undo = find.byKey(Key('plan-undo-move-${moved.id}'));
+    await Scrollable.ensureVisible(tester.element(undo), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(undo);
+    await _reload(tester);
+    expect(find.textContaining('of 5,000', findRichText: true), findsOneWidget);
+    expect(
+      find.textContaining('of 12,000', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text('Over by 1,420'), findsOneWidget);
+    expect(find.text('From Transport'), findsNothing);
+  });
+
+  testAppWidgets('Move money takes a chosen amount, and the note undoes it', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() => seedNovember(db));
+    await pumpScreen(tester, db, const PlanScreen());
+    final eatingOut = await tester.runAsync(() => categoryId(db, 'eating_out'));
+    final transport = await tester.runAsync(() => categoryId(db, 'transport'));
+
+    // Transport has money left but nothing to take it from.
+    await tester.tap(find.text('Transport').first);
+    await tester.pumpAndSettle();
+    expect(find.byKey(Key('plan-move-$transport')), findsNothing);
+
+    final eating = find.text('Eating out').first;
+    await tester.ensureVisible(eating);
+    await tester.tap(eating);
+    await tester.pumpAndSettle();
+    final move = find.byKey(Key('plan-move-$eatingOut'));
+    await tester.ensureVisible(move);
+    await tester.tap(move);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Move to Eating out'), findsOneWidget);
+    expect(find.text('Transport · 5,040 left'), findsOneWidget);
+    final amount = find.descendant(
+      of: find.byKey(const Key('plan-move-amount')),
+      matching: find.byType(TextFormField),
+    );
+    // More than Transport has left is refused.
+    await tester.enterText(amount, '6000');
+    await tester.tap(find.byKey(const Key('plan-move-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Up to KES 5,040.'), findsOneWidget);
+
+    await tester.enterText(amount, '500');
+    await tester.tap(find.byKey(const Key('plan-move-save')));
+    await _reload(tester);
+    expect(find.text('Move to Eating out'), findsNothing);
+    expect(find.textContaining('of 5,500', findRichText: true), findsOneWidget);
+    expect(
+      find.textContaining('of 11,500', findRichText: true),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.widgetWithText(SnackBarAction, 'Undo'));
+    await _reload(tester);
+    expect(find.textContaining('of 5,000', findRichText: true), findsOneWidget);
+    expect(
+      find.textContaining('of 12,000', findRichText: true),
+      findsOneWidget,
+    );
   });
 }

@@ -6,6 +6,7 @@ import '../../../domain/budget/budget_alerts.dart';
 import '../../../domain/categories/default_categories.dart';
 import '../../../domain/ledger/activity_feed.dart';
 import '../../../domain/plan/month_plan.dart';
+import '../../../domain/plan/plan_inputs.dart';
 import '../../../domain/reminders/reminder_settings.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
@@ -18,6 +19,7 @@ import '../../../theme/pesa_colors.dart';
 import '../application/plan_providers.dart';
 import 'budget_alert_cards.dart';
 import 'plan_item_sheet.dart';
+import 'plan_move_sheet.dart';
 import 'plan_screen.dart' show dayLabel;
 
 /// Plan's budget rows (Ledger): each row is a category's spent of planned
@@ -83,6 +85,7 @@ class _PlanBudgetListState extends State<PlanBudgetList> {
               view: widget.view,
               row: row,
               name: planCategoryName(row.categoryId, widget.names),
+              names: widget.names,
               alerts: isBudgetCategory(plan, row.categoryId)
                   ? widget.alerts
                   : null,
@@ -104,6 +107,7 @@ class _BudgetRow extends StatelessWidget {
     required this.view,
     required this.row,
     required this.name,
+    required this.names,
     required this.open,
     required this.onToggle,
     this.alerts,
@@ -112,6 +116,7 @@ class _BudgetRow extends StatelessWidget {
   final PlanView view;
   final CategoryRow row;
   final String name;
+  final Map<int, String> names;
   final bool open;
   final VoidCallback onToggle;
   final ReminderSettings? alerts;
@@ -255,7 +260,13 @@ class _BudgetRow extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           alignment: Alignment.topCenter,
           child: open
-              ? _BudgetBody(view: view, row: row, name: name, alerts: alerts)
+              ? _BudgetBody(
+                  view: view,
+                  row: row,
+                  name: name,
+                  names: names,
+                  alerts: alerts,
+                )
               : const SizedBox(width: double.infinity),
         ),
       ],
@@ -270,13 +281,29 @@ class _BudgetBody extends ConsumerWidget {
     required this.view,
     required this.row,
     required this.name,
+    required this.names,
     this.alerts,
   });
 
   final PlanView view;
   final CategoryRow row;
   final String name;
+  final Map<int, String> names;
   final ReminderSettings? alerts;
+
+  /// Other day-to-day budgets with money left, the most first.
+  List<MoveSource> get _sources => [
+    for (final r in view.categoryRows)
+      if (r.categoryId case final id?
+          when id != row.categoryId &&
+              isBudgetCategory(view.plan, id) &&
+              r.plannedMinor > r.actualMinor)
+        MoveSource(
+          categoryId: id,
+          name: planCategoryName(id, names),
+          spareMinor: r.plannedMinor - r.actualMinor,
+        ),
+  ]..sort((a, b) => b.spareMinor.compareTo(a.spareMinor));
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -291,6 +318,20 @@ class _BudgetBody extends ConsumerWidget {
             .firstOrNull
             ?.lines ??
         const <LineProgress>[];
+    // Money moves between day-to-day budgets in an open month.
+    final canMove =
+        !view.isClosed && id != null && isBudgetCategory(view.plan, id);
+    final sources = canMove ? _sources : const <MoveSource>[];
+    final overBy = row.actualMinor - row.plannedMinor;
+    // Over: one tap covers it from the budget with the most left.
+    final cover =
+        over && sources.isNotEmpty && sources.first.spareMinor >= overBy
+        ? sources.first
+        : null;
+    final moves = [
+      for (final m in view.plan.moves)
+        if (m.fromCategoryId == id || m.toCategoryId == id) m,
+    ];
 
     return Padding(
       key: Key('plan-budget-body-${id ?? 'none'}'),
@@ -343,11 +384,51 @@ class _BudgetBody extends ConsumerWidget {
                     .copyWith(color: PesaColors.of(context).textMuted),
               ),
             ),
+          if (moves.isNotEmpty) ...[
+            const _Cap('Moved'),
+            for (final m in moves)
+              _MoveRow(
+                move: m,
+                into: m.toCategoryId == id,
+                other: planCategoryName(
+                  m.toCategoryId == id ? m.fromCategoryId : m.toCategoryId,
+                  names,
+                ),
+                canUndo: !view.isClosed,
+              ),
+          ],
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
+              if (cover != null)
+                LedgerChip(
+                  key: Key('plan-cover-$id'),
+                  primary: true,
+                  label: 'Move ${_amount(context, overBy)} from ${cover.name}',
+                  onPressed: () => moveMoney(
+                    context,
+                    month: month,
+                    from: cover,
+                    toCategoryId: id!,
+                    amountMinor: overBy,
+                  ),
+                ),
+              if (canMove && sources.isNotEmpty)
+                LedgerChip(
+                  key: Key('plan-move-$id'),
+                  label: 'Move money',
+                  icon: Icons.swap_horiz,
+                  onPressed: () => showMoveSheet(
+                    context,
+                    month: month,
+                    toCategoryId: id,
+                    toName: name,
+                    sources: sources,
+                    amountMinor: over ? overBy : null,
+                  ),
+                ),
               if (!view.isClosed)
                 LedgerChip(
                   key: Key('plan-add-item-${id ?? 'none'}'),
@@ -516,6 +597,67 @@ class _LineRow extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// A move this month: where from or to, how much, and Undo.
+class _MoveRow extends StatelessWidget {
+  const _MoveRow({
+    required this.move,
+    required this.into,
+    required this.other,
+    required this.canUndo,
+  });
+
+  final BudgetMove move;
+
+  /// Moved into the open budget, rather than out of it.
+  final bool into;
+
+  /// The other budget's name.
+  final String other;
+  final bool canUndo;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
+    final id = move.id;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 44),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              into ? 'From $other' : 'To $other',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium,
+            ),
+          ),
+          Text(
+            '${into ? '+' : '−'}${_amount(context, move.amountMinor)}',
+            style: AppTypography.rowAmount(
+              into ? colors.successText : theme.colorScheme.onSurface,
+            ),
+          ),
+          if (canUndo && id != null)
+            TextButton(
+              key: Key('plan-undo-move-$id'),
+              style: TextButton.styleFrom(foregroundColor: colors.link),
+              onPressed: () async {
+                final container = ProviderScope.containerOf(
+                  context,
+                  listen: false,
+                );
+                await container.read(planActionsProvider).undoMove(id);
+                refreshPlanIn(container);
+              },
+              child: const Text('Undo'),
+            ),
+        ],
       ),
     );
   }
