@@ -27,6 +27,7 @@ class Debt {
     this.nextDue,
     this.lastPayment,
     this.lastPaymentRef,
+    this.payments = const [],
     this.interestMethod = InterestMethod.reducing,
     this.borrowedMinor,
   }) : currency = currency ?? BaseCurrency.code,
@@ -82,6 +83,10 @@ class Debt {
 
   /// Where [lastPayment] is kept and its interest part; null with it.
   final RepaymentRef? lastPaymentRef;
+
+  /// Every repayment, linked from a message or recorded by hand, newest
+  /// first; [lastPayment] is the first.
+  final List<DebtPayment> payments;
 
   /// False for family and friend loans. Defaults from [type].
   final bool isFormal;
@@ -156,6 +161,7 @@ class Debt {
     nextDue: nextDue,
     lastPayment: lastPayment,
     lastPaymentRef: lastPaymentRef,
+    payments: payments,
     interestMethod: interestMethod,
     borrowedMinor: borrowedMinor,
   );

@@ -619,6 +619,10 @@ Debt _toDebt(
             amountMinor: repayments.last.amountMinor,
           ),
     lastPaymentRef: repayments.isEmpty ? null : repayments.last.ref,
+    payments: [
+      for (final r in repayments.reversed)
+        (date: CalendarDate.local(r.at), amountMinor: r.amountMinor),
+    ],
     interestMethod: row.interestMethod ?? InterestMethod.reducing,
     borrowedMinor: row.startingBalanceMinor,
   );
