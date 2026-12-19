@@ -51,6 +51,8 @@ class MonthPlan {
     required this.month,
     required this.lines,
     required this.categories,
+    this.moved = const {},
+    this.moves = const [],
   });
 
   /// Builds [month]'s plan. Budget items for other months are ignored.
@@ -59,6 +61,7 @@ class MonthPlan {
     required Iterable<RecurringBill> recurring,
     required Iterable<BudgetItem> items,
     required Iterable<PlanCategory> categories,
+    Iterable<BudgetMove> moves = const [],
   }) {
     final lines = <PlanLine>[
       for (final bill in recurring)
@@ -97,16 +100,50 @@ class MonthPlan {
             isMarkedPaid: item.isPaid,
           ),
     ];
+    final byId = {for (final c in categories) c.id: c};
+    bool dayToDay(int id) {
+      final c = byId[id];
+      return c != null && c.type == CategoryType.expense && c.isDailySpending;
+    }
+
+    // Only moves between two day-to-day budgets count, so the day-to-day
+    // pot behind safe-to-spend stays the same size.
+    final kept = [
+      for (final m in moves)
+        if (m.month == month &&
+            m.amountMinor > 0 &&
+            m.fromCategoryId != m.toCategoryId &&
+            dayToDay(m.fromCategoryId) &&
+            dayToDay(m.toCategoryId))
+          m,
+    ];
+    final moved = <int, int>{};
+    for (final m in kept) {
+      moved[m.fromCategoryId] = (moved[m.fromCategoryId] ?? 0) - m.amountMinor;
+      moved[m.toCategoryId] = (moved[m.toCategoryId] ?? 0) + m.amountMinor;
+    }
     return MonthPlan(
       month: month,
       lines: List.unmodifiable(lines),
-      categories: {for (final c in categories) c.id: c},
+      categories: byId,
+      moved: Map.unmodifiable(moved),
+      moves: List.unmodifiable(kept),
     );
   }
 
   final YearMonth month;
   final List<PlanLine> lines;
   final Map<int, PlanCategory> categories;
+
+  /// What this month's moves add to (or take from) each day-to-day budget.
+  /// They add up to zero.
+  final Map<int, int> moved;
+
+  /// This month's moves between day-to-day budgets, oldest first.
+  final List<BudgetMove> moves;
+
+  /// What moves added to [categoryId] this month; negative when moved out.
+  int movedInto(int? categoryId) => moved[categoryId] ?? 0;
 
   /// Lines in income categories.
   Iterable<PlanLine> get incomeLines => lines.where(isIncome);
@@ -138,9 +175,11 @@ class MonthPlan {
 
   int get expectedIncomeMinor => _sum(incomeLines);
 
+  /// Moves add up to zero, so they never change this.
   int get plannedOutgoingMinor => _sum(outgoingLines);
 
-  /// The pot behind safe-to-spend: lines in day-to-day categories.
+  /// The pot behind safe-to-spend: lines in day-to-day categories. Moves
+  /// are only between day-to-day budgets, so they never change it.
   int get dayToDayBudgetMinor => _sum(lines.where(isDailySpending));
 
   /// Planned outgoings by category type, with uncategorised lines under
@@ -190,6 +229,7 @@ class CategoryProgress {
     required this.plannedMinor,
     required this.actualMinor,
     required this.lines,
+    this.movedMinor = 0,
   });
 
   final int? categoryId;
@@ -197,11 +237,19 @@ class CategoryProgress {
   final int actualMinor;
   final List<LineProgress> lines;
 
+  /// What this month's moves added to [plannedMinor]; negative when money
+  /// was moved out.
+  final int movedMinor;
+
   /// Over when actuals pass the plan (unplanned spending is always over);
-  /// Done when every line is paid or used up; otherwise In progress.
+  /// Done when every line is paid or used up, and what was moved in too;
+  /// otherwise In progress.
   PlanStatus get status {
     if (actualMinor > plannedMinor) return PlanStatus.over;
-    if (lines.every((l) => l.isPaid)) return PlanStatus.done;
+    if (lines.every((l) => l.isPaid) &&
+        (movedMinor <= 0 || actualMinor >= plannedMinor)) {
+      return PlanStatus.done;
+    }
     return PlanStatus.inProgress;
   }
 
@@ -255,10 +303,19 @@ class MonthReview {
       (linesByCategory[line.categoryId] ??= []).add(line);
     }
 
-    final categoryIds = {...linesByCategory.keys, ...actuals.keys};
+    final categoryIds = {
+      ...linesByCategory.keys,
+      ...actuals.keys,
+      ...plan.moved.keys,
+    };
     final progress = [
       for (final id in categoryIds)
-        _progressOf(id, linesByCategory[id] ?? const [], actuals[id] ?? 0),
+        _progressOf(
+          id,
+          linesByCategory[id] ?? const [],
+          actuals[id] ?? 0,
+          moved: plan.movedInto(id),
+        ),
     ]..sort((a, b) => _categoryOrder(a.categoryId, b.categoryId));
 
     return MonthReview(plan: plan, categories: List.unmodifiable(progress));
@@ -341,8 +398,9 @@ int _actualOf(LedgerEntry entry, PostedParts? posted) {
 CategoryProgress _progressOf(
   int? categoryId,
   List<PlanLine> lines,
-  int actual,
-) {
+  int actual, {
+  int moved = 0,
+}) {
   final ordered = [...lines]..sort(_lineOrder);
   var available = actual > 0 ? actual : 0;
   final progress = <LineProgress>[];
@@ -353,9 +411,10 @@ CategoryProgress _progressOf(
   }
   return CategoryProgress(
     categoryId: categoryId,
-    plannedMinor: lines.fold(0, (s, l) => s + l.amountMinor),
+    plannedMinor: lines.fold(0, (s, l) => s + l.amountMinor) + moved,
     actualMinor: actual,
     lines: List.unmodifiable(progress),
+    movedMinor: moved,
   );
 }
 

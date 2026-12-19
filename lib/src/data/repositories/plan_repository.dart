@@ -72,6 +72,19 @@ abstract interface class PlanRepository {
 
   Future<void> deleteBudgetItem(int id);
 
+  /// Moves [amountMinor] from one day-to-day budget to another for [month]
+  /// only (version 93). Returns its id; throws [ArgumentError] unless both
+  /// are day-to-day budgets and the amount is above zero.
+  Future<int> moveBetweenBudgets({
+    required YearMonth month,
+    required int fromCategoryId,
+    required int toCategoryId,
+    required int amountMinor,
+  });
+
+  /// Undoes a move. Its row is kept, stamped as undone.
+  Future<void> undoMove(int id);
+
   /// The share of a surplus that goes to debt, in basis points.
   Future<int> surplusDebtShareBasisPoints();
 
@@ -89,7 +102,12 @@ class DriftPlanRepository implements PlanRepository {
 
   @override
   Future<MonthPlan> monthPlan(YearMonth month) async {
-    final categories = await _db.select(_db.categories).get();
+    // Moves are read alongside the categories, so a plan takes no longer
+    // to read than before they existed.
+    final (categories, moves) = await (
+      _db.select(_db.categories).get(),
+      _moves(month),
+    ).wait;
     final recurring =
         await (_db.select(_db.recurring)..where(
               (r) =>
@@ -129,7 +147,72 @@ class DriftPlanRepository implements PlanRepository {
           ),
       ],
       items: [for (final b in items) _budgetItem(b)],
+      moves: moves,
     );
+  }
+
+  /// [month]'s moves that are not undone, oldest first.
+  Future<List<plan.BudgetMove>> _moves(YearMonth month) async {
+    final rows =
+        await (_db.select(_db.budgetMoves)
+              ..where((m) => m.month.equals(month.key) & m.undoneAt.isNull())
+              ..orderBy([(m) => OrderingTerm.asc(m.id)]))
+            .get();
+    return [
+      for (final r in rows)
+        plan.BudgetMove(
+          id: r.id,
+          month: month,
+          fromCategoryId: r.fromCategoryId,
+          toCategoryId: r.toCategoryId,
+          amountMinor: r.amountMinor,
+          movedAt: r.movedAt,
+        ),
+    ];
+  }
+
+  @override
+  Future<int> moveBetweenBudgets({
+    required YearMonth month,
+    required int fromCategoryId,
+    required int toCategoryId,
+    required int amountMinor,
+  }) async {
+    if (amountMinor <= 0) {
+      throw ArgumentError.value(amountMinor, 'amountMinor', 'must be above 0');
+    }
+    if (fromCategoryId == toCategoryId) {
+      throw ArgumentError('A move needs two different budgets');
+    }
+    final both =
+        await (_db.select(_db.categories)..where(
+              (c) =>
+                  c.id.isIn([fromCategoryId, toCategoryId]) &
+                  c.type.equalsValue(CategoryType.expense) &
+                  c.isDailySpending.equals(true),
+            ))
+            .get();
+    if (both.length != 2) {
+      throw ArgumentError('Moves are between day-to-day budgets only');
+    }
+    return _db
+        .into(_db.budgetMoves)
+        .insert(
+          BudgetMovesCompanion.insert(
+            month: month.key,
+            fromCategoryId: fromCategoryId,
+            toCategoryId: toCategoryId,
+            amountMinor: amountMinor,
+            movedAt: _now().toUtc(),
+          ),
+        );
+  }
+
+  @override
+  Future<void> undoMove(int id) async {
+    await (_db.update(_db.budgetMoves)
+          ..where((m) => m.id.equals(id) & m.undoneAt.isNull()))
+        .write(BudgetMovesCompanion(undoneAt: Value(_now().toUtc())));
   }
 
   @override
@@ -208,6 +291,11 @@ class DriftPlanRepository implements PlanRepository {
     for (final r in rows) {
       out[r.categoryId] =
           (out[r.categoryId] ?? 0) + r.amountMinor - r.previousMinor;
+    }
+    // A month's moves revise its budgets too.
+    for (final m in await _moves(month)) {
+      out[m.fromCategoryId] = (out[m.fromCategoryId] ?? 0) - m.amountMinor;
+      out[m.toCategoryId] = (out[m.toCategoryId] ?? 0) + m.amountMinor;
     }
     return out;
   }

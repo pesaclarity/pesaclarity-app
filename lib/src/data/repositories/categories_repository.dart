@@ -205,6 +205,20 @@ class DriftCategoriesRepository implements CategoriesRepository {
     ]) {
       await _db.customStatement(sql, [parentId, id]);
     }
+    // Money moved between budgets follows to the parent. A move between it
+    // and its own parent nets to nothing once they are one budget, and is
+    // the only kind that cannot follow.
+    for (final column in ['from_category_id', 'to_category_id']) {
+      await _db.customStatement(
+        'UPDATE OR IGNORE budget_moves SET $column = ? WHERE $column = ?',
+        [parentId, id],
+      );
+    }
+    await _db.customStatement(
+      'DELETE FROM budget_moves WHERE from_category_id = ? '
+      'OR to_category_id = ?',
+      [id, id],
+    );
     // Remembered splits name categories inside their rule.
     await moveSplitRuleCategory(_db, from: id, to: parentId);
     // Month-end results are kept per top-level category already.

@@ -980,6 +980,25 @@ class BudgetItems extends Table {
   TextColumn get shareUid => text().nullable()();
 }
 
+/// Version 93: money moved from one day-to-day budget to another for one
+/// month only (`yyyymm`), so the repeating budgets stay as they were.
+/// Append-only: undoing a move stamps [undoneAt] and keeps the row.
+class BudgetMoves extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get month => integer()();
+  IntColumn get fromCategoryId => integer().references(Categories, #id)();
+  IntColumn get toCategoryId => integer().references(Categories, #id)();
+  IntColumn get amountMinor => integer()();
+  DateTimeColumn get movedAt => dateTime()();
+  DateTimeColumn get undoneAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor > 0)',
+    'CHECK (from_category_id <> to_category_id)',
+  ];
+}
+
 /// Frozen month-end results per category; a null category is Uncategorised.
 class BudgetSnapshots extends Table {
   IntColumn get id => integer().autoIncrement()();

@@ -463,4 +463,65 @@ void main() {
       expect(spend[food]!.map((p) => p.name), ['Java House']);
     });
   });
+
+  group('moves between budgets', () {
+    const eating = 8;
+    final withEating = [
+      ...categories,
+      const PlanCategory(
+        id: eating,
+        type: CategoryType.expense,
+        isDailySpending: true,
+      ),
+    ];
+    MonthPlan planWith(List<BudgetMove> moves) => MonthPlan.build(
+      month: october,
+      recurring: [...recurring, monthly(7, eating, 2000)],
+      items: const [],
+      categories: withEating,
+      moves: moves,
+    );
+    BudgetMove move(int from, int to, int shillings, {YearMonth? month}) =>
+        BudgetMove(
+          month: month ?? october,
+          fromCategoryId: from,
+          toCategoryId: to,
+          amountMinor: kes(shillings),
+        );
+
+    test('shift planned money this month and keep the totals', () {
+      final before = planWith(const []);
+      final after = planWith([move(food, eating, 400)]);
+      expect(after.movedInto(food), -kes(400));
+      expect(after.movedInto(eating), kes(400));
+      expect(after.dayToDayBudgetMinor, before.dayToDayBudgetMinor);
+      expect(after.plannedOutgoingMinor, before.plannedOutgoingMinor);
+
+      final review = MonthReview.of(after, [
+        paid(eating, 2300, daily: true),
+        paid(food, 14000, daily: true),
+      ]);
+      expect(progressOf(review, eating).plannedMinor, kes(2400));
+      expect(progressOf(review, eating).status, PlanStatus.inProgress);
+      expect(progressOf(review, food).plannedMinor, kes(14600));
+      expect(review.plannedMinor, MonthReview.of(before, []).plannedMinor);
+    });
+
+    test('a budget is over against what is left after moving out', () {
+      final review = MonthReview.of(planWith([move(food, eating, 1000)]), [
+        paid(food, 14500, daily: true),
+      ]);
+      expect(progressOf(review, food).status, PlanStatus.over);
+    });
+
+    test('ignore moves to bills, other months and the same budget', () {
+      final plan = planWith([
+        move(food, rent, 500),
+        move(food, eating, 300, month: YearMonth(2026, 11)),
+        move(food, food, 100),
+      ]);
+      expect(plan.moved, isEmpty);
+      expect(plan.moves, isEmpty);
+    });
+  });
 }

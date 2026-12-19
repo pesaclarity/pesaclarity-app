@@ -137,3 +137,24 @@ class BudgetItem {
   /// Marked paid by the user, for example when paid in cash.
   final bool isPaid;
 }
+
+/// Money moved from one day-to-day budget to another for one month only
+/// (version 93). The repeating budgets are not changed.
+class BudgetMove {
+  const BudgetMove({
+    required this.month,
+    required this.fromCategoryId,
+    required this.toCategoryId,
+    required this.amountMinor,
+    this.id,
+    this.movedAt,
+  });
+
+  /// Null until stored.
+  final int? id;
+  final YearMonth month;
+  final int fromCategoryId;
+  final int toCategoryId;
+  final int amountMinor;
+  final DateTime? movedAt;
+}

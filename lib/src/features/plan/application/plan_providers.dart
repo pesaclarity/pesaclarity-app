@@ -382,6 +382,23 @@ class PlanActions {
   /// Deletes one-off or arrear [id].
   Future<void> deleteBudgetItem(int id) => _plan.deleteBudgetItem(id);
 
+  /// Moves money between two day-to-day budgets for [month] only; the
+  /// move's id, for undo.
+  Future<int> moveBetweenBudgets({
+    required YearMonth month,
+    required int fromCategoryId,
+    required int toCategoryId,
+    required int amountMinor,
+  }) => _plan.moveBetweenBudgets(
+    month: month,
+    fromCategoryId: fromCategoryId,
+    toCategoryId: toCategoryId,
+    amountMinor: amountMinor,
+  );
+
+  /// Undoes move [id]; its row is kept.
+  Future<void> undoMove(int id) => _plan.undoMove(id);
+
   /// The share of a surplus that goes to debt, in basis points.
   Future<void> setSurplusDebtShareBasisPoints(int basisPoints) =>
       _plan.setSurplusDebtShareBasisPoints(basisPoints);
