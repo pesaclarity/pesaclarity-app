@@ -45,14 +45,17 @@ class LedgerChip extends StatelessWidget {
     const shape = StadiumBorder();
     final padding = EdgeInsets.fromLTRB(icon == null ? 16 : 12, 0, 16, 0);
     const size = Size(0, 38);
+    // One line: a long label ends in an ellipsis rather than spilling out
+    // of the pill. Screen readers still hear all of it.
+    final text = Text(label, maxLines: 1, overflow: TextOverflow.ellipsis);
     final child = icon == null
-        ? Text(label)
+        ? text
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon, size: 16),
               const SizedBox(width: 6),
-              Text(label),
+              Flexible(child: text),
             ],
           );
     if (primary) {
