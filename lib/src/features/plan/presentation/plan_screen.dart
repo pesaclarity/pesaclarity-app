@@ -658,8 +658,7 @@ class _LinesSection extends ConsumerWidget {
                         line: group.single,
                       ),
                     ),
-                    if (_markable(view, group.single))
-                      _markedRow(view, group.single),
+                    ?markPaidRowFor(view, group.single),
                   ] else
                     _BillWithParts(
                       parts: group,
@@ -678,36 +677,6 @@ class _LinesSection extends ConsumerWidget {
         const SizedBox(height: 8),
         const _SubscriptionsRow(),
       ],
-    );
-  }
-
-  /// Whether [line] is a recurring bill that can be marked paid without a
-  /// transaction (mockup 17): an outgoing one in an open month.
-  static bool _markable(PlanView view, PlanLine line) =>
-      !view.isClosed &&
-      line.source == PlanLineSource.recurring &&
-      line.sourceId != null &&
-      line.dueDate != null &&
-      !view.plan.isIncome(line);
-
-  static Widget _markedRow(PlanView view, PlanLine line) {
-    final payment = view.markedPaid
-        .where(
-          (p) =>
-              p.recurringId == line.sourceId &&
-              CalendarDate.local(p.dueOn) == line.dueDate,
-        )
-        .firstOrNull;
-    final progress = [
-      for (final c in view.review.categories)
-        for (final l in c.lines)
-          if (identical(l.line, line)) l,
-    ].firstOrNull;
-    return MarkedPaidRow(
-      line: line,
-      payment: payment,
-      duplicateOf: payment == null ? null : view.possibleDuplicates[payment.id],
-      isPaid: progress?.isPaid ?? false,
     );
   }
 

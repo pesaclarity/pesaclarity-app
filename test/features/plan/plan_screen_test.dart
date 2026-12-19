@@ -10,6 +10,7 @@ import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/plan_repository.dart';
 import 'package:pesaclarity/src/domain/plan/plan_groups.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
+import 'package:pesaclarity/src/features/plan/presentation/bills_calendar_view.dart';
 import 'package:pesaclarity/src/features/plan/presentation/payday_screen.dart';
 import 'package:pesaclarity/src/features/plan/presentation/plan_screen.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
@@ -413,6 +414,51 @@ void main() {
     ))!;
     expect(after.single.undoneAt, isNotNull);
     expect(find.text('Mark paid'), findsOneWidget);
+  });
+
+  testAppWidgets('a bill from the calendar or Home can be marked paid', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    await tester.runAsync(
+      () => addBill(db, 'Rent', 'rent', 32000, start: DateTime.utc(2026, 11)),
+    );
+    await pumpScreen(
+      tester,
+      db,
+      Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => openPlanBill(
+              context,
+              name: 'Rent',
+              due: CalendarDate(2026, 11, 1),
+            ),
+            child: const Text('Open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(find.text('Due Sun 1 Nov · from Plan'), findsOneWidget);
+
+    await tester.tap(find.text('Mark paid'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('mark-paid-save')));
+    await tester.tap(find.byKey(const Key('mark-paid-save')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    final rows = (await tester.runAsync(
+      () => db.select(db.planPayments).get(),
+    ))!;
+    expect(rows.single.amountMinor, 3200000);
+    // The bill's sheet now shows what was marked, with Undo.
+    expect(find.text('Mark paid'), findsNothing);
+    expect(find.byKey(Key('marked-undo-${rows.single.id}')), findsOneWidget);
+    expect(find.text('Edit'), findsOneWidget);
   });
 
   testAppWidgets('a budget opens in place: why, lines, where it went', (
