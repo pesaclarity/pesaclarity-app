@@ -9,6 +9,7 @@ import '../../../domain/plan/month_plan.dart';
 import '../../../domain/plan/plan_inputs.dart';
 import '../../../domain/reminders/reminder_settings.dart';
 import '../../../domain/time/calendar.dart';
+import '../../../domain/time/date_labels.dart' show monthName;
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/beside_or_under.dart';
@@ -348,6 +349,11 @@ class _BudgetBody extends ConsumerWidget {
     ];
     final split = parts.fold<int>(0, (s, p) => s + p.amountMinor);
     final unsplit = row.plannedMinor - split;
+    // What was left last month, only shown: safe-to-spend stays the same.
+    final rollsOver = view.plan.rollsOver(id);
+    final carry = rollsOver
+        ? ref.watch(planCarryProvider((month, id!))).value ?? 0
+        : 0;
 
     return Padding(
       key: Key('plan-budget-body-${id ?? 'none'}'),
@@ -355,6 +361,16 @@ class _BudgetBody extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (carry > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '+${_amount(context, carry)} from ${monthName(month.previous)}',
+                key: Key('plan-carry-$id'),
+                style: Theme.of(context).textTheme.bodySmall!
+                    .copyWith(color: PesaColors.of(context).textMuted),
+              ),
+            ),
           if (over && top.isNotEmpty) ...[
             const _Cap('Why'),
             for (final p in top.take(2))
@@ -519,6 +535,13 @@ class _BudgetBody extends ConsumerWidget {
                 _MoreButton(
                   key: Key('plan-more-$id'),
                   name: name,
+                  rollsOver: rollsOver,
+                  onRollover: () => _rollover(
+                    context,
+                    month: month,
+                    categoryId: id,
+                    on: !rollsOver,
+                  ),
                   onArchive: () => _archive(
                     context,
                     month: month,
@@ -558,13 +581,40 @@ Future<void> _archive(
   );
 }
 
-enum _More { archive }
+/// Turns rollover on or off for [categoryId] from [month] on, then says so.
+Future<void> _rollover(
+  BuildContext context, {
+  required YearMonth month,
+  required int categoryId,
+  required bool on,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final container = ProviderScope.containerOf(context, listen: false);
+  await container
+      .read(planActionsProvider)
+      .setRollover(categoryId: categoryId, month: month, on: on);
+  refreshPlanIn(container);
+  showNoteOn(
+    messenger,
+    on ? 'What is left carries over' : 'Starts fresh each month',
+  );
+}
+
+enum _More { rollover, archive }
 
 /// The rest of an open budget's actions, behind one button.
 class _MoreButton extends StatelessWidget {
-  const _MoreButton({required this.name, required this.onArchive, super.key});
+  const _MoreButton({
+    required this.name,
+    required this.rollsOver,
+    required this.onRollover,
+    required this.onArchive,
+    super.key,
+  });
 
   final String name;
+  final bool rollsOver;
+  final VoidCallback onRollover;
   final VoidCallback onArchive;
 
   @override
@@ -572,9 +622,19 @@ class _MoreButton extends StatelessWidget {
     tooltip: 'More for $name',
     position: PopupMenuPosition.under,
     icon: const Icon(Icons.more_horiz),
-    onSelected: (_) => onArchive(),
-    itemBuilder: (context) => const [
-      PopupMenuItem(value: _More.archive, child: Text('Archive')),
+    onSelected: (choice) => switch (choice) {
+      _More.rollover => onRollover(),
+      _More.archive => onArchive(),
+    },
+    itemBuilder: (context) => [
+      PopupMenuItem(
+        key: const Key('plan-rollover'),
+        value: _More.rollover,
+        child: Text(
+          rollsOver ? 'Start fresh each month' : "Roll over what's left",
+        ),
+      ),
+      const PopupMenuItem(value: _More.archive, child: Text('Archive')),
     ],
   );
 }

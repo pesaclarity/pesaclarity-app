@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/data/repositories/plan_repository.dart';
 import 'package:pesaclarity/src/domain/plan/plan_groups.dart';
+import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/plan/presentation/payday_screen.dart';
 import 'package:pesaclarity/src/features/plan/presentation/plan_screen.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
@@ -727,5 +729,51 @@ void main() {
     expect(find.text('Archived · 1'), findsNothing);
     // Its lines were kept.
     expect(find.textContaining('of 5,000', findRichText: true), findsOneWidget);
+  });
+
+  testAppWidgets('a budget that rolls over shows what was left last month, '
+      'and the day-to-day pot stays the same', (tester) async {
+    final db = openTestDatabase();
+    await tester.runAsync(
+      () => seedNovember(db, start: DateTime.utc(2026, 10)),
+    );
+    await pumpScreen(tester, db, const PlanScreen());
+    final transport = await tester.runAsync(() => categoryId(db, 'transport'));
+    final dayToDay = (await tester.runAsync(
+      () => DriftPlanRepository(db).monthPlan(YearMonth(2026, 11)),
+    ))!.dayToDayBudgetMinor;
+
+    final row = find.byKey(Key('plan-category-$transport'));
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(find.byKey(Key('plan-carry-$transport')), findsNothing);
+    final more = find.byKey(Key('plan-more-$transport'));
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('plan-rollover')));
+    await _reload(tester);
+
+    // Nothing was spent on transport in October.
+    expect(find.text('What is left carries over'), findsOneWidget);
+    expect(find.text('+12,000 from Oct'), findsOneWidget);
+    expect(
+      (await tester.runAsync(
+        () => DriftPlanRepository(db).monthPlan(YearMonth(2026, 11)),
+      ))!.dayToDayBudgetMinor,
+      dayToDay,
+    );
+
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('plan-rollover')));
+    await _reload(tester);
+    expect(find.byKey(Key('plan-carry-$transport')), findsNothing);
+    expect(
+      await tester.runAsync(() => db.select(db.budgetRollovers).get()),
+      isEmpty,
+    );
   });
 }
