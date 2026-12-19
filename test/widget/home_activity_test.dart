@@ -304,9 +304,9 @@ void main() {
     );
     await finishOnboarding(tester);
 
-    await tester.tap(find.byTooltip('Add or import'));
+    await tester.tap(find.byTooltip('Add or record'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add a transaction'));
+    await tester.tap(find.byKey(const Key('plus-expense')));
     await tester.pumpAndSettle();
     await tester.enterText(fieldLabelled('Amount'), '250');
     await tester.enterText(fieldLabelled('Paid to'), 'John');
@@ -329,17 +329,21 @@ void main() {
     await pumpApp(tester, db: openTestDatabase(), overrides: [_withPdfEngine]);
     await finishOnboarding(tester);
 
-    await tester.tap(find.byTooltip('Add or import'));
+    await tester.tap(find.byTooltip('Add or record'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Import a statement'));
+    await tester.ensureVisible(find.byKey(const Key('plus-group-Records')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('plus-group-Records')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('plus-more-import')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('plus-more-import')));
     await tester.pumpAndSettle();
     await scrollTo(tester, find.text('Choose a PDF'));
     expect(find.text('Choose a PDF'), findsOneWidget);
   });
 
-  testAppWidgets('without a PDF engine, + adds a transaction straight away', (
-    tester,
-  ) async {
+  testAppWidgets('without a PDF engine, + offers no import', (tester) async {
     await pumpApp(
       tester,
       db: openTestDatabase(),
@@ -347,10 +351,13 @@ void main() {
     );
     await finishOnboarding(tester);
 
-    expect(find.byTooltip('Add or import'), findsNothing);
-    await tester.tap(find.byTooltip('Add a transaction'));
+    await tester.tap(find.byTooltip('Add or record'));
     await tester.pumpAndSettle();
-    expect(find.text('Import a statement'), findsNothing);
+    // Records holds only import here, so it is left out.
+    expect(find.byKey(const Key('plus-group-Records')), findsNothing);
+    expect(find.text('Import statement'), findsNothing);
+    await tester.tap(find.byKey(const Key('plus-expense')));
+    await tester.pumpAndSettle();
     expect(fieldLabelled('Amount'), findsOneWidget);
   });
 

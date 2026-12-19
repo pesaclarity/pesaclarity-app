@@ -448,7 +448,11 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 2
                           : (PillNavigationBar.height - MainAddButton.size) / 2,
                     ),
-                    child: MainAddButton(compact: compact),
+                    child: MainAddButton(
+                      compact: compact,
+                      tab: branch.name,
+                      tabName: tabName,
+                    ),
                   ),
                 ],
               ),

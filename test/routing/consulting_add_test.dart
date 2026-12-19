@@ -1,7 +1,7 @@
-// Consulting navigation and Add (decision 3, doc 08 §3 N2-N3): a
-// consulting space's Add opens the consulting sheet with its eight actions
-// in order and never the point-of-sale amount screen; a retail space still
-// opens Sell. Synthetic spaces only.
+// Consulting navigation and Plus (decision 3, doc 08 §3 N2-N3; the Ledger
+// Plus menu): a consulting space's Plus offers its own actions and never
+// the point-of-sale amount screen; a retail space offers Sell first.
+// Synthetic spaces only.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -10,7 +10,6 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/domain/spaces/business_setup.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
-import 'package:pesaclarity/src/features/consulting/presentation/consulting_add_menu.dart';
 import 'package:pesaclarity/src/features/home/presentation/add_menu.dart';
 import 'package:pesaclarity/src/features/spaces/application/business_setup_providers.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
@@ -29,6 +28,17 @@ class _Setup extends BusinessSetupController {
   Future<BusinessSetup> build() async =>
       BusinessSetup(sells: sells, recordsStartedAt: DateTime.utc(2026, 11));
 }
+
+const _ids = {
+  'Log time': 'log',
+  'New client': 'client',
+  'New engagement': 'engagement',
+  'Create invoice': 'invoice',
+  'Record expense': 'expense',
+  'Add milestone': 'milestone',
+  'New vendor': 'vendor',
+  'Record payment': 'pay',
+};
 
 void main() {
   late AppDatabase db;
@@ -69,26 +79,40 @@ void main() {
     await settleFrames(tester);
   }
 
-  testAppWidgets('consulting Add lists the eight actions in order and '
-      'never opens Sell', (tester) async {
+  testAppWidgets('consulting Plus offers its own actions, every one of '
+      'the eight under More, and never Sell', (tester) async {
     await pump(tester, BusinessSells.services);
     expect(find.text('POS amount'), findsNothing);
+    expect(find.byKey(const Key('plus-menu')), findsOneWidget);
+    // Home's first three.
     final tops = [
-      for (final a in ConsultingAdd.values)
-        tester.getTopLeft(find.byKey(Key('consulting-add-${a.name}'))).dy,
+      for (final id in ['log', 'pay', 'invoice'])
+        tester.getTopLeft(find.byKey(Key('plus-$id'))).dy,
     ];
-    expect([...tops]..sort(), tops, reason: 'listed in decision 3 order');
-    expect(ConsultingAdd.values.map((a) => a.label), [
-      'Log time',
-      'New client',
-      'New engagement or contract',
-      'Create invoice',
-      'Record expense',
-      'Add milestone',
-      'New vendor',
-      'Record payment',
-    ]);
-    expect(find.byKey(const Key('consulting-add-more')), findsOneWidget);
+    expect([...tops]..sort(), tops);
+    // One group open at a time; together they hold all eight.
+    for (final (group, labels) in [
+      ('Money', ['Record payment', 'Create invoice', 'Record expense']),
+      ('Work', ['Log time', 'New engagement', 'Add milestone']),
+      ('Contacts', ['New client', 'New vendor']),
+    ]) {
+      final row = find.byKey(Key('plus-group-$group'));
+      await tester.ensureVisible(row);
+      await settleFrames(tester);
+      await tester.tap(row);
+      await settleFrames(tester);
+      for (final label in labels) {
+        expect(
+          find.descendant(
+            of: find.byKey(Key('plus-more-${_ids[label]}')),
+            matching: find.text(label),
+          ),
+          findsOneWidget,
+          reason: label,
+        );
+      }
+    }
+    expect(find.text('Sell'), findsNothing);
   });
 
   test('N3: every old consulting path is still a route', () {
@@ -128,9 +152,16 @@ void main() {
     }
   });
 
-  testAppWidgets('a retail business still opens Sell', (tester) async {
+  testAppWidgets('a retail business offers Sell first, and it opens Sell', (
+    tester,
+  ) async {
     await pump(tester, BusinessSells.products);
+    expect(find.text('Log time'), findsNothing);
+    final sell = tester.getTopLeft(find.byKey(const Key('plus-sell'))).dy;
+    final bought = tester.getTopLeft(find.byKey(const Key('plus-bought'))).dy;
+    expect(sell, lessThan(bought));
+    await tester.tap(find.byKey(const Key('plus-sell')));
+    await settleFrames(tester);
     expect(find.text('POS amount'), findsOneWidget);
-    expect(find.byKey(const Key('consulting-add-logTime')), findsNothing);
   });
 }
