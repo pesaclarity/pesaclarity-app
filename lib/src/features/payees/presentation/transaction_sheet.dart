@@ -37,6 +37,7 @@ import '../../split/application/split_providers.dart';
 import '../../split/presentation/split_screen.dart';
 import '../application/payee_actions.dart';
 import '../application/payee_providers.dart';
+import 'budget_effect.dart';
 import 'category_picker.dart';
 import 'payee_sheet.dart';
 import 'tag_editor.dart';
@@ -357,6 +358,14 @@ class _Body extends ConsumerWidget {
             ],
           ),
         ),
+        if (!isIn && r.transferPairId == null)
+          if (detail.category case final category?)
+            BudgetEffect(
+              categoryId: category.id,
+              categoryName: category.name,
+              occurredAt: r.occurredAt,
+              currency: r.currency,
+            ),
         const SizedBox(height: 20),
         OwnMoneySection(r.moveEntry),
         const SizedBox(height: 20),
