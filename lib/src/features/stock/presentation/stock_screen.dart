@@ -11,11 +11,13 @@ import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_lines.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
+import '../../sales/presentation/records_sheets.dart';
 import '../../spaces/application/business_setup_providers.dart';
 import '../application/stock_providers.dart';
 import 'item_sheet.dart';
@@ -195,6 +197,7 @@ class _ItemRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = PesaColors.of(context);
+    final restock = item.isProduct && item.isLow;
     final sells = item.priceMinor == null
         ? 'Price varies'
         : 'Sells ${priceText(item, (m) => shownMoney(context, m, withCurrency: false))}';
@@ -219,6 +222,18 @@ class _ItemRow extends StatelessWidget {
                 stockText(item)
           : null,
       valueColor: item.isLow ? colors.warningOnSoft : null,
+      // Running low: restock it from here, without opening it first.
+      chevron: !restock,
+      trailing: restock
+          ? Padding(
+              padding: const EdgeInsetsDirectional.only(start: 10),
+              child: LedgerChip(
+                key: Key('item-bought-${item.id}'),
+                label: 'Bought',
+                onPressed: () => showBoughtSheet(context, itemId: item.id),
+              ),
+            )
+          : null,
     );
   }
 }

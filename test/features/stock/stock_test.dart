@@ -190,6 +190,40 @@ void main() {
       return c;
     }
 
+    testAppWidgets('a low item offers Bought, prefilled with it', (
+      tester,
+    ) async {
+      final c = await pump(tester, const StockScreen());
+      // Tomatoes are above "warn me below": no Bought, the row opens it.
+      expect(find.byKey(const Key('item-bought-1')), findsNothing);
+      late int onions;
+      await tester.runAsync(() async {
+        onions = await c
+            .read(stockRepositoryProvider)
+            .add(
+              kind: ItemKind.product,
+              name: 'Onions',
+              unit: 'kg',
+              priceMinor: 9000,
+              costMinor: 6000,
+              stockMilli: 1000,
+              warnBelowMilli: 2000,
+              at: now,
+            );
+      });
+      await settleFrames(tester);
+      final bought = find.byKey(Key('item-bought-$onions'));
+      expect(bought, findsOneWidget);
+      await tester.tap(bought);
+      await settleFrames(tester);
+      // The Bought sheet, on Onions, without opening the item first.
+      final chip = tester.widget<ChoiceChip>(
+        find.byKey(Key('bought-item-$onions')),
+      );
+      expect(chip.selected, isTrue);
+      expect(find.byType(ItemScreen), findsNothing);
+    });
+
     testAppWidgets('Stock shows all, or products or services', (tester) async {
       await pump(tester, const StockScreen());
       expect(find.text('Tomatoes'), findsOneWidget);
