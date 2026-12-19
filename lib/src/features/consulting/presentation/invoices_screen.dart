@@ -28,6 +28,7 @@ import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
+import '../../lending/application/lending_actions.dart';
 import '../application/home_providers.dart' show OwedAge, owedAgeOf;
 import '../application/invoice_filter.dart';
 import '../application/invoice_providers.dart';
@@ -1007,6 +1008,19 @@ class _DatedReasonSheetState extends ConsumerState<DatedReasonSheet>
   }
 }
 
+/// What a reminder for [r] says: its number, what is still owed, and when
+/// it was due.
+String invoiceReminder(InvoiceRowView r) {
+  final due = r.dueOn;
+  final when = due == null
+      ? ''
+      : r.status == InvoiceStatus.overdue
+      ? ', which was due ${shortDate(due)}'
+      : ', due ${shortDate(due)}';
+  return 'Hello ${r.clientName}, a reminder that invoice ${r.number} has '
+      '${_money(r.outstandingMinor, r.currency)} still owed$when. Thank you.';
+}
+
 /// The payment actions and history under an issued invoice.
 class InvoicePaymentActions extends ConsumerWidget {
   const InvoicePaymentActions(this.invoiceId, {super.key});
@@ -1059,6 +1073,18 @@ class InvoicePaymentActions extends ConsumerWidget {
         ),
         if (row.outstandingMinor > 0) ...[
           const SizedBox(height: 6),
+          // Late or part paid: a reminder to send from the phone.
+          if (row.status == InvoiceStatus.overdue ||
+              row.status == InvoiceStatus.partPaid) ...[
+            LedgerRow(
+              key: const Key('invoice-remind'),
+              icon: Icons.send_outlined,
+              title: 'Share a reminder',
+              subtitle: '${_money(row.outstandingMinor, code)} still owed',
+              onTap: () => shareReminder(ref, invoiceReminder(row)),
+            ),
+            const LedgerHair(indent: true),
+          ],
           LedgerRow(
             key: const Key('invoice-forfeit'),
             icon: Icons.close,

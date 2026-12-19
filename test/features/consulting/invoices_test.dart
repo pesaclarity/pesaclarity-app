@@ -10,6 +10,7 @@ import 'package:pesaclarity/src/data/repositories/consulting_billing_repository.
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/invoice_rates_screen.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/invoices_screen.dart';
+import 'package:pesaclarity/src/features/lending/data/reminder_sharer.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../../helpers/test_app.dart';
@@ -63,11 +64,22 @@ Future<(int, int)> sampleInvoices(
   return out;
 }
 
+class _Sharer implements ReminderSharer {
+  final shared = <String>[];
+
+  @override
+  Future<void> share(String message) async => shared.add(message);
+}
+
 void main() {
   late AppDatabase db;
+  late _Sharer sharer;
   final now = DateTime.utc(2026, 11, 27, 9);
 
-  setUp(() => db = openTestDatabase());
+  setUp(() {
+    db = openTestDatabase();
+    sharer = _Sharer();
+  });
 
   Future<void> pump(WidgetTester tester) async {
     tester.view.physicalSize = const Size(900, 2400);
@@ -88,6 +100,7 @@ void main() {
         overrides: [
           appDatabaseProvider.overrideWithValue(db),
           clockProvider.overrideWithValue(() => now),
+          reminderSharerProvider.overrideWithValue(sharer),
         ],
         child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
       ),
@@ -145,6 +158,29 @@ void main() {
     await settleFrames(tester);
     // September and October services are not this month (November).
     expect(find.text('No invoices here.'), findsOneWidget);
+  });
+
+  testAppWidgets('a late invoice shares a reminder of what is owed', (
+    tester,
+  ) async {
+    final (sep, _) = await sampleInvoices(tester, db, now);
+    await pump(tester);
+    await tester.tap(find.byKey(Key('invoice-$sep')));
+    await settleFrames(tester);
+    final remind = find.byKey(const Key('invoice-remind'));
+    await tester.ensureVisible(remind);
+    await tester.pump();
+    expect(find.text('EUR 1,440.00 still owed'), findsOneWidget);
+    await tester.tap(remind);
+    await settleFrames(tester);
+    expect(sharer.shared, hasLength(1));
+    expect(
+      sharer.shared.single,
+      allOf(
+        startsWith('Hello Northwind Sample, a reminder that invoice '),
+        contains('EUR 1,440.00 still owed, which was due 15 Oct'),
+      ),
+    );
   });
 
   testAppWidgets('a part payment with withholding leaves the rest', (
