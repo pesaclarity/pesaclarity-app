@@ -7,6 +7,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 
 import 'begging_seed_migration_test.dart' as begging;
 import 'budget_moves_schema_test.dart' as v93;
+import 'budget_parts_schema_test.dart' as v94;
 import 'consulting_billing_migration_test.dart' as consulting;
 import 'contact_import_test.dart' as v89;
 import 'intelligence_schema_test.dart' as v92;
@@ -22,6 +23,7 @@ import 'work_times_test.dart' as v90;
 
 /// The statements that take the current schema back to [version].
 List<String> downgradesTo(int version) => [
+  if (version < 94) ...v94.v94Downgrades,
   if (version < 93) ...v93.v93Downgrades,
   if (version < 92) ...v92.v92Downgrades,
   if (version < 91) ...v92.v91Downgrades,

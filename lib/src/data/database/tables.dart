@@ -999,6 +999,36 @@ class BudgetMoves extends Table {
   ];
 }
 
+/// Version 94: a part of a day-to-day budget, a monthly amount for one of
+/// its subcategories, from [fromMonth] up to [toMonth] (`yyyymm`, null for
+/// no end). Parts only split what the budget already plans: they never add
+/// to it. A change from a later month ends the row and starts another, so
+/// earlier months keep theirs.
+class BudgetParts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get categoryId => integer().references(Categories, #id)();
+  IntColumn get amountMinor => integer()();
+  IntColumn get fromMonth => integer()();
+  IntColumn get toMonth => integer().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor > 0)',
+    'CHECK (to_month IS NULL OR to_month >= from_month)',
+  ];
+}
+
+/// Version 94: a day-to-day budget put away from [fromMonth] (`yyyymm`) on.
+/// Its lines stay as they were and come back on restore, which stamps
+/// [restoredAt] and keeps the row.
+class BudgetArchives extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get categoryId => integer().references(Categories, #id)();
+  IntColumn get fromMonth => integer()();
+  DateTimeColumn get archivedAt => dateTime()();
+  DateTimeColumn get restoredAt => dateTime().nullable()();
+}
+
 /// Frozen month-end results per category; a null category is Uncategorised.
 class BudgetSnapshots extends Table {
   IntColumn get id => integer().autoIncrement()();

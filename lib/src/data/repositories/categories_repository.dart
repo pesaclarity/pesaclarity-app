@@ -219,6 +219,14 @@ class DriftCategoriesRepository implements CategoriesRepository {
       'OR to_category_id = ?',
       [id, id],
     );
+    // A part is for the subcategory itself, so it goes with it; its money
+    // was always inside the parent's budget. Its lines now belong to the
+    // parent, so an archive of it goes too.
+    for (final table in ['budget_parts', 'budget_archives']) {
+      await _db.customStatement('DELETE FROM $table WHERE category_id = ?', [
+        id,
+      ]);
+    }
     // Remembered splits name categories inside their rule.
     await moveSplitRuleCategory(_db, from: id, to: parentId);
     // Month-end results are kept per top-level category already.

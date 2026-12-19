@@ -29,6 +29,7 @@ LedgerEntry entry({
   bool inPersonalSpace = false,
   bool inLeakageCategory = false,
   String? payeeName,
+  int? subcategoryId,
 }) => LedgerEntry(
   id: id ?? _nextId++,
   accountId: accountId,
@@ -48,6 +49,7 @@ LedgerEntry entry({
   balanceAfterMinor: balanceAfter,
   inPersonalSpace: inPersonalSpace,
   payeeName: payeeName,
+  subcategoryId: subcategoryId,
 );
 
 LedgerEntry inflow({

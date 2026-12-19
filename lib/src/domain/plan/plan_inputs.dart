@@ -158,3 +158,52 @@ class BudgetMove {
   final int amountMinor;
   final DateTime? movedAt;
 }
+
+/// A part of a day-to-day budget (version 94): a monthly amount for one of
+/// its subcategories, such as Uber inside Transport. Parts only split what
+/// the budget plans; they never add to it.
+class BudgetPart {
+  const BudgetPart({
+    required this.categoryId,
+    required this.parentId,
+    required this.amountMinor,
+    required this.fromMonth,
+    this.toMonth,
+    this.id,
+  });
+
+  /// Null until stored.
+  final int? id;
+
+  /// The subcategory.
+  final int categoryId;
+
+  /// The budget it is part of: the subcategory's parent.
+  final int parentId;
+  final int amountMinor;
+  final YearMonth fromMonth;
+
+  /// The last month it counts in; null for no end.
+  final YearMonth? toMonth;
+
+  bool covers(YearMonth month) =>
+      fromMonth.compareTo(month) <= 0 &&
+      (toMonth == null || toMonth!.compareTo(month) >= 0);
+}
+
+/// A day-to-day budget put away from [fromMonth] on (version 94). Its lines
+/// are kept and come back on restore.
+class BudgetArchive {
+  const BudgetArchive({
+    required this.categoryId,
+    required this.fromMonth,
+    this.id,
+    this.archivedAt,
+  });
+
+  /// Null until stored.
+  final int? id;
+  final int categoryId;
+  final YearMonth fromMonth;
+  final DateTime? archivedAt;
+}

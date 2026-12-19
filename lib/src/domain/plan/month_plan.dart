@@ -53,6 +53,8 @@ class MonthPlan {
     required this.categories,
     this.moved = const {},
     this.moves = const [],
+    this.parts = const [],
+    this.archives = const [],
   });
 
   /// Builds [month]'s plan. Budget items for other months are ignored.
@@ -62,8 +64,23 @@ class MonthPlan {
     required Iterable<BudgetItem> items,
     required Iterable<PlanCategory> categories,
     Iterable<BudgetMove> moves = const [],
+    Iterable<BudgetPart> parts = const [],
+    Iterable<BudgetArchive> archives = const [],
   }) {
-    final lines = <PlanLine>[
+    final byId = {for (final c in categories) c.id: c};
+    bool dayToDay(int id) {
+      final c = byId[id];
+      return c != null && c.type == CategoryType.expense && c.isDailySpending;
+    }
+
+    // Archived day-to-day budgets plan nothing from their month on; their
+    // lines are kept for a restore. Bills are never archived.
+    final away = [
+      for (final a in archives)
+        if (a.fromMonth.compareTo(month) <= 0 && dayToDay(a.categoryId)) a,
+    ];
+    final archived = {for (final a in away) a.categoryId};
+    final all = <PlanLine>[
       for (final bill in recurring)
         for (final due in bill.dueDatesIn(month))
           if (bill.parts.isNotEmpty)
@@ -100,11 +117,11 @@ class MonthPlan {
             isMarkedPaid: item.isPaid,
           ),
     ];
-    final byId = {for (final c in categories) c.id: c};
-    bool dayToDay(int id) {
-      final c = byId[id];
-      return c != null && c.type == CategoryType.expense && c.isDailySpending;
-    }
+    final lines = [
+      for (final l in all)
+        if (!archived.contains(l.categoryId)) l,
+    ];
+    bool open(int id) => dayToDay(id) && !archived.contains(id);
 
     // Only moves between two day-to-day budgets count, so the day-to-day
     // pot behind safe-to-spend stays the same size.
@@ -113,9 +130,19 @@ class MonthPlan {
         if (m.month == month &&
             m.amountMinor > 0 &&
             m.fromCategoryId != m.toCategoryId &&
-            dayToDay(m.fromCategoryId) &&
-            dayToDay(m.toCategoryId))
+            open(m.fromCategoryId) &&
+            open(m.toCategoryId))
           m,
+    ];
+    // Parts of an open day-to-day budget, for its own subcategories.
+    final split = [
+      for (final p in parts)
+        if (p.covers(month) &&
+            p.amountMinor > 0 &&
+            p.categoryId != p.parentId &&
+            byId.containsKey(p.categoryId) &&
+            open(p.parentId))
+          p,
     ];
     final moved = <int, int>{};
     for (final m in kept) {
@@ -128,6 +155,8 @@ class MonthPlan {
       categories: byId,
       moved: Map.unmodifiable(moved),
       moves: List.unmodifiable(kept),
+      parts: List.unmodifiable(split),
+      archives: List.unmodifiable(away),
     );
   }
 
@@ -144,6 +173,19 @@ class MonthPlan {
 
   /// What moves added to [categoryId] this month; negative when moved out.
   int movedInto(int? categoryId) => moved[categoryId] ?? 0;
+
+  /// Parts of open day-to-day budgets this month. They split a budget's
+  /// plan and never add to it.
+  final List<BudgetPart> parts;
+
+  /// [budgetId]'s parts this month.
+  List<BudgetPart> partsOf(int? budgetId) => [
+    for (final p in parts)
+      if (p.parentId == budgetId) p,
+  ];
+
+  /// Day-to-day budgets archived by this month, which plan nothing in it.
+  final List<BudgetArchive> archives;
 
   /// Lines in income categories.
   Iterable<PlanLine> get incomeLines => lines.where(isIncome);
@@ -485,3 +527,26 @@ Map<int?, List<PayeeSpend>> payeeSpending(
 
 /// How [payeeSpending] names a payment with no payee.
 const unnamedPayee = 'Not named yet';
+
+/// What each subcategory spent in [month], by subcategory id, for a
+/// budget's parts. Counted as [MonthReview.of] counts its parent's.
+Map<int, int> subcategorySpending(
+  YearMonth month,
+  Iterable<LedgerEntry> entries, {
+  String? currency,
+  JournalBalances? journal,
+}) {
+  currency ??= BaseCurrency.code;
+  final out = <int, int>{};
+  for (final entry in entries) {
+    final sub = entry.subcategoryId;
+    if (sub == null ||
+        entry.currency != currency ||
+        !month.contains(entry.date)) {
+      continue;
+    }
+    final amount = _actualOf(entry, journal?.partsOf(entry));
+    if (amount != 0) out[sub] = (out[sub] ?? 0) + amount;
+  }
+  return out;
+}

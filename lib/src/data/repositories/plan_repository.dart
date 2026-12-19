@@ -85,6 +85,38 @@ abstract interface class PlanRepository {
   /// Undoes a move. Its row is kept, stamped as undone.
   Future<void> undoMove(int id);
 
+  /// Sets a part of a day-to-day budget (version 94): [amountMinor] a month
+  /// for subcategory [categoryId] from [month] on. Changing part [id] from
+  /// a later month than it began ends it and starts another, so earlier
+  /// months keep theirs. Returns the part's id; throws [ArgumentError]
+  /// unless [categoryId] is a subcategory of a day-to-day budget and the
+  /// amount is above zero.
+  Future<int> savePart({
+    int? id,
+    required int categoryId,
+    required int amountMinor,
+    required YearMonth month,
+  });
+
+  /// Ends part [id] before [from]; earlier months keep it.
+  Future<void> removePart(int id, {required YearMonth from});
+
+  /// Archives day-to-day budget [categoryId] from [month] on (version 94):
+  /// it plans nothing from then, and its lines are kept. Returns the
+  /// archive's id; throws [ArgumentError] for anything but a day-to-day
+  /// budget.
+  Future<int> archiveBudget({
+    required int categoryId,
+    required YearMonth month,
+  });
+
+  /// Restores archive [id]; its row is kept, stamped as restored.
+  Future<void> restoreBudget(int id);
+
+  /// Restores every archive of [categoryId], as when the person plans
+  /// something in it again.
+  Future<void> restoreBudgetsOf(int categoryId);
+
   /// The share of a surplus that goes to debt, in basis points.
   Future<int> surplusDebtShareBasisPoints();
 
@@ -104,10 +136,13 @@ class DriftPlanRepository implements PlanRepository {
   Future<MonthPlan> monthPlan(YearMonth month) async {
     // Moves are read alongside the categories, so a plan takes no longer
     // to read than before they existed.
-    final (categories, moves) = await (
+    final (categories, moves, budgetParts, archives) = await (
       _db.select(_db.categories).get(),
       _moves(month),
+      _partsIn(month),
+      _archivesBy(month),
     ).wait;
+    final parentOf = {for (final c in categories) c.id: c.parentId};
     final recurring =
         await (_db.select(_db.recurring)..where(
               (r) =>
@@ -148,7 +183,173 @@ class DriftPlanRepository implements PlanRepository {
       ],
       items: [for (final b in items) _budgetItem(b)],
       moves: moves,
+      parts: [
+        for (final p in budgetParts)
+          if (parentOf[p.categoryId] case final parent?)
+            plan.BudgetPart(
+              id: p.id,
+              categoryId: p.categoryId,
+              parentId: parent,
+              amountMinor: p.amountMinor,
+              fromMonth: YearMonth.fromKey(p.fromMonth),
+              toMonth: p.toMonth == null ? null : YearMonth.fromKey(p.toMonth!),
+            ),
+      ],
+      archives: archives,
     );
+  }
+
+  /// Parts that count in [month].
+  Future<List<BudgetPart>> _partsIn(YearMonth month) =>
+      (_db.select(_db.budgetParts)..where(
+            (p) =>
+                p.fromMonth.isSmallerOrEqualValue(month.key) &
+                (p.toMonth.isNull() |
+                    p.toMonth.isBiggerOrEqualValue(month.key)),
+          ))
+          .get();
+
+  /// Archives in force by [month], not restored.
+  Future<List<plan.BudgetArchive>> _archivesBy(YearMonth month) async {
+    final rows =
+        await (_db.select(_db.budgetArchives)..where(
+              (a) =>
+                  a.fromMonth.isSmallerOrEqualValue(month.key) &
+                  a.restoredAt.isNull(),
+            ))
+            .get();
+    return [
+      for (final r in rows)
+        plan.BudgetArchive(
+          id: r.id,
+          categoryId: r.categoryId,
+          fromMonth: YearMonth.fromKey(r.fromMonth),
+          archivedAt: r.archivedAt,
+        ),
+    ];
+  }
+
+  /// Whether [id] is a day-to-day expense category.
+  Future<bool> _isDayToDay(int id) async =>
+      await (_db.select(_db.categories)..where(
+            (c) =>
+                c.id.equals(id) &
+                c.type.equalsValue(CategoryType.expense) &
+                c.isDailySpending.equals(true),
+          ))
+          .getSingleOrNull() !=
+      null;
+
+  @override
+  Future<int> savePart({
+    int? id,
+    required int categoryId,
+    required int amountMinor,
+    required YearMonth month,
+  }) => _db.transaction(() async {
+    if (amountMinor <= 0) {
+      throw ArgumentError.value(amountMinor, 'amountMinor', 'must be above 0');
+    }
+    final sub = await (_db.select(
+      _db.categories,
+    )..where((c) => c.id.equals(categoryId))).getSingleOrNull();
+    final parent = sub?.parentId;
+    if (parent == null || !await _isDayToDay(parent)) {
+      throw ArgumentError('A part is a subcategory of a day-to-day budget');
+    }
+    if (id == null) {
+      return _db
+          .into(_db.budgetParts)
+          .insert(
+            BudgetPartsCompanion.insert(
+              categoryId: categoryId,
+              amountMinor: amountMinor,
+              fromMonth: month.key,
+            ),
+          );
+    }
+    final row = await (_db.select(
+      _db.budgetParts,
+    )..where((p) => p.id.equals(id))).getSingle();
+    final to = row.toMonth;
+    if (to != null && to < month.key) {
+      throw ArgumentError('That part ended before ${month.key}');
+    }
+    if (row.fromMonth >= month.key) {
+      await (_db.update(_db.budgetParts)..where((p) => p.id.equals(id))).write(
+        BudgetPartsCompanion(
+          categoryId: Value(categoryId),
+          amountMinor: Value(amountMinor),
+        ),
+      );
+      return id;
+    }
+    // Earlier months keep what they had.
+    await (_db.update(_db.budgetParts)..where((p) => p.id.equals(id))).write(
+      BudgetPartsCompanion(toMonth: Value(month.previous.key)),
+    );
+    return _db
+        .into(_db.budgetParts)
+        .insert(
+          BudgetPartsCompanion.insert(
+            categoryId: categoryId,
+            amountMinor: amountMinor,
+            fromMonth: month.key,
+            toMonth: Value(to),
+          ),
+        );
+  });
+
+  @override
+  Future<void> removePart(int id, {required YearMonth from}) async {
+    final row = await (_db.select(
+      _db.budgetParts,
+    )..where((p) => p.id.equals(id))).getSingleOrNull();
+    if (row == null) return;
+    // A part that began this month or later never counted before it.
+    if (row.fromMonth >= from.key) {
+      await (_db.delete(_db.budgetParts)..where((p) => p.id.equals(id))).go();
+      return;
+    }
+    final to = row.toMonth;
+    if (to != null && to < from.key) return;
+    await (_db.update(_db.budgetParts)..where((p) => p.id.equals(id))).write(
+      BudgetPartsCompanion(toMonth: Value(from.previous.key)),
+    );
+  }
+
+  @override
+  Future<int> archiveBudget({
+    required int categoryId,
+    required YearMonth month,
+  }) async {
+    if (!await _isDayToDay(categoryId)) {
+      throw ArgumentError('Only a day-to-day budget is archived');
+    }
+    return _db
+        .into(_db.budgetArchives)
+        .insert(
+          BudgetArchivesCompanion.insert(
+            categoryId: categoryId,
+            fromMonth: month.key,
+            archivedAt: _now().toUtc(),
+          ),
+        );
+  }
+
+  @override
+  Future<void> restoreBudget(int id) async {
+    await (_db.update(_db.budgetArchives)
+          ..where((a) => a.id.equals(id) & a.restoredAt.isNull()))
+        .write(BudgetArchivesCompanion(restoredAt: Value(_now().toUtc())));
+  }
+
+  @override
+  Future<void> restoreBudgetsOf(int categoryId) async {
+    await (_db.update(_db.budgetArchives)..where(
+          (a) => a.categoryId.equals(categoryId) & a.restoredAt.isNull(),
+        ))
+        .write(BudgetArchivesCompanion(restoredAt: Value(_now().toUtc())));
   }
 
   /// [month]'s moves that are not undone, oldest first.

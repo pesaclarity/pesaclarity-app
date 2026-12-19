@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_providers.dart';
+import '../../../data/mappers/category_mappers.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
@@ -10,6 +11,7 @@ import '../../../data/repositories/payday_repository.dart';
 import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
+import '../../../domain/categories/category_info.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/plan/month_snapshot.dart';
@@ -82,6 +84,18 @@ final carriedArrearsProvider = FutureProvider<void>((ref) async {
 final planCategoriesProvider = StreamProvider<List<Category>>(
   (ref) => ref.watch(categoriesRepositoryProvider).watchAll(),
 );
+
+/// The categories as Plan's screens see them, for a budget's parts.
+final planCategoryInfosProvider = Provider<List<CategoryInfo>>(
+  (ref) => [
+    for (final c
+        in ref.watch(planCategoriesProvider).value ?? const <Category>[])
+      c.toInfo(),
+  ],
+);
+
+/// A new part's name is another category's ([PlanActions.addPart]).
+typedef PartNameTaken = CategoryNameTaken;
 
 /// One month of Plan: the plan against actuals, its groups and surplus, and
 /// the frozen results once the month is closed.
@@ -223,10 +237,17 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
 /// for Plan's budget rows. Read only when a row opens or a group expands,
 /// so Plan itself stays as quick as before.
 class PlanPayees {
-  const PlanPayees({required this.now, required this.before});
+  const PlanPayees({
+    required this.now,
+    required this.before,
+    this.subcategories = const {},
+  });
 
   final Map<int?, List<PayeeSpend>> now;
   final Map<int?, List<PayeeSpend>> before;
+
+  /// What each subcategory spent this month, for a budget's parts.
+  final Map<int, int> subcategories;
 
   /// What [name] took from [categoryId] the month before; null if nothing.
   PayeeSpend? beforeOf(int? categoryId, String name) =>
@@ -248,6 +269,7 @@ final planPayeesProvider = FutureProvider.family<PlanPayees, YearMonth>((
   return PlanPayees(
     now: payeeSpending(month, entries, journal: journal),
     before: payeeSpending(previous, entries, journal: journal),
+    subcategories: subcategorySpending(month, entries, journal: journal),
   );
 });
 
@@ -362,6 +384,7 @@ class PlanActions {
   Future<plan.RecurringBill?> recurringBill(int id) => _plan.recurringBill(id);
 
   /// Adds a recurring bill, or updates the one with [id]; its id.
+  /// Planning in an archived budget brings it back.
   Future<int> saveRecurring({
     int? id,
     required String name,
@@ -370,24 +393,30 @@ class PlanActions {
     required RecurrenceFrequency frequency,
     required CalendarDate startDate,
     CalendarDate? endDate,
-  }) => _plan.saveRecurring(
-    id: id,
-    name: name,
-    categoryId: categoryId,
-    amountMinor: amountMinor,
-    frequency: frequency,
-    startDate: startDate,
-    endDate: endDate,
-  );
+  }) async {
+    if (categoryId != null) await _plan.restoreBudgetsOf(categoryId);
+    return _plan.saveRecurring(
+      id: id,
+      name: name,
+      categoryId: categoryId,
+      amountMinor: amountMinor,
+      frequency: frequency,
+      startDate: startDate,
+      endDate: endDate,
+    );
+  }
 
   /// Stops recurring bill [id] from [from] onwards.
   Future<void> stopRecurring(int id, {required YearMonth from}) =>
       _plan.stopRecurring(id, from: from);
 
   /// Adds a one-off or arrear, or updates the one with the item's id; its
-  /// id.
-  Future<int> saveBudgetItem(plan.BudgetItem item) =>
-      _plan.saveBudgetItem(item);
+  /// id. Planning in an archived budget brings it back.
+  Future<int> saveBudgetItem(plan.BudgetItem item) async {
+    final category = item.categoryId;
+    if (category != null) await _plan.restoreBudgetsOf(category);
+    return _plan.saveBudgetItem(item);
+  }
 
   /// Deletes one-off or arrear [id].
   Future<void> deleteBudgetItem(int id) => _plan.deleteBudgetItem(id);
@@ -408,6 +437,57 @@ class PlanActions {
 
   /// Undoes move [id]; its row is kept.
   Future<void> undoMove(int id) => _plan.undoMove(id);
+
+  /// Sets a part of a day-to-day budget from [month] on; its id.
+  Future<int> savePart({
+    int? id,
+    required int categoryId,
+    required int amountMinor,
+    required YearMonth month,
+  }) => _plan.savePart(
+    id: id,
+    categoryId: categoryId,
+    amountMinor: amountMinor,
+    month: month,
+  );
+
+  /// Adds a part named [name] to day-to-day budget [budgetId] from
+  /// [month] on: a new subcategory of it, or the one of that name. Throws
+  /// [PartNameTaken] when another category has the name.
+  Future<int> addPart({
+    required int budgetId,
+    required String name,
+    required int amountMinor,
+    required YearMonth month,
+  }) async {
+    final sub = await _ref
+        .read(categoriesRepositoryProvider)
+        .create(
+          name: name,
+          type: CategoryType.expense,
+          isDailySpending: true,
+          parentId: budgetId,
+        );
+    return _plan.savePart(
+      categoryId: sub,
+      amountMinor: amountMinor,
+      month: month,
+    );
+  }
+
+  /// Ends part [id] before [from].
+  Future<void> removePart(int id, {required YearMonth from}) =>
+      _plan.removePart(id, from: from);
+
+  /// Archives day-to-day budget [categoryId] from [month] on; the archive's
+  /// id, for undo.
+  Future<int> archiveBudget({
+    required int categoryId,
+    required YearMonth month,
+  }) => _plan.archiveBudget(categoryId: categoryId, month: month);
+
+  /// Restores archive [id].
+  Future<void> restoreBudget(int id) => _plan.restoreBudget(id);
 
   /// The share of a surplus that goes to debt, in basis points.
   Future<void> setSurplusDebtShareBasisPoints(int basisPoints) =>
