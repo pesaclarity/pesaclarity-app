@@ -84,7 +84,13 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             _Header(month),
             if (month == current) const PaydayBanner(),
             ...switch (view) {
-              AsyncData(:final value) => _body(context, value, names),
+              // While it reloads after a change, the last plan stays, and
+              // so does the budget the person has open.
+              AsyncValue(:final value?, hasError: false) => _body(
+                context,
+                value,
+                names,
+              ),
               AsyncError() => [
                 ErrorView(
                   'Your plan could not load.',
