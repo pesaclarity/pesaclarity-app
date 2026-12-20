@@ -32,9 +32,6 @@ import '../../currency/application/currency_controller.dart';
 import '../../goals/application/goals_aside_providers.dart';
 import '../../income/application/income_providers.dart';
 
-/// How far back the balance check looks for gaps.
-const balanceCheckDays = 90;
-
 /// One account on the Balances screen, in its own currency: its opening,
 /// balances and check, as its messages and statements state them.
 class AccountBalance {
@@ -69,7 +66,7 @@ class AccountBalance {
   /// base totals leave it out.
   final int? inBaseMinor;
 
-  /// Its balance check over the last [balanceCheckDays].
+  /// Its balance check: every gap still open, however old (B4).
   final AccountCheck check;
 
   /// The newest balance set by hand, which can be undone.
@@ -271,7 +268,6 @@ final balancesOverviewProvider = FutureProvider<BalancesOverview>((ref) async {
   );
   final records = await BalanceRecordsReader(ref.watch(appDatabaseProvider))
       .ledgerEntries();
-  final checkFrom = now.subtract(const Duration(days: balanceCheckDays));
   final journal = await readJournal(ref);
   final at = now.add(const Duration(seconds: 1));
 
@@ -320,19 +316,13 @@ final balancesOverviewProvider = FutureProvider<BalancesOverview>((ref) async {
     if (baseOpening == null) continue;
     final opening = own[row.id] ?? baseOpening;
     final check = checkAccount(opening, walked);
-    final gaps = [
-      for (final g in check.gaps)
-        if (g.to.occurredAt.isAfter(checkFrom)) g,
-    ];
-    // Any gap still open in the window is worth a look, not only the
-    // newest balance's: a payment counted twice skews spending too.
+    // Any gap still open is worth a look, however old, not only the
+    // newest balance's: a payment counted twice skews spending too, and
+    // the journal holds the gap in Not yet sorted until it is sorted (B4).
+    final gaps = check.gaps;
     final recent = AccountCheck(
       account: check.account,
-      status: gaps.isNotEmpty
-          ? BalanceStatus.off
-          : check.status == BalanceStatus.off
-          ? BalanceStatus.matches
-          : check.status,
+      status: gaps.isNotEmpty ? BalanceStatus.off : check.status,
       gaps: gaps,
       lastReported: check.lastReported,
       lastCounted: check.lastCounted,

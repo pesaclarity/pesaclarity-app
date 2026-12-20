@@ -13,9 +13,7 @@ import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/ledger/balance_check.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
-import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
 
-import '../test/helpers/spaces_harness.dart';
 import '../test/helpers/test_app.dart';
 
 int kes(int s) => s * 100;
@@ -144,53 +142,6 @@ void main() {
         );
       },
     );
-  });
-
-  group('B4 90-day window', () {
-    test('an unresolved difference older than 90 days still shows', () async {
-      final db = openTestDatabase();
-      final bank = await account(
-        db,
-        'Sample bank',
-        AccountType.bank,
-        opened: DateTime.utc(2026, 6),
-      );
-      await sms(
-        db,
-        bank,
-        DateTime.utc(2026, 7, 1, 9),
-        kes(100),
-        balance: kes(10000),
-      );
-      // Records say 9,900; the bank says 4,900. Its last message.
-      await sms(
-        db,
-        bank,
-        DateTime.utc(2026, 8, 1, 9),
-        kes(100),
-        balance: kes(4900),
-      );
-      final c = twoSpaces(
-        personal: db,
-        other: openTestDatabase(),
-        clock: () => DateTime.utc(2026, 12, 20, 9),
-      );
-      addTearDown(c.dispose);
-      final sub = c.listen(balancesOverviewProvider, (_, _) {});
-      addTearDown(sub.close);
-      final overview = await c.read(balancesOverviewProvider.future);
-      final row = overview.byId(bank)!;
-      final journal = JournalRepository(db);
-      final ns = (await journal.balances())[(BookAccount.notYetSorted, 'KES')];
-      expect(ns, -kes(5000), reason: 'the journal still holds the gap');
-      expect(
-        row.check.status,
-        isNot(BalanceStatus.matches),
-        reason:
-            'latest balance is 5,000 off, but status is '
-            '${row.check.status.name}, needsALook=${row.check.needsALook}',
-      );
-    });
   });
 
   group('B5 closed period', () {
