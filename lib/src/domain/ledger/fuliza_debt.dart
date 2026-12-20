@@ -99,6 +99,10 @@ class FulizaBook {
 
   /// Fuliza owed from before the records, by the entry that shows it.
   final _beforeOn = <int, int>{};
+
+  /// The daily charges in [_chargesOn], by the entry whose figure shows
+  /// them, on the days they accrued.
+  final _dailyOn = <int, List<FulizaDailyCharge>>{};
   DateTime? _dueAt;
 
   /// The day the debt was last known exactly: a total, a correction or a
@@ -128,6 +132,27 @@ class FulizaBook {
     if (minor > 0) map.update(entryId, (v) => v + minor, ifAbsent: () => minor);
   }
 
+  /// Daily charges of [minor] on entry [entryId], accrued over the days
+  /// after [from] up to [to].
+  void _daily(int entryId, int minor, CalendarDate from, CalendarDate to) {
+    if (minor <= 0) return;
+    final spread = _spread(minor, from, to);
+    _charges.addAll(spread);
+    _on(_chargesOn, entryId, minor);
+    final list = _dailyOn[entryId] ??= [];
+    for (final c in spread) {
+      final i = list.indexWhere((d) => d.date == c.date);
+      if (i < 0) {
+        list.add(c);
+      } else {
+        list[i] = FulizaDailyCharge(
+          c.date,
+          list[i].amountMinor + c.amountMinor,
+        );
+      }
+    }
+  }
+
   /// The daily charges the terms allow on [owedMinor] from when the debt
   /// was last known up to [day]; none when it never was.
   int _allowance(int owedMinor, CalendarDate day) {
@@ -155,11 +180,7 @@ class FulizaBook {
           _on(_beforeOn, e.id, extra);
         } else if (since != null) {
           final allowed = _allowance(before, e.date);
-          final daily = extra < allowed ? extra : allowed;
-          if (daily > 0) {
-            _charges.addAll(_spread(daily, since, e.date));
-            _on(_chargesOn, e.id, daily);
-          }
+          _daily(e.id, extra < allowed ? extra : allowed, since, e.date);
         }
       }
       _owed = total;
@@ -180,18 +201,16 @@ class FulizaBook {
     final excess = r.amountMinor - _owed;
     if (excess > 0 && !_seen) _on(_beforeOn, atId, excess);
     final from = _known ?? _since;
-    _on(
-      _chargesOn,
-      atId,
-      fulizaTerms.repaymentCharges(
-        excessMinor: excess,
-        owedMinor: _owed,
-        days: from?.daysUntil(r.date),
-        seen: _seen,
-        stated: r.owedAfterMinor != null,
-        manual: r.source == TransactionSource.manual,
-      ),
+    final charges = fulizaTerms.repaymentCharges(
+      excessMinor: excess,
+      owedMinor: _owed,
+      days: from?.daysUntil(r.date),
+      seen: _seen,
+      stated: r.owedAfterMinor != null,
+      manual: r.source == TransactionSource.manual,
     );
+    // Charges need days to accrue over, so [from] is known here.
+    if (from != null) _daily(atId, charges, from, r.date);
     _seen = true;
     if (r.amountMinor >= _owed) {
       _clear(r.date);
@@ -260,6 +279,10 @@ class FulizaBook {
     List.unmodifiable(_auto),
     Map.unmodifiable(_chargesOn),
     Map.unmodifiable(_beforeOn),
+    {
+      for (final MapEntry(:key, :value) in _dailyOn.entries)
+        key: List.unmodifiable(value),
+    },
   );
 }
 
@@ -293,10 +316,16 @@ class FulizaDebt {
     this.auto, [
     this._chargesOn = const {},
     this._beforeOn = const {},
+    this._dailyOn = const {},
   ]);
 
   final Map<int, int> _chargesOn;
   final Map<int, int> _beforeOn;
+  final Map<int, List<FulizaDailyCharge>> _dailyOn;
+
+  /// The daily charges in [chargesOn] for entry [id], on the days they
+  /// accrued, oldest first (audit D6).
+  List<FulizaDailyCharge> dailyOn(int id) => _dailyOn[id] ?? const [];
 
   /// The Fuliza charges the evidence shows on entry [id]: access fees and
   /// daily charges M-Pesa's figures bear out.
@@ -316,6 +345,7 @@ class FulizaDebt {
     auto,
     _chargesOn,
     _beforeOn,
+    _dailyOn,
   );
 
   /// When [owedMinor] is due, as the last message said.

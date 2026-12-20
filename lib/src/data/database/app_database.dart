@@ -156,7 +156,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 96;
+  static const latestSchemaVersion = 97;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -922,6 +922,19 @@ class AppDatabase extends _$AppDatabase {
                 m,
                 saccoDetails,
                 saccoDetails.sharesSetAt,
+              ),
+            );
+          }
+          // Fuliza is posted from evidence only, its daily charges on the
+          // days they accrued (audit D1, D2, D6–D8): M-Pesa accounts are
+          // posted again at the next sync. Earlier entries are reversed,
+          // never deleted.
+          if (from < 97 && _at(97)) {
+            await transaction(
+              () => customStatement(
+                'INSERT INTO journal_dirty (account_id) SELECT id FROM '
+                "accounts WHERE type = 'mpesa' AND id NOT IN "
+                '(SELECT account_id FROM journal_dirty)',
               ),
             );
           }

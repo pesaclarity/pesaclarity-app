@@ -66,6 +66,13 @@ enum JournalSource {
   /// Borrowed. [JournalEntry.sourceId] is the adjustment's id.
   interestAdjustment,
 
+  /// A day's Fuliza daily charge, dated on that day (audit D6): Fuliza
+  /// charges against Fuliza owed. [JournalEntry.sourceId] is the
+  /// transaction whose figure shows the charge (a draw's total, or a
+  /// repayment saying what is left) and [JournalEntry.memo] the day, as
+  /// `fuliza-charge/2026-10-31`.
+  fulizaCharge,
+
   /// A consulting invoice's Books (doc 18 §6), or a client credit's:
   /// [JournalEntry.sourceId] is the invoice's id (the credit's for a
   /// credit) and [JournalEntry.memo] the posting's identity, such as
@@ -318,6 +325,7 @@ class Books {
       JournalSource.restock ||
       JournalSource.handPayment ||
       JournalSource.interestAdjustment ||
+      JournalSource.fulizaCharge ||
       JournalSource.consulting => 1,
       JournalSource.balanceDifference => 2,
     };

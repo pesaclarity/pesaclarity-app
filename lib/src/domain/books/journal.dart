@@ -1,6 +1,7 @@
 import '../enums.dart';
 import '../ledger/balances.dart';
 import '../ledger/cross_currency_transfers.dart';
+import '../ledger/fuliza_debt.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/own_transfers.dart';
 import 'book_account.dart';
@@ -284,6 +285,29 @@ List<JournalEntry> _postAccount(
       running = reported;
     }
     final asMoved = _asMoved(abroad[e.id]);
+    // Daily charges post on the days they accrued, each its own entry
+    // (audit D6); what [e] owes beyond them is its own.
+    final daily = account.canOweFuliza
+        ? walk.fuliza.dailyOn(e.id)
+        : const <FulizaDailyCharge>[];
+    var accrued = 0;
+    for (final c in daily) {
+      accrued += c.amountMinor;
+      out.add(
+        JournalEntry(
+          source: JournalSource.fulizaCharge,
+          sourceId: e.id,
+          at: c.date.startInstant,
+          currency: account.currency,
+          accountId: account.id,
+          memo: '$fulizaChargeMemo${c.date}',
+          lines: [
+            JournalLine(BookAccount.fulizaCharges, c.amountMinor),
+            JournalLine(BookAccount.fulizaOwed(account.id), -c.amountMinor),
+          ],
+        ),
+      );
+    }
     out.add(
       _postOne(
         e,
@@ -291,13 +315,17 @@ List<JournalEntry> _postAccount(
         moneyChange: moved + (e.isCorrection ? gap : 0),
         // Only M-Pesa's walk keeps Fuliza; elsewhere a draw or repayment
         // moves what is borrowed by its own amount.
-        owedDelta: account.canOweFuliza ? owedNow - owed : _plainOwed(e),
+        owedDelta: account.canOweFuliza
+            ? owedNow - owed - accrued
+            : _plainOwed(e),
         fuliza: account.canOweFuliza
             ? BookAccount.fulizaOwed(account.id)
             : BookAccount.borrowed,
         fundedBy: fundedBy,
         funded: walk.isFunded(e),
-        fulizaCharges: account.canOweFuliza ? walk.fuliza.chargesOn(e.id) : 0,
+        fulizaCharges: account.canOweFuliza
+            ? walk.fuliza.chargesOn(e.id) - accrued
+            : 0,
         fulizaBefore: account.canOweFuliza
             ? walk.fuliza.beforeRecordsOn(e.id)
             : 0,
@@ -331,6 +359,10 @@ List<JournalEntry> _postAccount(
   }
   return out;
 }
+
+/// The start of a [JournalSource.fulizaCharge] entry's memo; the day
+/// follows.
+const fulizaChargeMemo = 'fuliza-charge/';
 
 /// One transaction's entry. [moneyChange] is what it moves its money
 /// account by and [owedDelta] what it moves Fuliza owed by; [fundedBy] is

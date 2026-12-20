@@ -518,14 +518,23 @@ class JournalRepository {
         ? rates[e.sourceId]
         : null;
 
-    final byKey = <(JournalSource, int), List<_Stored>>{};
+    // A transaction's daily Fuliza charges are one entry a day: the day
+    // (its memo) tells them apart.
+    (JournalSource, int, String?) keyOf(
+      JournalSource source,
+      int id,
+      String? memo,
+    ) => (source, id, source == JournalSource.fulizaCharge ? memo : null);
+    final byKey = <(JournalSource, int, String?), List<_Stored>>{};
     for (final s in await _live(accountIds)) {
       // Consulting and adjustment entries are posted apart ([_postKeyed]).
       if (s.row.sourceKind == JournalSource.consulting ||
           adjustmentSources.contains(s.row.sourceKind)) {
         continue;
       }
-      (byKey[(s.row.sourceKind, s.row.sourceId)] ??= []).add(s);
+      (byKey[keyOf(s.row.sourceKind, s.row.sourceId, s.row.memo)] ??= []).add(
+        s,
+      );
     }
     var posted = 0;
     var reversed = 0;
@@ -537,7 +546,8 @@ class JournalRepository {
       final shape = _shape(e.at, e.memo, e.accountId, [
         for (final l in e.lines) (l.account.key, l.amountMinor, e.currency),
       ], rateOf(e));
-      final stored = byKey.remove((e.source, e.sourceId)) ?? const [];
+      final stored =
+          byKey.remove(keyOf(e.source, e.sourceId, e.memo)) ?? const [];
       var kept = false;
       for (final s in stored) {
         if (!kept && s.shape == shape) {

@@ -2,36 +2,10 @@
 // failure proves the defect. Synthetic data only.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
-import 'package:pesaclarity/src/domain/ledger/fuliza_debt.dart';
-import 'package:pesaclarity/src/domain/time/calendar.dart';
 
 import '../test/helpers/fuliza_audit.dart';
 
 void main() {
-  group('D6 one month, three different Fuliza charge figures', () {
-    // Draw on 30 Oct, owed 1,010. Second draw on 2 Nov of 100 (+1) whose
-    // message says 1,141 owed: 30 of daily charges for 31 Oct, 1 and 2 Nov.
-    final entries = [
-      msg(1, eat(2026, 10, 30, 9), kes(1000), balance: 0),
-      draw(2, eat(2026, 10, 30, 9, 0, 20), kes(1000), kes(10), owed: kes(1010)),
-      msg(3, eat(2026, 11, 2, 9), kes(100), balance: 0),
-      draw(4, eat(2026, 11, 2, 9, 0, 20), kes(100), kes(1), owed: kes(1141)),
-    ];
-    test('October journal charges include the daily charge accrued on 31 '
-        'Oct, as the Debts screen (FulizaDebt.chargesIn) reports', () {
-      final debt = FulizaDebt.of(entries);
-      final octDaily = debt.chargesIn(YearMonth(2026, 10));
-      expect(octDaily, kes(10), reason: 'the oracle spreads 30 over 3 days');
-      final j = journal(entries);
-      final octJournal = chargesIn(
-        j,
-        from: eat(2026, 10, 1, 0),
-        to: eat(2026, 11, 1, 0),
-      );
-      expect(octJournal, kes(10) /* access fee */ + octDaily);
-    });
-  });
-
   group('D8 a payment the wallet could not cover becomes a Fuliza draw', () {
     // Wallet 140 (reported). A 280 payment reports 0. No Fuliza message.
     // The walk invents a draw of 140 and a 1.40 access fee. The same

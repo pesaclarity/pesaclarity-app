@@ -72,8 +72,8 @@ class PostedParts {
   /// Transaction costs and charges, without Fuliza's.
   final int feesMinor;
 
-  /// What Fuliza charged in this entry: access fees, daily charges, and
-  /// what a repayment took beyond what was owed.
+  /// What Fuliza charged in this entry: its access fee. Daily charges post
+  /// on their own days ([JournalBalances.fulizaChargesApart]).
   final int fulizaChargesMinor;
   final int taxMinor;
 
@@ -99,9 +99,22 @@ class JournalBalances {
     : _data = _JournalData({...posted}),
       fulizaShown = true,
       fulizaCounted = true {
-    final _JournalData(:_posted, :_byTransaction, :_lines, :_running) = _data;
+    final _JournalData(
+      :_posted,
+      :_byTransaction,
+      :_lines,
+      :_running,
+      :_charges,
+    ) = _data;
     for (final e in entries) {
       if (e.source == JournalSource.transaction) _posted.add(e.sourceId);
+      if (e.source == JournalSource.fulizaCharge) {
+        for (final l in e.lines) {
+          if (l.account.kind == BookAccountKind.fulizaCharges) {
+            (_charges[e.currency] ??= []).add((e.at, l.amountMinor));
+          }
+        }
+      }
       final own = e.source == JournalSource.transaction
           ? _byTransaction[(e.sourceId, e.currency)] ??= {}
           : null;
@@ -180,6 +193,23 @@ class JournalBalances {
       data._byTransaction[key] ?? const {},
     );
   }
+
+  /// Daily Fuliza charges in [currency], each posted on the day it accrued
+  /// rather than with a transaction (audit D6), so [partsOf] has none of
+  /// them: when, and how much.
+  List<(DateTime, int)> fulizaChargesApart(String currency) =>
+      _data._charges[currency] ?? const [];
+
+  /// The daily Fuliza charges in [currency] posted in `[from, to)` (see
+  /// [fulizaChargesApart]).
+  int fulizaChargesApartIn({
+    required String currency,
+    required DateTime from,
+    required DateTime to,
+  }) =>
+      fulizaChargesApart(currency)
+          .where((c) => !c.$1.isBefore(from) && c.$1.isBefore(to))
+          .fold(0, (sum, c) => sum + c.$2);
 
   /// Debit-positive total of [account] in [currency] from postings dated
   /// before [at], or all of them.
@@ -297,4 +327,8 @@ class _JournalData {
 
   /// The transactions the journal has an entry for, lines or not.
   final Set<int> _posted;
+
+  /// Daily Fuliza charges posted on their own days (audit D6), by
+  /// currency: when, and how much.
+  final _charges = <String, List<(DateTime, int)>>{};
 }

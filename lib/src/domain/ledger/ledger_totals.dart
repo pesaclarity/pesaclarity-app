@@ -60,13 +60,19 @@ class LedgerTotals {
       }
       tally.add(entry);
     }
+    // Daily Fuliza charges post on their own days, not with an entry.
+    tally.fees +=
+        journal?.fulizaChargesApartIn(currency: currency, from: from, to: to) ??
+        0;
     return tally.totals;
   }
 
   /// Totals for each day of [entries] in [currency], by the same rules as
   /// [LedgerTotals.of], in one pass. [history] is everything else known,
   /// so Fuliza repayments can be matched to earlier draws; only [entries]
-  /// are counted. A day appears only when one of [entries] is on it.
+  /// are counted. A day appears only when one of [entries] is on it. Daily
+  /// Fuliza charges the journal posts on their own days belong to no entry,
+  /// so a day's totals leave them out; [LedgerTotals.of] counts them.
   static Map<CalendarDate, LedgerTotals> byDay(
     Iterable<LedgerEntry> entries, {
     Iterable<LedgerEntry> history = const [],
