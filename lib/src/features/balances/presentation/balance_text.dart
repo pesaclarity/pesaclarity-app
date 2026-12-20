@@ -165,6 +165,7 @@ abstract final class BalanceText {
   static const missingFees = 'Fees and charges';
   static String missingKind(MissingKind kind) => switch (kind) {
     MissingKind.sentToSomeone => 'Sent to someone',
+    MissingKind.cashWithdrawal => cashWithdrawal,
     MissingKind.airtime => 'Airtime or bundles',
     MissingKind.fulizaRepayment => 'Fuliza repayment',
     MissingKind.fees => 'Fees or charges',
@@ -183,6 +184,20 @@ abstract final class BalanceText {
   static const fulizaWorkedOut = 'FULIZA, FROM THE BALANCES';
   static const checkThisMessage = 'Check this message';
   static const moveItHere = 'Move it here';
+  static const wentToOther = 'Went to your other account';
+  static const cameFromOther = 'Came from your other account';
+  static String ownMoveSide(
+    String amount,
+    String account,
+    String when,
+    bool out,
+  ) => out
+      ? '$amount went into $account $when, with nothing out of here.'
+      : '$amount left $account $when, with nothing in here.';
+  static const cashWithdrawal = 'Cash withdrawal';
+  static String cashTakenOut(String amount, String cash) =>
+      'Took out $amount in cash? It goes to $cash, not spending.';
+  static const undoneFix = 'Undone.';
   static const itWentToFuliza = 'It went to Fuliza';
   static const removeTheCopy = 'Remove the copy';
   static String unreadExact(String amount, String direction, String when) =>

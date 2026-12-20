@@ -379,7 +379,14 @@ class GapSheet extends ConsumerWidget {
     final overview = ref.watch(balancesOverviewProvider).value;
     final entries = overview?.entries ?? gap.between;
     final waiting = ref.watch(gapWaitingProvider(balance.account.id));
-    final picture = gapPicture(balance.opening, gap, entries, waiting: waiting);
+    final cash = cashAccountIn(overview, currency, not: balance.account.id);
+    final picture = gapPicture(
+      balance.opening,
+      gap,
+      entries,
+      waiting: waiting,
+      cashAccountId: cash,
+    );
     final leaks = whereItWent(
       balance.opening,
       entries,
@@ -411,6 +418,31 @@ class GapSheet extends ConsumerWidget {
       await action();
       navigator.pop();
       messenger.showSnackBar(const SnackBar(content: Text(BalanceText.fixed)));
+    }
+
+    // A fix that adds entries, with Undo taking them back.
+    Future<void> undoable(Future<List<int>> Function() action) async {
+      final navigator = Navigator.of(context);
+      final messenger = ScaffoldMessenger.of(context);
+      final undo = undoAdding(ref);
+      final ids = await action();
+      navigator.pop();
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text(BalanceText.fixed),
+            action: SnackBarAction(
+              label: BalanceText.undo,
+              onPressed: () async {
+                await undo(ids);
+                messenger.showSnackBar(
+                  const SnackBar(content: Text(BalanceText.undoneFix)),
+                );
+              },
+            ),
+          ),
+        );
     }
 
     final leads = [
@@ -468,6 +500,7 @@ class GapSheet extends ConsumerWidget {
             balance: balance,
             when: when,
             act: act,
+            undoable: undoable,
             primary: true,
           ),
           if (leads.length > 1) ...[
@@ -479,6 +512,7 @@ class GapSheet extends ConsumerWidget {
                 balance: balance,
                 when: when,
                 act: act,
+                undoable: undoable,
               ),
           ],
         ],
@@ -594,6 +628,18 @@ DateTime _justBefore(LedgerEntry inflow, BalanceGap gap) {
   return at.isAfter(gap.from.occurredAt) ? at : inflow.occurredAt;
 }
 
+/// [at] moved inside [gap], so an entry added there falls between its two
+/// balances.
+DateTime _inside(DateTime at, BalanceGap gap) {
+  final from = gap.from.occurredAt;
+  final to = gap.to.occurredAt;
+  if (at.isAfter(from) && at.isBefore(to)) return at;
+  if (!to.isAfter(from.add(const Duration(seconds: 2)))) return at;
+  return at.isAfter(from)
+      ? to.subtract(const Duration(seconds: 1))
+      : from.add(const Duration(seconds: 1));
+}
+
 void _openMessage(BuildContext context, int id) {
   final router = GoRouter.of(context);
   Navigator.pop(context);
@@ -641,6 +687,7 @@ class _LeadCard extends ConsumerWidget {
     required this.balance,
     required this.when,
     required this.act,
+    required this.undoable,
     this.primary = false,
   });
 
@@ -649,6 +696,7 @@ class _LeadCard extends ConsumerWidget {
   final AccountBalance balance;
   final String Function(DateTime) when;
   final Future<void> Function(Future<void> Function()) act;
+  final Future<void> Function(Future<List<int>> Function()) undoable;
   final bool primary;
 
   @override
@@ -704,6 +752,46 @@ class _LeadCard extends ConsumerWidget {
                 at: _justBefore(inflow, gap),
                 currency: currency,
               ),
+        ),
+      ),
+      OwnMoveLead(:final entry) => (
+        Icons.swap_horiz,
+        BalanceText.ownMoveSide(
+          money(entry.amountMinor),
+          accountName(entry.accountId),
+          when(entry.occurredAt),
+          entry.isInflow,
+        ),
+        entry.isInflow ? BalanceText.wentToOther : BalanceText.cameFromOther,
+        () => undoable(
+          () async => [
+            await addOwnMoveSide(
+              ref,
+              accountId: balance.account.id,
+              other: entry,
+              at: _inside(entry.occurredAt, gap),
+              otherName: accountName(entry.accountId),
+            ),
+          ],
+        ),
+      ),
+      CashLead(:final amountMinor, :final cashAccountId) => (
+        Icons.payments_outlined,
+        BalanceText.cashTakenOut(
+          money(amountMinor),
+          accountName(cashAccountId),
+        ),
+        BalanceText.cashWithdrawal,
+        () => undoable(
+          () => addCashWithdrawal(
+            ref,
+            accountId: balance.account.id,
+            cashAccountId: cashAccountId,
+            at: missingAt(gap),
+            amountMinor: amountMinor,
+            currency: currency,
+            accountName: balance.account.name,
+          ),
         ),
       ),
       CopyLead(:final hint) => (

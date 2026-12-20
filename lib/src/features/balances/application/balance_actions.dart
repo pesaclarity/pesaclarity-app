@@ -146,3 +146,85 @@ Future<void> undoCorrection(WidgetRef ref, int id) =>
 /// deleted (never a silent removal; it can be put back for 30 days).
 Future<void> deleteWithReason(WidgetRef ref, int id, String reason) =>
     ref.read(transactionEditsProvider).delete(id, reason: reason);
+
+/// Adds this side of a move between own accounts whose other side,
+/// [other], is on another account: the same amount the other way on
+/// [accountId] at [at], paired with it. Returns the new entry's id, for
+/// [undoAdding].
+Future<int> addOwnMoveSide(
+  WidgetRef ref, {
+  required int accountId,
+  required LedgerEntry other,
+  required DateTime at,
+  required String? otherName,
+}) async {
+  final transactions = ref.read(transactionsRepositoryProvider);
+  final out = other.isInflow;
+  final id = await transactions.add(
+    missingEntry(
+      accountId: accountId,
+      at: at,
+      amountMinor: other.amountMinor,
+      out: out,
+      kind: out ? TransactionKind.sent : TransactionKind.received,
+      currency: other.currency,
+      counterpartyName: otherName,
+      categoryId: null,
+    ),
+  );
+  await transactions.match(out ? id : other.id, out ? other.id : id);
+  return id;
+}
+
+/// Adds cash taken out of [accountId] at [at] as a move into
+/// [cashAccountId], never as spending. Returns both new entries' ids, for
+/// [undoAdding].
+Future<List<int>> addCashWithdrawal(
+  WidgetRef ref, {
+  required int accountId,
+  required int cashAccountId,
+  required DateTime at,
+  required int amountMinor,
+  required String currency,
+  required String? accountName,
+}) async {
+  final transactions = ref.read(transactionsRepositoryProvider);
+  final out = await transactions.add(
+    missingEntry(
+      accountId: accountId,
+      at: at,
+      amountMinor: amountMinor,
+      out: true,
+      kind: TransactionKind.withdrawal,
+      currency: currency,
+      counterpartyName: 'Cash',
+      categoryId: null,
+    ),
+  );
+  final into = await transactions.add(
+    missingEntry(
+      accountId: cashAccountId,
+      at: at,
+      amountMinor: amountMinor,
+      out: false,
+      kind: TransactionKind.withdrawal,
+      currency: currency,
+      counterpartyName: accountName,
+      categoryId: null,
+    ),
+  );
+  await transactions.match(out, into);
+  return [out, into];
+}
+
+/// How to take back entries just added by a fix: each goes to Recently
+/// deleted with the reason, and the other side of an own move is left as
+/// it was. Read now, so Undo still works once the sheet has closed.
+Future<void> Function(List<int> ids) undoAdding(WidgetRef ref) {
+  final edits = ref.read(transactionEditsProvider);
+  return (ids) async {
+    for (final id in ids) {
+      await edits.delete(id, reason: 'Undone in the balance check');
+    }
+  };
+}

@@ -20,6 +20,9 @@ import 'balance_text.dart';
 /// What a payment missing from a gap was, and how it goes in the ledger.
 enum MissingKind {
   sentToSomeone(TransactionKind.sent, null, out: true),
+
+  /// Cash taken out: a move into the Cash account, never spending.
+  cashWithdrawal(TransactionKind.withdrawal, null, out: true),
   airtime(TransactionKind.airtime, 'airtime_data', out: true),
   fulizaRepayment(
     TransactionKind.fulizaRepayment,
@@ -44,15 +47,34 @@ enum MissingKind {
   final bool out;
 
   /// The kinds for money [out] or in; a Fuliza repayment only while the
-  /// space shows [fuliza].
+  /// space shows [fuliza], a cash withdrawal only with a [cash] account.
   static List<MissingKind> forDirection({
     required bool out,
     bool fuliza = true,
+    bool cash = false,
   }) => [
     for (final k in values)
-      if (k.out == out && (fuliza || k != fulizaRepayment)) k,
+      if (k.out == out &&
+          (fuliza || k != fulizaRepayment) &&
+          (cash || k != cashWithdrawal))
+        k,
   ];
 }
+
+/// The space's Cash account in [currency] other than [not], for money
+/// taken out in cash; null when it has none.
+int? cashAccountIn(BalancesOverview? overview, String currency, {int? not}) =>
+    overview?.accounts
+        .where(
+          (a) =>
+              a.account.type == AccountType.cash &&
+              !a.account.hidden &&
+              a.account.id != not &&
+              a.opening.currency == currency,
+        )
+        .firstOrNull
+        ?.account
+        .id;
 
 /// When a missing payment between [gap]'s two balances is placed: half way
 /// between them.
@@ -96,6 +118,12 @@ class _AddMissingSheetState extends ConsumerState<AddMissingSheet> {
 
   bool get _fuliza => ref.read(fulizaShownProvider);
 
+  int? get _cash => cashAccountIn(
+    ref.read(balancesOverviewProvider).value,
+    _currency,
+    not: widget.gap.accountId,
+  );
+
   @override
   void initState() {
     super.initState();
@@ -122,6 +150,29 @@ class _AddMissingSheetState extends ConsumerState<AddMissingSheet> {
     setState(() => _saving = true);
     final who = _who.text.trim();
     final fee = _kind == MissingKind.fees;
+    if (_kind == MissingKind.cashWithdrawal && _cash != null) {
+      final undo = undoAdding(ref);
+      final ids = await addCashWithdrawal(
+        ref,
+        accountId: widget.gap.accountId,
+        cashAccountId: _cash!,
+        at: missingAt(widget.gap),
+        amountMinor: amount,
+        currency: _currency,
+        accountName: widget.balance.account.name,
+      );
+      navigator.pop();
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text(BalanceText.missingAdded),
+          action: SnackBarAction(
+            label: BalanceText.undo,
+            onPressed: () => undo(ids),
+          ),
+        ),
+      );
+      return;
+    }
     await addMissingEntry(
       ref,
       accountId: widget.gap.accountId,
@@ -150,7 +201,12 @@ class _AddMissingSheetState extends ConsumerState<AddMissingSheet> {
     final gap = widget.gap;
     String when(DateTime t) =>
         '${dayHeading(CalendarDate.local(t), today: today)} ${formatTime(t)}';
-    final kinds = MissingKind.forDirection(out: _out, fuliza: _fuliza);
+    ref.watch(balancesOverviewProvider);
+    final kinds = MissingKind.forDirection(
+      out: _out,
+      fuliza: _fuliza,
+      cash: _cash != null,
+    );
     return Form(
       key: _form,
       child: SheetBody(
@@ -195,16 +251,20 @@ class _AddMissingSheetState extends ConsumerState<AddMissingSheet> {
             itemKey: (k) => Key('add-missing-kind-${k.name}'),
             onChanged: (k) => setState(() => _kind = k),
           ),
-          const SizedBox(height: 12),
-          LabeledField(
-            label: _out ? BalanceText.paidTo : BalanceText.receivedFrom,
-            child: TextField(
-              key: const Key('add-missing-who'),
-              controller: _who,
-              textCapitalization: TextCapitalization.words,
-              decoration: const InputDecoration(hintText: BalanceText.optional),
+          if (_kind != MissingKind.cashWithdrawal) ...[
+            const SizedBox(height: 12),
+            LabeledField(
+              label: _out ? BalanceText.paidTo : BalanceText.receivedFrom,
+              child: TextField(
+                key: const Key('add-missing-who'),
+                controller: _who,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(
+                  hintText: BalanceText.optional,
+                ),
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 12),
           Text(
             BalanceText.placedBetween(
