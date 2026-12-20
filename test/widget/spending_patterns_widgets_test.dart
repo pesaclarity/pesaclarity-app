@@ -4,12 +4,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/goals/savings_goal.dart';
 import 'package:pesaclarity/src/domain/insights/spending_patterns.dart';
+import 'package:pesaclarity/src/domain/ledger/activity_feed.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/activity/presentation/search_suggestions.dart';
@@ -134,6 +136,41 @@ void main() {
     expect(find.text('Every month since March'), findsOneWidget);
     expect(find.text('Still using?'), findsOneWidget);
     expect(find.text('14 payments · up from 6'), findsOneWidget);
+  });
+
+  testWidgets('an On repeat payee opens its own spending that month', (
+    tester,
+  ) async {
+    String? opened;
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const Scaffold(body: OnRepeatSection()),
+        ),
+        GoRoute(
+          path: '/activity',
+          builder: (_, s) {
+            opened = s.uri.toString();
+            return const SizedBox();
+          },
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _overrides(),
+        child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ride Co'));
+    await tester.pumpAndSettle();
+    final filter = ActivityFilter.fromQuery(Uri.parse(opened!).queryParameters);
+    expect(filter.payee, 'Ride Co');
+    expect(filter.type, ActivityType.spending);
+    expect(filter.from, CalendarDate(2026, 11, 1));
+    expect(filter.to, CalendarDate(2026, 11, 30));
   });
 
   testWidgets('the goal bar shows the goal and hides without one', (
