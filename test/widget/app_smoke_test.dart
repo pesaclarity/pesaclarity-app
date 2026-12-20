@@ -52,7 +52,7 @@ void main() {
       'Activity': 'Search payee, amount, note',
       'Plan': 'Budgets',
       'Goals': 'Borrowing and lending',
-      'Insights': 'Your insights show here',
+      'Insights': 'No insights yet',
       'Home': 'SAFE TO SPEND TODAY',
     };
     for (final MapEntry(key: label, value: question) in tabs.entries) {

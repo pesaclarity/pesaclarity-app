@@ -102,7 +102,8 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    expect(find.text('No clients yet.'), findsOneWidget);
+    expect(find.text('No clients yet'), findsOneWidget);
+    expect(find.byKey(const Key('clients-empty-new')), findsOneWidget);
     await add(tester, 'Kito Labs', pin: 'P000000000X');
     await add(tester, 'Bluebird NGO');
     expect(find.text('Kito Labs'), findsOneWidget);

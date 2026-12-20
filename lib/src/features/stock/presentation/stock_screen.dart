@@ -153,15 +153,18 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                   ),
                 ),
               if (items.isEmpty)
-                _gutter(
-                  EmptyNote(
-                    services
-                        ? 'Add what you offer and your rates, and Sell shows '
-                              'them as tiles.'
-                        : 'Add what you sell, and Sell shows each item as a '
-                              'tile. Stock goes down as you sell and up as '
-                              'you restock.',
-                  ),
+                EmptyAction(
+                  icon: services
+                      ? Icons.design_services_outlined
+                      : Icons.inventory_2_outlined,
+                  title: services ? 'No services yet' : 'No stock items yet',
+                  line: services
+                      ? 'What you offer, and your rates.'
+                      : 'What you sell from the shelf.',
+                  action: services ? 'Add a service' : 'Add item',
+                  actionKey: const Key('stock-empty-add'),
+                  onAction: () =>
+                      showItemSheet(context, servicesOnly: services),
                 )
               else
                 for (final (i, item) in shown.indexed) ...[

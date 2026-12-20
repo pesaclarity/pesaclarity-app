@@ -70,6 +70,7 @@ import '../../split/application/split_providers.dart';
 import '../../split/presentation/split_row.dart';
 import '../../split/presentation/split_screen.dart';
 import '../application/activity_providers.dart';
+import 'add_transaction_sheet.dart';
 import 'move_chosen.dart';
 import 'search_suggestions.dart';
 
@@ -322,13 +323,17 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
       const SizedBox(height: 8),
       if (loaded.isLoading && !loaded.hasValue)
         const LoadingView(inList: true)
+      else if (days.isEmpty && entries.isEmpty)
+        EmptyAction(
+          icon: Icons.list_alt_outlined,
+          title: 'No transactions yet',
+          line: 'From messages and statements.',
+          action: 'Add transaction',
+          actionKey: const Key('activity-empty-add'),
+          onAction: () => showAddTransactionSheet(context),
+        )
       else if (days.isEmpty)
-        EmptyNote(
-          entries.isEmpty
-              ? 'Transactions show here once your messages are read, '
-                    'or when you add one with +.'
-              : 'Nothing matches these filters.',
-        ),
+        const EmptyNote('Nothing matches these filters.'),
     ];
     // A savings app's question under the payment it is about, and the
     // line that confirms it was added, under the same payment.

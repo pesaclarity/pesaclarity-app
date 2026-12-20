@@ -240,6 +240,11 @@ void main() {
                     Scaffold(body: Text('Activity ${state.uri.query}')),
               ),
               GoRoute(
+                path: '/home/import',
+                builder: (_, _) =>
+                    const Scaffold(body: Text('Import a statement page')),
+              ),
+              GoRoute(
                 path: '/home/profile/accounts/choose',
                 builder: (_, _) =>
                     const Scaffold(body: Text('Add or remove accounts')),
@@ -413,7 +418,7 @@ void main() {
     tester,
   ) async {
     await pumpInsights(tester);
-    expect(find.text('Your insights show here'), findsOneWidget);
+    expect(find.text('No insights yet'), findsOneWidget);
     expect(find.text('Financial health'), findsNothing);
     await tester.scrollUntilVisible(
       find.textContaining('Tag a transaction'),
@@ -422,14 +427,15 @@ void main() {
     );
     expect(find.textContaining('Tag a transaction'), findsOneWidget);
 
+    // One action: bring transactions in from a statement.
     await tester.scrollUntilVisible(
-      find.text('Choose my accounts'),
+      find.byKey(const Key('insights-import')),
       -200,
       scrollable: _list,
     );
-    await tester.tap(find.text('Choose my accounts'));
+    await tester.tap(find.byKey(const Key('insights-import')));
     await tester.pumpAndSettle();
-    expect(find.text('Add or remove accounts'), findsOneWidget);
+    expect(find.text('Import a statement page'), findsOneWidget);
   });
 
   testAppWidgets(
@@ -437,7 +443,7 @@ void main() {
     'sorted',
     (tester) async {
       await pumpInsights(tester, realHealth: true);
-      expect(find.text('Your insights show here'), findsOneWidget);
+      expect(find.text('No insights yet'), findsOneWidget);
 
       // Accounts chosen and messages read while the tab stays open; one
       // sorted by hand on Activity.
@@ -468,7 +474,7 @@ void main() {
       );
       expect(activity, hasLength(5));
 
-      expect(find.text('Your insights show here'), findsNothing);
+      expect(find.text('No insights yet'), findsNothing);
       expect(find.text('Changes'), findsOneWidget);
       expect(find.text('Fees 30 so far'), findsOneWidget);
       expect(find.text('Money in 100,000 so far'), findsOneWidget);

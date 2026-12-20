@@ -83,14 +83,19 @@ class _ClientsListState extends ConsumerState<ClientsListScreen> {
         )
       else if (!loaded.hasValue)
         const LoadingView(inList: true)
+      else if (items.isEmpty && q.isEmpty && !_archived)
+        EmptyAction(
+          icon: Icons.people_outline,
+          title: 'No clients yet',
+          line: 'Clients you bill.',
+          action: 'New client',
+          actionKey: const Key('clients-empty-new'),
+          onAction: () => showClientForm(context),
+        )
       else if (items.isEmpty)
         gutter(
           EmptyNote(
-            q.isNotEmpty
-                ? 'No client matches.'
-                : _archived
-                ? 'No archived clients.'
-                : 'No clients yet.',
+            q.isNotEmpty ? 'No client matches.' : 'No archived clients.',
           ),
         )
       else

@@ -86,6 +86,21 @@ class _Body extends ConsumerWidget {
     final waiting = overview.waiting;
     String plain(int minor) => shownMoney(context, minor);
 
+    if (overview.accounts.isEmpty) {
+      return ListView(
+        children: [
+          EmptyAction(
+            icon: Icons.account_balance_wallet_outlined,
+            title: 'No accounts yet',
+            line: 'M-Pesa, bank or cash.',
+            action: BalanceText.addAccount,
+            actionKey: const Key('balances-empty-add'),
+            onAction: () => showAddAccountSheet(context),
+          ),
+        ],
+      );
+    }
+
     return ListView(
       padding: EdgeInsets.fromLTRB(
         Layout.gutter,

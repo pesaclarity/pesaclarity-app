@@ -100,8 +100,13 @@ class GoalsScreen extends ConsumerWidget {
       // One goal suggested from About you, until added or put off.
       const AboutYouGoalOffer(),
       if (overview.goals.isEmpty)
-        const EmptyNote(
-          'Goals show here, such as an emergency fund or a new laptop.',
+        EmptyAction(
+          icon: Icons.flag_outlined,
+          title: 'No goals yet',
+          line: 'Keep money aside for one thing.',
+          action: 'New goal',
+          actionKey: const Key('goals-empty-new'),
+          onAction: () => showGoalSheet(context, today: overview.today),
         )
       else ...[
         _GoalGrid(goals: overview.goals, today: overview.today),

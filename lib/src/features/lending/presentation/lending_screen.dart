@@ -98,10 +98,13 @@ class _LendingBody extends StatelessWidget {
           ],
         ),
         if (overview.isEmpty)
-          const EmptyNote(
-            'Record money you lend to or borrow from friends and family. '
-            'Add part payments as they come, and send a polite reminder '
-            'on WhatsApp when one is due.',
+          EmptyAction(
+            icon: Icons.people_outline,
+            title: 'Nobody owes you',
+            line: 'Kept out of spending.',
+            action: 'Record money lent',
+            actionKey: const Key('lending-empty-add'),
+            onAction: () => showLoanSheet(context, today: today),
           ),
         if (overview.lent.isNotEmpty) ...[
           const SectionTitle('You lent'),

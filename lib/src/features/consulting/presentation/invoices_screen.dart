@@ -216,7 +216,16 @@ class _ConsultingInvoicesScreenState
                   ],
                 ),
               ),
-            if (shown.isEmpty)
+            if (rows.isEmpty)
+              EmptyAction(
+                icon: Icons.receipt_long_outlined,
+                title: 'No invoices yet',
+                line: "Drafts aren't owed until issued.",
+                action: 'New invoice',
+                actionKey: const Key('invoices-empty-new'),
+                onAction: () => context.push(AppRoutes.consultingNewInvoice),
+              )
+            else if (shown.isEmpty)
               const EmptyNote('No invoices here.')
             else
               for (final (i, r) in shown.indexed) ...[

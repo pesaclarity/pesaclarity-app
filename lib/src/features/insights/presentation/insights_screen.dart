@@ -412,32 +412,14 @@ class _EmptyCard extends StatelessWidget {
   const _EmptyCard();
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(Layout.cardPadding),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Your insights show here', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              'Once your messages or a statement are read, this fills with '
-              'what changed, where your money goes and your health score.',
-              style: theme.textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 16),
-            FilledButton(
-              key: const Key('insights-accounts'),
-              onPressed: () => context.push(AppRoutes.chooseAccounts),
-              child: const Text('Choose my accounts'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => EmptyAction(
+    icon: Icons.insights_outlined,
+    title: 'No insights yet',
+    line: 'Shows once transactions come in.',
+    action: 'Import a statement',
+    actionKey: const Key('insights-import'),
+    onAction: () => context.push(AppRoutes.importStatement),
+  );
 }
 
 class _LeakageCard extends StatelessWidget {

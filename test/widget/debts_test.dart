@@ -72,10 +72,11 @@ void main() {
 
   testWidgets('starts with a way to add the first debt', (tester) async {
     await pump(tester);
-    expect(find.text('DEBT-FREE BY'), findsOneWidget);
+    expect(find.text('No debts recorded'), findsOneWidget);
     expect(find.text('REMAINING'), findsNothing);
 
-    await tester.tap(find.byTooltip('Add a debt'));
+    // The empty state's one action.
+    await tester.tap(find.byKey(const Key('debts-empty-add')));
     await settle(tester);
     await tester.enterText(
       fieldLabelled('Lender', type: TextFormField),
@@ -185,6 +186,6 @@ void main() {
     await settle(tester);
 
     expect(find.text('Test Bank'), findsNothing);
-    expect(find.text('DEBT-FREE BY'), findsOneWidget);
+    expect(find.text('No debts recorded'), findsOneWidget);
   });
 }

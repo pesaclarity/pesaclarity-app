@@ -77,7 +77,17 @@ class DebtsScreen extends ConsumerWidget {
               ),
               children: [
                 if (overview.debts.isEmpty)
-                  _NoDebtsYet(fuliza: overview.fulizaShown)
+                  EmptyAction(
+                    icon: Icons.account_balance_outlined,
+                    title: 'No debts recorded',
+                    line: overview.fulizaShown
+                        ? 'Loans, cards, Fuliza or family.'
+                        : 'Loans, cards, SACCO or family.',
+                    action: 'Add a debt',
+                    actionKey: const Key('debts-empty-add'),
+                    onAction: () =>
+                        showDebtSheet(context, today: overview.today),
+                  )
                 else ...[
                   _RemainingCard(overview),
                   const SizedBox(height: Layout.cardGap),
@@ -114,26 +124,6 @@ class DebtsScreen extends ConsumerWidget {
                 ],
               ],
             ),
-    );
-  }
-}
-
-class _NoDebtsYet extends StatelessWidget {
-  const _NoDebtsYet({required this.fuliza});
-
-  /// Whether Fuliza is named among the examples: only for people who use
-  /// it.
-  final bool fuliza;
-
-  @override
-  Widget build(BuildContext context) {
-    return HeroFigureCard(
-      label: 'Debt-free by',
-      caption: fuliza
-          ? 'Add loans, cards, Fuliza or money from family to see the '
-                'month you will be debt-free.'
-          : 'Add loans, cards or money from family to see the month you '
-                'will be debt-free.',
     );
   }
 }
