@@ -92,7 +92,7 @@ void main() {
           .gaps
           .length;
 
-  testAppWidgets('went to your other account: one tap adds this side, '
+  testAppWidgets('it went to the other account: one tap adds this side, '
       'paired, and Undo takes it back', (tester) async {
     final ids = (await tester.runAsync(() => seed(db, bankSide: true)))!;
     final c = await pumpBalances(tester, db, AppRoutes.balanceCheck);
@@ -101,7 +101,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const Key('gap-lead-action')),
-        matching: find.text('Went to your other account'),
+        matching: find.text('It went to KCB'),
       ),
       findsOneWidget,
     );

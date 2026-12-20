@@ -184,16 +184,16 @@ abstract final class BalanceText {
   static const fulizaWorkedOut = 'FULIZA, FROM THE BALANCES';
   static const checkThisMessage = 'Check this message';
   static const moveItHere = 'Move it here';
-  static const wentToOther = 'Went to your other account';
-  static const cameFromOther = 'Came from your other account';
+  static String itWentTo(String account) => 'It went to $account';
+  static String itCameFrom(String account) => 'It came from $account';
   static String ownMoveSide(
     String amount,
     String account,
     String when,
     bool out,
   ) => out
-      ? '$amount went into $account $when, with nothing out of here.'
-      : '$amount left $account $when, with nothing in here.';
+      ? '$amount went into $account on $when, with nothing out of here.'
+      : '$amount left $account on $when, with nothing in here.';
   static const cashWithdrawal = 'Cash withdrawal';
   static String cashTakenOut(String amount, String cash) =>
       'Took out $amount in cash? It goes to $cash, not spending.';

@@ -59,14 +59,17 @@ class AccountDetail extends ConsumerWidget {
     final reported = balance.check.lastReported;
     final printed =
         reported?.balanceAfterMinor ?? reported?.claimedBalanceMinor;
+    // Mid-sentence: "since yesterday", "since Wed 12 Nov".
+    String since(DateTime at) =>
+        whenLabel(at, today).replaceFirst('Yesterday', 'yesterday');
     final String? change =
         balance.unknown || reported == null || printed == null
         ? null
         : switch (balance.shownMinor - printed) {
-            0 => 'No change since ${whenLabel(reported.occurredAt, today)}',
+            0 => 'No change since ${since(reported.occurredAt)}',
             final d =>
               '${d > 0 ? '+' : '−'}${money(d.abs())} since '
-                  '${whenLabel(reported.occurredAt, today)}',
+                  '${since(reported.occurredAt)}',
           };
 
     // This month's fees, as Activity's Fees filter counts them.

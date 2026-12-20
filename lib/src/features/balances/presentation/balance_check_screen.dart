@@ -762,7 +762,9 @@ class _LeadCard extends ConsumerWidget {
           when(entry.occurredAt),
           entry.isInflow,
         ),
-        entry.isInflow ? BalanceText.wentToOther : BalanceText.cameFromOther,
+        (entry.isInflow ? BalanceText.itWentTo : BalanceText.itCameFrom)(
+          accountName(entry.accountId),
+        ),
         () => undoable(
           () async => [
             await addOwnMoveSide(
