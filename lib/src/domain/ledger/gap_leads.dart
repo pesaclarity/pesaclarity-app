@@ -262,11 +262,6 @@ MoneyLeaks whereItWent(
       }
     }
   }
-  for (final a in walk.fuliza.auto) {
-    if (a.kind == FulizaAutoKind.drawn && month.contains(a.entry.date)) {
-      fuliza += a.feeMinor;
-    }
-  }
   fuliza += walk.fuliza.chargesIn(month);
   var gaps = 0;
   for (final g in check.gaps) {

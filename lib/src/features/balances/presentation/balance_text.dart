@@ -220,8 +220,6 @@ abstract final class BalanceText {
         FulizaAutoKind.repaid =>
           'Fuliza repaid automatically: $amount kept from this money'
               '${fee.isEmpty ? '' : ', $fee of it daily charges'}',
-        FulizaAutoKind.drawn =>
-          'Fuliza covered $amount of this, plus a $fee access fee',
         FulizaAutoKind.cleared =>
           'Fuliza cleared: M-Pesa shows money in the wallet, so the $amount '
               'owed was repaid',

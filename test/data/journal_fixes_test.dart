@@ -412,6 +412,17 @@ void main() {
       await transactions.add(
         tx(mpesa, eat(2026, 11, 2), kes(1400), balance: 0),
       );
+      // Its Fuliza draw message: Fuliza is owed only on evidence (D8).
+      await transactions.add(
+        tx(
+          mpesa,
+          eat(2026, 11, 2, 12, 1),
+          kes(500),
+          inflow: true,
+          kind: TransactionKind.fulizaDraw,
+          fee: kes(5),
+        ),
+      );
       await log.check();
       // 500 past the wallet, plus the access fee.
       expect(await of(BookAccount.fulizaOwed(mpesa)), kes(505));
@@ -441,6 +452,17 @@ void main() {
       );
       await transactions.add(
         tx(mpesa, eat(2026, 11, 2), kes(1400), balance: 0),
+      );
+      // Its Fuliza draw message: Fuliza is owed only on evidence (D8).
+      await transactions.add(
+        tx(
+          mpesa,
+          eat(2026, 11, 2, 12, 1),
+          kes(500),
+          inflow: true,
+          kind: TransactionKind.fulizaDraw,
+          fee: kes(5),
+        ),
       );
       final id = await balances.addFulizaRepayment(
         mpesa,

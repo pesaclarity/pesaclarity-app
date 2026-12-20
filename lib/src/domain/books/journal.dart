@@ -297,6 +297,10 @@ List<JournalEntry> _postAccount(
             : BookAccount.borrowed,
         fundedBy: fundedBy,
         funded: walk.isFunded(e),
+        fulizaCharges: account.canOweFuliza ? walk.fuliza.chargesOn(e.id) : 0,
+        fulizaBefore: account.canOweFuliza
+            ? walk.fuliza.beforeRecordsOn(e.id)
+            : 0,
         partner: partnerOf(e),
         accountSide: asMoved == null ? null : _accountSide(e),
       ),
@@ -331,6 +335,10 @@ List<JournalEntry> _postAccount(
 /// One transaction's entry. [moneyChange] is what it moves its money
 /// account by and [owedDelta] what it moves Fuliza owed by; [fundedBy] is
 /// a Fuliza draw that funded it, and [funded] says it is such a draw.
+/// What Fuliza work leaves over is Fuliza charges up to [fulizaCharges]
+/// (what the evidence shows, see [FulizaBook]), then Fuliza owed from
+/// before the records up to [fulizaBefore], then Not yet sorted: never a
+/// charge only because it closes the entry (audit D1, D2, D7).
 /// [partner] is the other side of the own transfer it is half of.
 ///
 /// With [accountSide] (see [_accountSide]), [e] moved in another currency
@@ -345,6 +353,8 @@ JournalEntry _postOne(
   BookAccount? fuliza,
   int fundedBy = 0,
   bool funded = false,
+  int fulizaCharges = 0,
+  int fulizaBefore = 0,
   LedgerEntry? partner,
   List<JournalLine>? accountSide,
 }) {
@@ -372,23 +382,27 @@ JournalEntry _postOne(
   lines.add(JournalLine(BookAccount.moneyInTransit, -fundedBy));
   if (funded) lines.add(JournalLine(BookAccount.moneyInTransit, e.amountMinor));
 
-  final rest = -lines.fold(0, (sum, l) => sum + l.amountMinor);
-  if (rest != 0) {
-    final fulizaWork =
-        e.kind == TransactionKind.fulizaDraw ||
-        e.kind == TransactionKind.fulizaRepayment ||
-        extra - fundedBy != 0;
-    lines.add(
-      JournalLine(
-        e.isCorrection
-            ? BookAccount.balanceCorrections
-            : fulizaWork
-            ? BookAccount.fulizaCharges
-            : BookAccount.notYetSorted,
-        rest,
-      ),
-    );
+  var rest = -lines.fold(0, (sum, l) => sum + l.amountMinor);
+  if (rest != 0 && e.isCorrection) {
+    lines.add(JournalLine(BookAccount.balanceCorrections, rest));
+    rest = 0;
   }
+  final fulizaWork =
+      e.kind == TransactionKind.fulizaDraw ||
+      e.kind == TransactionKind.fulizaRepayment ||
+      extra - fundedBy != 0;
+  if (rest > 0 && fulizaWork) {
+    for (final (account, most) in [
+      (BookAccount.fulizaCharges, fulizaCharges),
+      (BookAccount.openingBalances, fulizaBefore),
+    ]) {
+      final part = most <= 0 ? 0 : (rest < most ? rest : most);
+      if (part == 0) continue;
+      lines.add(JournalLine(account, part));
+      rest -= part;
+    }
+  }
+  if (rest != 0) lines.add(JournalLine(BookAccount.notYetSorted, rest));
   return JournalEntry(
     source: accountSide != null
         ? JournalSource.exchange

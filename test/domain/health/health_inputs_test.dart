@@ -118,7 +118,10 @@ void main() {
       );
       expect(inputs.month, october);
       expect(inputs.incomeMinor, kes(100000));
-      expect(inputs.spendingMinor, kes(25000 + 2000 + 18000 + 3000 + 30 + 10));
+      // The Fuliza repayment's message does not say what is left, so the
+      // 10 it paid beyond the draws is unexplained, not a fee (audit D1;
+      // this counted + 10, the defect).
+      expect(inputs.spendingMinor, kes(25000 + 2000 + 18000 + 3000 + 30));
       expect(inputs.billsDue, 3);
       expect(inputs.billsPaidOnTime, 2);
       expect(inputs.essentialsMinor, kes(25000 + 15000 + 2000 + 10000));
@@ -220,7 +223,9 @@ void main() {
       final inputs = HealthInputs.forMonth(plan: empty, history: history);
       expect(
         inputs.essentialsMinor,
-        kes(25000 + 2000 + 18000 + 3000 + 40 + 11000),
+        // + 30 of fees; not the 10 the Fuliza repayment paid beyond the
+        // draws (audit D1; this counted 40).
+        kes(25000 + 2000 + 18000 + 3000 + 30 + 11000),
       );
       expect(inputs.billsDue, 0);
       expect(inputs.plannedCategories, 0);
@@ -275,8 +280,10 @@ void main() {
     );
     final messagesOnly = HealthInputs.forMonth(plan: plan, history: history);
     expect(withJournal.leakageMinor, insights.totalMinor);
-    // The Fuliza charges only the balances show (5 and 15) now count, in
-    // financial costs and in spending, never in leakage (D-L).
+    // Fuliza charges count in financial costs and in spending, never in
+    // leakage (D-L). Only evidenced charges count, so the journal and the
+    // messages agree: the 5 and 15 the balances alone suggested are gaps
+    // (audit D2, D8; this expected them to count).
     expect(withJournal.leakageMinor, messagesOnly.leakageMinor);
     expect(
       insights.costsMinor -
@@ -285,8 +292,8 @@ void main() {
             from: november.startInstant,
             to: november.endInstant,
           ).costsMinor,
-      kes(5 + 15),
+      0,
     );
-    expect(withJournal.spendingMinor - messagesOnly.spendingMinor, kes(5 + 15));
+    expect(withJournal.spendingMinor - messagesOnly.spendingMinor, 0);
   });
 }

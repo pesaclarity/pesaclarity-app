@@ -1,5 +1,6 @@
 import '../enums.dart';
 import '../time/calendar.dart';
+import 'fuliza_terms.dart';
 import 'ledger_entry.dart';
 
 /// Fuliza draws, repayments and the fees hidden in the repayments.
@@ -12,10 +13,12 @@ import 'ledger_entry.dart';
 /// equal repayments minus draws, and a draw on the 30th repaid on the 2nd
 /// never shows a negative fee in either month.
 ///
-/// A repayment for a draw older than the ledger looks like a fee; the 90-day
-/// first scan keeps this to the very start of the history. A repayment the
-/// person added by hand, for a draw whose message never came, is never a
-/// fee.
+/// Only evidence makes a fee, by the same rule as the journal
+/// ([FulizaTerms.repaymentCharges]): a repayment before any Fuliza was
+/// seen repaid debt from before the records, one added by hand is never a
+/// fee, and the excess is daily charges only when the repayment's message
+/// says what is left, up to what the terms allow. The rest of an excess is
+/// unexplained, not a fee (audit D1, D7).
 class FulizaLedger {
   FulizaLedger._(
     this._feeByRepaymentId,
@@ -40,13 +43,21 @@ class FulizaLedger {
     final principals = <int, int>{};
     var outstanding = 0;
     var accessFees = 0;
+    var seen = false;
+    // The day the debt was last known exactly, and the day it started.
+    CalendarDate? known;
+    CalendarDate? since;
     for (final entry in fuliza) {
       if (entry.kind == TransactionKind.fulizaDraw) {
+        if (outstanding + accessFees == 0) since = entry.date;
         outstanding += entry.amountMinor;
         // The access fee is owed with the draw and counted as a fee on it
         // (its transaction cost), so paying it back is no second fee.
         accessFees += entry.feeMinor;
+        if (entry.owedAfterMinor != null) known = entry.date;
+        seen = true;
       } else {
+        final owed = outstanding + accessFees;
         var left = entry.amountMinor;
         final principal = left < outstanding ? left : outstanding;
         outstanding -= principal;
@@ -55,7 +66,20 @@ class FulizaLedger {
         accessFees -= access;
         left -= access;
         principals[entry.id] = principal;
-        fees[entry.id] = entry.source == TransactionSource.manual ? 0 : left;
+        final from = known ?? since;
+        fees[entry.id] = fulizaTerms.repaymentCharges(
+          excessMinor: left,
+          owedMinor: owed,
+          days: from?.daysUntil(entry.date),
+          seen: seen,
+          stated: entry.owedAfterMinor != null,
+          manual: entry.source == TransactionSource.manual,
+        );
+        seen = true;
+        if (entry.owedAfterMinor != null || outstanding + accessFees == 0) {
+          known = entry.date;
+          if (outstanding + accessFees == 0) since = null;
+        }
       }
     }
     return FulizaLedger._(fees, principals, outstanding + accessFees);

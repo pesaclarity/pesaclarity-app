@@ -193,7 +193,8 @@ void main() {
   });
 
   group('the overdraw and the money that repays it', () {
-    test('140 held, 280 paid, 150 in: 8.60 left and nothing owed', () {
+    test('140 held, 280 paid, 150 in, no Fuliza message: no draw is made '
+        'up, the gaps stay to sort', () {
       final entries = [
         received(1, eat(2026, 11, 16, 9), kes(140), balance: kes(140)),
         // M-Pesa reports 0; no Fuliza message was read.
@@ -205,18 +206,17 @@ void main() {
         ),
         received(3, eat(2026, 11, 16, 13), kes(150), balance: 860),
       ];
-      expect(fulizaOwedAt(mp, entries, at: eat(2026, 11, 16, 11)), 14140);
+      // Nothing says Fuliza covered the 140 (a lost money in, or a misread
+      // amount, show the same): no draw or 1.40 fee is made up (audit D8;
+      // this expected a 141.40 draw, the defect).
+      expect(fulizaOwedAt(mp, entries, at: eat(2026, 11, 16, 11)), 0);
       expect(fulizaOwedAt(mp, entries, at: later), 0);
       expect(balanceAt(mp, entries, at: later), 860);
-      expect(checkAccount(mp, entries).gaps, isEmpty);
-      final auto = fulizaDebtAt(mp, entries, at: later).auto;
-      expect(auto.map((a) => a.kind), [
-        FulizaAutoKind.drawn,
-        FulizaAutoKind.repaid,
-      ]);
-      expect(auto.first.amountMinor, kes(140));
-      expect(auto.first.feeMinor, 140);
-      expect(auto.last.amountMinor, 14140);
+      expect(
+        [for (final g in checkAccount(mp, entries).gaps) g.gapMinor],
+        [kes(140), -14140],
+      );
+      expect(fulizaDebtAt(mp, entries, at: later).auto, isEmpty);
     });
 
     test('0 in the wallet with 140 owed, 150 in, 10 left: no gap', () {
@@ -236,7 +236,8 @@ void main() {
       expect(checkAccount(mp, entries).gaps, isEmpty);
     });
 
-    test('daily charges since the total are a fee in the repayment', () {
+    test('what M-Pesa keeps beyond the total, with no message saying it '
+        'was charges, is a gap', () {
       final entries = [
         entry(
           id: 1,
@@ -249,11 +250,15 @@ void main() {
         // Three days on, M-Pesa takes 141.40 and 3.00 of charges.
         received(3, eat(2026, 11, 13, 9), kes(150), balance: 560),
       ];
+      // The 141.40 owed came off; the 3.00 more is not taken for daily
+      // charges only because it closes the gap (audit D2; this expected a
+      // 3.00 fee and no gap, the defect).
       final debt = fulizaDebtAt(mp, entries, at: later);
       expect(debt.owedMinor, 0);
-      expect(debt.auto.single.feeMinor, 300);
-      expect(debt.charges.fold(0, (s, c) => s + c.amountMinor), 300);
-      expect(checkAccount(mp, entries).gaps, isEmpty);
+      expect(debt.auto.single.amountMinor, 14140);
+      expect(debt.auto.single.feeMinor, 0);
+      expect(debt.charges, isEmpty);
+      expect(checkAccount(mp, entries).gaps.single.gapMinor, -300);
     });
 
     test('more taken than Fuliza could explain is still a gap', () {
@@ -269,8 +274,9 @@ void main() {
         received(3, eat(2026, 11, 10, 13), kes(1000), balance: kes(500)),
       ];
       final gap = checkAccount(mp, entries).gaps.single;
-      // 141.40 owed and at most 1.41 of charges went to Fuliza.
-      expect(gap.gapMinor, -(kes(1000) - 14281 - kes(500)));
+      // 141.40 owed went to Fuliza; no charge is assumed (audit D2; this
+      // allowed 1.41 of charges).
+      expect(gap.gapMinor, -(kes(1000) - 14140 - kes(500)));
       expect(fulizaOwedAt(mp, entries, at: later), 0);
     });
 
@@ -336,8 +342,10 @@ void main() {
       month: YearMonth(2026, 11),
     );
     expect(leaks.feesMinor, kes(7));
-    // Access fee on the 187 Fuliza covered, and 3.00 of daily charges.
-    expect(leaks.fulizaMinor, 187 + 300);
-    expect(leaks.notExplainedMinor, kes(20));
+    // No Fuliza message: no access fee or daily charges are made up, and
+    // what they would have explained stays unexplained (audit D2, D8; this
+    // expected 1.87 + 3.00 of Fuliza charges and only the 20).
+    expect(leaks.fulizaMinor, 0);
+    expect(leaks.notExplainedMinor, kes(187) + 19187 + kes(20));
   });
 }

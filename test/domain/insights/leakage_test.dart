@@ -48,7 +48,7 @@ final history = [
   ),
   // A bank charge.
   entry(at: eat(2026, 10, 30), amount: kes(400), kind: TransactionKind.charge),
-  // A Fuliza draw on 30 September repaid in October with 300 in fees.
+  // A Fuliza draw on 30 September repaid in October, 300 more than drawn.
   inflow(
     at: eat(2026, 9, 30),
     amount: kes(2000),
@@ -58,6 +58,8 @@ final history = [
     at: eat(2026, 10, 2),
     amount: kes(2300),
     kind: TransactionKind.fulizaRepayment,
+    // A full repayment's message says nothing is left.
+    owedAfter: 0,
   ),
   // A refund from a lifestyle payee does not reduce leakage.
   inflow(
@@ -101,8 +103,11 @@ void main() {
     // Transaction costs 30 + 70 and the 400 charge; the "fees" payee's
     // whole 200 payment is spending, not a cost.
     expect(b.feesMinor, kes(30 + 70 + 400));
-    expect(b.fulizaMinor, kes(300));
-    expect(b.costsMinor, kes(800));
+    // Fuliza's terms allow 1% a day: of the 300 the repayment paid beyond
+    // the 2,000 drawn two days before, only 40 can be daily charges; 260 is
+    // unexplained, not a fee (audit D2; this counted all 300).
+    expect(b.fulizaMinor, kes(40));
+    expect(b.costsMinor, kes(540));
     expect(b.costGroups.map((g) => g.label), ['Fees', 'Fuliza fees']);
   });
 
@@ -230,9 +235,9 @@ void main() {
 
     test('counts spending with fees per month', () {
       // 16,200 + 7,400 + 5,300 + 200 + 25,000 spending, less the 1,000
-      // refund, plus 800 in fees (100 transaction costs, the 400 charge and
-      // 300 of Fuliza fees).
-      expect(summary.current.spendingMinor, kes(53900));
+      // refund, plus 540 in fees (100 transaction costs, the 400 charge and
+      // 40 of Fuliza fees: see above; this counted 300, audit D2).
+      expect(summary.current.spendingMinor, kes(53640));
       expect(summary.previous!.spendingMinor, kes(10900));
       expect(summary.trend.first.spendingMinor, 0);
     });

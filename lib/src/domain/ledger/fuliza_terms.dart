@@ -40,6 +40,28 @@ class FulizaTerms {
         (perDay < minimumDailyChargeMinor ? minimumDailyChargeMinor : perDay);
   }
 
+  /// The daily charges a Fuliza repayment that paid [excessMinor] beyond
+  /// what was owed can be taken to hold (audit D1, D7): none for one added
+  /// by hand ([manual]), none when no Fuliza debt was [seen] before it
+  /// (it repaid debt from before the records), none unless its message
+  /// [stated] what is left, and never more than the daily charges on
+  /// [owedMinor] for the [days] since the debt was last known ([days] is
+  /// null when it never was). The rest is unexplained.
+  int repaymentCharges({
+    required int excessMinor,
+    required int owedMinor,
+    required int? days,
+    required bool seen,
+    required bool stated,
+    required bool manual,
+  }) {
+    if (excessMinor <= 0 || !seen || !stated || manual || days == null) {
+      return 0;
+    }
+    final allowed = chargeAllowance(owedMinor, days);
+    return excessMinor < allowed ? excessMinor : allowed;
+  }
+
   static const _basis = 10000;
   static const _halfBasis = _basis ~/ 2;
 }

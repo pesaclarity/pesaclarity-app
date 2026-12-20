@@ -1,0 +1,212 @@
+// Audit D: Fuliza charges only from evidence (D1, D1b, D1c, D2, D2b, D7,
+// D8b, D9). Moved from test_audit/d_fuliza_core_test.dart unchanged once
+// fixed. Synthetic data only.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pesaclarity/src/domain/enums.dart';
+import 'package:pesaclarity/src/domain/ledger/balances.dart';
+import 'package:pesaclarity/src/domain/ledger/fuliza.dart';
+import 'package:pesaclarity/src/domain/ledger/fuliza_debt.dart';
+import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
+
+import '../../helpers/fuliza_audit.dart';
+
+void main() {
+  group('D1 repayment of Fuliza owed from before the records', () {
+    // The first message the app has is a repayment of 1,000: the draw was
+    // before the history began (90-day first scan, a new phone, or a lost
+    // message). Nothing in the records says any of it is a charge.
+    final entries = [
+      msg(
+        1,
+        eat(2026, 10, 2, 9),
+        kes(2000),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(1000),
+      ),
+      repayment(2, eat(2026, 10, 2, 9, 0, 5), kes(1000), balance: kes(1000)),
+    ];
+
+    test('journal: none of the 1,000 is a Fuliza charge (expense)', () {
+      final j = journal(entries);
+      expect(
+        chargesIn(j),
+        0,
+        reason: 'a repayment of an unknown opening debt is not a charge',
+      );
+    });
+
+    test('FulizaLedger (Insights role path): none of it is a fee', () {
+      final ledger = FulizaLedger.of(entries);
+      expect(ledger.feeOf(entries[1]), 0);
+      final totals = LedgerTotals.of(
+        entries,
+        from: eat(2026, 10, 1, 0),
+        to: eat(2026, 11, 1, 0),
+      );
+      expect(totals.feesMinor, 0);
+    });
+  });
+
+  group('D1c the first Fuliza total holds debt from before the records', () {
+    // First messages: a 1,000 payment leaves 0; Fuliza lent 1,000 (+10) and
+    // says 1,510 is owed: 500 was owed before the history began.
+    final entries = [
+      msg(1, eat(2026, 10, 2, 9), kes(1000), balance: 0),
+      draw(2, eat(2026, 10, 2, 9, 0, 20), kes(1000), kes(10), owed: kes(1510)),
+    ];
+    test('FulizaDebt makes no charges of it (its own rule)', () {
+      expect(FulizaDebt.of(entries).charges, isEmpty);
+    });
+    test('the journal agrees: only the 10 access fee is a charge', () {
+      final j = journal(entries);
+      expect(owedIn(j), kes(1510));
+      expect(
+        chargesIn(j),
+        kes(10),
+        reason: 'the 500 is an opening liability, not an expense',
+      );
+    });
+  });
+
+  group('D1b repayment larger than the Fuliza the app knows of', () {
+    // App saw a draw of 1,000 (owed 1,010). The repayment message says
+    // 2,000 repaid: a second draw's message never arrived.
+    final entries = [
+      msg(1, eat(2026, 10, 3, 9), kes(1000), balance: 0),
+      draw(2, eat(2026, 10, 3, 9, 0, 20), kes(1000), kes(10), owed: kes(1010)),
+      msg(
+        3,
+        eat(2026, 10, 4, 9),
+        kes(3000),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(1000),
+      ),
+      repayment(4, eat(2026, 10, 4, 9, 0, 5), kes(2000), balance: kes(1000)),
+    ];
+    test('the unexplained 990 is not booked as Fuliza charges', () {
+      final j = journal(entries);
+      // Known charges: the 10 access fee only. 990 is unexplained.
+      expect(chargesIn(j), kes(10));
+    });
+  });
+
+  group('D2 an unexplained shortfall becomes daily charges', () {
+    // Draw 1,000 + 10 fee, owed 1,010 on 1 Oct. On 31 Oct 5,000 comes in
+    // and M-Pesa reports 2,000: 3,000 short. No repayment message.
+    final entries = [
+      msg(1, eat(2026, 10, 1, 9), kes(1000), balance: 0),
+      draw(2, eat(2026, 10, 1, 9, 0, 20), kes(1000), kes(10), owed: kes(1010)),
+      msg(
+        3,
+        eat(2026, 10, 31, 9),
+        kes(5000),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(2000),
+      ),
+    ];
+    test('charges are not invented to fill part of the gap', () {
+      final j = journal(entries);
+      // Evidence: 10 access fee. What else left is unexplained: 3,000 -
+      // 1,010 = 1,990 in Not yet sorted, or the whole 3,000 if the
+      // repayment itself is not assumed.
+      expect(
+        chargesIn(j),
+        kes(10),
+        reason:
+            '303.00 of "daily charges" were inferred from a 1%/day '
+            'allowance only because they close part of a gap',
+      );
+    });
+  });
+
+  group('D2b a missed draw between two Fuliza totals becomes charges', () {
+    // Draw 1,000 (+10) owed 1,010 on 1 Oct. A 500 draw on 2 Oct is missed
+    // (its notice and payment never read). On 3 Oct a 100 (+1) draw says
+    // 1,616 owed. 1,616 - 1,010 - 101 = 505 is the missed draw, far beyond
+    // any daily charge (even the code's own 1%/day bound: 2 x 10.10).
+    final entries = [
+      msg(1, eat(2026, 10, 1, 9), kes(1000), balance: 0),
+      draw(2, eat(2026, 10, 1, 9, 0, 20), kes(1000), kes(10), owed: kes(1010)),
+      msg(3, eat(2026, 10, 3, 9), kes(100), balance: 0),
+      draw(4, eat(2026, 10, 3, 9, 0, 20), kes(100), kes(1), owed: kes(1616)),
+    ];
+    test('charges stay at the evidenced access fees (+ at most a bounded '
+        'daily charge); the rest is unexplained', () {
+      final j = journal(entries);
+      expect(chargesIn(j), lessThanOrEqualTo(kes(11) + kes(20.20)));
+      expect(owedIn(j), kes(1616), reason: 'the total is M-Pesa\'s figure');
+    });
+  });
+
+  group('D7 hand-added repayment beyond what is owed', () {
+    // Owed 1,010. The person adds a Fuliza repayment by hand of 1,100
+    // (e.g. through "It went to Fuliza"). FulizaLedger says a manual
+    // repayment is never a fee; the journal books 90 as Fuliza charges.
+    final entries = [
+      msg(1, eat(2026, 10, 3, 9), kes(1000), balance: 0),
+      draw(2, eat(2026, 10, 3, 9, 0, 20), kes(1000), kes(10), owed: kes(1010)),
+      repayment(
+        3,
+        eat(2026, 10, 4, 9),
+        kes(1100),
+        source: TransactionSource.manual,
+      ),
+    ];
+    test('journal and FulizaLedger agree: the 90 excess is not a charge', () {
+      expect(FulizaLedger.of(entries).feeOf(entries[2]), 0);
+      expect(chargesIn(journal(entries)), kes(10));
+    });
+  });
+
+  group('D8b an inferred draw a later balance contradicts', () {
+    // As D8, but truly a 140 money-in message was lost before the payment.
+    // Later 200 arrives and M-Pesa reports 200: nothing was ever owed.
+    final entries = [
+      msg(
+        1,
+        eat(2026, 10, 16, 9),
+        kes(140),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(140),
+      ),
+      msg(2, eat(2026, 10, 16, 10), kes(280), balance: 0),
+      msg(
+        3,
+        eat(2026, 10, 17, 9),
+        kes(200),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(200),
+      ),
+    ];
+    test('the inferred 1.40 access fee does not survive the contradiction', () {
+      final j = journal(entries);
+      expect(owedIn(j), 0);
+      expect(chargesIn(j), 0);
+    });
+  });
+
+  group('D9 FulizaBook.walletHasMoney ignores evidence', () {
+    // Owed 1,010 by draw message; a payment message later reports 50 left
+    // (no inflow seen). The app clears 1,010 against Not yet sorted: that
+    // is fine. Here we check the access fee of the cleared debt remains
+    // the only charge.
+    final entries = [
+      msg(1, eat(2026, 10, 3, 9), kes(1000), balance: 0),
+      draw(2, eat(2026, 10, 3, 9, 0, 20), kes(1000), kes(10), owed: kes(1010)),
+      msg(3, eat(2026, 10, 9, 9), kes(100), balance: kes(50)),
+    ];
+    test('only the access fee is a charge', () {
+      expect(chargesIn(journal(entries)), kes(10));
+    });
+  });
+
+  test('sanity: AccountOpening for M-Pesa can owe Fuliza', () {
+    expect(mpesa.canOweFuliza, isTrue);
+    expect(WalletWalk.of(mpesa, const []).entries, isEmpty);
+  });
+}

@@ -36,10 +36,6 @@ enum FulizaAutoKind {
   /// message's balance is lower than the wallet plus the amount.
   repaid,
 
-  /// A payment took more than the wallet held and M-Pesa reported 0
-  /// after it: Fuliza covered the rest.
-  drawn,
-
   /// M-Pesa reported money in the wallet while Fuliza was owed. It only
   /// credits the wallet once Fuliza is clear, so the debt was repaid.
   cleared,
@@ -60,11 +56,11 @@ class FulizaAuto {
   /// The M-Pesa entry whose balance shows it.
   final LedgerEntry entry;
 
-  /// Repaid or cleared: what came off the debt, daily charges included.
-  /// Drawn: what Fuliza covered, before its access fee.
+  /// What came off the debt.
   final int amountMinor;
 
-  /// Repaid: the daily charges in [amountMinor]. Drawn: the access fee.
+  /// Daily charges in [amountMinor]: none, as no message shows them
+  /// (audit D2).
   final int feeMinor;
 
   DateTime get occurredAt => entry.occurredAt;
@@ -84,8 +80,25 @@ class FulizaAuto {
 ///
 /// M-Pesa repays Fuliza from incoming money before the wallet gets any, so
 /// money in the wallet after the debt means it was repaid, message or not.
+///
+/// Charges come only from evidence (audit D1, D2, D7, D8): a draw message's
+/// access fee, and daily charges between two figures M-Pesa printed (a
+/// draw's total, or a repayment that says what is left), never more than
+/// the daily charges the terms allow for those days. A Fuliza debt the
+/// first message shows from before the records is an opening debt. Any
+/// other difference is left unexplained, for the person to sort.
 class FulizaBook {
   var _owed = 0;
+
+  /// Whether any Fuliza debt was seen yet: before it, a repayment or a
+  /// total can only hold debt from before the records.
+  var _seen = false;
+
+  /// Charges the evidence shows, by the entry they post on.
+  final _chargesOn = <int, int>{};
+
+  /// Fuliza owed from before the records, by the entry that shows it.
+  final _beforeOn = <int, int>{};
   DateTime? _dueAt;
 
   /// The day the debt was last known exactly: a total, a correction or a
@@ -111,15 +124,43 @@ class FulizaBook {
     _since = null;
   }
 
-  /// A Fuliza draw message.
+  void _on(Map<int, int> map, int entryId, int minor) {
+    if (minor > 0) map.update(entryId, (v) => v + minor, ifAbsent: () => minor);
+  }
+
+  /// The daily charges the terms allow on [owedMinor] from when the debt
+  /// was last known up to [day]; none when it never was.
+  int _allowance(int owedMinor, CalendarDate day) {
+    final from = _known ?? _since;
+    if (from == null) return 0;
+    return fulizaTerms.chargeAllowance(owedMinor, from.daysUntil(day));
+  }
+
+  /// A Fuliza draw message. Its access fee is a charge. What its total
+  /// holds beyond the debt worked out is daily charges since the last
+  /// known figure, up to what the terms allow; with no Fuliza seen before,
+  /// it is debt from before the records. Anything more is unexplained.
   void draw(LedgerEntry e) {
+    final before = _owed;
+    final first = !_seen;
+    _seen = true;
     _add(e.amountMinor + e.feeMinor, e.date);
+    _on(_chargesOn, e.id, e.feeMinor);
     final total = e.owedAfterMinor;
     if (total != null) {
       final extra = total - _owed;
       final since = _known;
-      if (extra > 0 && since != null) {
-        _charges.addAll(_spread(extra, since, e.date));
+      if (extra > 0) {
+        if (first) {
+          _on(_beforeOn, e.id, extra);
+        } else if (since != null) {
+          final allowed = _allowance(before, e.date);
+          final daily = extra < allowed ? extra : allowed;
+          if (daily > 0) {
+            _charges.addAll(_spread(daily, since, e.date));
+            _on(_chargesOn, e.id, daily);
+          }
+        }
       }
       _owed = total;
       _since ??= e.date;
@@ -128,13 +169,36 @@ class FulizaBook {
     _dueAt = e.owedDueAt ?? _dueAt;
   }
 
-  /// A repayment message (or one checked by hand) for [amountMinor].
-  void repay(int amountMinor, CalendarDate day) {
-    if (amountMinor >= _owed) {
-      _clear(day);
+  /// Repayment [r], posted on entry [atId] (the money in it was taken
+  /// from, or itself), then what its message says is left ([stated]).
+  ///
+  /// What it pays beyond the debt: with no Fuliza seen before, debt from
+  /// before the records; when its message says what is left, daily
+  /// charges up to what the terms allow (never for one added by hand);
+  /// otherwise unexplained.
+  void repay(LedgerEntry r, {required int atId}) {
+    final excess = r.amountMinor - _owed;
+    if (excess > 0 && !_seen) _on(_beforeOn, atId, excess);
+    final from = _known ?? _since;
+    _on(
+      _chargesOn,
+      atId,
+      fulizaTerms.repaymentCharges(
+        excessMinor: excess,
+        owedMinor: _owed,
+        days: from?.daysUntil(r.date),
+        seen: _seen,
+        stated: r.owedAfterMinor != null,
+        manual: r.source == TransactionSource.manual,
+      ),
+    );
+    _seen = true;
+    if (r.amountMinor >= _owed) {
+      _clear(r.date);
     } else {
-      _owed -= amountMinor;
+      _owed -= r.amountMinor;
     }
+    stated(r);
   }
 
   /// What repayment [e]'s message says is still owed after it, when it
@@ -152,45 +216,17 @@ class FulizaBook {
   }
 
   /// [e]'s balance shows M-Pesa kept [paidMinor] of incoming money for
-  /// Fuliza: what was owed, plus [chargesMinor] of daily charges since it
-  /// was last known.
-  void repaidFrom(LedgerEntry e, int paidMinor, int chargesMinor) {
-    if (chargesMinor > 0) {
-      final from = _known ?? _since;
-      _charges.addAll(
-        from == null
-            ? [FulizaDailyCharge(e.date, chargesMinor)]
-            : _spread(chargesMinor, from, e.date),
-      );
-    }
+  /// Fuliza, at most what was owed: no message says what charges it held,
+  /// so any more is left unexplained (audit D2).
+  void repaidFrom(LedgerEntry e, int paidMinor) {
     _auto.add(
-      FulizaAuto(
-        kind: FulizaAutoKind.repaid,
-        entry: e,
-        amountMinor: paidMinor,
-        feeMinor: chargesMinor,
-      ),
+      FulizaAuto(kind: FulizaAutoKind.repaid, entry: e, amountMinor: paidMinor),
     );
-    final principal = paidMinor - chargesMinor;
-    if (principal >= _owed) {
+    if (paidMinor >= _owed) {
       _clear(e.date);
     } else {
-      _owed -= principal;
+      _owed -= paidMinor;
     }
-  }
-
-  /// [e] took the wallet below zero: Fuliza covered [drawnMinor].
-  void drawnFor(LedgerEntry e, int drawnMinor) {
-    final fee = fulizaTerms.accessFee(drawnMinor);
-    _auto.add(
-      FulizaAuto(
-        kind: FulizaAutoKind.drawn,
-        entry: e,
-        amountMinor: drawnMinor,
-        feeMinor: fee,
-      ),
-    );
-    _add(drawnMinor + fee, e.date);
   }
 
   /// [e] reported money in the wallet: anything still owed was repaid.
@@ -217,17 +253,13 @@ class FulizaBook {
     if (_owed == 0) _dueAt = null;
   }
 
-  /// The most daily charges a repayment on [day] can hold.
-  int chargeAllowance(CalendarDate day) {
-    final from = _known ?? _since ?? day;
-    return fulizaTerms.chargeAllowance(_owed, from.daysUntil(day));
-  }
-
   FulizaDebt result() => FulizaDebt._(
     _owed,
     _owed == 0 ? null : _dueAt,
     List.unmodifiable(_charges),
     List.unmodifiable(_auto),
+    Map.unmodifiable(_chargesOn),
+    Map.unmodifiable(_beforeOn),
   );
 }
 
@@ -254,14 +286,37 @@ class FulizaDebt {
       list,
     ).fuliza;
   }
-  FulizaDebt._(this.owedMinor, this.dueAt, this.charges, this.auto);
+  FulizaDebt._(
+    this.owedMinor,
+    this.dueAt,
+    this.charges,
+    this.auto, [
+    this._chargesOn = const {},
+    this._beforeOn = const {},
+  ]);
+
+  final Map<int, int> _chargesOn;
+  final Map<int, int> _beforeOn;
+
+  /// The Fuliza charges the evidence shows on entry [id]: access fees and
+  /// daily charges M-Pesa's figures bear out.
+  int chargesOn(int id) => _chargesOn[id] ?? 0;
+
+  /// Fuliza owed from before the records that entry [id] shows.
+  int beforeRecordsOn(int id) => _beforeOn[id] ?? 0;
 
   /// Fuliza owed after the last entry.
   final int owedMinor;
 
   /// This debt with [owedMinor] owed, as the journal holds it.
-  FulizaDebt withOwed(int owedMinor) =>
-      FulizaDebt._(owedMinor, owedMinor == 0 ? null : dueAt, charges, auto);
+  FulizaDebt withOwed(int owedMinor) => FulizaDebt._(
+    owedMinor,
+    owedMinor == 0 ? null : dueAt,
+    charges,
+    auto,
+    _chargesOn,
+    _beforeOn,
+  );
 
   /// When [owedMinor] is due, as the last message said.
   final DateTime? dueAt;
