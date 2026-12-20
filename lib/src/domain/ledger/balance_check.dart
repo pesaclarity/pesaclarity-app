@@ -1,4 +1,5 @@
 import '../enums.dart';
+import '../time/calendar.dart';
 import 'balances.dart';
 import 'bank_balances.dart';
 import 'ledger_entry.dart';
@@ -29,6 +30,10 @@ enum GapCause {
   /// The balance was read or typed while checking a message and does not
   /// follow from the one before, so it is left out.
   doubtfulBalance,
+
+  /// Small differences, each within rounding, that add up to more than
+  /// rounding in one month (B3).
+  rounding,
 }
 
 /// What one tap can safely do about a gap.
@@ -185,6 +190,11 @@ class AccountCheck {
 /// checkpoints, so a later one that does not follow from the one before,
 /// less its own correction, is a gap like any other. Once a bank has such
 /// a balance it matches or not as an account with messages does.
+///
+/// A difference of at most one unit is rounding and matches. Those small
+/// differences are added up per account and calendar month: once they come
+/// to more than one unit, they are a [GapCause.rounding] gap (B3), as the
+/// books keep every one of them in Not yet sorted.
 AccountCheck checkAccount(
   AccountOpening account,
   Iterable<LedgerEntry> entries,
@@ -201,6 +211,10 @@ AccountCheck checkAccount(
   LedgerEntry? lastReported;
   DateTime? lastCounted = account.openingDate;
   var running = account.openingBalanceMinor;
+  // Rounding differences let through this month, and where they started.
+  var drift = 0;
+  LedgerEntry? driftFrom;
+  int? driftMonth;
 
   List<LedgerEntry> since(LedgerEntry? from, LedgerEntry to) => [
     for (final x in own)
@@ -233,10 +247,18 @@ AccountCheck checkAccount(
       // or the bank gave its opening: then it is checked against that
       // (B2). A correction is the person's own figure.
       // A gap of at most one unit is rounding in fees and charges.
-      if ((previous != null || (account.openingFixed && !e.isCorrection)) &&
-          (!e.isCorrection || bySet) &&
-          (reported - expected).abs() > tolerance &&
-          !confirmedByCorrection(e, own, account)) {
+      final checked =
+          (previous != null || (account.openingFixed && !e.isCorrection)) &&
+          (!e.isCorrection || bySet);
+      final day = CalendarDate.local(e.occurredAt);
+      final month = day.year * 12 + day.month;
+      if (month != driftMonth || (e.isCorrection && !bySet)) {
+        drift = 0;
+        driftFrom = null;
+        driftMonth = month;
+      }
+      final off = (reported - expected).abs() > tolerance;
+      if (checked && off && !confirmedByCorrection(e, own, account)) {
         final between = since(previous, e);
         // Checked against the opening, it runs from the first entry.
         final from = previous ?? between.first;
@@ -259,6 +281,25 @@ AccountCheck checkAccount(
             ),
           ),
         );
+      } else if (checked && !off && reported != expected) {
+        driftFrom ??= previous;
+        drift += reported - expected;
+        if (drift.abs() > tolerance) {
+          final between = since(driftFrom, e);
+          gaps.add(
+            BalanceGap(
+              accountId: account.id,
+              from: driftFrom ?? between.first,
+              to: e,
+              expectedMinor: reported - drift,
+              reportedMinor: reported,
+              between: between,
+              hints: const [GapHint(GapCause.rounding)],
+            ),
+          );
+          drift = 0;
+          driftFrom = null;
+        }
       }
       previous = e;
       running = reported;

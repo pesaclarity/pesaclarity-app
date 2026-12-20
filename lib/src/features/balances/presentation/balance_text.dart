@@ -254,6 +254,7 @@ abstract final class BalanceText {
     GapCause.fuliza => 'Fuliza',
     GapCause.missed => 'Unexplained difference',
     GapCause.doubtfulBalance => "A balance that doesn't follow",
+    GapCause.rounding => 'Rounding',
   };
 
   static String fixLabel(GapFix fix, {required String accountName}) =>
@@ -324,6 +325,9 @@ abstract final class BalanceText {
       'not arrived, or a payment not recorded. Until you add what is missing '
       'or add a correction, it is kept as not yet sorted, so the balance '
       'still matches the message.';
+  static String roundingBetween(String amount, String from, String to) =>
+      'Small differences of under 1 each add up to $amount between $from '
+      'and $to. They are kept as not yet sorted.';
   static const check = 'Check';
   static const seeTheGap = 'See the gap';
   static const belowZeroFuliza = "You're below zero once Fuliza is counted";

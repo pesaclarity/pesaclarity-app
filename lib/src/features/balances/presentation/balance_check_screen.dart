@@ -100,6 +100,11 @@ String hintDetail(
       dayHeading(gap.from.date, today: today),
       dayHeading(gap.to.date, today: today),
     ),
+    GapCause.rounding => BalanceText.roundingBetween(
+      money(gap.gapMinor.abs()),
+      dayHeading(gap.from.date, today: today),
+      dayHeading(gap.to.date, today: today),
+    ),
     GapCause.doubtfulBalance =>
       'The balance ${money(gap.reportedMinor)} from a message you checked on '
           "${day(gap.to)} doesn't follow from the one before, so it is left "

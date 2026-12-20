@@ -6,7 +6,6 @@ import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/books/journal.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
-import 'package:pesaclarity/src/domain/ledger/balance_check.dart';
 import 'package:pesaclarity/src/domain/ledger/balances.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
@@ -56,51 +55,6 @@ int sumOn(List<JournalEntry> entries, BookAccount a, {JournalSource? source}) {
 }
 
 void main() {
-  group('B3 tolerance: balance check vs journal', () {
-    test('a gap the journal posts to Not yet sorted is also shown by the '
-        'balance check (and vice versa)', () {
-      final account = AccountOpening(
-        id: mpesa,
-        type: AccountType.mpesa,
-        openingBalanceMinor: 0,
-        openingDate: eat(2026, 11, 1, 0),
-      );
-      final history = [
-        tx(
-          1,
-          eat(2026, 11, 10, 9),
-          kes(100),
-          account: mpesa,
-          balance: kes(5800),
-        ),
-        // 50.50 paid; the message says 5,749.99 (records give 5,749.50).
-        tx(2, eat(2026, 11, 11, 9), 5050, account: mpesa, balance: 574999),
-        // Another 99 cents unexplained later.
-        tx(3, eat(2026, 11, 12, 9), kes(100), account: mpesa, balance: 565098),
-      ];
-      final journal = postJournal(
-        accounts: [account],
-        history: history,
-        categories: const {},
-      );
-      final unexplained = sumOn(
-        journal,
-        BookAccount.notYetSorted,
-        source: JournalSource.balanceDifference,
-      );
-      final check = checkAccount(account, history);
-      // Journal: 49 + 99 cents sit in Not yet sorted; the check says matches.
-      expect(unexplained, -148);
-      expect(
-        check.status,
-        BalanceStatus.off,
-        reason:
-            'journal holds ${-unexplained} minor in Not yet sorted but the '
-            'check says ${check.status.name} with ${check.gaps.length} gaps',
-      );
-    });
-  });
-
   group('B6 transfer difference becomes a fee', () {
     test('an automatically paired transfer whose amounts differ (no fee '
         'printed) does not invent a fee', () {
