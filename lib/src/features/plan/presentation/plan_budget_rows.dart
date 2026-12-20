@@ -16,6 +16,7 @@ import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/ledger_lines.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
+import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/plan_providers.dart';
 import 'budget_alert_cards.dart';
@@ -725,10 +726,12 @@ class _Cap extends StatelessWidget {
   final Widget? action;
 
   @override
+  // With an action, the row is a full touch target, its text centred where
+  // it was.
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 10),
+    padding: EdgeInsets.only(top: action == null ? 10 : 2),
     child: SizedBox(
-      height: 32,
+      height: action == null ? 32 : Layout.minTouch,
       child: Row(
         children: [
           Expanded(
@@ -934,7 +937,7 @@ class _PayeeRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 44),
+        constraints: const BoxConstraints(minHeight: Layout.minTouch),
         child: Row(
           children: [
             Expanded(

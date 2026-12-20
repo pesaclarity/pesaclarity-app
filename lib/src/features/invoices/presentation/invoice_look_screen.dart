@@ -152,7 +152,8 @@ class _LayoutTile extends StatelessWidget {
               child: _PageDrawing(layout: layout, colour: colour),
             ),
             const SizedBox(height: 8),
-            Text(layout.label),
+            // One word, never broken across lines at large text.
+            FittedBox(fit: BoxFit.scaleDown, child: Text(layout.label)),
           ],
         ),
       ),

@@ -184,13 +184,21 @@ class _InOutCard extends StatelessWidget {
                 ),
               ),
             ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Text(
-          '${shownMoney(context, sums.feesMinor)} fees',
-          key: const Key('home-fees'),
-          style: theme.textTheme.bodyMedium!.copyWith(
-            color: theme.colorScheme.error,
+      // A full touch target, the text where it was.
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: Layout.minTouch),
+        child: Align(
+          alignment: AlignmentDirectional.topStart,
+          widthFactor: 1,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '${shownMoney(context, sums.feesMinor)} fees',
+              key: const Key('home-fees'),
+              style: theme.textTheme.bodyMedium!.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
           ),
         ),
       ),

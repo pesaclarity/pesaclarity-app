@@ -104,6 +104,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key(key)));
     await tester.pumpAndSettle();
+    // Back to the top of the sheet, so no field is left half scrolled
+    // away: the tap-target check cannot tell a field partly scrolled off a
+    // sheet from a small one.
+    final sheet = find
+        .ancestor(of: find.byKey(Key(key)), matching: find.byType(Scrollable))
+        .first;
+    tester.state<ScrollableState>(sheet).position.jumpTo(0);
+    await tester.pumpAndSettle();
   };
 
   many('lines-many-list', manyLines());
