@@ -147,8 +147,9 @@ class WalletWalk {
     final funded = <int>{};
     final fundedBy = <int, int>{};
     final byId = {for (final e in own) e.id: e};
-    for (final MapEntry(key: drawId, value: paymentId)
-        in _pairDraws(own).entries) {
+    for (final MapEntry(key: drawId, value: paymentId) in _pairDraws(
+      own,
+    ).entries) {
       funded.add(drawId);
       fundedBy.update(
         paymentId,
