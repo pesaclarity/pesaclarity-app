@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme/pesa_colors.dart';
+import 'ledger_lines.dart';
 
 /// The spinner while something loads. [inList] for one under a tab's title
 /// row; otherwise it fills the screen below the app bar.
@@ -70,6 +71,70 @@ class EmptyNote extends StatelessWidget {
           .copyWith(color: PesaColors.of(context).textMuted),
     ),
   );
+}
+
+/// A list with nothing yet (v12): a small icon, what is missing in a few
+/// words, one short line, and its one action, such as "No goals yet" with
+/// New goal. [children] go under the action, such as starter choices.
+class EmptyAction extends StatelessWidget {
+  const EmptyAction({
+    required this.title,
+    this.line,
+    this.icon = Icons.add,
+    this.action,
+    this.onAction,
+    this.actionKey,
+    this.children = const [],
+    super.key,
+  });
+
+  final String title;
+  final String? line;
+  final IconData icon;
+  final String? action;
+  final VoidCallback? onAction;
+  final Key? actionKey;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = PesaColors.of(context).textMuted;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
+      child: Column(
+        children: [
+          Icon(icon, size: 30, color: muted),
+          const SizedBox(height: 8),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleMedium!.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (line case final line?) ...[
+            const SizedBox(height: 4),
+            Text(
+              line,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium!.copyWith(color: muted),
+            ),
+          ],
+          if (action case final action?) ...[
+            const SizedBox(height: 14),
+            LedgerChip(
+              key: actionKey,
+              label: action,
+              primary: true,
+              onPressed: onAction,
+            ),
+          ],
+          ...children,
+        ],
+      ),
+    );
+  }
 }
 
 /// A short message at the bottom of the screen, such as "Sale saved." It
