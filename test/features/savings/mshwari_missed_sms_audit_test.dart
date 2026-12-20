@@ -1,4 +1,4 @@
-// E1 (automatic variant): M-Shwari's balance printed in M-Pesa's messages
+// E1 (fixed, automatic variant): M-Shwari's balance printed in M-Pesa's messages
 // becomes a savings reading by itself (fromMessage, gapIsInterest = true).
 // When one M-Shwari deposit message is missing, the next printed balance
 // is above the records and the gap is posted as M-Shwari interest income
@@ -15,7 +15,7 @@ import 'package:pesaclarity/src/features/accounts/domain/institution.dart';
 import 'package:pesaclarity/src/features/sms/application/sms_ingestor.dart';
 import 'package:ujumbe/ujumbe.dart';
 
-import '../test/helpers/test_app.dart';
+import '../../helpers/test_app.dart';
 
 final _mpesa = institutionCatalogue.singleWhere((i) => i.id == 'mpesa');
 

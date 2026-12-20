@@ -528,9 +528,8 @@ class SavingsReadings extends Table {
   IntColumn get balanceMinor => integer()();
 
   /// False once the person says what the balance shows beyond the records
-  /// is not interest. While true, the first balance typed for a pocket
-  /// still counts as interest only when the gap is small (see
-  /// `setupGapIsInterest`).
+  /// is not interest. A pocket's first balance, and a balance read from a
+  /// message, are never interest whatever this says (see `settlePocket`).
   BoolColumn get gapIsInterest => boolean().withDefault(const Constant(true))();
 
   /// Printed by a message, such as M-Shwari's balance in M-Pesa's message
