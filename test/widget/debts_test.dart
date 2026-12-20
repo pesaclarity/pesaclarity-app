@@ -152,7 +152,10 @@ void main() {
     await pump(tester);
     expect(find.textContaining('Interest-free'), findsOneWidget);
 
+    // The row opens the loan; Edit holds the form.
     await tester.tap(find.text('Mama'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Edit this loan'));
     await settle(tester);
     await tester.enterText(
       fieldLabelled('Payment', type: TextFormField),
@@ -170,10 +173,15 @@ void main() {
 
     await tester.tap(find.text('Test Bank'));
     await settle(tester);
+    await tester.tap(find.byTooltip('Edit this loan'));
+    await settle(tester);
     await tester.ensureVisible(find.text('Delete debt'));
     await tester.tap(find.text('Delete debt'));
     await settle(tester);
     await tester.tap(find.widgetWithText(TextButton, 'Delete'));
+    await settle(tester);
+    // Back from the loan, which says nothing is owed now.
+    await tester.pageBack();
     await settle(tester);
 
     expect(find.text('Test Bank'), findsNothing);

@@ -240,10 +240,8 @@ class _DebtList extends ConsumerWidget {
           paidFraction: overview.paidFraction(debt),
           today: overview.today,
           checkOffDay: overview.checkOffDays[debt.id],
-          // A loan with a due date opens on its details; the rest on edit.
-          onTap: debt.nextDue == null
-              ? () => showDebtSheet(context, today: overview.today, debt: debt)
-              : () => showLoanDetail(context, debt.id),
+          // Every debt opens on its details: repayments and Edit are there.
+          onTap: () => showLoanDetail(context, debt.id),
         ),
         if (index < debts.length - 1) const Divider(height: 1),
       ],
