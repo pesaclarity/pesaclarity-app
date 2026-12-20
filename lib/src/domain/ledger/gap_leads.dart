@@ -73,6 +73,33 @@ class CopyLead extends GapLead {
   bool get exact => true;
 }
 
+/// The other side of a move between own accounts, on [entry]'s account
+/// and of exactly the gap, with this side missing: "Went to your other
+/// account". One tap adds this side and pairs the two.
+class OwnMoveLead extends GapLead {
+  const OwnMoveLead(this.entry);
+
+  final LedgerEntry entry;
+  @override
+  bool get exact => true;
+}
+
+/// Money out of a round size with a Cash account to put it in: "Cash you
+/// took out?". One tap adds it as a move into Cash, never as spending.
+/// Only a guess from its size, so never [exact].
+class CashLead extends GapLead {
+  const CashLead(this.amountMinor, this.cashAccountId);
+
+  final int amountMinor;
+  final int cashAccountId;
+  @override
+  bool get exact => false;
+}
+
+/// A cash withdrawal's size: a whole multiple of 50 in the major unit, as
+/// agents and ATMs pay out.
+bool isCashSized(int minor) => minor > 0 && minor % 5000 == 0;
+
 /// Everything behind one gap: what may explain it, best first, and what
 /// happened on the account around it.
 class GapPicture {
@@ -100,16 +127,20 @@ class GapPicture {
 
 /// Puts together what may explain [gap] on [account]: messages still
 /// [waiting] (any from the institution), [all] entries on every account,
-/// and the Fuliza worked out from M-Pesa's balances.
+/// and the Fuliza worked out from M-Pesa's balances. [cashAccountId] is
+/// the space's Cash account, for money out that may have been taken out
+/// in cash.
 ///
 /// Ranked: a waiting message of exactly the gap, a row of exactly the gap
-/// on another account, Fuliza keeping part of money in, a payment counted
-/// twice, then waiting messages of other amounts in the gap.
+/// on another account, the other side of an own move, Fuliza keeping part
+/// of money in, a payment counted twice, then a cash withdrawal and
+/// waiting messages of other amounts in the gap.
 GapPicture gapPicture(
   AccountOpening account,
   BalanceGap gap,
   List<LedgerEntry> all, {
   List<WaitingMessage> waiting = const [],
+  int? cashAccountId,
 }) {
   final size = gap.gapMinor.abs();
   final out = gap.gapMinor < 0;
@@ -143,6 +174,12 @@ GapPicture gapPicture(
       if (exact && !inGap(w.receivedAt)) UnreadLead(w, exact: true),
     for (final h in gap.hints)
       if (h.fix case final MoveHere fix) OtherAccountLead(h.entries.first, fix),
+    for (final h in gap.hints)
+      // Not one already waiting for a third account.
+      if (h.cause == GapCause.unpairedTransfer &&
+          h.entries.isNotEmpty &&
+          (h.entries.first.transferAccountId ?? account.id) == account.id)
+        OwnMoveLead(h.entries.first),
   ];
 
   final walk = account.canOweFuliza ? WalletWalk.of(account, all) : null;
@@ -164,6 +201,12 @@ GapPicture gapPicture(
   }
   for (final h in gap.hints) {
     if (h.cause == GapCause.countedTwice) leads.add(CopyLead(h));
+  }
+  if (out &&
+      cashAccountId != null &&
+      cashAccountId != account.id &&
+      isCashSized(size)) {
+    leads.add(CashLead(size, cashAccountId));
   }
   for (final (w, exact) in unread) {
     if (!exact && inGap(w.receivedAt)) leads.add(UnreadLead(w, exact: false));
