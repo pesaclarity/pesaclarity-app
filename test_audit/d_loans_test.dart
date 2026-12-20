@@ -83,6 +83,9 @@ void main() {
     );
   });
 
+  // Not adopted (owner, 20 Dec 2026): unfiled money in from a bank in a
+  // business space stays sales, so real customer payments never drop out
+  // of turnover. Kept as the reviewer wrote it.
   test('D15 (PF-01 residual) a bank-credited loan in a business space is '
       'not income', () {
     final disbursement = LedgerEntry(
