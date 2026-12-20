@@ -1519,6 +1519,9 @@ LedgerEntry _toLedgerEntry(
     repaysFamilyLoan:
         repaysFamilyLoan && record.direction == TransactionDirection.outflow,
     reversedPair: reversedPair,
+    repaysDebt:
+        record.debtId != null &&
+        record.direction == TransactionDirection.outflow,
     unpairedReversal:
         !reversedPair &&
         record.kind == TransactionKind.reversal &&

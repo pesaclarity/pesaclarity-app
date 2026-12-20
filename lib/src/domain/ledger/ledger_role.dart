@@ -158,6 +158,9 @@ LedgerRole roleOf(LedgerEntry entry) {
       entry.categoryType == CategoryType.transfer) {
     return LedgerRole.ownTransfer;
   }
+  // Linked to a debt in Debts: the register takes it off what is owed, so
+  // it is repaying, never spending too.
+  if (entry.repaysDebt && entry.isOutflow) return LedgerRole.debtRepayment;
   // Hidden from totals, unless it has since been matched as an own
   // transfer or linked to a loan, which win as they always do.
   if (entry.hiddenFromTotals) return LedgerRole.leftOut;

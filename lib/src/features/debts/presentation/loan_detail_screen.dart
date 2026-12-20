@@ -159,6 +159,16 @@ class _BalanceCard extends StatelessWidget {
               shownMoney(context, debt.balanceMinor, withCurrency: true),
               style: AppTypography.headlineFigure(theme.colorScheme.onSurface),
             ),
+            if (debt.overpaidMinor > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Overpaid ${shownMoney(context, debt.overpaidMinor, withCurrency: true)}',
+                key: const Key('loan-overpaid'),
+                style: theme.textTheme.bodyMedium!.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             LinearProgressIndicator(
               value: paidFraction,

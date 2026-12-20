@@ -30,7 +30,9 @@ class Debt {
     this.payments = const [],
     this.interestMethod = InterestMethod.reducing,
     this.borrowedMinor,
+    int overpaidMinor = 0,
   }) : currency = currency ?? BaseCurrency.code,
+       overpaidMinor = notNegative(overpaidMinor, 'overpaidMinor'),
        isFormal = isFormal ?? type != DebtType.family,
        balanceMinor = notNegative(balanceMinor, 'balanceMinor'),
        annualRateBasisPoints = notNegative(
@@ -43,6 +45,10 @@ class Debt {
        );
 
   final int id;
+
+  /// What was repaid beyond what was owed (D10): [balanceMinor] stays at
+  /// zero and this says by how much the lender was overpaid.
+  final int overpaidMinor;
   final String lender;
   final DebtType type;
 

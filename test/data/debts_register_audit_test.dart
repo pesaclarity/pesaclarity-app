@@ -1,5 +1,6 @@
-// Audit D: debts register defects. Each test asserts the CORRECT behaviour,
-// so a failure proves the defect. Synthetic data only.
+// Debts register (audit 19 D9, D10, and a linked repayment never also
+// spending): moved from test_audit, where the tests were named D10-D12.
+// Synthetic data only.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -99,7 +100,13 @@ void main() {
     final loan = await bankLoan(1000000); // 10,000.00
     final sms = await pay(5, 1200000); // 12,000.00
     await debts.linkRepayment(sms, loan);
-    final owed = (await debts.debts(today: today)).single.balanceMinor;
-    expect(owed, -200000, reason: '2,000 paid beyond the recorded balance');
+    // Owner (20 Dec 2026): shown as overpaid beside a balance of 0, not as
+    // a negative balance, which would lower debt totals and progress.
+    final debt = (await debts.debts(today: today)).single;
+    expect(
+      (debt.balanceMinor, debt.overpaidMinor),
+      (0, 200000),
+      reason: '2,000 paid beyond the recorded balance',
+    );
   });
 }

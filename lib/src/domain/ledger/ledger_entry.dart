@@ -55,6 +55,7 @@ class LedgerEntry {
     this.placeId,
     this.lentLoanId,
     this.repaysFamilyLoan = false,
+    this.repaysDebt = false,
     this.reversedPair = false,
     this.unpairedReversal = false,
     this.customerPaidMinor,
@@ -211,6 +212,10 @@ class LedgerEntry {
   /// Lent and borrowed ("Paid back a loan"): not a bank, SACCO or app
   /// loan, so Plan leaves it out of debt payments.
   final bool repaysFamilyLoan;
+
+  /// Whether this is linked to a debt in Debts as a repayment: the debt
+  /// comes down by it, so it is never spending as well.
+  final bool repaysDebt;
 
   /// Whether this is a payment and the reversal that took it back, tied by
   /// the code the reversal names, or that reversal: together they changed
@@ -472,6 +477,7 @@ class LedgerEntry {
       placeId: placeId,
       lentLoanId: lentLoanId,
       repaysFamilyLoan: repaysFamilyLoan,
+      repaysDebt: repaysDebt,
       reversedPair: reversedPair,
       unpairedReversal: unpairedReversal,
       customerPaidMinor: customerPaidMinor,

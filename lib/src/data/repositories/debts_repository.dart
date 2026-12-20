@@ -535,7 +535,27 @@ class DriftDebtsRepository implements DebtsRepository {
     final manual = await (_db.select(
       _db.loanPayments,
     )..where((p) => p.debtId.isNotNull())).get();
+    // A repayment recorded by hand that its message also brought (same
+    // debt, amount and day) is one repayment (D9): the message's is kept,
+    // each message standing for one hand record at most.
+    final byMessage = {
+      for (final MapEntry(:key, :value) in byDebt.entries) key: [...value],
+    };
+    bool alsoByMessage(LoanPaymentRecord row) {
+      final messages = byMessage[row.debtId!];
+      if (messages == null) return false;
+      final day = CalendarDate.local(row.paidOn);
+      final i = messages.indexWhere(
+        (m) =>
+            m.amountMinor == row.amountMinor && CalendarDate.local(m.at) == day,
+      );
+      if (i < 0) return false;
+      messages.removeAt(i);
+      return true;
+    }
+
     for (final row in manual) {
+      if (alsoByMessage(row)) continue;
       (byDebt[row.debtId!] ??= []).add((
         at: row.paidOn,
         amountMinor: row.amountMinor,
@@ -589,6 +609,8 @@ Debt _toDebt(
       .where((r) => asOf == null || !r.at.isBefore(asOf))
       .fold(0, (sum, r) => sum + r.amountMinor - r.interestMinor);
   final owed = base > repaid ? base - repaid : 0;
+  // Paid beyond what was owed: shown, never lost (D10).
+  final overpaid = repaid > base ? repaid - base : 0;
 
   final remainingInstalments = agreed.isEmpty
       ? const <DebtInstalment>[]
@@ -625,6 +647,7 @@ Debt _toDebt(
     ],
     interestMethod: row.interestMethod ?? InterestMethod.reducing,
     borrowedMinor: row.startingBalanceMinor,
+    overpaidMinor: overpaid,
   );
 }
 
