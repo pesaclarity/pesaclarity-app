@@ -217,6 +217,18 @@ class DriftTransactionsRepository implements TransactionsRepository {
           var key = transaction.dedupeKey.present
               ? transaction.dedupeKey.value
               : null;
+          // A key with no code is only an amount and a minute: two payments
+          // can share it (A1, A4). Messages are known by their hash, and a
+          // statement's lines were matched one to one before they came here.
+          // Stored keys stay unique, so a second payment takes a free one.
+          if (key != null && !keyPrintsCode(key)) {
+            if (await _isStored(transaction, key)) {
+              transaction = transaction.copyWith(
+                dedupeKey: Value(await _freeKey(transaction, key)),
+              );
+            }
+            key = null;
+          }
           // The same code, amount and minute on money the other way or of
           // another kind is another transaction: a payment Fuliza paid for
           // in full and Fuliza's notice for it print one code.
@@ -385,6 +397,15 @@ class DriftTransactionsRepository implements TransactionsRepository {
                 ..limit(1))
               .getSingleOrNull() !=
           null;
+
+  /// [key] made a key of its own ([isKeyOfItsOwn]) that no transaction on
+  /// [transaction]'s account has yet.
+  Future<String> _freeKey(TransactionsCompanion transaction, String key) async {
+    for (var n = 2; ; n++) {
+      final free = '$key|#$n';
+      if (!await _isStored(transaction, free)) return free;
+    }
+  }
 
   Future<bool> _isStored(TransactionsCompanion transaction, String key) =>
       (_db.selectOnly(_db.transactions)

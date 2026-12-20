@@ -1,14 +1,13 @@
-// Audit area A: card payment in another currency merged with an unrelated
-// local payment by a 10% amount tolerance. Synthetic data only. The test
-// asserts the CORRECT behaviour; a failure proves the defect.
+// A card payment abroad twins an account debit only from a pack that sends
+// both (A12). Moved from test_audit once fixed. Synthetic data only.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/money/exchange_rates.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 
-import '../test/domain/fixtures.dart';
-import '../test/helpers/test_app.dart';
+import '../../domain/fixtures.dart';
+import '../../helpers/test_app.dart';
 
 void main() {
   test('A12 a dollar card payment and a different shilling card payment at '

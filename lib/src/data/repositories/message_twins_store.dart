@@ -19,6 +19,10 @@ Future<({TransactionRecord record, TwinMatch match})?> findTwin(
   if (row.source.present && row.source.value != TransactionSource.sms) {
     return null;
   }
+  // A statement read first holds the same money when its line prints the
+  // message's code, amount and direction (A2).
+  final line = await _statementLineOf(db, row);
+  if (line != null) return (record: line, match: TwinMatch.receipt);
   final at = row.occurredAt.value;
   final t = db.transactions;
   final nearby =
@@ -71,6 +75,50 @@ Future<({TransactionRecord record, TwinMatch match})?> findTwin(
     }
   }
   return best == null ? null : (record: best.record, match: best.match);
+}
+
+/// How far a statement line, which may carry only its date, can be from
+/// the message about the same money.
+const _statementLineWindow = Duration(days: 3);
+
+/// The statement line on [row]'s account that prints [row]'s code, amount
+/// and direction, if any. Without a code nothing is the same money.
+Future<TransactionRecord?> _statementLineOf(
+  AppDatabase db,
+  TransactionsCompanion row,
+) async {
+  String? code(String? r) {
+    final c = r?.trim().toUpperCase();
+    return c == null || c.isEmpty ? null : c;
+  }
+
+  final wanted = code(row.receiptNo.present ? row.receiptNo.value : null);
+  if (wanted == null) return null;
+  final at = row.occurredAt.value;
+  final lines =
+      await (db.select(db.transactions)..where(
+            (t) =>
+                t.accountId.equals(row.accountId.value) &
+                t.amountMinor.equals(row.amountMinor.value) &
+                t.direction.equalsValue(row.direction.value) &
+                t.source.equalsValue(TransactionSource.statement) &
+                t.receiptNo.isNotNull() &
+                t.occurredAt.isBetweenValues(
+                  at.subtract(_statementLineWindow),
+                  at.add(_statementLineWindow),
+                ),
+          ))
+          .get();
+  TransactionRecord? best;
+  for (final line in lines) {
+    if (code(line.receiptNo) != wanted) continue;
+    if (best == null ||
+        line.occurredAt.difference(at).abs() <
+            best.occurredAt.difference(at).abs()) {
+      best = line;
+    }
+  }
+  return best;
 }
 
 /// What [twinMatch] compares about the stored row [record].
@@ -326,7 +374,8 @@ Future<void> _unpairFromOtherAccount(
 /// Finds the stored other half of a card payment in another currency, such
 /// as a USD purchase on a KES account, and the account's own debit for it
 /// in KES. Neither prints a reference, so they are one payment only when
-/// both are plain money out of the same account within [twinWindow], one
+/// both came from one pack in [cardTwinPacks], are plain money out of the
+/// same account within [twinWindow], one
 /// in the account's currency and one not, neither already merged, and the
 /// rate they imply is within [cardRateToleranceBasisPoints] of the day's.
 /// Without that day's rate nothing is merged: the foreign amount then stays
@@ -344,6 +393,8 @@ Future<TransactionRecord?> findCardTwin(
   }
   final kind = row.kind.present ? row.kind.value : null;
   if (kind != null && kind != TransactionKind.bank) return null;
+  final pack = packOf(row.readBy.present ? row.readBy.value : null);
+  if (!cardTwinPacks.contains(pack)) return null;
   final account = await (db.select(
     db.accounts,
   )..where((a) => a.id.equals(row.accountId.value))).getSingle();
@@ -370,6 +421,7 @@ Future<TransactionRecord?> findCardTwin(
   ({TransactionRecord record, Duration gap})? best;
   for (final record in nearby) {
     if (record.messageHash == hash) continue;
+    if (packOf(record.readBy) != pack) continue;
     if ((record.kind ?? TransactionKind.bank) != TransactionKind.bank) {
       continue;
     }
