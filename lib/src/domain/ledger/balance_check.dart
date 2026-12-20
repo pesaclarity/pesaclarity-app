@@ -229,18 +229,21 @@ AccountCheck checkAccount(
       // What the entries say, without the person's own correction when it
       // is a bank's only kind of checkpoint.
       final expected = bySet ? running - walk.change(e) : running;
-      // The first reported balance starts the account; a correction is
-      // the person's own figure.
+      // The first reported balance starts the account, unless the person
+      // or the bank gave its opening: then it is checked against that
+      // (B2). A correction is the person's own figure.
       // A gap of at most one unit is rounding in fees and charges.
-      if (previous != null &&
+      if ((previous != null || (account.openingFixed && !e.isCorrection)) &&
           (!e.isCorrection || bySet) &&
           (reported - expected).abs() > tolerance &&
           !confirmedByCorrection(e, own, account)) {
         final between = since(previous, e);
+        // Checked against the opening, it runs from the first entry.
+        final from = previous ?? between.first;
         gaps.add(
           BalanceGap(
             accountId: account.id,
-            from: previous,
+            from: from,
             to: e,
             expectedMinor: expected,
             reportedMinor: reported,
@@ -250,7 +253,7 @@ AccountCheck checkAccount(
               walk,
               between,
               all,
-              previous,
+              from,
               e,
               reported - expected,
             ),

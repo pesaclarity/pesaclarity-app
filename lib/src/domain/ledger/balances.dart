@@ -37,6 +37,16 @@ class AccountOpening {
   /// messages carry no balance and whose opening nobody set.
   bool get openingKnown => openingSource != BalanceSource.unknown;
 
+  /// Whether the person or the bank gave [openingBalanceMinor]: the first
+  /// reported balance is then checked against it, never put in its place
+  /// (B2). A statement's opening is left out for now: the reader works it
+  /// out from the order of the lines, which lines printed in the same
+  /// minute (a Fuliza draw and its payment) can get wrong.
+  bool get openingFixed => switch (openingSource) {
+    BalanceSource.userSet || BalanceSource.bankReported => true,
+    BalanceSource.statementImported || BalanceSource.unknown || null => false,
+  };
+
   /// The instant [openingBalanceMinor] was true; earlier entries are ignored.
   final DateTime openingDate;
   final String currency;

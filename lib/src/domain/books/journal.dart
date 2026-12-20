@@ -246,10 +246,12 @@ List<JournalEntry> _postAccount(
   // payment's balance was trusted: the draw is real money either way.
   int change(LedgerEntry e) => walk.change(e) + walk.fundedBy(e);
 
-  // The first reported balance says what the account started from, so the
-  // opening is that figure, as the person would have typed it.
+  // Unless the person or the bank gave the opening, the first
+  // reported balance says what the account started from, so the opening
+  // is that figure, as the person would have typed it. A given opening
+  // stays: what the first balance shows beyond it is a gap (B2).
   var start = account.openingBalanceMinor;
-  final first = own.indexWhere(walk.isCheckpoint);
+  final first = account.openingFixed ? -1 : own.indexWhere(walk.isCheckpoint);
   if (first >= 0) {
     final upToFirst = own.take(first + 1).fold(0, (s, e) => s + change(e));
     start = walk.checkpoints[own[first].id]! - upToFirst;
