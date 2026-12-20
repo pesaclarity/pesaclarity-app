@@ -1507,10 +1507,7 @@ void main() {
       expect(kept.savedMinor, 0);
       // A first balance shows no interest, so no Interest category was
       // made and none is left behind.
-      expect(
-        (await db.select(db.categories).get()).length,
-        categoriesBefore,
-      );
+      expect((await db.select(db.categories).get()).length, categoriesBefore);
 
       // The journal has nothing left of the account, and still balances.
       final sync = await journal.sync();
