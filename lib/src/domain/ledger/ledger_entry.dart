@@ -56,6 +56,7 @@ class LedgerEntry {
     this.lentLoanId,
     this.repaysFamilyLoan = false,
     this.reversedPair = false,
+    this.unpairedReversal = false,
     this.customerPaidMinor,
     this.loanPartMinor,
     this.interestPartMinor,
@@ -216,6 +217,11 @@ class LedgerEntry {
   /// nothing, so neither is income, spending, money in or waiting to be
   /// named ([LedgerRole.correction]).
   final bool reversedPair;
+
+  /// Whether this is a reversal that names a payment the ledger does not
+  /// hold (A10): money back for something never counted, so it waits to be
+  /// named rather than taking spending below what was spent.
+  final bool unpairedReversal;
 
   /// For a customer's payment in a business's books, what of it took off
   /// what that customer owed; anything beyond it is income, as People shows
@@ -467,6 +473,7 @@ class LedgerEntry {
       lentLoanId: lentLoanId,
       repaysFamilyLoan: repaysFamilyLoan,
       reversedPair: reversedPair,
+      unpairedReversal: unpairedReversal,
       customerPaidMinor: customerPaidMinor,
       loanPartMinor: loanPartMinor,
       interestPartMinor: keep(interestPartMinor, this.interestPartMinor),

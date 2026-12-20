@@ -647,29 +647,38 @@ class DriftTransactionsRepository implements TransactionsRepository {
             ))
             .get();
     if (reversals.isEmpty) return const {};
-    final codes = {for (final r in reversals) r.linkedReceiptNo!};
+    // Codes compared as printed, whatever case or spacing was stored (A14).
+    String code(String c) => c.trim().toUpperCase();
+    final codes = {for (final r in reversals) code(r.linkedReceiptNo!)};
     final paid = <TransactionRecord>[];
     for (final chunk in [
       for (var i = 0; i < codes.length; i += 500)
         codes.skip(i).take(500).toList(),
     ]) {
       paid.addAll(
-        await (_db.select(t)..where((t) => t.receiptNo.isIn(chunk))).get(),
+        await (_db.select(
+          t,
+        )..where((t) => t.receiptNo.trim().upper().isIn(chunk))).get(),
       );
     }
     final out = <int>{};
-    for (final r in reversals) {
+    // A payment is taken back once: a second reversal naming it stays
+    // visible (A8).
+    for (final r in reversals..sort((a, b) => a.id.compareTo(b.id))) {
       final original = paid
           .where(
             (p) =>
                 p.id != r.id &&
-                p.receiptNo == r.linkedReceiptNo &&
+                !out.contains(p.id) &&
+                code(p.receiptNo!) == code(r.linkedReceiptNo!) &&
                 p.accountId == r.accountId &&
                 p.amountMinor == r.amountMinor &&
                 p.direction != r.direction,
           )
           .firstOrNull;
-      if (original != null) out.addAll([r.id, original.id]);
+      if (original != null && !out.contains(r.id)) {
+        out.addAll([r.id, original.id]);
+      }
     }
     return out;
   }
@@ -1231,6 +1240,7 @@ class _RowReader {
       goalId: d['goal_id'] as int?,
       debtId: d['debt_id'] as int?,
       receiptNo: d['receipt_no'] as String?,
+      linkedReceiptNo: d['linked_receipt_no'] as String?,
       source: _enum(
         _sources,
         d['source'],
@@ -1509,6 +1519,10 @@ LedgerEntry _toLedgerEntry(
     repaysFamilyLoan:
         repaysFamilyLoan && record.direction == TransactionDirection.outflow,
     reversedPair: reversedPair,
+    unpairedReversal:
+        !reversedPair &&
+        record.kind == TransactionKind.reversal &&
+        (record.linkedReceiptNo?.trim().isNotEmpty ?? false),
     customerPaidMinor: customerPaidMinor,
     loanPartMinor: inBase(loanPartMinor),
     interestPartMinor: inBase(record.interestPartMinor),

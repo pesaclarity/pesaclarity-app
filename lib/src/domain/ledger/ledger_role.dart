@@ -115,9 +115,18 @@ int ledgerInOf(LedgerEntry entry) {
 
 /// What [entry] adds to money out at the ledger level: every outflow and
 /// its charge, less a reversal coming back. Only [cancelsOut] entries stay
-/// out.
+/// out, except the charge on a move between own accounts or on a payment
+/// that was reversed: that money left and did not come back (A9, A11).
 int ledgerOutOf(LedgerEntry entry) {
-  if (cancelsOut(entry)) return 0;
+  if (cancelsOut(entry)) {
+    final moved =
+        entry.transferPairId != null ||
+        entry.transferAccountId != null ||
+        entry.reversedPair;
+    return moved && entry.isOutflow && !entry.isBalanceRecord
+        ? entry.feeMinor
+        : 0;
+  }
   if (entry.kind == TransactionKind.reversal) {
     return entry.isInflow ? -entry.amountMinor : 0;
   }
@@ -158,6 +167,8 @@ LedgerRole roleOf(LedgerEntry entry) {
       return LedgerRole.debtRepayment;
     case TransactionKind.charge:
       return entry.isInflow ? LedgerRole.reversal : LedgerRole.fee;
+    case TransactionKind.reversal when entry.unpairedReversal:
+      return entry.isInflow ? LedgerRole.awaitingPayee : LedgerRole.reversal;
     case TransactionKind.reversal:
       return LedgerRole.reversal;
     case TransactionKind.correction:
