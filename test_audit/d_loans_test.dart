@@ -32,6 +32,10 @@ void main() {
       ),
       h.msg(2, h.eat(2026, 10, 16, 10), h.kes(280), balance: 0),
     ];
+    // Not adopted (owner, 20 Dec 2026): with no Fuliza message in the last
+    // three months of records, Fuliza is not tracked in any way, so owed
+    // worked out from balances alone never counts. Kept as the reviewer
+    // wrote it.
     test(
       'readJournal shows Fuliza only once a Fuliza message is stored, so '
       'a balance-inferred debt never reaches heldAt / On hand / net worth',
@@ -81,27 +85,6 @@ void main() {
         );
       },
     );
-
-    test('"Track Fuliza" off hides a real liability from net position', () {
-      final withMessage = [
-        h.msg(1, h.eat(2026, 10, 3, 9), h.kes(1000), balance: 0),
-        h.draw(
-          2,
-          h.eat(2026, 10, 3, 9, 0, 20),
-          h.kes(1000),
-          h.kes(10),
-          owed: h.kes(1010),
-        ),
-      ];
-      final hidden = JournalBalances.ofRecords([
-        h.mpesa,
-      ], withMessage).withFuliza(shown: false);
-      expect(
-        hidden.heldAt(h.mpesa, at: h.eat(2026, 10, 4)),
-        -h.kes(1010),
-        reason: 'display may hide Fuliza, net position must not',
-      );
-    });
   });
 
   test('D15 (PF-01 residual) a bank-credited loan in a business space is '

@@ -18,7 +18,7 @@ class NetWorth {
   });
 
   /// Net worth at [now] in [currency]: every account balance (Fuliza owed
-  /// taken off), money on its way between the person's accounts (Money in
+  /// taken off whether or not Fuliza is shown, D12), money on its way between the person's accounts (Money in
   /// transit: still theirs, C4), plus money lent
   /// and still owed back, less every debt.
   ///
@@ -53,7 +53,10 @@ class NetWorth {
     int countedTwice(DateTime at) {
       final owed = accounts
           .where(inCurrency)
-          .fold<int>(0, (sum, a) => sum + balances.fulizaOwedAt(a, at: at));
+          .fold<int>(
+            0,
+            (sum, a) => sum + balances.fulizaOwedCountedAt(a, at: at),
+          );
       return min(max(fulizaInDebtsMinor, 0), owed);
     }
 
@@ -63,12 +66,12 @@ class NetWorth {
       at: at,
     );
     final balancesNow =
-        balances.totalHeldAt(accounts, at: now, where: inCurrency) +
+        balances.totalWorthAt(accounts, at: now, where: inCurrency) +
         transitAt(now);
     // An account opened this month brought its opening balance with it:
     // money the person already had, found, not gained (audit PF-14).
     final balancesThen =
-        balances.totalHeldAt(
+        balances.totalWorthAt(
           accounts,
           at: monthStart,
           where: (a) => inCurrency(a) && a.openingDate.isBefore(monthStart),

@@ -88,7 +88,8 @@ class JournalBalances {
   /// without lines.
   JournalBalances(Iterable<JournalEntry> entries, {Set<int> posted = const {}})
     : _data = _JournalData({...posted}),
-      fulizaShown = true {
+      fulizaShown = true,
+      fulizaCounted = true {
     final _JournalData(:_posted, :_byTransaction, :_lines, :_running) = _data;
     for (final e in entries) {
       if (e.source == JournalSource.transaction) _posted.add(e.sourceId);
@@ -120,21 +121,37 @@ class JournalBalances {
     postJournal(accounts: accounts, history: history, categories: categories),
   );
 
-  JournalBalances._view(this._data, {required this.fulizaShown});
+  JournalBalances._view(
+    this._data, {
+    required this.fulizaShown,
+    required this.fulizaCounted,
+  });
 
   /// The postings, shared by every view of them ([withFuliza]).
   final _JournalData _data;
 
   /// Whether the space shows Fuliza (see `FulizaTracking`). Hidden, the
-  /// postings stay as they are, but Fuliza owed reads as nothing, so each
-  /// M-Pesa account is worth its wallet: the balance M-Pesa reports.
+  /// postings stay as they are, but Fuliza owed reads as nothing on the
+  /// screens and in On hand, so each M-Pesa account shows its wallet: the
+  /// balance M-Pesa reports.
   final bool fulizaShown;
 
-  /// These balances with Fuliza [shown] or hidden, read from the same
-  /// postings.
-  JournalBalances withFuliza({required bool shown}) => shown == fulizaShown
+  /// Whether Fuliza owed counts in net worth ([worthAt]) whether or not it
+  /// is shown: a real debt, which net worth never hides (D12). The app
+  /// counts it while a recent Fuliza message is stored; with none, Fuliza
+  /// is not tracked in any way.
+  final bool fulizaCounted;
+
+  /// These balances with Fuliza [shown] or hidden, and owed [counted] in
+  /// net worth or not, read from the same postings.
+  JournalBalances withFuliza({required bool shown, bool counted = true}) =>
+      shown == fulizaShown && counted == fulizaCounted
       ? this
-      : JournalBalances._view(_data, fulizaShown: shown);
+      : JournalBalances._view(
+          _data,
+          fulizaShown: shown,
+          fulizaCounted: counted,
+        );
 
   /// What transaction [e] did by its entry's postings, in [e]'s currency;
   /// null when the journal has no entry for it (not posted yet, or a
@@ -217,6 +234,30 @@ class JournalBalances {
   /// Fuliza owed. The figure Balances and On hand show.
   int heldAt(AccountOpening account, {required DateTime at}) =>
       walletAt(account, at: at) - fulizaOwedAt(account, at: at);
+
+  /// Fuliza owed on [account] just before [at] as net worth counts it:
+  /// while [fulizaCounted], whether or not Fuliza is shown (D12).
+  int fulizaOwedCountedAt(AccountOpening account, {required DateTime at}) =>
+      account.canOweFuliza && fulizaCounted
+      ? balanceOf(
+          BookAccount.fulizaOwed(account.id),
+          currency: account.currency,
+          at: at,
+        )
+      : 0;
+
+  /// What [account] is worth just before [at] for net worth: its money
+  /// less the Fuliza owed [fulizaOwedCountedAt] counts.
+  int worthAt(AccountOpening account, {required DateTime at}) =>
+      walletAt(account, at: at) - fulizaOwedCountedAt(account, at: at);
+
+  /// What the [accounts] that pass [where] are worth just before [at] for
+  /// net worth ([worthAt]).
+  int totalWorthAt(
+    Iterable<AccountOpening> accounts, {
+    required DateTime at,
+    required bool Function(AccountOpening account) where,
+  }) => accounts.where(where).fold(0, (sum, a) => sum + worthAt(a, at: at));
 
   /// The money in the [accounts] that pass [where] just before [at].
   int totalWalletAt(
