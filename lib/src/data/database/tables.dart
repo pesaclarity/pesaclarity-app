@@ -104,6 +104,11 @@ class SaccoDetails extends Table {
   /// Check-offs are taken from paydays after this instant.
   DateTimeColumn get checkOffFrom => dateTime().nullable()();
 
+  /// When [sharesMinor] was last set from the SACCO's own figure; null
+  /// means when the account opened. Payments in since then may already be
+  /// inside a new shares figure (added in version 96).
+  DateTimeColumn get sharesSetAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {accountId};
 }

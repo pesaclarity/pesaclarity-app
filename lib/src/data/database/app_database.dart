@@ -156,7 +156,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 95;
+  static const latestSchemaVersion = 96;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -914,6 +914,15 @@ class AppDatabase extends _$AppDatabase {
           if (from < 95 && _at(95)) {
             await transaction(
               () => _createTablesIfMissing(m, [budgetRollovers]),
+            );
+          }
+          if (from < 96 && _at(96)) {
+            await transaction(
+              () => _addColumnIfMissing(
+                m,
+                saccoDetails,
+                saccoDetails.sharesSetAt,
+              ),
             );
           }
           // Plain English names: the seeded giving category, unless renamed.
