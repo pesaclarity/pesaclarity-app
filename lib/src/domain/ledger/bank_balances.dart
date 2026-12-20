@@ -1,6 +1,8 @@
 import '../enums.dart';
 import 'balances.dart';
+import 'cross_currency_transfers.dart' show reversedEntries;
 import 'ledger_entry.dart';
+import 'own_transfers.dart' show waitingTransferWindow;
 
 /// How long after a balance the person set, or confirmed, on a bank whose
 /// messages carry none, the app asks again whether it is still right.
@@ -151,22 +153,33 @@ bool stillRightDue(
 /// paired. Each counts on the bank as money in, waiting for the bank's
 /// message; once that message is read the two pair and the bank's own
 /// entry counts instead. Only those after the account's newest balance
-/// count: a balance stated after the money left already holds it.
+/// count: a balance stated after the money left already holds it. A
+/// payment the sender reversed is not waiting (C3), and with [at], one
+/// sent more than [waitingTransferWindow] before it no longer is: its bank
+/// side can no longer pair, and it stays in transit until the person says
+/// where it went.
 List<LedgerEntry> waitingForBank(
   AccountOpening account,
-  Iterable<LedgerEntry> all,
-) {
+  Iterable<LedgerEntry> all, {
+  DateTime? at,
+}) {
+  final list = all.toList();
+  final reversed = reversedEntries(list);
   DateTime? since;
   for (final e in _own(account, all)) {
     if (e.balanceAfterMinor == null) continue;
     if (since == null || e.occurredAt.isAfter(since)) since = e.occurredAt;
   }
   return [
-    for (final e in all)
+    for (final e in list)
       if (e.transferAccountId == account.id &&
           e.accountId != account.id &&
           e.isOutflow &&
           e.transferPairId == null &&
+          !e.reversedPair &&
+          !reversed.contains(e.id) &&
+          (at == null ||
+              at.difference(e.occurredAt) <= waitingTransferWindow) &&
           e.currency == account.currency &&
           !e.occurredAt.isBefore(account.openingDate) &&
           (since == null || e.occurredAt.isAfter(since)))
@@ -175,8 +188,15 @@ List<LedgerEntry> waitingForBank(
 }
 
 /// What [waitingForBank] adds to [account].
-int waitingForBankMinor(AccountOpening account, Iterable<LedgerEntry> all) =>
-    waitingForBank(account, all).fold(0, (sum, e) => sum + e.amountMinor);
+int waitingForBankMinor(
+  AccountOpening account,
+  Iterable<LedgerEntry> all, {
+  DateTime? at,
+}) => waitingForBank(
+  account,
+  all,
+  at: at,
+).fold(0, (sum, e) => sum + e.amountMinor);
 
 /// How far [e]'s available balance is from [runningMinor], the balance
 /// the walk reached after it: positive when more is available than the

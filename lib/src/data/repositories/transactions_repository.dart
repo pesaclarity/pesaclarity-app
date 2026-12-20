@@ -895,11 +895,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
         return all.length;
       });
 
-  /// Unmatches each own transfer across currencies in [entries] whose side
-  /// the bank undid (see [reversedEntries]): nothing is left to arrive in
-  /// the other currency, so both count as they were and the reversal
-  /// cancels its side. The pair is never matched again. Returns whether
-  /// any was unmatched.
+  /// Unmatches each own transfer in [entries] whose side the bank undid
+  /// (see [reversedEntries]), in one currency or across two: nothing is
+  /// left to arrive, so both count as they were and the reversal cancels
+  /// its side (C10). The pair is never matched again. Returns whether any
+  /// was unmatched.
   Future<bool> _unmatchReversed(List<LedgerEntry> entries) async {
     final reversed = reversedEntries(entries);
     if (reversed.isEmpty) return false;
@@ -909,8 +909,6 @@ class DriftTransactionsRepository implements TransactionsRepository {
       final entry = byId[id]!;
       final partner = byId[entry.transferPairId];
       if (partner == null || undone.contains(partner.id)) continue;
-      final (out, into) = entry.isOutflow ? (entry, partner) : (partner, entry);
-      if (!isCrossCurrencyPair(out, into)) continue;
       await unmatch(entry.id);
       undone.addAll([entry.id, partner.id]);
     }

@@ -1,4 +1,5 @@
 import '../../core/money/money.dart';
+import '../books/book_account.dart';
 import '../books/journal_balances.dart';
 import '../enums.dart';
 import '../ledger/balances.dart';
@@ -15,7 +16,8 @@ class NetWorth {
   });
 
   /// Net worth at [now] in [currency]: every account balance (Fuliza owed
-  /// taken off) plus money lent
+  /// taken off), money on its way between the person's accounts (Money in
+  /// transit: still theirs, C4), plus money lent
   /// and still owed back, less every debt.
   ///
   /// The start of the month uses balances just before the month began (an
@@ -39,11 +41,14 @@ class NetWorth {
     currency ??= BaseCurrency.code;
     final monthStart = YearMonth.local(now).startInstant;
     bool inCurrency(AccountOpening a) => a.currency == currency;
-    final balancesNow = balances.totalHeldAt(
-      accounts,
-      at: now,
-      where: inCurrency,
+    int transitAt(DateTime at) => balances.balanceOf(
+      BookAccount.moneyInTransit,
+      currency: currency!,
+      at: at,
     );
+    final balancesNow =
+        balances.totalHeldAt(accounts, at: now, where: inCurrency) +
+        transitAt(now);
     // An account opened this month brought its opening balance with it:
     // money the person already had, found, not gained (audit PF-14).
     final balancesThen =
@@ -54,7 +59,8 @@ class NetWorth {
         ) +
         accounts
             .where((a) => inCurrency(a) && !a.openingDate.isBefore(monthStart))
-            .fold<int>(0, (sum, a) => sum + a.openingBalanceMinor);
+            .fold<int>(0, (sum, a) => sum + a.openingBalanceMinor) +
+        transitAt(monthStart);
     return NetWorth(
       assetsMinor: balancesNow + lentOutstandingMinor,
       debtsMinor: debtsOwedMinor,

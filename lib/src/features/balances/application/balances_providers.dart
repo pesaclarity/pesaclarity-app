@@ -352,7 +352,7 @@ final balancesOverviewProvider = FutureProvider<BalancesOverview>((ref) async {
       wallet = journal.walletAt(opening, at: at);
       owed = journal.fulizaOwedAt(opening, at: at);
     }
-    final waiting = waitingForBank(opening, walked);
+    final waiting = waitingForBank(opening, walked, at: now);
     final waitingMinor = waiting.fold(0, (sum, e) => sum + e.amountMinor);
     list.add(
       AccountBalance(

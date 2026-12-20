@@ -13,7 +13,7 @@ import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/on_hand.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
-import '../test/domain/fixtures.dart';
+import '../fixtures.dart';
 
 const mpesa = 1;
 const kcb = 2;

@@ -52,13 +52,9 @@ class OnHand {
                 e.date == today,
           )
           .fold(0, (sum, e) => sum + e.signedMinor);
-      // Money sent from M-Pesa that the bank's message has not shown yet
-      // counts on the bank, as Balances counts it ([waitingForBank]).
-      final waiting = waitingForBank(account, list)
-          .where((e) => e.occurredAt.isBefore(start))
-          .fold(0, (sum, e) => sum + e.amountMinor);
-      byAccount[account.id] =
-          balances.heldAt(account, at: start) + setToday + waiting;
+      // Money on its way to a bank is the person's (net worth counts it in
+      // transit) but not spendable until the bank shows it (C4).
+      byAccount[account.id] = balances.heldAt(account, at: start) + setToday;
       owed += balances.fulizaOwedAt(account, at: today.addDays(1).startInstant);
     }
     return OnHand(
