@@ -1,6 +1,6 @@
-// E10: a row the person hid from totals (decision 0036: "counts in no
-// total, its fee neither") still counts in Your year's money in and money
-// out, because ledgerInOf/ledgerOutOf ignore hiddenFromTotals.
+// E10 (audit 19): a row the person hid from totals (decision 0036: "counts
+// in no total, its fee neither") counts in no Your-year total. Moved from
+// test_audit. Synthetic data only.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
@@ -8,7 +8,7 @@ import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/domain/wrapped/year_figures.dart';
 
-import '../test/domain/fixtures.dart';
+import '../fixtures.dart';
 
 void main() {
   test('a hidden dinner the office paid back counts in no Your-year total', () {

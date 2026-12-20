@@ -92,15 +92,19 @@ int moneyInOf(LedgerEntry entry) =>
 
 /// Whether [entry] leaves the ledger-level totals: a move between the
 /// person's own accounts (both sides are theirs, so it cancels out), a
-/// balance record or correction, or a payment and the reversal that took
-/// it back. Reads only how the entry was matched, never a label.
+/// balance record or correction, a payment and the reversal that took it
+/// back, or a row the person hid from totals. Reads only how the entry was
+/// matched or hidden, never a label.
 bool cancelsOut(LedgerEntry entry) =>
     entry.isBalanceRecord ||
     entry.transferPairId != null ||
     entry.transferAccountId != null ||
     entry.kind == TransactionKind.roundUp ||
     entry.kind == TransactionKind.correction ||
-    entry.reversedPair;
+    entry.reversedPair ||
+    // Hidden from totals by the person, unless it is matched as a move or
+    // a loan, which win (E10).
+    roleOf(entry) == LedgerRole.leftOut;
 
 /// What [entry] adds to money in at the ledger level: every inflow, with
 /// any category or none, less money given back by a reversal going out.
