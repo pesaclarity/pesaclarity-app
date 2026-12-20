@@ -139,6 +139,16 @@ void main() {
       expect(back.to, today);
     });
 
+    test('a payee keeps its rows only, and round-trips', () {
+      const filter = ActivityFilter(payee: 'KPLC tokens');
+      expect(filter.matches(named), isTrue);
+      expect(filter.matches(groceries), isFalse);
+      expect(filter.toQuery(), {'payee': 'KPLC tokens'});
+      expect(ActivityFilter.fromQuery(filter.toQuery()).payee, 'KPLC tokens');
+      expect(ActivityFilter.fromQuery(const {'payee': ' '}).payee, isNull);
+      expect(filter.copyWith(payee: () => null).payee, isNull);
+    });
+
     test('ignores malformed query parameters', () {
       final filter = ActivityFilter.fromQuery({
         'account': 'x',

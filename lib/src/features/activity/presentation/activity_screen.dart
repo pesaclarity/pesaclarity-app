@@ -586,6 +586,13 @@ class _Filters extends StatelessWidget {
             deleteButtonTooltipMessage: 'Show all categories',
             onDeleted: () => onChanged((f) => f.withoutCategory()),
           ),
+        if (filter.payee case final payee?)
+          InputChip(
+            key: const Key('activity-payee'),
+            label: Text(payee),
+            deleteButtonTooltipMessage: 'Show everyone',
+            onDeleted: () => onChanged((f) => f.copyWith(payee: () => null)),
+          ),
         ChoiceMenu<_Dates>(
           key: const Key('activity-dates'),
           name: 'Dates',
