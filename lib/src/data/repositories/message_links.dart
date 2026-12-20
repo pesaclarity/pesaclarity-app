@@ -209,7 +209,12 @@ Future<void> linkLoanRepayment(AppDatabase db, int id) async {
     )..where((d) => d.id.equals(debtId))).getSingle();
   }
   await (db.update(db.transactions)..where((t) => t.id.equals(id))).write(
-    TransactionsCompanion(debtId: Value(debt.id)),
+    TransactionsCompanion(
+      debtId: Value(debt.id),
+      interestPartMinor: row.interestPartMinor == null
+          ? Value(await _interestTheLenderShows(db, row, debt))
+          : const Value.absent(),
+    ),
   );
   final owed = row.owedAfterMinor;
   final asOf = debt.balanceAsOf;
@@ -235,6 +240,71 @@ Future<void> linkLoanRepayment(AppDatabase db, int id) async {
       ),
     );
   }
+}
+
+/// The interest and charges in the repayment [row], as the lender's own
+/// balances show them (D15): what it left owing, less what the previous
+/// repayment message left owing after this payment. Only when that message
+/// still sets the debt's balance, nothing else was paid or charged in
+/// between, and the difference is within the payment; otherwise null.
+Future<int?> _interestTheLenderShows(
+  AppDatabase db,
+  TransactionRecord row,
+  DebtRecord debt,
+) async {
+  final owed = row.owedAfterMinor;
+  final asOf = debt.balanceAsOf;
+  final before = debt.balanceMinor;
+  if (owed == null || asOf == null || before == null) return null;
+  final previous =
+      await (db.select(db.transactions)
+            ..where(
+              (t) =>
+                  t.debtId.equals(debt.id) &
+                  t.id.equals(row.id).not() &
+                  t.owedAfterMinor.isNotNull() &
+                  t.occurredAt.isSmallerThanValue(row.occurredAt),
+            )
+            ..orderBy([(t) => OrderingTerm.desc(t.occurredAt)])
+            ..limit(1))
+          .getSingleOrNull();
+  if (previous == null ||
+      previous.owedAfterMinor != before ||
+      !previous.occurredAt
+          .add(const Duration(seconds: 1))
+          .isAtSameMomentAs(asOf)) {
+    return null;
+  }
+  final paidBetween =
+      await (db.select(db.transactions)..where(
+            (t) =>
+                t.debtId.equals(debt.id) &
+                t.id.isNotIn([row.id, previous.id]) &
+                t.occurredAt.isBiggerOrEqualValue(previous.occurredAt) &
+                t.occurredAt.isSmallerOrEqualValue(row.occurredAt),
+          ))
+          .get();
+  final byHand =
+      await (db.select(db.loanPayments)..where(
+            (p) =>
+                p.debtId.equals(debt.id) &
+                p.paidOn.isBiggerOrEqualValue(previous.occurredAt) &
+                p.paidOn.isSmallerOrEqualValue(row.occurredAt),
+          ))
+          .get();
+  final charged =
+      await (db.select(db.debtInterestAdjustments)..where(
+            (a) =>
+                a.debtId.equals(debt.id) &
+                a.onDate.isBiggerOrEqualValue(previous.occurredAt) &
+                a.onDate.isSmallerOrEqualValue(row.occurredAt),
+          ))
+          .get();
+  if (paidBetween.isNotEmpty || byHand.isNotEmpty || charged.isNotEmpty) {
+    return null;
+  }
+  final interest = owed - (before - row.amountMinor);
+  return interest > 0 && interest <= row.amountMinor ? interest : null;
 }
 
 /// Takes back what the repayment [row] set on its debt when its message was
