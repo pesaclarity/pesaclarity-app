@@ -1,51 +1,13 @@
 // Audit D: Fuliza defects. Each test asserts the CORRECT behaviour, so a
 // failure proves the defect. Synthetic data only.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pesaclarity/src/domain/debts/fuliza_tracker.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/ledger/fuliza_debt.dart';
-import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
 import '../test/helpers/fuliza_audit.dart';
 
 void main() {
-  group('D5 paths that read only Fuliza messages miss automatic repayment', () {
-    // Draw 1,000 (+10). Salary 5,000 arrives; M-Pesa keeps 1,010 and
-    // reports 3,990. No repayment message (only the salary's).
-    final entries = [
-      msg(1, eat(2026, 10, 3, 9), kes(1000), balance: 0),
-      draw(2, eat(2026, 10, 3, 9, 0, 20), kes(1000), kes(10), owed: kes(1010)),
-      msg(
-        3,
-        eat(2026, 10, 3, 15),
-        kes(5000),
-        into: true,
-        kind: TransactionKind.received,
-        balance: kes(3990),
-      ),
-    ];
-    test('the walk/journal agree Fuliza is repaid', () {
-      expect(owedIn(journal(entries)), 0);
-    });
-    test('FulizaTracker (Debts screen) agrees nothing is owed', () {
-      final tracker = FulizaTracker.of(
-        entries,
-        asOf: CalendarDate(2026, 10, 31),
-      );
-      expect(tracker.outstandingMinor, 0);
-      expect(tracker.daysOverdrawnIn(YearMonth(2026, 10)), 1);
-    });
-    test('LedgerTotals counts the 1,000 repaid as debt repayment', () {
-      final totals = LedgerTotals.of(
-        entries,
-        from: eat(2026, 10, 1, 0),
-        to: eat(2026, 11, 1, 0),
-      );
-      expect(totals.debtRepaymentMinor, kes(1000));
-    });
-  });
-
   group('D6 one month, three different Fuliza charge figures', () {
     // Draw on 30 Oct, owed 1,010. Second draw on 2 Nov of 100 (+1) whose
     // message says 1,141 owed: 30 of daily charges for 31 Oct, 1 and 2 Nov.

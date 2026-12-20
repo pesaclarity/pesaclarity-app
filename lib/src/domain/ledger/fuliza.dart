@@ -28,13 +28,23 @@ class FulizaLedger {
 
   /// Works through [entries] in time order. Entries other than Fuliza draws
   /// and repayments are ignored.
-  factory FulizaLedger.of(Iterable<LedgerEntry> entries) {
+  ///
+  /// [repaid] is what each entry repaid of Fuliza, by entry id, when that
+  /// is known better than the messages say: the journal's postings, or
+  /// M-Pesa keeping incoming money with no repayment message ([FulizaAuto]).
+  /// Given, those are the repayments, and a repayment message it leaves out
+  /// repaid nothing (its money in did).
+  factory FulizaLedger.of(
+    Iterable<LedgerEntry> entries, {
+    Map<int, int>? repaid,
+  }) {
     final fuliza =
         entries
             .where(
               (e) =>
                   e.kind == TransactionKind.fulizaDraw ||
-                  e.kind == TransactionKind.fulizaRepayment,
+                  e.kind == TransactionKind.fulizaRepayment ||
+                  (repaid?.containsKey(e.id) ?? false),
             )
             .toList()
           ..sort(compareFulizaEntries);
@@ -58,7 +68,7 @@ class FulizaLedger {
         seen = true;
       } else {
         final owed = outstanding + accessFees;
-        var left = entry.amountMinor;
+        var left = repaid == null ? entry.amountMinor : repaid[entry.id] ?? 0;
         final principal = left < outstanding ? left : outstanding;
         outstanding -= principal;
         left -= principal;
@@ -99,6 +109,14 @@ class FulizaLedger {
   /// whole amount for anything else.
   int principalOf(LedgerEntry entry) =>
       _principalByRepaymentId[entry.id] ?? entry.amountMinor - feeOf(entry);
+
+  /// What [entry] paid off the amounts drawn when it is not a Fuliza
+  /// message: M-Pesa keeping its money for Fuliza (see [FulizaLedger.of]'s
+  /// `repaid`); zero otherwise.
+  int repaidFrom(LedgerEntry entry) =>
+      entry.kind == TransactionKind.fulizaRepayment
+      ? 0
+      : _principalByRepaymentId[entry.id] ?? 0;
 
   /// Draws, repayments and fees whose Nairobi date falls in [month].
   FulizaMonth month(Iterable<LedgerEntry> entries, YearMonth month) {

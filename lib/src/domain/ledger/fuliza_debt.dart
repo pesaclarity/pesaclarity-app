@@ -334,6 +334,58 @@ class FulizaDebt {
       .fold(0, (sum, c) => sum + c.amountMinor);
 }
 
+/// A walk of each M-Pesa wallet in [entries] that shows a Fuliza draw or
+/// repayment, each as if it opened with nothing just before its first
+/// entry (as [FulizaDebt.of] reads one).
+List<WalletWalk> fulizaWalks(Iterable<LedgerEntry> entries) {
+  final byAccount = <int, List<LedgerEntry>>{};
+  final shows = <int>{};
+  for (final e in entries) {
+    (byAccount[e.accountId] ??= []).add(e);
+    if (e.kind == TransactionKind.fulizaDraw ||
+        e.kind == TransactionKind.fulizaRepayment) {
+      shows.add(e.accountId);
+    }
+  }
+  final walks = <WalletWalk>[];
+  for (final id in shows) {
+    final own = byAccount[id]!;
+    var first = own.first.occurredAt;
+    for (final e in own) {
+      if (e.occurredAt.isBefore(first)) first = e.occurredAt;
+    }
+    walks.add(
+      WalletWalk.of(
+        AccountOpening(
+          id: id,
+          type: AccountType.mpesa,
+          openingBalanceMinor: 0,
+          openingDate: first,
+          currency: own.first.currency,
+        ),
+        own,
+      ),
+    );
+  }
+  return walks;
+}
+
+/// What M-Pesa repaid of Fuliza from money coming in with no repayment
+/// message ([FulizaAuto]), by the entry whose balance shows it.
+Map<int, int> fulizaAutoRepaid(Iterable<LedgerEntry> entries) {
+  final repaid = <int, int>{};
+  for (final walk in fulizaWalks(entries)) {
+    for (final a in walk.fuliza.auto) {
+      repaid.update(
+        a.entry.id,
+        (v) => v + a.amountMinor,
+        ifAbsent: () => a.amountMinor,
+      );
+    }
+  }
+  return repaid;
+}
+
 /// [extra] spread over the days after [from] up to and including [to]; all
 /// on [to] when they are the same day.
 List<FulizaDailyCharge> _spread(int extra, CalendarDate from, CalendarDate to) {

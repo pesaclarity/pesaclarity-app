@@ -1,5 +1,6 @@
 import '../enums.dart';
 import '../ledger/fuliza.dart';
+import '../ledger/fuliza_debt.dart';
 import '../ledger/ledger_entry.dart';
 import '../time/calendar.dart';
 
@@ -25,58 +26,60 @@ class FulizaTrackerMonth {
 }
 
 /// Fuliza draws, fees and days overdrawn per month, from the ledger.
+///
+/// What is owed, and so the days overdrawn, comes from walking each M-Pesa
+/// wallet ([WalletWalk]): M-Pesa repays Fuliza from money coming in, often
+/// with no repayment message, and only the wallet's balances show it
+/// (audit D5). Draws, repayments and fees per month come from Fuliza's own
+/// messages ([FulizaLedger]).
 class FulizaTracker {
-  FulizaTracker._(this._entries, this._ledger, this._overdrawnDays);
+  FulizaTracker._(
+    this._entries,
+    this._ledger,
+    this._overdrawnDays,
+    this.outstandingMinor,
+  );
 
-  /// Reads Fuliza draws and repayments from [entries]; anything else is
-  /// ignored. Fuliza still owed after the last entry counts as owed up to
-  /// [asOf] (the last entry's day when not given).
+  /// Reads the M-Pesa wallets in [entries] that show any Fuliza draw or
+  /// repayment, each as if it opened with nothing just before its first
+  /// entry. Fuliza still owed after the last entry counts as owed up to
+  /// [asOf] (the last Fuliza entry's day when not given).
   factory FulizaTracker.of(
     Iterable<LedgerEntry> entries, {
     CalendarDate? asOf,
   }) {
-    final fuliza =
-        entries
-            .where(
-              (e) =>
-                  e.kind == TransactionKind.fulizaDraw ||
-                  e.kind == TransactionKind.fulizaRepayment,
-            )
-            .toList()
-          ..sort(compareFulizaEntries);
+    final all = entries.toList();
+    final fuliza = all.where(_isFuliza).toList()..sort(compareFulizaEntries);
 
     final days = <CalendarDate>{};
     var outstanding = 0;
-    CalendarDate? owedSince;
-    for (final entry in fuliza) {
-      final day = entry.date;
-      if (entry.kind == TransactionKind.fulizaDraw) {
-        outstanding += entry.amountMinor;
-        owedSince ??= day;
-      } else {
-        outstanding -= outstanding < entry.amountMinor
-            ? outstanding
-            : entry.amountMinor;
-        if (outstanding == 0 && owedSince != null) {
-          _addDays(days, owedSince, day);
+    for (final walk in fulizaWalks(all)) {
+      CalendarDate? owedSince;
+      for (final e in walk.entries) {
+        final owed = walk.owedAfter(e);
+        if (owed > 0) {
+          owedSince ??= e.date;
+        } else if (owedSince != null) {
+          _addDays(days, owedSince, e.date);
           owedSince = null;
         }
       }
-    }
-    if (owedSince != null) {
-      final end = asOf ?? fuliza.last.date;
-      _addDays(days, owedSince, end.isBefore(owedSince) ? owedSince : end);
+      if (owedSince != null) {
+        final end = asOf ?? fuliza.last.date;
+        _addDays(days, owedSince, end.isBefore(owedSince) ? owedSince : end);
+      }
+      outstanding += walk.fuliza.owedMinor;
     }
 
-    return FulizaTracker._(fuliza, FulizaLedger.of(fuliza), days);
+    return FulizaTracker._(fuliza, FulizaLedger.of(fuliza), days, outstanding);
   }
 
   final List<LedgerEntry> _entries;
   final FulizaLedger _ledger;
   final Set<CalendarDate> _overdrawnDays;
 
-  /// Draws not yet repaid at the end of the entries.
-  int get outstandingMinor => _ledger.outstandingMinor;
+  /// Fuliza still owed after the entries, as the wallets show it.
+  final int outstandingMinor;
 
   int daysOverdrawnIn(YearMonth month) =>
       _overdrawnDays.where(month.contains).length;
@@ -99,6 +102,10 @@ class FulizaTracker {
     for (var m = from; m.compareTo(to) <= 0; m = m.next) month(m),
   ];
 }
+
+bool _isFuliza(LedgerEntry e) =>
+    e.kind == TransactionKind.fulizaDraw ||
+    e.kind == TransactionKind.fulizaRepayment;
 
 void _addDays(Set<CalendarDate> days, CalendarDate from, CalendarDate to) {
   for (var d = from; !d.isAfter(to); d = d.addDays(1)) {
