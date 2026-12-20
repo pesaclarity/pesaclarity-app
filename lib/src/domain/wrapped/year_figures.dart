@@ -84,7 +84,9 @@ class YearFigures {
       exchange += e.exchangeCostMinor ?? 0;
       fulizaFees += fees.fuliza;
       if (e.kind == TransactionKind.fulizaDraw) draws++;
-      if (roleOf(e) == LedgerRole.saving) saved += e.amountMinor;
+      if (roleOf(e) == LedgerRole.saving) {
+        saved += e.isInflow ? -e.amountMinor : e.amountMinor;
+      }
       saved += savedByTransferOf(e);
       if (e.kind == TransactionKind.withdrawal && spent > 0) {
         cash += e.amountMinor;

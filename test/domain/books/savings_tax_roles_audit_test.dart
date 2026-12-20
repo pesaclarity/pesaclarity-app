@@ -1,9 +1,6 @@
-// E6: money into an outside savings product (filed under Savings) debits
-// the Savings asset, but money taken back out of it (also filed under
-// Savings) credits Money in transit instead, so the Savings asset never
-// comes down and transit never clears.
-// E7: a tax refund filed under Tax counts as income instead of reducing
-// tax paid. Synthetic data only.
+// E6, E7 (audit 19): money back from savings comes out of the Savings
+// asset, and a tax refund takes off tax paid, not income. Moved from
+// test_audit. Synthetic data only.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/journal_balances.dart';
@@ -12,7 +9,7 @@ import 'package:pesaclarity/src/domain/ledger/balances.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
-import '../test/domain/fixtures.dart';
+import '../fixtures.dart';
 
 void main() {
   final opened = eat(2026, 10, 1, 0);

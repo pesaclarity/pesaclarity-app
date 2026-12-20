@@ -180,10 +180,11 @@ class _Tally {
         spending += amount;
       case LedgerRole.fee:
         fees += amount;
+      // Money back from savings, or a tax refund, takes off (E6, E7).
       case LedgerRole.tax:
-        tax += amount;
+        tax += entry.isInflow ? -amount : amount;
       case LedgerRole.saving:
-        saving += amount;
+        saving += entry.isInflow ? -amount : amount;
       case LedgerRole.debtRepayment:
         // A loan's interest is spending; only the principal is repaid.
         final interest = interestOf(entry);

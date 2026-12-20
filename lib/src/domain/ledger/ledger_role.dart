@@ -209,12 +209,12 @@ LedgerRole roleOf(LedgerEntry entry) {
     }
     return switch (entry.categoryType) {
       CategoryType.debt => LedgerRole.borrowing,
-      CategoryType.savings => LedgerRole.ownTransfer,
+      // Money back from savings comes out of them (E6), and a refund filed
+      // under Tax takes off tax paid (E7): neither is income.
+      CategoryType.savings => LedgerRole.saving,
+      CategoryType.tax => LedgerRole.tax,
       CategoryType.expense => LedgerRole.reversal,
-      CategoryType.income ||
-      CategoryType.tax ||
-      CategoryType.transfer ||
-      null => LedgerRole.income,
+      CategoryType.income || CategoryType.transfer || null => LedgerRole.income,
     };
   }
 

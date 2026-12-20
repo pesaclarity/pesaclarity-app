@@ -500,9 +500,13 @@ JournalEntry postEntry(
     case LedgerRole.fee:
       outTo(BookAccount.fees, amount);
     case LedgerRole.tax:
-      outTo(BookAccount.tax, amount);
+      e.isInflow
+          ? inFrom(BookAccount.tax, amount)
+          : outTo(BookAccount.tax, amount);
     case LedgerRole.saving:
-      outTo(BookAccount.savings, amount);
+      e.isInflow
+          ? inFrom(BookAccount.savings, amount)
+          : outTo(BookAccount.savings, amount);
     case LedgerRole.borrowing:
       e.isInflow
           ? inFrom(BookAccount.borrowed, amount)
