@@ -1,6 +1,6 @@
-// Audit area A: manual entries versus messages and statements, and
-// reversals. Synthetic data only. Each test asserts the CORRECT behaviour;
-// a failure proves a defect.
+// A7 (audit 19): a payment typed in by hand, then its own message or
+// statement line, is one transaction. Moved from test_audit. Synthetic
+// data only.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
@@ -13,9 +13,9 @@ import 'package:pesaclarity/src/features/sms/application/sms_ingestor.dart';
 import 'package:pesaclarity/src/features/statements/application/statement_importer.dart';
 import 'package:ujumbe/ujumbe.dart';
 
-import '../test/domain/fixtures.dart';
-import '../test/helpers/statement_samples.dart';
-import '../test/helpers/test_app.dart';
+import '../domain/fixtures.dart';
+import '../helpers/statement_samples.dart';
+import '../helpers/test_app.dart';
 
 void main() {
   late AppDatabase db;
@@ -124,6 +124,65 @@ void main() {
         'A7 statement: ${[for (final r in rows) (r.source, r.amountMinor)]}',
       );
       expect(rows, hasLength(1));
+    });
+  });
+
+  group('A7 limits', () {
+    SmsMessage paid(String code, DateTime at) => SmsMessage(
+      sender: 'MPESA',
+      body:
+          '$code Confirmed. Ksh1,000.00 paid to EXAMPLE SHOP. on '
+          '${at.day}/11/26 at 10:00 AM.New M-PESA balance is Ksh9,000.00. '
+          'Transaction cost, Ksh0.00. Amount you can transact within the '
+          'day is 499,000.00.',
+      receivedAt: at,
+    );
+
+    test('what the person typed stays on the one transaction', () async {
+      final account = await mpesaAccount();
+      final id = await manual(
+        account,
+        eat(2026, 11, 3, 10, 2),
+        kes(1000),
+        'My shop',
+      );
+      await (db.update(db.transactions)..where((t) => t.id.equals(id))).write(
+        const TransactionsCompanion(item: Value('Bread and milk')),
+      );
+      await ingestor().ingest(
+        [paid('TST0000001', eat(2026, 11, 3, 10))],
+        [mpesa],
+      );
+      final row = (await db.select(db.transactions).get()).single;
+      expect(row.id, id);
+      expect(row.item, 'Bread and milk');
+      expect(row.counterpartyName, 'My shop');
+      expect(row.receiptNo, 'TST0000001');
+      expect(row.source, TransactionSource.sms);
+    });
+
+    test(
+      'two like payments typed in that day are left to the person',
+      () async {
+        final account = await mpesaAccount();
+        await manual(account, eat(2026, 11, 3, 9), kes(1000), 'EXAMPLE SHOP');
+        await manual(account, eat(2026, 11, 3, 11), kes(1000), 'EXAMPLE SHOP');
+        await ingestor().ingest(
+          [paid('TST0000001', eat(2026, 11, 3, 10))],
+          [mpesa],
+        );
+        expect(await db.select(db.transactions).get(), hasLength(3));
+      },
+    );
+
+    test('a payment typed in for another day is another payment', () async {
+      final account = await mpesaAccount();
+      await manual(account, eat(2026, 11, 2, 9), kes(1000), 'EXAMPLE SHOP');
+      await ingestor().ingest(
+        [paid('TST0000001', eat(2026, 11, 3, 10))],
+        [mpesa],
+      );
+      expect(await db.select(db.transactions).get(), hasLength(2));
     });
   });
 }

@@ -18,6 +18,7 @@ import '../../domain/payees/payee_directory.dart';
 import '../../domain/payees/payee_identifier.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/split/split_payment.dart';
+import '../../domain/time/calendar.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
@@ -262,6 +263,30 @@ class DriftTransactionsRepository implements TransactionsRepository {
             touched(row.occurredAt.value);
             continue;
           }
+          // A payment typed in by hand, now brought by its own message or
+          // statement line: one transaction, what the person said about it
+          // kept (A7).
+          final hand = await _handEntryFor(row);
+          if (hand != null) {
+            await (_db.update(
+              _db.transactions,
+            )..where((t) => t.id.equals(hand.id))).write(
+              row.copyWith(
+                counterpartyName:
+                    (hand.counterpartyName?.trim().isNotEmpty ?? false)
+                    ? Value(hand.counterpartyName)
+                    : row.counterpartyName,
+                payeeId: hand.payeeId != null
+                    ? Value(hand.payeeId)
+                    : row.payeeId,
+              ),
+            );
+            inserted.add(hand.id);
+            merged++;
+            touched(hand.occurredAt);
+            touched(row.occurredAt.value);
+            continue;
+          }
           // A card payment in another currency and the account's own debit.
           final card = await findCardTwin(_db, row, _converter);
           if (card != null) {
@@ -296,6 +321,43 @@ class DriftTransactionsRepository implements TransactionsRepository {
         }
         return added;
       });
+
+  /// The one payment typed in by hand that [row], read from a message or a
+  /// statement, is: on the same account and local day, of the same amount,
+  /// currency and direction, with no code or message of its own. Null when
+  /// there is none, or more than one, which stays for the person to sort.
+  Future<TransactionRecord?> _handEntryFor(TransactionsCompanion row) async {
+    final source = row.source.present ? row.source.value : null;
+    if (source != TransactionSource.sms &&
+        source != TransactionSource.statement) {
+      return null;
+    }
+    final at = row.occurredAt.value;
+    final day = CalendarDate.local(at);
+    final currency = row.currency.present ? row.currency.value : null;
+    final candidates =
+        await (_db.select(_db.transactions)..where(
+              (t) =>
+                  t.accountId.equals(row.accountId.value) &
+                  t.amountMinor.equals(row.amountMinor.value) &
+                  t.direction.equalsValue(row.direction.value) &
+                  t.source.equalsValue(TransactionSource.manual) &
+                  (t.receiptNo.isNull() | t.receiptNo.equals('')) &
+                  t.messageHash.isNull() &
+                  t.occurredAt.isBetweenValues(
+                    at.subtract(const Duration(days: 2)),
+                    at.add(const Duration(days: 2)),
+                  ),
+            ))
+            .get();
+    final same = [
+      for (final r in candidates)
+        if (CalendarDate.local(r.occurredAt) == day &&
+            (currency == null || r.currency == currency))
+          r,
+    ];
+    return same.length == 1 ? same.single : null;
+  }
 
   /// The stored message on [transaction]'s account with [key], when it is
   /// another message than [transaction]'s.
