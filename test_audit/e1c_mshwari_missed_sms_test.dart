@@ -26,56 +26,58 @@ SmsMessage _sms(String body, DateTime at) => SmsMessage(
 );
 
 void main() {
-  test('a missing M-Shwari deposit message does not become interest income',
-      () async {
-    final db = openTestDatabase();
-    final transactions = DriftTransactionsRepository(db);
-    final savings = DriftSavingsRepository(db);
-    addTearDown(savings.dispose);
-    final ingestor = SmsIngestor(
-      accounts: DriftAccountsRepository(db),
-      transactions: transactions,
-      reviewInbox: DriftReviewInboxRepository(
-        db,
-        clock: () => DateTime.utc(2026, 11, 21),
-      ),
-      reads: MessageReadsRepository(db),
-      parse: (packs, messages) async => parseAll(packs, messages),
-    );
-    final first = _sms(
-      'TJA0000016 Confirmed.Ksh500.00 transferred to M-Shwari account on '
-      '26/10/26 at 4:00 PM. M-PESA balance is Ksh247.50 .New M-Shwari saving '
-      'account balance is Ksh1,500.00. Transaction cost Ksh.0.00',
-      DateTime.utc(2026, 10, 26, 13),
-    );
-    // TJA0000018 (Ksh2,000.00 to M-Shwari on 27/10) never reached the
-    // phone. The next message prints the true balance.
-    final third = _sms(
-      'TJA0000019 Confirmed.Ksh100.00 transferred to M-Shwari account on '
-      '28/10/26 at 9:00 AM. M-PESA balance is Ksh147.50 .New M-Shwari saving '
-      'account balance is Ksh3,600.00. Transaction cost Ksh.0.00',
-      DateTime.utc(2026, 10, 28, 6),
-    );
-    await ingestor.ingest([first, third], [_mpesa]);
-    await savings.add(mshwari, at: DateTime.utc(2026, 11, 20, 6));
-    final entries = await transactions.ledgerEntries(
-      from: DateTime.utc(2026),
-      to: DateTime.utc(2027),
-    );
-    final totals = LedgerTotals.of(
-      entries,
-      from: DateTime.utc(2026),
-      to: DateTime.utc(2027),
-      currency: 'KES',
-    );
-    final interest = (await db.select(db.transactions).get())
-        .where((r) => (r.counterpartyName ?? '').contains('interest'))
-        .map((r) => r.amountMinor / 100)
-        .toList();
-    expect(
-      totals.incomeMinor,
-      0,
-      reason: 'income ${totals.incomeMinor / 100}; interest rows $interest',
-    );
-  });
+  test(
+    'a missing M-Shwari deposit message does not become interest income',
+    () async {
+      final db = openTestDatabase();
+      final transactions = DriftTransactionsRepository(db);
+      final savings = DriftSavingsRepository(db);
+      addTearDown(savings.dispose);
+      final ingestor = SmsIngestor(
+        accounts: DriftAccountsRepository(db),
+        transactions: transactions,
+        reviewInbox: DriftReviewInboxRepository(
+          db,
+          clock: () => DateTime.utc(2026, 11, 21),
+        ),
+        reads: MessageReadsRepository(db),
+        parse: (packs, messages) async => parseAll(packs, messages),
+      );
+      final first = _sms(
+        'TJA0000016 Confirmed.Ksh500.00 transferred to M-Shwari account on '
+        '26/10/26 at 4:00 PM. M-PESA balance is Ksh247.50 .New M-Shwari saving '
+        'account balance is Ksh1,500.00. Transaction cost Ksh.0.00',
+        DateTime.utc(2026, 10, 26, 13),
+      );
+      // TJA0000018 (Ksh2,000.00 to M-Shwari on 27/10) never reached the
+      // phone. The next message prints the true balance.
+      final third = _sms(
+        'TJA0000019 Confirmed.Ksh100.00 transferred to M-Shwari account on '
+        '28/10/26 at 9:00 AM. M-PESA balance is Ksh147.50 .New M-Shwari saving '
+        'account balance is Ksh3,600.00. Transaction cost Ksh.0.00',
+        DateTime.utc(2026, 10, 28, 6),
+      );
+      await ingestor.ingest([first, third], [_mpesa]);
+      await savings.add(mshwari, at: DateTime.utc(2026, 11, 20, 6));
+      final entries = await transactions.ledgerEntries(
+        from: DateTime.utc(2026),
+        to: DateTime.utc(2027),
+      );
+      final totals = LedgerTotals.of(
+        entries,
+        from: DateTime.utc(2026),
+        to: DateTime.utc(2027),
+        currency: 'KES',
+      );
+      final interest = (await db.select(db.transactions).get())
+          .where((r) => (r.counterpartyName ?? '').contains('interest'))
+          .map((r) => r.amountMinor / 100)
+          .toList();
+      expect(
+        totals.incomeMinor,
+        0,
+        reason: 'income ${totals.incomeMinor / 100}; interest rows $interest',
+      );
+    },
+  );
 }

@@ -63,7 +63,8 @@ void main() {
     expect(
       (savings, transit),
       (0, 0),
-      reason: 'Savings asset ${savings / 100}, Money in transit '
+      reason:
+          'Savings asset ${savings / 100}, Money in transit '
           '${transit / 100} after putting in and taking out the same 10,000',
     );
   });
@@ -108,7 +109,10 @@ void main() {
         '$name: income ${t.incomeMinor / 100}, tax ${t.taxMinor / 100}',
     ].join('; ');
     expect(
-      [(role.incomeMinor, role.taxMinor), (posted.incomeMinor, posted.taxMinor)],
+      [
+        (role.incomeMinor, role.taxMinor),
+        (posted.incomeMinor, posted.taxMinor),
+      ],
       [(0, kes(7000)), (0, kes(7000))],
       reason: seen,
     );

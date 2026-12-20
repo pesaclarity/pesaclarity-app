@@ -111,8 +111,10 @@ abstract interface class TransactionsRepository {
   Future<int> pairOwnTransfers({DateTime? from, DateTime? to});
 
   /// Pairs [outflowId] and [inflowId] as one own transfer, as the person
-  /// chose.
-  Future<void> match(int outflowId, int inflowId);
+  /// chose. With [remember], the sender is remembered as the person's own
+  /// for later guesses; a side the app added itself (a balance check fix)
+  /// says nothing about who the sender is, so it pairs without it.
+  Future<void> match(int outflowId, int inflowId, {bool remember = true});
 
   /// Answers "Was this a move between your accounts?" for the guessed own
   /// transfer of [outflowId] and [inflowId] (decision 0030, rule 5). The
@@ -895,16 +897,19 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }
 
   @override
-  Future<void> match(int outflowId, int inflowId) => _db.transaction(() async {
-    await (_db.delete(_db.declinedTransfers)..where(
-          (d) => d.outflowId.equals(outflowId) & d.inflowId.equals(inflowId),
-        ))
-        .go();
-    await saveTransferPairs([TransferPair(outflowId, inflowId)]);
-    // Matched by the person: their own money, never asked about again.
-    final key = await _moveSenderKey(outflowId, inflowId);
-    if (key != null) await rememberOwnMoveAnswer(_db, key, yes: true);
-  });
+  Future<void> match(int outflowId, int inflowId, {bool remember = true}) =>
+      _db.transaction(() async {
+        await (_db.delete(_db.declinedTransfers)..where(
+              (d) =>
+                  d.outflowId.equals(outflowId) & d.inflowId.equals(inflowId),
+            ))
+            .go();
+        await saveTransferPairs([TransferPair(outflowId, inflowId)]);
+        if (!remember) return;
+        // Matched by the person: their own money, never asked about again.
+        final key = await _moveSenderKey(outflowId, inflowId);
+        if (key != null) await rememberOwnMoveAnswer(_db, key, yes: true);
+      });
 
   @override
   Future<void> answerOwnMove(

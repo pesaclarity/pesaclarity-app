@@ -11,7 +11,7 @@ import 'package:pesaclarity/src/domain/ledger/balances.dart';
 import 'package:pesaclarity/src/domain/ledger/gap_leads.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 
-import '../test/domain/fixtures.dart';
+import '../fixtures.dart';
 
 const mpesa = 41;
 const bank = 42;

@@ -63,12 +63,17 @@ void main() {
     final loan = await bankLoan(10000000); // 100,000.00
     // A lender's repayment message (kind loanRepayment), linked on reading
     // as the app does (linkLoanRepayment, by lender name).
-    final sms = await transactions.add(TransactionsCompanion.insert(
-        accountId: account, occurredAt: DateTime.utc(2026, 11, 5, 9),
-        amountMinor: 2000000, direction: TransactionDirection.outflow,
+    final sms = await transactions.add(
+      TransactionsCompanion.insert(
+        accountId: account,
+        occurredAt: DateTime.utc(2026, 11, 5, 9),
+        amountMinor: 2000000,
+        direction: TransactionDirection.outflow,
         kind: const Value(TransactionKind.loanRepayment),
         source: TransactionSource.sms,
-        counterpartyName: const Value('Test Bank')));
+        counterpartyName: const Value('Test Bank'),
+      ),
+    );
     await linkLoanRepayment(db, sms);
     // The person also records the same 20,000 by hand that day.
     await debts.recordPayment(loan, DateTime.utc(2026, 11, 5, 9), 2000000);
@@ -76,22 +81,24 @@ void main() {
     expect(owed, 8000000, reason: 'one 20,000 repayment, not two');
   });
 
-  test('D11 a message repayment linked to a bank loan is not spending',
-      () async {
-    final loan = await bankLoan(10000000);
-    final sms = await pay(5, 1000000);
-    await debts.linkRepayment(sms, loan);
-    // The register takes it off the loan...
-    expect((await debts.debts(today: today)).single.balanceMinor, 9000000);
-    // ...so totals must not also count it as spending.
-    final entries = await transactions.ledgerEntries(
-      from: DateTime.utc(2026, 11),
-      to: DateTime.utc(2026, 12),
-    );
-    final e = entries.singleWhere((x) => x.id == sms);
-    expect(roleOf(e), LedgerRole.debtRepayment);
-    expect(spendingOf(e), 0);
-  });
+  test(
+    'D11 a message repayment linked to a bank loan is not spending',
+    () async {
+      final loan = await bankLoan(10000000);
+      final sms = await pay(5, 1000000);
+      await debts.linkRepayment(sms, loan);
+      // The register takes it off the loan...
+      expect((await debts.debts(today: today)).single.balanceMinor, 9000000);
+      // ...so totals must not also count it as spending.
+      final entries = await transactions.ledgerEntries(
+        from: DateTime.utc(2026, 11),
+        to: DateTime.utc(2026, 12),
+      );
+      final e = entries.singleWhere((x) => x.id == sms);
+      expect(roleOf(e), LedgerRole.debtRepayment);
+      expect(spendingOf(e), 0);
+    },
+  );
 
   test('D12 (PF-11) overpayment is surfaced, not floored at 0', () async {
     final loan = await bankLoan(1000000); // 10,000.00
@@ -106,8 +113,13 @@ void main() {
     // M-Pesa: a 1,000 payment Fuliza funded, owed 1,010 (journal).
     final entries = [
       h.msg(1, h.eat(2026, 11, 3, 9), h.kes(1000), balance: 0),
-      h.draw(2, h.eat(2026, 11, 3, 9, 0, 20), h.kes(1000), h.kes(10),
-          owed: h.kes(1010)),
+      h.draw(
+        2,
+        h.eat(2026, 11, 3, 9, 0, 20),
+        h.kes(1000),
+        h.kes(10),
+        owed: h.kes(1010),
+      ),
     ];
     final journal = JournalBalances.ofRecords([h.mpesa], entries);
     // The person adds "Fuliza" under Debts (a type the debt sheet offers

@@ -35,22 +35,50 @@ int accessFee(int drawn) => (drawn * 100 + 5000) ~/ 10000;
   var at = eat(2026, 10, 2, 8);
   // A known start: the first message reports a balance with money in it.
   t.wallet = kes(100);
-  out.add(msg(id++, at, kes(100),
-      into: true, kind: TransactionKind.received, balance: t.wallet));
+  out.add(
+    msg(
+      id++,
+      at,
+      kes(100),
+      into: true,
+      kind: TransactionKind.received,
+      balance: t.wallet,
+    ),
+  );
   for (var i = 0; i < events; i++) {
-    at = at.add(Duration(
-        minutes: rnd.nextInt(10) < 3 ? 1 + rnd.nextInt(9) : 15 + rnd.nextInt(600)));
+    at = at.add(
+      Duration(
+        minutes: rnd.nextInt(10) < 3
+            ? 1 + rnd.nextInt(9)
+            : 15 + rnd.nextInt(600),
+      ),
+    );
     if (rnd.nextBool()) {
       final x = kes(50 + rnd.nextInt(3000));
       final repay = min(t.owed, x);
       t.owed -= repay;
       t.wallet += x - repay;
-      out.add(msg(id++, at, x,
-          into: true, kind: TransactionKind.received, balance: t.wallet));
+      out.add(
+        msg(
+          id++,
+          at,
+          x,
+          into: true,
+          kind: TransactionKind.received,
+          balance: t.wallet,
+        ),
+      );
       if (repay > 0 && repaymentMessages) {
-        out.add(msg(id++, at.add(const Duration(seconds: 5)), repay,
-            kind: TransactionKind.fulizaRepayment, balance: t.wallet,
-            owed: t.owed));
+        out.add(
+          msg(
+            id++,
+            at.add(const Duration(seconds: 5)),
+            repay,
+            kind: TransactionKind.fulizaRepayment,
+            balance: t.wallet,
+            owed: t.owed,
+          ),
+        );
       }
     } else {
       final y = kes(20 + rnd.nextInt(2500));
@@ -63,8 +91,9 @@ int accessFee(int drawn) => (drawn * 100 + 5000) ~/ 10000;
         t.wallet = 0;
         t.owed += drawn + fee;
         t.fees += fee;
-        final noticeAt =
-            at.add(Duration(seconds: drawFirst ? -(1 + rnd.nextInt(30)) : 20));
+        final noticeAt = at.add(
+          Duration(seconds: drawFirst ? -(1 + rnd.nextInt(30)) : 20),
+        );
         out.add(msg(id++, at, y, balance: 0));
         if (!(dropNotices && rnd.nextBool())) {
           out.add(draw(id++, noticeAt, drawn, fee, owed: t.owed));
@@ -85,10 +114,12 @@ void check(
 }) {
   final failures = <String>[];
   for (var s = 0; s < seeds; s++) {
-    final sim = simulate(Random(s),
-        repaymentMessages: repaymentMessages,
-        drawFirst: drawFirst,
-        dropNotices: dropNotices);
+    final sim = simulate(
+      Random(s),
+      repaymentMessages: repaymentMessages,
+      drawFirst: drawFirst,
+      dropNotices: dropNotices,
+    );
     final j = journal(sim.msgs);
     final wallet = posted(j, const BookAccount.money(1));
     const truthOpening = 0;
@@ -99,9 +130,11 @@ void check(
         charges != sim.truth.fees ||
         openingOf(j) != truthOpening ||
         gapsPosted(j) != 0) {
-      failures.add('seed $s: wallet $wallet/${sim.truth.wallet} owed '
-          '$owed/${sim.truth.owed} charges $charges/${sim.truth.fees} '
-          'opening ${openingOf(j)} gaps ${gapsPosted(j)}');
+      failures.add(
+        'seed $s: wallet $wallet/${sim.truth.wallet} owed '
+        '$owed/${sim.truth.owed} charges $charges/${sim.truth.fees} '
+        'opening ${openingOf(j)} gaps ${gapsPosted(j)}',
+      );
     }
   }
   expect(failures, isEmpty, reason: failures.take(8).join('\n'));
@@ -120,8 +153,7 @@ void main() {
   test('P5 lost draw notices and no repayment messages', () {
     check(300, repaymentMessages: false, dropNotices: true);
   });
-  test('P3 every message, draw notice stamped seconds before its payment',
-      () {
+  test('P3 every message, draw notice stamped seconds before its payment', () {
     check(300, repaymentMessages: true, drawFirst: true);
   });
 }

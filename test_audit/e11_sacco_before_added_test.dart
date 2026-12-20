@@ -69,7 +69,8 @@ void main() {
     expect(
       totals.spendingMinor,
       0,
-      reason: 'role ${roleOf(pay)}, October spending '
+      reason:
+          'role ${roleOf(pay)}, October spending '
           '${totals.spendingMinor / 100}, saving ${totals.savingMinor / 100}',
     );
   });

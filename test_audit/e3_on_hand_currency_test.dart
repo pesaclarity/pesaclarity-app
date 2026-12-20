@@ -42,7 +42,8 @@ void main() {
     expect(
       onHand.totalMinor,
       isNot(kes(6000)),
-      reason: 'USD cents were summed as KES cents: '
+      reason:
+          'USD cents were summed as KES cents: '
           '${onHand.totalMinor / 100} KES',
     );
   });

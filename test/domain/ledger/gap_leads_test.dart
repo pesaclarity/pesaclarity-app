@@ -63,12 +63,55 @@ void main() {
       kind: TransactionKind.bank,
     );
 
-    test('the other side of exactly the gap is a lead', () {
+    test('the other side of exactly the gap is a lead, a question only: '
+        'an equal amount is not proof (C5)', () {
       final all = [...twoBalances(), bankSide];
       final leads = gapPicture(mp, gapOf(all), all).leads;
       final lead = leads.whereType<OwnMoveLead>().single;
       expect(lead.entry.id, 10);
+      expect(lead.exact, isFalse);
+    });
+
+    test('exact when the row itself names this account', () {
+      final named = entry(
+        10,
+        kes(2000),
+        at: eat(2026, 11, 11, 9),
+        accountId: bank,
+        into: true,
+        kind: TransactionKind.bank,
+        transferAccountId: mpesa,
+      );
+      final all = [...twoBalances(), named];
+      final lead = gapPicture(
+        mp,
+        gapOf(all),
+        all,
+      ).leads.whereType<OwnMoveLead>().single;
       expect(lead.exact, isTrue);
+    });
+
+    test('a row filed as income or spending, or hidden, is not offered '
+        '(C5)', () {
+      for (final other in [
+        LedgerEntry(
+          id: 10,
+          accountId: bank,
+          occurredAt: eat(2026, 11, 11, 9),
+          amountMinor: kes(2000),
+          direction: TransactionDirection.inflow,
+          kind: TransactionKind.bank,
+          categoryId: 7,
+          categoryType: CategoryType.income,
+        ),
+        bankSide.copyWith(hiddenFromTotals: true),
+      ]) {
+        final all = [...twoBalances(), other];
+        expect(
+          gapPicture(mp, gapOf(all), all).leads.whereType<OwnMoveLead>(),
+          isEmpty,
+        );
+      }
     });
 
     test('adding this side, paired, makes the balances add up', () {
@@ -110,17 +153,11 @@ void main() {
   });
 
   group('cash withdrawal not recorded', () {
-    test('money out of a round size is a guess, with Cash to put it in', () {
-      final all = twoBalances();
-      final lead = gapPicture(
-        mp,
-        gapOf(all),
-        all,
-        cashAccountId: cash,
-      ).leads.whereType<CashLead>().single;
-      expect(lead.amountMinor, kes(2000));
-      expect(lead.cashAccountId, cash);
-      expect(lead.exact, isFalse);
+    test('a round gap alone is no lead: its size is not evidence (B8)', () {
+      for (final after in [kes(3800), kes(3771), kes(7800)]) {
+        final all = twoBalances(after: after);
+        expect(gapPicture(mp, gapOf(all), all).leads, isEmpty);
+      }
     });
 
     test('added as a move into Cash, the balances add up and nothing is '
@@ -146,27 +183,6 @@ void main() {
       expect(roleOf(out), LedgerRole.ownTransfer);
       expect(roleOf(into), LedgerRole.ownTransfer);
       expect(spendingOf(out), 0);
-    });
-
-    test('not offered without Cash, for money in, or an odd amount', () {
-      List<GapLead> leads(List<LedgerEntry> all, {int? cashId = cash}) =>
-          gapPicture(mp, gapOf(all), all, cashAccountId: cashId).leads;
-      expect(leads(twoBalances(), cashId: null).whereType<CashLead>(), isEmpty);
-      // 2,000 more than the records say: money in.
-      expect(
-        leads(twoBalances(after: kes(7800))).whereType<CashLead>(),
-        isEmpty,
-      );
-      // 2,029: not what an agent pays out.
-      expect(
-        leads(twoBalances(after: kes(3771))).whereType<CashLead>(),
-        isEmpty,
-      );
-      // Cash itself is never put down to cash taken out of it.
-      expect(
-        leads(twoBalances(), cashId: mpesa).whereType<CashLead>(),
-        isEmpty,
-      );
     });
   });
 }

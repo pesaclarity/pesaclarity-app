@@ -192,11 +192,9 @@ abstract final class BalanceText {
     String when,
     bool out,
   ) => out
-      ? '$amount went into $account on $when, with nothing out of here.'
-      : '$amount left $account on $when, with nothing in here.';
+      ? '$amount went into $account on $when. Did it come from here?'
+      : '$amount left $account on $when. Did it come here?';
   static const cashWithdrawal = 'Cash withdrawal';
-  static String cashTakenOut(String amount, String cash) =>
-      'Took out $amount in cash? It goes to $cash, not spending.';
   static const undoneFix = 'Undone.';
   static const itWentToFuliza = 'It went to Fuliza';
   static const removeTheCopy = 'Remove the copy';

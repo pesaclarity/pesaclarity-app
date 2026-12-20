@@ -11,8 +11,7 @@ import 'package:pesaclarity/src/domain/time/calendar.dart';
 import '../test/domain/fixtures.dart';
 
 void main() {
-  test('Plan and Safe to spend agree on what a day-to-day budget has left',
-      () {
+  test('Plan and Safe to spend agree on what a day-to-day budget has left', () {
     final month = YearMonth(2026, 11);
     final plan = MonthPlan.build(
       month: month,
@@ -54,7 +53,8 @@ void main() {
     expect(
       plan3.leftMinor,
       safe.leftThisMonthMinor,
-      reason: 'Plan left ${plan3.leftMinor / 100}, '
+      reason:
+          'Plan left ${plan3.leftMinor / 100}, '
           'Home left ${safe.leftThisMonthMinor / 100}',
     );
   });

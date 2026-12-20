@@ -81,8 +81,7 @@ void main() {
     );
   });
 
-  test('C1b: equal-amount unrelated transactions are not an own transfer',
-      () {
+  test('C1b: equal-amount unrelated transactions are not an own transfer', () {
     final out = sentToFriend(amount: kes(2000));
     final into = customerPaysBank(amount: kes(2000));
     final pairs = findOwnTransfers([out, into], own: own);

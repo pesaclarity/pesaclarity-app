@@ -26,7 +26,8 @@ void main() {
     expect(
       pocket.interestMinor,
       0,
-      reason: 'income recognised ${pocket.interestMinor / 100}; the fall of '
+      reason:
+          'income recognised ${pocket.interestMinor / 100}; the fall of '
           '${pocket.otherChangesMinor / 100} is a correction, not a loss',
     );
   });

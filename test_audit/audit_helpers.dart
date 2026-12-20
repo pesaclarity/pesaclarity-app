@@ -111,8 +111,7 @@ int owedIn(List<JournalEntry> j) =>
 int chargesIn(List<JournalEntry> j, {DateTime? from, DateTime? to}) =>
     posted(j, BookAccount.fulizaCharges, from: from, to: to);
 
-int notYetSortedIn(List<JournalEntry> j) =>
-    posted(j, BookAccount.notYetSorted);
+int notYetSortedIn(List<JournalEntry> j) => posted(j, BookAccount.notYetSorted);
 
 /// What balance-difference entries (unexplained gaps) put in Not yet sorted
 /// (credit positive = money appeared, debit positive = money vanished).

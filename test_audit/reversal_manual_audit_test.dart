@@ -29,13 +29,14 @@ void main() {
 
   final mpesa = institutionCatalogue.singleWhere((i) => i.id == 'mpesa');
 
-  Future<int> mpesaAccount() => DriftAccountsRepository(db).accountForInstitution(
-    'mpesa',
-    name: mpesa.name,
-    type: mpesa.type,
-    openingDate: eat(2026, 10, 1),
-    currency: 'KES',
-  );
+  Future<int> mpesaAccount() => DriftAccountsRepository(db)
+      .accountForInstitution(
+        'mpesa',
+        name: mpesa.name,
+        type: mpesa.type,
+        openingDate: eat(2026, 10, 1),
+        currency: 'KES',
+      );
 
   SmsIngestor ingestor() => SmsIngestor(
     accounts: DriftAccountsRepository(db),
@@ -61,17 +62,20 @@ void main() {
       final account = await mpesaAccount();
       // Typed in on the day it happened, a few minutes after paying.
       await manual(account, eat(2026, 11, 3, 10, 2), kes(1000), 'EXAMPLE SHOP');
-      await ingestor().ingest([
-        SmsMessage(
-          sender: 'MPESA',
-          body:
-              'TST0000001 Confirmed. Ksh1,000.00 paid to EXAMPLE SHOP. on '
-              '3/11/26 at 10:00 AM.New M-PESA balance is Ksh9,000.00. '
-              'Transaction cost, Ksh0.00. Amount you can transact within the '
-              'day is 499,000.00.',
-          receivedAt: eat(2026, 11, 3, 10),
-        ),
-      ], [mpesa]);
+      await ingestor().ingest(
+        [
+          SmsMessage(
+            sender: 'MPESA',
+            body:
+                'TST0000001 Confirmed. Ksh1,000.00 paid to EXAMPLE SHOP. on '
+                '3/11/26 at 10:00 AM.New M-PESA balance is Ksh9,000.00. '
+                'Transaction cost, Ksh0.00. Amount you can transact within the '
+                'day is 499,000.00.',
+            receivedAt: eat(2026, 11, 3, 10),
+          ),
+        ],
+        [mpesa],
+      );
       final rows = await db.select(db.transactions).get();
       // ignore: avoid_print
       print('A7 sms: ${[for (final r in rows) (r.source, r.amountMinor)]}');
@@ -117,7 +121,9 @@ void main() {
       ).importPdf(fakePdf('m'));
       final rows = await db.select(db.transactions).get();
       // ignore: avoid_print
-      print('A7 statement: ${[for (final r in rows) (r.source, r.amountMinor)]}');
+      print(
+        'A7 statement: ${[for (final r in rows) (r.source, r.amountMinor)]}',
+      );
       expect(rows, hasLength(1));
     });
   });
@@ -150,7 +156,9 @@ void main() {
             amountMinor: kes(1000),
             direction: TransactionDirection.inflow,
             kind: const Value(TransactionKind.reversal),
-            source: i == 0 ? TransactionSource.sms : TransactionSource.statement,
+            source: i == 0
+                ? TransactionSource.sms
+                : TransactionSource.statement,
             receiptNo: Value(i == 0 ? 'TST0000011' : null),
             linkedReceiptNo: const Value('TST0000010'),
             messageHash: Value('rev-$i'),

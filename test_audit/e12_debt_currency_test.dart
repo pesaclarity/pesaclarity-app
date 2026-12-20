@@ -10,16 +10,26 @@ import '../test/domain/fixtures.dart';
 void main() {
   test('a USD loan is not subtracted from KES net worth as shillings', () {
     final progress = DebtProgress.of([
-      Debt(id: 1, lender: 'Bank KES', type: DebtType.bankLoan,
-          balanceMinor: kes(10000)),
+      Debt(
+        id: 1,
+        lender: 'Bank KES',
+        type: DebtType.bankLoan,
+        balanceMinor: kes(10000),
+      ),
       // USD 2,000.00 = 200,000 cents.
-      Debt(id: 2, lender: 'Bank USD', type: DebtType.bankLoan,
-          balanceMinor: 200000, currency: 'USD'),
+      Debt(
+        id: 2,
+        lender: 'Bank USD',
+        type: DebtType.bankLoan,
+        balanceMinor: 200000,
+        currency: 'USD',
+      ),
     ], const {});
     expect(
       progress.remainingMinor,
       isNot(kes(10000) + 200000),
-      reason: 'KES 10,000 + USD 2,000 summed as KES '
+      reason:
+          'KES 10,000 + USD 2,000 summed as KES '
           '${progress.remainingMinor / 100}',
     );
   });

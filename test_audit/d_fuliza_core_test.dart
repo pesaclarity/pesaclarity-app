@@ -18,22 +18,34 @@ void main() {
     // before the history began (90-day first scan, a new phone, or a lost
     // message). Nothing in the records says any of it is a charge.
     final entries = [
-      msg(1, eat(2026, 10, 2, 9), kes(2000), into: true,
-          kind: TransactionKind.received, balance: kes(1000)),
+      msg(
+        1,
+        eat(2026, 10, 2, 9),
+        kes(2000),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(1000),
+      ),
       repayment(2, eat(2026, 10, 2, 9, 0, 5), kes(1000), balance: kes(1000)),
     ];
 
     test('journal: none of the 1,000 is a Fuliza charge (expense)', () {
       final j = journal(entries);
-      expect(chargesIn(j), 0,
-          reason: 'a repayment of an unknown opening debt is not a charge');
+      expect(
+        chargesIn(j),
+        0,
+        reason: 'a repayment of an unknown opening debt is not a charge',
+      );
     });
 
     test('FulizaLedger (Insights role path): none of it is a fee', () {
       final ledger = FulizaLedger.of(entries);
       expect(ledger.feeOf(entries[1]), 0);
-      final totals = LedgerTotals.of(entries,
-          from: eat(2026, 10, 1, 0), to: eat(2026, 11, 1, 0));
+      final totals = LedgerTotals.of(
+        entries,
+        from: eat(2026, 10, 1, 0),
+        to: eat(2026, 11, 1, 0),
+      );
       expect(totals.feesMinor, 0);
     });
   });
@@ -51,8 +63,11 @@ void main() {
     test('the journal agrees: only the 10 access fee is a charge', () {
       final j = journal(entries);
       expect(owedIn(j), kes(1510));
-      expect(chargesIn(j), kes(10),
-          reason: 'the 500 is an opening liability, not an expense');
+      expect(
+        chargesIn(j),
+        kes(10),
+        reason: 'the 500 is an opening liability, not an expense',
+      );
     });
   });
 
@@ -62,8 +77,14 @@ void main() {
     final entries = [
       msg(1, eat(2026, 10, 3, 9), kes(1000), balance: 0),
       draw(2, eat(2026, 10, 3, 9, 0, 20), kes(1000), kes(10), owed: kes(1010)),
-      msg(3, eat(2026, 10, 4, 9), kes(3000), into: true,
-          kind: TransactionKind.received, balance: kes(1000)),
+      msg(
+        3,
+        eat(2026, 10, 4, 9),
+        kes(3000),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(1000),
+      ),
       repayment(4, eat(2026, 10, 4, 9, 0, 5), kes(2000), balance: kes(1000)),
     ];
     test('the unexplained 990 is not booked as Fuliza charges', () {
@@ -79,17 +100,27 @@ void main() {
     final entries = [
       msg(1, eat(2026, 10, 1, 9), kes(1000), balance: 0),
       draw(2, eat(2026, 10, 1, 9, 0, 20), kes(1000), kes(10), owed: kes(1010)),
-      msg(3, eat(2026, 10, 31, 9), kes(5000), into: true,
-          kind: TransactionKind.received, balance: kes(2000)),
+      msg(
+        3,
+        eat(2026, 10, 31, 9),
+        kes(5000),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(2000),
+      ),
     ];
     test('charges are not invented to fill part of the gap', () {
       final j = journal(entries);
       // Evidence: 10 access fee. What else left is unexplained: 3,000 -
       // 1,010 = 1,990 in Not yet sorted, or the whole 3,000 if the
       // repayment itself is not assumed.
-      expect(chargesIn(j), kes(10),
-          reason: '303.00 of "daily charges" were inferred from a 1%/day '
-              'allowance only because they close part of a gap');
+      expect(
+        chargesIn(j),
+        kes(10),
+        reason:
+            '303.00 of "daily charges" were inferred from a 1%/day '
+            'allowance only because they close part of a gap',
+      );
     });
   });
 
@@ -118,10 +149,21 @@ void main() {
     // (payment SMS delayed; notices use the receive time).
     final pay = eat(2026, 10, 5, 10, 5);
     final entries = [
-      msg(1, eat(2026, 10, 5, 10), kes(100), into: true,
-          kind: TransactionKind.received, balance: kes(100)),
-      draw(2, pay.subtract(const Duration(seconds: 20)), kes(400), kes(4),
-          owed: kes(404)),
+      msg(
+        1,
+        eat(2026, 10, 5, 10),
+        kes(100),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(100),
+      ),
+      draw(
+        2,
+        pay.subtract(const Duration(seconds: 20)),
+        kes(400),
+        kes(4),
+        owed: kes(404),
+      ),
       msg(3, pay, kes(500), kind: TransactionKind.paybill, balance: 0),
     ];
     test('Fuliza owed is 404, not counted twice (walk)', () {
@@ -141,14 +183,19 @@ void main() {
     });
   });
 
-  group('D3b statement order: draw line before its payment, same instant',
-      () {
+  group('D3b statement order: draw line before its payment, same instant', () {
     // 100 in at 10:02. At 10:05 a statement lists the Fuliza draw line
     // (400 + 4) before the 500 payment line, both stamped 10:05:00.
     final pay = eat(2026, 10, 5, 10, 5);
     final entries = [
-      msg(1, eat(2026, 10, 5, 10, 2), kes(100), into: true,
-          kind: TransactionKind.received, balance: kes(100)),
+      msg(
+        1,
+        eat(2026, 10, 5, 10, 2),
+        kes(100),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(100),
+      ),
       draw(2, pay, kes(400), kes(4), owed: kes(404)),
       msg(3, pay, kes(500), kind: TransactionKind.paybill, balance: 0),
     ];
@@ -167,11 +214,22 @@ void main() {
     final entries = [
       msg(1, eat(2026, 10, 5, 9), kes(1000), balance: 0),
       draw(2, eat(2026, 10, 5, 9, 0, 20), kes(1000), kes(10), owed: kes(1010)),
-      msg(3, t, kes(1010), into: true, kind: TransactionKind.received,
-          balance: 0),
+      msg(
+        3,
+        t,
+        kes(1010),
+        into: true,
+        kind: TransactionKind.received,
+        balance: 0,
+      ),
       repayment(4, t.add(const Duration(seconds: 5)), kes(1010), balance: 0),
-      draw(5, t.add(const Duration(minutes: 25)), kes(500), kes(5),
-          owed: kes(505)),
+      draw(
+        5,
+        t.add(const Duration(minutes: 25)),
+        kes(500),
+        kes(5),
+        owed: kes(505),
+      ),
     ];
     test('Fuliza owed is the 505 the new draw message states', () {
       expect(FulizaDebt.of(entries).owedMinor, kes(505));
@@ -179,28 +237,38 @@ void main() {
     });
   });
 
-  group('D5 paths that read only Fuliza messages miss automatic repayment',
-      () {
+  group('D5 paths that read only Fuliza messages miss automatic repayment', () {
     // Draw 1,000 (+10). Salary 5,000 arrives; M-Pesa keeps 1,010 and
     // reports 3,990. No repayment message (only the salary's).
     final entries = [
       msg(1, eat(2026, 10, 3, 9), kes(1000), balance: 0),
       draw(2, eat(2026, 10, 3, 9, 0, 20), kes(1000), kes(10), owed: kes(1010)),
-      msg(3, eat(2026, 10, 3, 15), kes(5000), into: true,
-          kind: TransactionKind.received, balance: kes(3990)),
+      msg(
+        3,
+        eat(2026, 10, 3, 15),
+        kes(5000),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(3990),
+      ),
     ];
     test('the walk/journal agree Fuliza is repaid', () {
       expect(owedIn(journal(entries)), 0);
     });
     test('FulizaTracker (Debts screen) agrees nothing is owed', () {
-      final tracker =
-          FulizaTracker.of(entries, asOf: CalendarDate(2026, 10, 31));
+      final tracker = FulizaTracker.of(
+        entries,
+        asOf: CalendarDate(2026, 10, 31),
+      );
       expect(tracker.outstandingMinor, 0);
       expect(tracker.daysOverdrawnIn(YearMonth(2026, 10)), 1);
     });
     test('LedgerTotals counts the 1,000 repaid as debt repayment', () {
-      final totals = LedgerTotals.of(entries,
-          from: eat(2026, 10, 1, 0), to: eat(2026, 11, 1, 0));
+      final totals = LedgerTotals.of(
+        entries,
+        from: eat(2026, 10, 1, 0),
+        to: eat(2026, 11, 1, 0),
+      );
       expect(totals.debtRepaymentMinor, kes(1000));
     });
   });
@@ -220,8 +288,11 @@ void main() {
       final octDaily = debt.chargesIn(YearMonth(2026, 10));
       expect(octDaily, kes(10), reason: 'the oracle spreads 30 over 3 days');
       final j = journal(entries);
-      final octJournal =
-          chargesIn(j, from: eat(2026, 10, 1, 0), to: eat(2026, 11, 1, 0));
+      final octJournal = chargesIn(
+        j,
+        from: eat(2026, 10, 1, 0),
+        to: eat(2026, 11, 1, 0),
+      );
       expect(octJournal, kes(10) /* access fee */ + octDaily);
     });
   });
@@ -233,8 +304,12 @@ void main() {
     final entries = [
       msg(1, eat(2026, 10, 3, 9), kes(1000), balance: 0),
       draw(2, eat(2026, 10, 3, 9, 0, 20), kes(1000), kes(10), owed: kes(1010)),
-      repayment(3, eat(2026, 10, 4, 9), kes(1100),
-          source: TransactionSource.manual),
+      repayment(
+        3,
+        eat(2026, 10, 4, 9),
+        kes(1100),
+        source: TransactionSource.manual,
+      ),
     ];
     test('journal and FulizaLedger agree: the 90 excess is not a charge', () {
       expect(FulizaLedger.of(entries).feeOf(entries[2]), 0);
@@ -248,14 +323,23 @@ void main() {
     // balances are also what a missing 140 money-in, or a misread amount,
     // would show; nothing confirms Fuliza.
     final entries = [
-      msg(1, eat(2026, 10, 16, 9), kes(140), into: true,
-          kind: TransactionKind.received, balance: kes(140)),
+      msg(
+        1,
+        eat(2026, 10, 16, 9),
+        kes(140),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(140),
+      ),
       msg(2, eat(2026, 10, 16, 10), kes(280), balance: 0),
     ];
     test('no access fee is recognised without a Fuliza message', () {
       final j = journal(entries);
-      expect(chargesIn(j), 0,
-          reason: 'a 1.40 access fee was invented from the assumed 1% tariff');
+      expect(
+        chargesIn(j),
+        0,
+        reason: 'a 1.40 access fee was invented from the assumed 1% tariff',
+      );
     });
     test('the unexplained 140 stays visible (Not yet sorted) until '
         'confirmed', () {
@@ -270,14 +354,25 @@ void main() {
     // As D8, but truly a 140 money-in message was lost before the payment.
     // Later 200 arrives and M-Pesa reports 200: nothing was ever owed.
     final entries = [
-      msg(1, eat(2026, 10, 16, 9), kes(140), into: true,
-          kind: TransactionKind.received, balance: kes(140)),
+      msg(
+        1,
+        eat(2026, 10, 16, 9),
+        kes(140),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(140),
+      ),
       msg(2, eat(2026, 10, 16, 10), kes(280), balance: 0),
-      msg(3, eat(2026, 10, 17, 9), kes(200), into: true,
-          kind: TransactionKind.received, balance: kes(200)),
+      msg(
+        3,
+        eat(2026, 10, 17, 9),
+        kes(200),
+        into: true,
+        kind: TransactionKind.received,
+        balance: kes(200),
+      ),
     ];
-    test('the inferred 1.40 access fee does not survive the contradiction',
-        () {
+    test('the inferred 1.40 access fee does not survive the contradiction', () {
       final j = journal(entries);
       expect(owedIn(j), 0);
       expect(chargesIn(j), 0);

@@ -11,8 +11,7 @@ import 'package:pesaclarity/src/domain/wrapped/year_figures.dart';
 import '../test/domain/fixtures.dart';
 
 void main() {
-  test('a hidden dinner the office paid back counts in no Your-year total',
-      () {
+  test('a hidden dinner the office paid back counts in no Your-year total', () {
     final dinner = LedgerEntry(
       id: 1,
       accountId: 1,

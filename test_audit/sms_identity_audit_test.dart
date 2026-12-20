@@ -49,50 +49,63 @@ void main() {
     );
 
     test('card payments at two different shops are both kept', () async {
-      final result = await ingestor.ingest([
-        card('EXAMPLE CAFE', DateTime.utc(2026, 11, 8, 9, 30, 5)),
-        card('EXAMPLE SHOP', DateTime.utc(2026, 11, 8, 9, 30, 40)),
-      ], [bank('standard_chartered')]);
+      final result = await ingestor.ingest(
+        [
+          card('EXAMPLE CAFE', DateTime.utc(2026, 11, 8, 9, 30, 5)),
+          card('EXAMPLE SHOP', DateTime.utc(2026, 11, 8, 9, 30, 40)),
+        ],
+        [bank('standard_chartered')],
+      );
       final stored = await rows();
       // ignore: avoid_print
-      print('A4: added=${result.added} rows=${stored.length} '
-          'keys=${[for (final r in stored) r.dedupeKey]}');
+      print(
+        'A4: added=${result.added} rows=${stored.length} '
+        'keys=${[for (final r in stored) r.dedupeKey]}',
+      );
       expect(stored, hasLength(2));
     });
 
     test('also when read one at a time (live stream)', () async {
-      await ingestor.ingest([
-        card('EXAMPLE CAFE', DateTime.utc(2026, 11, 8, 9, 30, 5)),
-      ], [bank('standard_chartered')]);
-      await ingestor.ingest([
-        card('EXAMPLE SHOP', DateTime.utc(2026, 11, 8, 9, 30, 40)),
-      ], [bank('standard_chartered')]);
+      await ingestor.ingest(
+        [card('EXAMPLE CAFE', DateTime.utc(2026, 11, 8, 9, 30, 5))],
+        [bank('standard_chartered')],
+      );
+      await ingestor.ingest(
+        [card('EXAMPLE SHOP', DateTime.utc(2026, 11, 8, 9, 30, 40))],
+        [bank('standard_chartered')],
+      );
       expect(await rows(), hasLength(2));
     });
   });
 
-  test('A5 two genuine identical-text deposits minutes apart are both kept', () async {
-    // Two separate KES 25,000 deposits (e.g. two instalments from one
-    // payer) three minutes apart. The text prints no code, time or balance.
-    const body =
-        'Dear Client, KES 25000.00 has been deposited to Acc. ending with '
-        '0000. For any queries call 0700 000 000';
-    final result = await ingestor.ingest([
-      SmsMessage(
-        sender: 'StanChart',
-        body: body,
-        receivedAt: DateTime.utc(2026, 11, 27, 6),
-      ),
-      SmsMessage(
-        sender: 'StanChart',
-        body: body,
-        receivedAt: DateTime.utc(2026, 11, 27, 6, 3),
-      ),
-    ], [bank('standard_chartered')]);
-    // ignore: avoid_print
-    print('A5: added=${result.added}');
-    expect(await rows(), hasLength(2));
-  });
+  test(
+    'A5 two genuine identical-text deposits minutes apart are both kept',
+    () async {
+      // Two separate KES 25,000 deposits (e.g. two instalments from one
+      // payer) three minutes apart. The text prints no code, time or balance.
+      const body =
+          'Dear Client, KES 25000.00 has been deposited to Acc. ending with '
+          '0000. For any queries call 0700 000 000';
+      final result = await ingestor.ingest(
+        [
+          SmsMessage(
+            sender: 'StanChart',
+            body: body,
+            receivedAt: DateTime.utc(2026, 11, 27, 6),
+          ),
+          SmsMessage(
+            sender: 'StanChart',
+            body: body,
+            receivedAt: DateTime.utc(2026, 11, 27, 6, 3),
+          ),
+        ],
+        [bank('standard_chartered')],
+      );
+      // ignore: avoid_print
+      print('A5: added=${result.added}');
+      expect(await rows(), hasLength(2));
+    },
+  );
 
   group('A6 a plain alert is merged into an unrelated payment', () {
     // Co-op prints a code for a paybill payment but none for a card
@@ -119,7 +132,9 @@ void main() {
       await ingestor.ingest([cardPayment], [bank('co_op_bank')]);
       final stored = await rows();
       // ignore: avoid_print
-      print('A6a: ${[for (final r in stored) (r.amountMinor, r.counterpartyName, r.twinMessageHash != null)]}');
+      print(
+        'A6a: ${[for (final r in stored) (r.amountMinor, r.counterpartyName, r.twinMessageHash != null)]}',
+      );
       expect(stored, hasLength(2));
     });
 
@@ -128,7 +143,9 @@ void main() {
       await ingestor.ingest([paybill], [bank('co_op_bank')]);
       final stored = await rows();
       // ignore: avoid_print
-      print('A6b: ${[for (final r in stored) (r.amountMinor, r.counterpartyName, r.kind)]}');
+      print(
+        'A6b: ${[for (final r in stored) (r.amountMinor, r.counterpartyName, r.kind)]}',
+      );
       expect(stored, hasLength(2));
     });
   });

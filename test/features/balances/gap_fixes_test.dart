@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/data/repositories/own_moves.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
 import 'package:pesaclarity/src/routing/app_routes.dart';
@@ -130,46 +131,24 @@ void main() {
     expect(after.where((r) => r.source == TransactionSource.manual), isEmpty);
     expect(after.singleWhere((r) => r.id == bank.id).transferPairId, isNull);
     expect(await gaps(tester, c, ids.mpesa), 1);
+    // A side the app added says nothing about who KCB's sender is: no
+    // standing Yes that would pair their later payments unasked (C6).
+    expect(await tester.runAsync(() => readOwnMoveAnswers(db)), isEmpty);
   });
 
-  testAppWidgets('cash withdrawal: one tap moves it into Cash, never '
-      'spending, and Undo takes both sides back', (tester) async {
-    final ids = (await tester.runAsync(() => seed(db, bankSide: false)))!;
-    final c = await pumpBalances(tester, db, AppRoutes.balanceCheck);
+  testAppWidgets('a round gap alone is not offered as a cash withdrawal '
+      '(B8)', (tester) async {
+    await tester.runAsync(() => seed(db, bankSide: false));
+    await pumpBalances(tester, db, AppRoutes.balanceCheck);
     await openGap(tester);
     expect(
       find.descendant(
         of: find.byKey(const Key('gap-lead-action')),
         matching: find.text('Cash withdrawal'),
       ),
-      findsOneWidget,
+      findsNothing,
     );
-    expect(find.textContaining('not spending'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('gap-lead-action')));
-    await settle(tester);
-    final added = (await rows(tester))
-        .where((r) => r.source == TransactionSource.manual)
-        .toList();
-    expect(added, hasLength(2));
-    final out = added.singleWhere((r) => r.accountId == ids.mpesa);
-    final into = added.singleWhere((r) => r.accountId == ids.other);
-    expect(out.direction, TransactionDirection.outflow);
-    expect(into.direction, TransactionDirection.inflow);
-    expect(out.transferPairId, into.id);
-    expect(await gaps(tester, c, ids.mpesa), 0);
-    final overview = (await tester.runAsync(
-      () => c.read(balancesOverviewProvider.future),
-    ))!;
-    expect(overview.byId(ids.other)!.heldMinor, kes(2100));
-
-    await tester.tap(find.text('Undo'));
-    await settle(tester);
-    expect(
-      (await rows(tester)).where((r) => r.source == TransactionSource.manual),
-      isEmpty,
-    );
-    expect(await gaps(tester, c, ids.mpesa), 1);
+    expect(find.textContaining('in cash?'), findsNothing);
   });
 
   testAppWidgets("Add what's missing offers a cash withdrawal, into Cash", (

@@ -379,14 +379,7 @@ class GapSheet extends ConsumerWidget {
     final overview = ref.watch(balancesOverviewProvider).value;
     final entries = overview?.entries ?? gap.between;
     final waiting = ref.watch(gapWaitingProvider(balance.account.id));
-    final cash = cashAccountIn(overview, currency, not: balance.account.id);
-    final picture = gapPicture(
-      balance.opening,
-      gap,
-      entries,
-      waiting: waiting,
-      cashAccountId: cash,
-    );
+    final picture = gapPicture(balance.opening, gap, entries, waiting: waiting);
     final leaks = whereItWent(
       balance.opening,
       entries,
@@ -775,25 +768,6 @@ class _LeadCard extends ConsumerWidget {
               otherName: accountName(entry.accountId),
             ),
           ],
-        ),
-      ),
-      CashLead(:final amountMinor, :final cashAccountId) => (
-        Icons.payments_outlined,
-        BalanceText.cashTakenOut(
-          money(amountMinor),
-          accountName(cashAccountId),
-        ),
-        BalanceText.cashWithdrawal,
-        () => undoable(
-          () => addCashWithdrawal(
-            ref,
-            accountId: balance.account.id,
-            cashAccountId: cashAccountId,
-            at: missingAt(gap),
-            amountMinor: amountMinor,
-            currency: currency,
-            accountName: balance.account.name,
-          ),
         ),
       ),
       CopyLead(:final hint) => (

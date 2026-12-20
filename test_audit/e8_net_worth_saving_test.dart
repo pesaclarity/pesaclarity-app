@@ -49,7 +49,8 @@ void main() {
     expect(
       (nw.valueMinor, nw.changeThisMonthMinor),
       (kes(50000), 0),
-      reason: 'net worth ${nw.valueMinor / 100}, change this month '
+      reason:
+          'net worth ${nw.valueMinor / 100}, change this month '
           '${nw.changeThisMonthMinor / 100}',
     );
   });
@@ -78,7 +79,10 @@ void main() {
       history,
       categories: {12: (key: 'loan_received', type: CategoryType.debt)},
     );
-    expect(journal.balanceOf(BookAccount.borrowed, currency: 'KES'), kes(15000));
+    expect(
+      journal.balanceOf(BookAccount.borrowed, currency: 'KES'),
+      kes(15000),
+    );
     final nw = NetWorth.at(
       now: eat(2026, 11, 20),
       accounts: [mpesa],
@@ -92,7 +96,8 @@ void main() {
     expect(
       nw.valueMinor,
       kes(50000),
-      reason: 'net worth ${nw.valueMinor / 100} although the journal holds '
+      reason:
+          'net worth ${nw.valueMinor / 100} although the journal holds '
           '15,000 Borrowed',
     );
   });

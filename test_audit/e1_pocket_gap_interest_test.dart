@@ -54,7 +54,8 @@ void main() {
     expect(
       pocket.interestMinor,
       kes(40),
-      reason: 'actual interest: ${pocket.interestMinor / 100}; '
+      reason:
+          'actual interest: ${pocket.interestMinor / 100}; '
           'corrections: ${pocket.otherChangesMinor / 100}',
     );
   });
@@ -78,7 +79,8 @@ void main() {
     expect(
       update.interestMinor,
       0,
-      reason: 'interest income posted: ${update.interestMinor / 100}, '
+      reason:
+          'interest income posted: ${update.interestMinor / 100}, '
           'correction: ${update.correctionMinor / 100}',
     );
   });
@@ -96,7 +98,8 @@ void main() {
     expect(
       pocket.interestMinor,
       0,
-      reason: 'an unevidenced pre-existing balance became income '
+      reason:
+          'an unevidenced pre-existing balance became income '
           '(${pocket.interestMinor / 100})',
     );
   });

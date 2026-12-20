@@ -47,7 +47,8 @@ void main() {
     expect(
       nw.valueMinor,
       isNot(kes(10000 - 30000)),
-      reason: 'net worth shows ${nw.valueMinor / 100}: the unknown bank '
+      reason:
+          'net worth shows ${nw.valueMinor / 100}: the unknown bank '
           'reads as 30,000 below zero',
     );
   });
@@ -86,4 +87,3 @@ void main() {
     );
   });
 }
-

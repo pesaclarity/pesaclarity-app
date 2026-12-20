@@ -110,10 +110,16 @@ void main() {
       );
       int bal(BookAccount x) => journalBalance(journal, x, currency: 'KES');
       expect(bal(BookAccount.fees), printedFees, reason: 'seed $seed');
-      expect(bal(BookAccount.uncategorisedSpending), spending,
-          reason: 'seed $seed');
-      expect(bal(BookAccount.uncategorisedIncome), moneyIn,
-          reason: 'seed $seed');
+      expect(
+        bal(BookAccount.uncategorisedSpending),
+        spending,
+        reason: 'seed $seed',
+      );
+      expect(
+        bal(BookAccount.uncategorisedIncome),
+        moneyIn,
+        reason: 'seed $seed',
+      );
       expect(bal(BookAccount.moneyInTransit), 0, reason: 'seed $seed');
       expect(bal(BookAccount.notYetSorted), 0, reason: 'seed $seed');
     }

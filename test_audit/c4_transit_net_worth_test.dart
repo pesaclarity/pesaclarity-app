@@ -48,8 +48,7 @@ final sent = LedgerEntry(
 );
 
 void main() {
-  test('C4: net worth and On hand agree on where KES 10,000 in transit is',
-      () {
+  test('C4: net worth and On hand agree on where KES 10,000 in transit is', () {
     final all = [sent];
     final balances = JournalBalances.ofRecords([mp, bank], all);
     final journal = postJournal(

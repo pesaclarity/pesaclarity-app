@@ -156,8 +156,7 @@ void main() {
     if (check.gaps.length != diffs.length) fails['P4']!.add(seed);
   }
 
-  test('P1 every entry balances and the journal ends at the true balance',
-      () {
+  test('P1 every entry balances and the journal ends at the true balance', () {
     expect(fails['P1'], isEmpty);
   });
   test('P2 the typed opening is kept (missing history is not absorbed)', () {

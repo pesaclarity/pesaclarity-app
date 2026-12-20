@@ -89,8 +89,7 @@ void main() {
     expect(onHand.accountsMinor, kes(21000));
   });
 
-  test('C3c: money still in transit is not available to spend at the bank',
-      () {
+  test('C3c: money still in transit is not available to spend at the bank', () {
     // Not reversed, bank side simply not read yet (40 days later still).
     final all = [paybillToOwnBank()];
     final onHand = OnHand.at(

@@ -33,7 +33,9 @@ LedgerEntry tx(
   accountId: account,
   occurredAt: at,
   amountMinor: amount,
-  direction: inflow ? TransactionDirection.inflow : TransactionDirection.outflow,
+  direction: inflow
+      ? TransactionDirection.inflow
+      : TransactionDirection.outflow,
   kind: kind,
   feeMinor: fee,
   balanceAfterMinor: balance,
@@ -90,13 +92,15 @@ void main() {
           source: JournalSource.balanceDifference,
         ),
         -kes(3000),
-        reason: 'KES 3,000 between the typed opening and the bank is unexplained',
+        reason:
+            'KES 3,000 between the typed opening and the bank is unexplained',
       );
       final check = checkAccount(account, history);
       expect(
         check.gaps,
         isNotEmpty,
-        reason: 'the balance check never compares the opening to the first '
+        reason:
+            'the balance check never compares the opening to the first '
             'reported balance',
       );
     });
@@ -112,7 +116,13 @@ void main() {
         openingDate: eat(2026, 11, 1, 0),
       );
       final history = [
-        tx(1, eat(2026, 11, 10, 9), kes(100), account: mpesa, balance: kes(5800)),
+        tx(
+          1,
+          eat(2026, 11, 10, 9),
+          kes(100),
+          account: mpesa,
+          balance: kes(5800),
+        ),
         // 50.50 paid; the message says 5,749.99 (records give 5,749.50).
         tx(2, eat(2026, 11, 11, 9), 5050, account: mpesa, balance: 574999),
         // Another 99 cents unexplained later.
@@ -134,7 +144,8 @@ void main() {
       expect(
         check.status,
         BalanceStatus.off,
-        reason: 'journal holds ${-unexplained} minor in Not yet sorted but the '
+        reason:
+            'journal holds ${-unexplained} minor in Not yet sorted but the '
             'check says ${check.status.name} with ${check.gaps.length} gaps',
       );
     });
@@ -187,7 +198,8 @@ void main() {
       expect(
         sumOn(journal, BookAccount.fees),
         0,
-        reason: 'no fee was printed; KES 400 should be an unexplained '
+        reason:
+            'no fee was printed; KES 400 should be an unexplained '
             'difference needing confirmation, not a fee',
       );
     });
@@ -235,7 +247,8 @@ void main() {
       expect(
         diff.first.sourceId,
         3,
-        reason: 'confirmed gap is keyed to the message (${diff.first.sourceId}), '
+        reason:
+            'confirmed gap is keyed to the message (${diff.first.sourceId}), '
             'not the correction that authorised it',
       );
     });

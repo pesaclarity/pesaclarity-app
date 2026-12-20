@@ -102,8 +102,10 @@ void main() {
       final summary = (outcome as StatementImported).summary;
       final rows = await db.select(db.transactions).get();
       // ignore: avoid_print
-      print('A1 charges: rows=${rows.length} added=${summary.addedCount} '
-          'duplicates=${summary.duplicateCount} gap=${summary.gapMinor}');
+      print(
+        'A1 charges: rows=${rows.length} added=${summary.addedCount} '
+        'duplicates=${summary.duplicateCount} gap=${summary.gapMinor}',
+      );
       // Correct: 2 rows, and the statement reconciles.
       expect(rows, hasLength(2), reason: 'second genuine line was dropped');
       expect(summary.addedCount, 2);
@@ -143,8 +145,10 @@ void main() {
       final summary = (outcome as StatementImported).summary;
       final rows = await db.select(db.transactions).get();
       // ignore: avoid_print
-      print('A1 reversals: rows=${rows.length} added=${summary.addedCount} '
-          'duplicates=${summary.duplicateCount} gap=${summary.gapMinor}');
+      print(
+        'A1 reversals: rows=${rows.length} added=${summary.addedCount} '
+        'duplicates=${summary.duplicateCount} gap=${summary.gapMinor}',
+      );
       expect(rows, hasLength(4), reason: 'second reversal line was dropped');
       expect(summary.gapMinor, 0);
     });
@@ -207,22 +211,25 @@ void main() {
             : -r.amountMinor;
       }
       // ignore: avoid_print
-      print('A2: rows=${rows.length} net movement=$net (expected ${kes(4000)})');
+      print(
+        'A2: rows=${rows.length} net movement=$net (expected ${kes(4000)})',
+      );
       final opening = (await DriftAccountsRepository(db).openings()).single;
       final end = eat(2026, 12, 1, 0);
       final journal = await JournalRepository(db, clock: () => end).read();
       // ignore: avoid_print
-      print('A2: Balances shows ${journal.heldAt(opening, at: end)} '
-          '(statement closing ${kes(9000)})');
+      print(
+        'A2: Balances shows ${journal.heldAt(opening, at: end)} '
+        '(statement closing ${kes(9000)})',
+      );
       final byRef = <String?, int>{};
       for (final r in rows) {
         byRef[r.receiptNo] = (byRef[r.receiptNo] ?? 0) + 1;
       }
-      expect(
-        byRef,
-        {'FT0000000011': 1, 'FT0000000012': 1},
-        reason: 'the delayed SMS was stored again beside its statement line',
-      );
+      expect(byRef, {
+        'FT0000000011': 1,
+        'FT0000000012': 1,
+      }, reason: 'the delayed SMS was stored again beside its statement line');
     });
   });
 
@@ -245,10 +252,7 @@ void main() {
     test('one SMS and two equal date-only lines: exactly one line is new', () {
       final day = DateTime.utc(2026, 11, 9, 21);
       final result = matchStatementLines(
-        [
-          f(day, kes(1000), dayOnly: true),
-          f(day, kes(1000), dayOnly: true),
-        ],
+        [f(day, kes(1000), dayOnly: true), f(day, kes(1000), dayOnly: true)],
         [LedgerCandidate(1, f(eat(2026, 11, 10, 10), kes(1000)))],
         dayOffset: const Duration(hours: 3),
       );
@@ -289,7 +293,8 @@ void main() {
       expect(
         result.whereType<int>().toSet(),
         {1, 2},
-        reason: 'a matchable message was left unmatched; its line is added '
+        reason:
+            'a matchable message was left unmatched; its line is added '
             'again as a duplicate',
       );
     });

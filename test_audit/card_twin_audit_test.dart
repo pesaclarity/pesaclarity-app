@@ -56,7 +56,9 @@ void main() {
     ]);
     final rows = await db.select(db.transactions).get();
     // ignore: avoid_print
-    print('A12: ${[for (final r in rows) (r.amountMinor, r.currency, r.counterpartyName, r.fxRateMicros)]}');
+    print(
+      'A12: ${[for (final r in rows) (r.amountMinor, r.currency, r.counterpartyName, r.fxRateMicros)]}',
+    );
     expect(rows, hasLength(2));
     await db.close();
   });
