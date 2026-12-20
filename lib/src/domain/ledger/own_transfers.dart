@@ -128,10 +128,10 @@ TransferFit? transferFit(LedgerEntry outflow, LedgerEntry inflow) {
 }
 
 /// What the own transfer [out] and [into] are the two sides of lost on the
-/// way: how much more left [out] than arrived in [into]. Above zero it is
-/// the transfer's fee, on top of any fee [out]'s message printed (that one
-/// is [out]'s own [LedgerEntry.feeMinor], already a fee); below zero more
-/// arrived than left.
+/// way: how much more left [out] than arrived in [into], beyond any fee
+/// [out]'s message printed (that one is [out]'s own [LedgerEntry.feeMinor],
+/// already a fee); below zero more arrived than left. Nothing printed it,
+/// so it is unexplained, never a fee.
 ///
 /// Null unless [out] is money out and [into] money in, paired with each
 /// other, in one currency. A transfer between two currencies is not one

@@ -648,13 +648,14 @@ void main() {
       expect(await of(BookAccount.money(kcb)), kes(20000 - 2030));
     });
 
-    test('clears when less arrives than left: the difference is the '
-        "transfer's fee", () async {
+    test('clears when less arrives than left: no message printed the '
+        'difference, so it is not yet sorted, never a fee (C2)', () async {
       final (sent, got) = await transfer(kes(2030), kes(2000));
       await transactions.match(sent, got);
       await settled();
       expect(await of(BookAccount.moneyInTransit), 0);
-      expect(await of(BookAccount.fees), kes(30));
+      expect(await of(BookAccount.fees), 0);
+      expect(await of(BookAccount.notYetSorted), -kes(30));
       expect(await of(BookAccount.money(kcb)), kes(20000 - 2030));
       expect(await of(BookAccount.money(mpesa)), kes(1000 + 2000));
       // While the money is on its way, only what will arrive is in transit.
@@ -664,12 +665,14 @@ void main() {
       );
     });
 
-    test('a fee the message printed and a difference both count', () async {
+    test('a fee the message printed is a fee; the difference beyond it is '
+        'not yet sorted (C2)', () async {
       final (sent, got) = await transfer(kes(2030), kes(2000), fee: kes(20));
       await transactions.match(sent, got);
       await settled();
       expect(await of(BookAccount.moneyInTransit), 0);
-      expect(await of(BookAccount.fees), kes(50));
+      expect(await of(BookAccount.fees), kes(20));
+      expect(await of(BookAccount.notYetSorted), -kes(30));
       expect(await of(BookAccount.money(kcb)), kes(20000 - 2050));
     });
 
@@ -691,7 +694,9 @@ void main() {
       ]);
       await settled();
       expect(await of(BookAccount.moneyInTransit), 0);
-      expect(await of(BookAccount.fees), kes(40));
+      // No message printed the 40 (C2).
+      expect(await of(BookAccount.fees), 0);
+      expect(await of(BookAccount.notYetSorted), -kes(40));
       expect(await of(BookAccount.uncategorisedSpending), 0);
     });
 
@@ -704,8 +709,8 @@ void main() {
       expect(await of(BookAccount.notYetSorted), kes(30));
     });
 
-    test('a transfer the person named waits in transit, then clears with '
-        'its fee when its side arrives', () async {
+    test('a transfer the person named waits in transit, then clears when '
+        'its side arrives; the difference is not yet sorted (C2)', () async {
       final sent = await transactions.add(
         tx(kcb, eat(2026, 11, 3, 10), kes(2030), kind: TransactionKind.bank),
       );
@@ -723,7 +728,8 @@ void main() {
       ]);
       await settled();
       expect(await of(BookAccount.moneyInTransit), 0);
-      expect(await of(BookAccount.fees), kes(30));
+      expect(await of(BookAccount.fees), 0);
+      expect(await of(BookAccount.notYetSorted), -kes(30));
     });
 
     test('unmatching reverses the clearing: each side counts as it reads '
@@ -751,7 +757,8 @@ void main() {
       final (sent, got) = await transfer(kes(2030), kes(2000));
       await transactions.match(sent, got);
       await log.check();
-      expect(await of(BookAccount.fees), kes(30));
+      // No message printed the difference: not yet sorted (C2).
+      expect(await of(BookAccount.notYetSorted), -kes(30));
       // M-Pesa's side is read again as 2,010: only M-Pesa is marked.
       await (db.update(db.transactions)..where((t) => t.id.equals(got))).write(
         TransactionsCompanion(amountMinor: Value(kes(2010))),
@@ -762,14 +769,15 @@ void main() {
       );
       await settled();
       expect(await of(BookAccount.moneyInTransit), 0);
-      expect(await of(BookAccount.fees), kes(20));
+      expect(await of(BookAccount.notYetSorted), -kes(20));
       // And the other way: KCB's side alone.
       await (db.update(db.transactions)..where((t) => t.id.equals(sent))).write(
         TransactionsCompanion(amountMinor: Value(kes(2050))),
       );
       await settled();
       expect(await of(BookAccount.moneyInTransit), 0);
-      expect(await of(BookAccount.fees), kes(40));
+      expect(await of(BookAccount.notYetSorted), -kes(40));
+      expect(await of(BookAccount.fees), 0);
     });
 
     test('an account that changes for another reason leaves its transfers '
@@ -784,12 +792,13 @@ void main() {
       final after = await journalRows(db);
       // One new entry, and nothing reversed.
       expect(after.entries.length, before.entries.length + 1);
-      expect(await of(BookAccount.fees), kes(30));
+      // What the transfer lost stays where it was (C2: not a fee).
+      expect(await of(BookAccount.notYetSorted), -kes(30));
       // The same for KCB.
       await transactions.add(tx(kcb, eat(2026, 11, 9), kes(100)));
       await settled();
       expect((await journalRows(db)).entries.length, after.entries.length + 1);
-      expect(await of(BookAccount.fees), kes(30));
+      expect(await of(BookAccount.notYetSorted), -kes(30));
     });
 
     // Currencies stage 2 changed this on purpose: each side used to wait

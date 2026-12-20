@@ -539,8 +539,8 @@ void main() {
     int left(List<JournalEntry> journal, BookAccount a, {String c = 'KES'}) =>
         journalBalance(journal, a, currency: c, at: monthEnd);
 
-    test("less arriving than left: the difference is the transfer's fee, "
-        "in the money out's entry", () {
+    test('less arriving than left: only the printed fee is a fee; the '
+        "difference is not yet sorted, in the money out's entry (C2)", () {
       final journal = postJournal(
         accounts: accounts,
         history: transfer(kes(2030), kes(2000), fee: kes(20)),
@@ -549,7 +549,8 @@ void main() {
       expect(lines(journal, 1), {
         const BookAccount.money(kcb): -kes(2050),
         BookAccount.moneyInTransit: kes(2000),
-        BookAccount.fees: kes(50),
+        BookAccount.fees: kes(20),
+        BookAccount.notYetSorted: kes(30),
       });
       expect(lines(journal, 2), {
         const BookAccount.money(mpesa): kes(2000),

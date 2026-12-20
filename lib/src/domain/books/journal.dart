@@ -36,8 +36,8 @@ import 'books.dart';
 ///   Not yet sorted, in an entry of its own.
 /// * Each side of an own transfer goes through Money in transit, and once
 ///   both sides are paired the money out's entry clears what the transfer
-///   lost on the way ([transferShortfall]): a fee when less arrived than
-///   left, Not yet sorted when more did.
+///   lost on the way ([transferShortfall]) to Not yet sorted, whichever
+///   way: only a fee a message prints is a fee (C2).
 /// * A paired transfer between two currencies posts one exchange entry per
 ///   currency, dated when the money arrived ([JournalSource.exchange]):
 ///   the money out's currency moves what left from transit to Currency
@@ -360,12 +360,7 @@ JournalEntry _postOne(
   if (lost != 0) {
     lines
       ..add(JournalLine(BookAccount.moneyInTransit, -lost))
-      ..add(
-        JournalLine(
-          lost > 0 ? BookAccount.fees : BookAccount.notYetSorted,
-          lost,
-        ),
-      );
+      ..add(JournalLine(BookAccount.notYetSorted, lost));
   }
 
   final extra = moneyChange - moneyIn(lines);
