@@ -115,6 +115,44 @@ void main() {
     expect(find.byKey(const Key('account-set-balance')), findsOneWidget);
   });
 
+  testAppWidgets('an account opens in place with its change, fees and rows', (
+    tester,
+  ) async {
+    await pumpBalances(tester, db, AppRoutes.balances);
+    final row = find.byKey(Key('balance-account-${ids.kcb}'));
+    final detail = find.byKey(Key('account-detail-${ids.kcb}'));
+    expect(detail, findsNothing);
+    await tester.tap(row);
+    await settle(tester);
+    // In the list, not a sheet.
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(detail, findsOneWidget);
+    // KCB's last message printed 50, and it still holds 50.
+    expect(
+      tester.widget<Text>(find.byKey(Key('account-change-${ids.kcb}'))).data,
+      startsWith('No change since '),
+    );
+    // The 30 fee on sending M-Pesa 3,920 this month.
+    expect(
+      find.descendant(
+        of: find.byKey(Key('account-fees-${ids.kcb}')),
+        matching: find.textContaining('Fees 30'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: detail, matching: find.text('3,920')),
+      findsOneWidget,
+    );
+    for (final key in ['account-set-balance', 'account-see-all']) {
+      expect(find.byKey(Key(key)), findsOneWidget);
+    }
+    // Tapping the row again closes it.
+    await tester.tap(row);
+    await settle(tester);
+    expect(detail, findsNothing);
+  });
+
   testAppWidgets('Your month: On hand below zero takes the danger colour', (
     tester,
   ) async {
@@ -212,7 +250,10 @@ void main() {
     expect(correction.balanceAfterMinor, 6000);
     expect(find.text('60'), findsWidgets);
 
-    await tester.tap(find.byKey(Key('balance-account-${ids.cash}')));
+    // The account stays open in place after setting it.
+    await tester.ensureVisible(
+      find.byKey(const Key('account-undo-correction')),
+    );
     await settle(tester);
     await tester.tap(find.byKey(const Key('account-undo-correction')));
     await settle(tester);
@@ -225,6 +266,8 @@ void main() {
   testAppWidgets('M-Pesa set below zero owes Fuliza', (tester) async {
     await pumpBalances(tester, db, AppRoutes.balances);
     await tester.tap(find.byKey(Key('balance-account-${ids.mpesa}')));
+    await settle(tester);
+    await tester.ensureVisible(find.byKey(const Key('account-set-balance')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('account-set-balance')));
     await settle(tester);
