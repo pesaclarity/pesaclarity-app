@@ -151,7 +151,9 @@ Future<ScenarioAccounts> seedScenario(AppDatabase db) async {
       kind: TransactionKind.paybill,
       name: 'Example Landlord',
       balance: 0,
+      receipt: 'TJA0000914',
     ),
+    // Fuliza's notice prints the payment's code.
     tx(
       mpesa,
       eat(2026, 11, 13, 18, 40).add(const Duration(seconds: 20)),
@@ -160,6 +162,7 @@ Future<ScenarioAccounts> seedScenario(AppDatabase db) async {
       kind: TransactionKind.fulizaDraw,
       fee: 1287,
       owed: kes(1300),
+      receipt: 'TJA0000914',
     ),
   ]);
 

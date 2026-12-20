@@ -59,7 +59,8 @@ Future<void> _readFulizaDraw(AppDatabase db, int mpesa) =>
         feeMinor: const Value(1287),
         source: TransactionSource.sms,
         dedupeKey: const Value('late-fuliza'),
-        receiptNo: const Value('TST0000777'),
+        // It prints the code of the payment it funded.
+        receiptNo: const Value('TJA0000914'),
         owedAfterMinor: Value(kes(1300)),
       ),
     ]);
