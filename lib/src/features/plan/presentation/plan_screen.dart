@@ -34,6 +34,7 @@ import 'mark_paid_sheet.dart';
 import 'payday_banner.dart';
 import 'plan_budget_rows.dart';
 import 'plan_item_sheet.dart';
+import 'plan_starters.dart';
 
 /// Plan tab: what's coming, and is it covered?
 class PlanScreen extends ConsumerStatefulWidget {
@@ -162,19 +163,22 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
           ],
         ),
       ),
-      PlanBudgetList(
-        view: view,
-        rows: rows,
-        names: names,
-        alerts:
-            view.isClosed || view.plan.month != ref.watch(currentMonthProvider)
-            ? null
-            : ref.watch(remindersControllerProvider).value,
-        emptyText: view.categoryRows.isEmpty
-            ? 'Add rent, salary and other bills below to see how each '
-                  'category is doing.'
-            : 'Every category is done.',
-      ),
+      if (view.categoryRows.isEmpty && !view.isClosed)
+        PlanStarters(month: view.plan.month)
+      else
+        PlanBudgetList(
+          view: view,
+          rows: rows,
+          names: names,
+          alerts:
+              view.isClosed ||
+                  view.plan.month != ref.watch(currentMonthProvider)
+              ? null
+              : ref.watch(remindersControllerProvider).value,
+          emptyText: view.categoryRows.isEmpty
+              ? 'No budgets this month.'
+              : 'Every category is done.',
+        ),
       PlanNotInBudget(view: view, names: names),
       PlanArchived(view: view, names: names),
       const SectionTitle('Income and plan'),

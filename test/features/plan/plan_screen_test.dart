@@ -162,6 +162,37 @@ Future<void> pumpScreen(
 }
 
 void main() {
+  testAppWidgets('no budgets yet: one starter adds a monthly budget', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    await pumpScreen(tester, db, const PlanScreen());
+    expect(find.text('No budgets yet'), findsOneWidget);
+    expect(find.byKey(const Key('plan-empty-new')), findsOneWidget);
+    expect(find.text('Food · 12,000'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('plan-starter-groceries')));
+    await tester.tap(find.byKey(const Key('plan-starter-groceries')));
+    for (var i = 0; i < 5; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Food budget added'), findsOneWidget);
+    expect(find.text('No budgets yet'), findsNothing);
+    final bill = (await tester.runAsync(
+      () => db.select(db.recurring).getSingle(),
+    ))!;
+    expect(bill.name, 'Food');
+    expect(bill.amountMinor, 1200000);
+    expect(
+      bill.categoryId,
+      await tester.runAsync(() => categoryId(db, 'groceries')),
+    );
+  });
+
   testAppWidgets('shows the plan against income, by category', (tester) async {
     final db = openTestDatabase();
     await tester.runAsync(() => seedNovember(db));

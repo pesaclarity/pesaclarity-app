@@ -401,6 +401,26 @@ class PlanActions {
   /// Recurring bill [id], to edit; null when it is gone.
   Future<plan.RecurringBill?> recurringBill(int id) => _plan.recurringBill(id);
 
+  /// Adds a starter budget: [amountMinor] a month from [month], watching
+  /// the seeded category [categoryKey] (none when it is gone). Its id.
+  Future<int> addStarterBudget({
+    required String name,
+    required String categoryKey,
+    required int amountMinor,
+    required YearMonth month,
+  }) async {
+    final category = await _ref
+        .read(categoriesRepositoryProvider)
+        .byKey(categoryKey);
+    return saveRecurring(
+      name: name,
+      categoryId: category?.id,
+      amountMinor: amountMinor,
+      frequency: RecurrenceFrequency.monthly,
+      startDate: month.firstDay,
+    );
+  }
+
   /// Adds a recurring bill, or updates the one with [id]; its id.
   /// Planning in an archived budget brings it back.
   Future<int> saveRecurring({
