@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../../core/money/money.dart';
 import '../books/book_account.dart';
 import '../books/journal_balances.dart';
@@ -20,6 +22,11 @@ class NetWorth {
   /// transit: still theirs, C4), plus money lent
   /// and still owed back, less every debt.
   ///
+  /// [fulizaInDebtsMinor] is what debts registered as Fuliza make of
+  /// [debtsOwedMinor]. Up to what M-Pesa's own Fuliza owed already takes
+  /// off its balance, it is the same debt, counted once (D11); beyond
+  /// that, as when no M-Pesa messages are read, it counts as a debt.
+  ///
   /// The start of the month uses balances just before the month began (an
   /// account opened since counts its opening balance, which it held
   /// already), the
@@ -36,11 +43,20 @@ class NetWorth {
     required int debtsTakenThisMonthMinor,
     required int lentOutstandingMinor,
     required int lentOutstandingAtMonthStartMinor,
+    int fulizaInDebtsMinor = 0,
     String? currency,
   }) {
     currency ??= BaseCurrency.code;
     final monthStart = YearMonth.local(now).startInstant;
     bool inCurrency(AccountOpening a) => a.currency == currency;
+    // Fuliza owed on M-Pesa that a debt registered as Fuliza also counts.
+    int countedTwice(DateTime at) {
+      final owed = accounts
+          .where(inCurrency)
+          .fold<int>(0, (sum, a) => sum + balances.fulizaOwedAt(a, at: at));
+      return min(max(fulizaInDebtsMinor, 0), owed);
+    }
+
     int transitAt(DateTime at) => balances.balanceOf(
       BookAccount.moneyInTransit,
       currency: currency!,
@@ -63,11 +79,12 @@ class NetWorth {
         transitAt(monthStart);
     return NetWorth(
       assetsMinor: balancesNow + lentOutstandingMinor,
-      debtsMinor: debtsOwedMinor,
+      debtsMinor: debtsOwedMinor - countedTwice(now),
       startOfMonthMinor:
           balancesThen +
           lentOutstandingAtMonthStartMinor -
-          (debtsOwedMinor +
+          (debtsOwedMinor -
+              countedTwice(monthStart) +
               debtsRepaidThisMonthMinor -
               debtsTakenThisMonthMinor),
     );

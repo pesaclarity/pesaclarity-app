@@ -1,4 +1,5 @@
 import '../debts/debt.dart';
+import '../enums.dart';
 
 /// How far the user has come on one debt.
 class DebtLine {
@@ -45,6 +46,12 @@ class DebtProgress {
 
   int get remainingMinor =>
       lines.fold(0, (sum, l) => sum + l.debt.balanceMinor);
+
+  /// What the debts registered as Fuliza say is owed: the same debt M-Pesa
+  /// holds when its messages are read, so net worth counts it once (D11).
+  int get fulizaMinor => lines
+      .where((l) => l.debt.type == DebtType.fuliza)
+      .fold(0, (sum, l) => sum + l.debt.balanceMinor);
 
   int get originalMinor => lines.fold(0, (sum, l) => sum + l.originalMinor);
 

@@ -70,6 +70,7 @@ final goalsOverviewProvider = FutureProvider<GoalsOverview>((ref) async {
     accounts: accounts,
     balances: journal,
     debtsOwedMinor: progress.remainingMinor,
+    fulizaInDebtsMinor: progress.fulizaMinor,
     debtsRepaidThisMonthMinor: await debtsRepository.repaidBetween(
       month.startInstant,
       now,
