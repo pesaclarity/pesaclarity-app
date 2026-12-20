@@ -344,6 +344,13 @@ class DriftTransactionsRepository implements TransactionsRepository {
                   t.source.equalsValue(TransactionSource.manual) &
                   (t.receiptNo.isNull() | t.receiptNo.equals('')) &
                   t.messageHash.isNull() &
+                  // Typed in by the person: never a row the app made
+                  // (a mirror, a corrected balance) or one already paired.
+                  t.transferPairId.isNull() &
+                  t.dedupeKey.isNull() &
+                  t.balanceAfterMinor.isNull() &
+                  (t.kind.isNull() |
+                      t.kind.equalsValue(TransactionKind.correction).not()) &
                   t.occurredAt.isBetweenValues(
                     at.subtract(const Duration(days: 2)),
                     at.add(const Duration(days: 2)),
