@@ -80,6 +80,8 @@ void main() {
       TransactionKind kind, {
       int fee = 0,
       int? categoryId,
+      TransactionSource source = TransactionSource.manual,
+      int? owedAfter,
     }) => db
         .into(db.transactions)
         .insert(
@@ -91,7 +93,8 @@ void main() {
             kind: Value(kind),
             feeMinor: Value(fee),
             categoryOverrideId: Value(categoryId),
-            source: TransactionSource.manual,
+            source: source,
+            owedAfterMinor: Value(owedAfter),
           ),
         );
     Future<void> pair(int a, int b) async {
@@ -131,7 +134,16 @@ void main() {
     );
     // Fuliza: 300 drawn, 303 paid back (3 is its fee).
     await add(mpesa, 6, kes(300), inn, TransactionKind.fulizaDraw);
-    await add(mpesa, 7, kes(303), out, TransactionKind.fulizaRepayment);
+    // Its message says nothing is left: the evidence the 3 was a charge.
+    await add(
+      mpesa,
+      7,
+      kes(303),
+      out,
+      TransactionKind.fulizaRepayment,
+      source: TransactionSource.sms,
+      owedAfter: 0,
+    );
     // Food at a till 800; a gift sent to a friend 1,500.
     await add(mpesa, 8, kes(800), out, TransactionKind.till, categoryId: food);
     await add(
