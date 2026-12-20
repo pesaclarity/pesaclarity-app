@@ -182,7 +182,8 @@ void main() {
 
     test('money in that all goes to Fuliza leaves the wallet at 0', () {
       final entries = [
-        entry(id: 1, at: eat(2026, 11, 10), amount: kes(10), balanceAfter: 0),
+        // Fuliza paid the 400 payment in full.
+        entry(id: 1, at: eat(2026, 11, 10), amount: kes(400), balanceAfter: 0),
         draw(2, eat(2026, 11, 10, 12, 1), kes(400), 400, owed: kes(404)),
         received(3, eat(2026, 11, 11), kes(100), balance: 0),
       ];
@@ -220,7 +221,13 @@ void main() {
 
     test('0 in the wallet with 140 owed, 150 in, 10 left: no gap', () {
       final entries = [
-        entry(id: 1, at: eat(2026, 11, 16, 9), amount: kes(5), balanceAfter: 0),
+        entry(
+          id: 1,
+          at: eat(2026, 11, 16, 9),
+          // Fuliza paid it in full.
+          amount: kes(140),
+          balanceAfter: 0,
+        ),
         draw(2, eat(2026, 11, 16, 9, 1), kes(140), 0, owed: kes(140)),
         received(3, eat(2026, 11, 16, 13), kes(150), balance: kes(10)),
       ];
@@ -231,7 +238,13 @@ void main() {
 
     test('daily charges since the total are a fee in the repayment', () {
       final entries = [
-        entry(id: 1, at: eat(2026, 11, 10, 9), amount: kes(5), balanceAfter: 0),
+        entry(
+          id: 1,
+          at: eat(2026, 11, 10, 9),
+          // Fuliza paid it in full.
+          amount: kes(140),
+          balanceAfter: 0,
+        ),
         draw(2, eat(2026, 11, 10, 9, 1), kes(140), 140, owed: 14140),
         // Three days on, M-Pesa takes 141.40 and 3.00 of charges.
         received(3, eat(2026, 11, 13, 9), kes(150), balance: 560),
@@ -245,7 +258,13 @@ void main() {
 
     test('more taken than Fuliza could explain is still a gap', () {
       final entries = [
-        entry(id: 1, at: eat(2026, 11, 10, 9), amount: kes(5), balanceAfter: 0),
+        entry(
+          id: 1,
+          at: eat(2026, 11, 10, 9),
+          // Fuliza paid it in full.
+          amount: kes(140),
+          balanceAfter: 0,
+        ),
         draw(2, eat(2026, 11, 10, 9, 1), kes(140), 140, owed: 14140),
         received(3, eat(2026, 11, 10, 13), kes(1000), balance: kes(500)),
       ];

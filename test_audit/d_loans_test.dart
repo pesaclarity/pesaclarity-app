@@ -14,7 +14,7 @@ import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
-import 'audit_helpers.dart' as h;
+import '../test/helpers/fuliza_audit.dart' as h;
 
 void main() {
   group('D14 Fuliza owed the journal holds is hidden from what M-Pesa is '

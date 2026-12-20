@@ -13,7 +13,7 @@ import 'package:pesaclarity/src/domain/goals/net_worth.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
-import 'audit_helpers.dart' as h;
+import '../test/helpers/fuliza_audit.dart' as h;
 
 void main() {
   late AppDatabase db;

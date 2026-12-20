@@ -1477,6 +1477,7 @@ LedgerEntry _toLedgerEntry(
     note: record.item,
     balanceAfterMinor: inBase(record.balanceAfterMinor),
     claimedBalanceMinor: inBase(record.claimedBalanceMinor),
+    receiptNo: record.receiptNo,
     availableBalanceMinor: inBase(record.availableBalanceMinor),
     owedAfterMinor: inBase(record.owedAfterMinor),
     owedDueAt: record.owedDueAt,

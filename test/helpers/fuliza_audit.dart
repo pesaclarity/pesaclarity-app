@@ -1,4 +1,4 @@
-// Audit D helpers: synthetic M-Pesa messages and journal sums.
+// Fuliza audit helpers: synthetic M-Pesa messages and journal sums.
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/books/journal.dart';
@@ -33,6 +33,7 @@ LedgerEntry msg(
   int accountId = 1,
   int? categoryId,
   CategoryType? categoryType,
+  String? receipt,
 }) => LedgerEntry(
   id: id,
   accountId: accountId,
@@ -47,9 +48,17 @@ LedgerEntry msg(
   note: note,
   categoryId: categoryId,
   categoryType: categoryType,
+  receiptNo: receipt,
 );
 
-LedgerEntry draw(int id, DateTime at, int amount, int fee, {int? owed}) => msg(
+LedgerEntry draw(
+  int id,
+  DateTime at,
+  int amount,
+  int fee, {
+  int? owed,
+  String? receipt,
+}) => msg(
   id,
   at,
   amount,
@@ -57,6 +66,7 @@ LedgerEntry draw(int id, DateTime at, int amount, int fee, {int? owed}) => msg(
   kind: TransactionKind.fulizaDraw,
   fee: fee,
   owed: owed,
+  receipt: receipt,
 );
 
 LedgerEntry repayment(

@@ -65,6 +65,7 @@ class LedgerEntry {
     this.splitIndex,
     this.awayHeldForAccountId,
     this.splitParts,
+    this.receiptNo,
   }) : currency = currency ?? BaseCurrency.code,
        amountMinor = notNegative(amountMinor, 'amountMinor'),
        feeMinor = notNegative(feeMinor, 'feeMinor');
@@ -79,6 +80,10 @@ class LedgerEntry {
   /// A balance the reader found or the person typed while checking the
   /// message: used only when it agrees with the checkpoint before it.
   final int? claimedBalanceMinor;
+
+  /// The code the institution printed for it, such as M-Pesa's receipt.
+  /// A Fuliza draw prints the code of the payment it funded.
+  final String? receiptNo;
 
   /// An available balance the message printed: shown and compared with
   /// the running balance ([availableGap]), never a checkpoint.
@@ -447,6 +452,7 @@ class LedgerEntry {
       note: keep(note, this.note),
       balanceAfterMinor: keep(balanceAfterMinor, this.balanceAfterMinor),
       claimedBalanceMinor: keep(claimedBalanceMinor, this.claimedBalanceMinor),
+      receiptNo: receiptNo,
       availableBalanceMinor: availableBalanceMinor,
       owedAfterMinor: keep(owedAfterMinor, this.owedAfterMinor),
       owedDueAt: owedDueAt,

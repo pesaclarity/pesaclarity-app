@@ -81,8 +81,9 @@ void main() {
       );
     });
 
-    test('where the old balance code lost the draw', () {
-      expect(oracle.balanceAt(mpesa, history, at: after), -kes(1100));
+    test('the walk agrees: a draw never pairs with a payment whose balance '
+        'did not reach 0 (D3)', () {
+      expect(oracle.balanceAt(mpesa, history, at: after), -kes(100));
     });
   });
 
