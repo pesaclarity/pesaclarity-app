@@ -44,6 +44,11 @@ class LedgerTotals {
   /// borrowing, what came off a debt and money awaiting a name, still
   /// follow [history]; an entry the journal has not posted counts as it
   /// reads alone.
+  ///
+  /// A closed month keeps its totals (B5): what the journal reads is what
+  /// was posted in the period, by entry date ([JournalBalances.partsIn]).
+  /// An edit to a closed month's transaction posts in the open month, so
+  /// it counts there, for a transaction in [history] from before [from].
   factory LedgerTotals.of(
     Iterable<LedgerEntry> history, {
     required DateTime from,
@@ -53,9 +58,14 @@ class LedgerTotals {
   }) {
     currency ??= BaseCurrency.code;
     final all = history.where((e) => e.currency == currency).toList();
-    final tally = _Tally(_fulizaOf(all, journal), journal);
+    final tally = _Tally(_fulizaOf(all, journal), journal, (from, to));
     for (final entry in all) {
       if (entry.occurredAt.isBefore(from) || !entry.occurredAt.isBefore(to)) {
+        // A closed month's transaction, or an edit to one, posted in this
+        // period.
+        if (journal != null && journal.isPostedApart(entry)) {
+          tally.addPosted(journal.partsIn(entry, from: from, to: to));
+        }
         continue;
       }
       tally.add(entry);
@@ -170,10 +180,30 @@ FulizaLedger _fulizaOf(List<LedgerEntry> all, JournalBalances? journal) {
 
 /// Running totals, entry by entry, by the rules of [LedgerTotals.of].
 class _Tally {
-  _Tally(this.fuliza, this.journal);
+  _Tally(this.fuliza, this.journal, [this.period]);
 
   final FulizaLedger fuliza;
   final JournalBalances? journal;
+
+  /// The period whose postings count, by entry date; every posting of an
+  /// entry without one.
+  final (DateTime, DateTime)? period;
+
+  /// What [entry] posted: in [period] when there is one.
+  PostedParts? _posted(LedgerEntry entry) => switch (period) {
+    (final from, final to) => journal?.partsIn(entry, from: from, to: to),
+    null => journal?.partsOf(entry),
+  };
+
+  /// Adds what an entry outside the period posted in it.
+  void addPosted(PostedParts? posted) {
+    if (posted == null) return;
+    income += posted.incomeMinor;
+    spending += posted.spendingMinor;
+    fees += posted.allFeesMinor;
+    tax += posted.taxMinor;
+    saving += posted.savingMinor;
+  }
 
   var income = 0;
   var spending = 0;
@@ -193,14 +223,11 @@ class _Tally {
     // own (audit D5).
     repayment += fuliza.repaidFrom(entry);
     final role = roleOf(entry);
-    if (journal?.partsOf(entry) case final posted?) {
-      income += posted.incomeMinor;
-      spending += posted.spendingMinor;
+    if (_posted(entry) case final posted?) {
+      addPosted(posted);
       // What an exchange cost posts in its own entry, on the day the
       // money arrived, as the entry carries it.
-      fees += posted.allFeesMinor + (entry.exchangeCostMinor ?? 0);
-      tax += posted.taxMinor;
-      saving += posted.savingMinor;
+      fees += entry.exchangeCostMinor ?? 0;
       switch (role) {
         // What came off what was borrowed: the journal counts Fuliza's
         // charges when they are charged, so they stay out.

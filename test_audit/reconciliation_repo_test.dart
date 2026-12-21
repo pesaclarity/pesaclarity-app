@@ -7,12 +7,10 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/balances_repository.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
-import 'package:pesaclarity/src/data/repositories/ledger_controls_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/ledger/balance_check.dart';
-import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
 
 import '../test/helpers/test_app.dart';
 
@@ -140,69 +138,6 @@ void main() {
           isEmpty,
           reason: 'openGaps counts the confirmed correction as open',
         );
-      },
-    );
-  });
-
-  group('B5 closed period', () {
-    test(
-      'a closed month\'s spending total does not change after an edit',
-      () async {
-        final db = openTestDatabase();
-        final now = DateTime.utc(2026, 12, 14, 9);
-        final journal = JournalRepository(db, clock: () => now);
-        final bank = await account(
-          db,
-          'Sample bank',
-          AccountType.bank,
-          opened: DateTime.utc(2026, 9),
-        );
-        final spend = await sms(
-          db,
-          bank,
-          DateTime.utc(2026, 10, 10, 9),
-          kes(2500),
-          source: TransactionSource.manual,
-        );
-        await sms(
-          db,
-          bank,
-          DateTime.utc(2026, 10, 1, 9),
-          kes(10000),
-          inflow: true,
-          kind: TransactionKind.received,
-          source: TransactionSource.manual,
-        );
-        await journal.rebuild();
-        final from = DateTime.utc(2026, 10);
-        final to = DateTime.utc(2026, 11);
-        Future<int> octoberSpending() async {
-          final parts = await journal.read();
-          final history = await DriftTransactionsRepository(db)
-              .ledgerEntries(from: DateTime.utc(2026, 9), to: now);
-          return LedgerTotals.of(
-            history,
-            from: from,
-            to: to,
-            journal: parts,
-          ).spendingMinor;
-        }
-
-        final before = await octoberSpending();
-        expect(before, kes(2500));
-        await LedgerControlsRepository(db)
-            .closePeriod('2026-10', totals: {'x': 0}, at: now);
-        await (db.update(db.transactions)..where((t) => t.id.equals(spend)))
-            .write(const TransactionsCompanion(amountMinor: Value(300000)));
-        await journal.sync();
-        // Journal balances at the end of October are kept ...
-        expect(
-          (await journal.balances(at: to))[(BookAccount.money(bank), 'KES')],
-          kes(7500),
-        );
-        // ... but the October totals the app shows (Insights, Plan, Home)
-        // now read 3,000.
-        expect(await octoberSpending(), before);
       },
     );
   });

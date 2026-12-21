@@ -105,6 +105,8 @@ class JournalBalances {
       :_lines,
       :_running,
       :_charges,
+      :_entriesOf,
+      :_dated,
     ) = _data;
     for (final e in entries) {
       if (e.source == JournalSource.transaction) _posted.add(e.sourceId);
@@ -118,6 +120,14 @@ class JournalBalances {
       final own = e.source == JournalSource.transaction
           ? _byTransaction[(e.sourceId, e.currency)] ??= {}
           : null;
+      if (own != null) {
+        // A transaction's entries on more than one date: an edit to a
+        // closed month, reversed and posted again in the open one (B5).
+        final key = (e.sourceId, e.currency);
+        final list = _entriesOf[key] ??= [];
+        if (list.isNotEmpty && list.first.at != e.at) _dated.add(key);
+        list.add(e);
+      }
       for (final l in e.lines) {
         (_lines[(l.account, e.currency)] ??= []).add((e.at, l.amountMinor));
         if (own != null) own[l.account] = (own[l.account] ?? 0) + l.amountMinor;
@@ -192,6 +202,47 @@ class JournalBalances {
     return data._parts[key] = PostedParts.of(
       data._byTransaction[key] ?? const {},
     );
+  }
+
+  /// What transaction [e] did by the postings of its entries dated in
+  /// `[from, to)`, as [partsOf] reads them; null when [partsOf] is.
+  ///
+  /// A closed month keeps its totals (B5): an edit to one of its
+  /// transactions is reversed and posted again in the open month, so the
+  /// closed month keeps what was posted in it, and the open month gets the
+  /// difference. A transaction posted on one date reads as [partsOf] in
+  /// the period that holds that date, and as nothing elsewhere.
+  PostedParts? partsIn(
+    LedgerEntry e, {
+    required DateTime from,
+    required DateTime to,
+  }) {
+    final all = partsOf(e);
+    if (all == null) return null;
+    bool inside(DateTime at) => !at.isBefore(from) && at.isBefore(to);
+    final key = (e.id, e.currency);
+    final entries = _data._entriesOf[key] ?? const <JournalEntry>[];
+    if (!_data._dated.contains(key)) {
+      final at = entries.firstOrNull?.at ?? e.occurredAt;
+      return inside(at) ? all : const PostedParts();
+    }
+    final lines = <BookAccount, int>{};
+    for (final entry in entries) {
+      if (!inside(entry.at)) continue;
+      for (final l in entry.lines) {
+        lines[l.account] = (lines[l.account] ?? 0) + l.amountMinor;
+      }
+    }
+    return PostedParts.of(lines);
+  }
+
+  /// Whether transaction [e] posted on another date than its own: on more
+  /// than one date, or forward into the open month (see [partsIn]).
+  bool isPostedApart(LedgerEntry e) {
+    final key = (e.id, e.currency);
+    if (_data._dated.contains(key)) return true;
+    final at = _data._entriesOf[key]?.firstOrNull?.at;
+    return at != null && at != e.occurredAt;
   }
 
   /// Daily Fuliza charges in [currency], each posted on the day it accrued
@@ -324,6 +375,11 @@ class _JournalData {
   /// Each transaction's net postings by account, by its id and currency.
   final _byTransaction = <(int, String), Map<BookAccount, int>>{};
   final _parts = <(int, String), PostedParts>{};
+
+  /// Each transaction's entries, by its id and currency, and those posted
+  /// on more than one date ([JournalBalances.partsIn]).
+  final _entriesOf = <(int, String), List<JournalEntry>>{};
+  final _dated = <(int, String)>{};
 
   /// The transactions the journal has an entry for, lines or not.
   final Set<int> _posted;
