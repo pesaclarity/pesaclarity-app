@@ -316,7 +316,7 @@ class _GapCard extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      BalanceText.causeTitle(hint.cause),
+                      BalanceText.causeTitle(hint.cause, proven: hint.proven),
                       style: theme.textTheme.titleMedium,
                     ),
                     const SizedBox(height: 2),

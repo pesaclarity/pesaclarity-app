@@ -248,16 +248,21 @@ abstract final class BalanceText {
   static const seeLeakage = 'See leakage in Insights';
   static const fixed = 'Fixed.';
 
-  static String causeTitle(GapCause cause) => switch (cause) {
-    GapCause.countedTwice => 'Counted twice',
-    GapCause.wrongAccount => 'Might be in the wrong account',
-    GapCause.wrongDirection => 'Might be the wrong way round',
-    GapCause.unpairedTransfer => 'A transfer with a side missing',
-    GapCause.fuliza => 'Fuliza',
-    GapCause.missed => 'Unexplained difference',
-    GapCause.doubtfulBalance => "A balance that doesn't follow",
-    GapCause.rounding => 'Rounding',
-  };
+  /// A reason a record does not prove reads as a possibility (B10).
+  static String causeTitle(GapCause cause, {bool proven = true}) =>
+      switch (cause) {
+        GapCause.countedTwice when !proven => 'Might be counted twice',
+        GapCause.countedTwice => 'Counted twice',
+        GapCause.wrongAccount => 'Might be in the wrong account',
+        GapCause.wrongDirection => 'Might be the wrong way round',
+        GapCause.unpairedTransfer when !proven =>
+          'Might be a transfer with a side missing',
+        GapCause.unpairedTransfer => 'A transfer with a side missing',
+        GapCause.fuliza => 'Fuliza',
+        GapCause.missed => 'Unexplained difference',
+        GapCause.doubtfulBalance => "A balance that doesn't follow",
+        GapCause.rounding => 'Rounding',
+      };
 
   static String fixLabel(GapFix fix, {required String accountName}) =>
       switch (fix) {

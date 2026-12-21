@@ -3,6 +3,7 @@ import '../time/calendar.dart';
 import 'balances.dart';
 import 'bank_balances.dart';
 import 'ledger_entry.dart';
+import 'message_identity.dart' show printsCode;
 
 /// Why two reported balances might not add up.
 enum GapCause {
@@ -57,11 +58,23 @@ class MoveHere extends GapFix {
   final int toAccountId;
 }
 
-/// One likely reason for a gap, with the entries behind it.
+/// One likely reason for a gap, with the entries behind it. A hint is a
+/// candidate: arithmetic alone (an amount that happens to fit) never
+/// proves it (audit B10). It is [proven] only when a record says so.
 class GapHint {
-  const GapHint(this.cause, {this.entries = const [], this.fix});
+  const GapHint(
+    this.cause, {
+    this.entries = const [],
+    this.fix,
+    this.proven = false,
+  });
 
   final GapCause cause;
+
+  /// Whether a record proves the reason, beyond the amount fitting: the
+  /// same receipt code or message twice, a Fuliza message printing the
+  /// amount, a move that names this account, or rounding (B3).
+  final bool proven;
 
   /// The entries the reason is about; empty for [GapCause.missed].
   final List<LedgerEntry> entries;
@@ -294,7 +307,7 @@ AccountCheck checkAccount(
               expectedMinor: reported - drift,
               reportedMinor: reported,
               between: between,
-              hints: const [GapHint(GapCause.rounding)],
+              hints: const [GapHint(GapCause.rounding, proven: true)],
             ),
           );
           drift = 0;
@@ -376,12 +389,16 @@ List<GapHint> _hints(
       final copy = _copyOf(a, b);
       if (walk.change(copy) != -gap) continue;
       final kept = identical(copy, a) ? b : a;
-      final clear =
-          a.source != b.source ||
-          (a.source == TransactionSource.sms &&
-              b.source == TransactionSource.sms &&
-              a.occurredAt == b.occurredAt &&
-              a.kind == b.kind);
+      final sameMessage =
+          a.source == TransactionSource.sms &&
+          b.source == TransactionSource.sms &&
+          a.occurredAt == b.occurredAt &&
+          a.kind == b.kind;
+      final clear = a.source != b.source || sameMessage;
+      final sameCode =
+          printsCode(a.receiptNo) &&
+          a.receiptNo!.trim().toUpperCase() ==
+              b.receiptNo?.trim().toUpperCase();
       hints.add(
         GapHint(
           GapCause.countedTwice,
@@ -389,6 +406,7 @@ List<GapHint> _hints(
           fix: clear && copy.balanceAfterMinor == null
               ? RemoveCopy(copy.id, kept.id)
               : null,
+          proven: sameCode || sameMessage,
         ),
       );
     }
@@ -440,7 +458,13 @@ List<GapHint> _hints(
         e.categoryType == CategoryType.transfer ||
         e.kind == TransactionKind.bank;
     if (transferish && -e.signedMinor == gap) {
-      hints.add(GapHint(GapCause.unpairedTransfer, entries: [e]));
+      hints.add(
+        GapHint(
+          GapCause.unpairedTransfer,
+          entries: [e],
+          proven: e.transferAccountId == account.id,
+        ),
+      );
     }
   }
 
@@ -454,7 +478,8 @@ List<GapHint> _hints(
     if (size == e.amountMinor ||
         size == e.feeMinor ||
         size == e.amountMinor + e.feeMinor) {
-      hints.add(GapHint(GapCause.fuliza, entries: [e]));
+      // The Fuliza message prints the amount and fee: a record.
+      hints.add(GapHint(GapCause.fuliza, entries: [e], proven: true));
     }
   }
 

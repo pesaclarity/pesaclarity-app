@@ -32,6 +32,7 @@ BalanceGap _gap(
   int reported = 0,
   List<LedgerEntry> between = const [],
   GapCause cause = GapCause.missed,
+  bool proven = false,
 }) => BalanceGap(
   accountId: 1,
   from: _e(1, 0, balance: 0),
@@ -39,7 +40,7 @@ BalanceGap _gap(
   expectedMinor: reported - gap,
   reportedMinor: reported,
   between: between,
-  hints: [GapHint(cause)],
+  hints: [GapHint(cause, proven: proven)],
 );
 
 void main() {
@@ -51,7 +52,7 @@ void main() {
       expect(significanceOf(_gap(1), 'UGX'), GapSignificance.rounding);
     });
 
-    test('a known pattern is explained, whatever its size', () {
+    test('a pattern a record proves is explained, whatever its size', () {
       for (final c in [
         GapCause.countedTwice,
         GapCause.unpairedTransfer,
@@ -59,8 +60,26 @@ void main() {
         GapCause.wrongAccount,
       ]) {
         expect(
-          significanceOf(_gap(kes(50000), cause: c), 'KES'),
+          significanceOf(_gap(kes(50000), cause: c, proven: true), 'KES'),
           GapSignificance.explained,
+        );
+      }
+    });
+
+    test('a pattern that only fits the amount is weighed by size (B10)', () {
+      for (final c in [
+        GapCause.countedTwice,
+        GapCause.unpairedTransfer,
+        GapCause.wrongAccount,
+        GapCause.wrongDirection,
+      ]) {
+        expect(
+          significanceOf(_gap(kes(50000), cause: c), 'KES'),
+          GapSignificance.significant,
+        );
+        expect(
+          significanceOf(_gap(kes(99), cause: c), 'KES'),
+          GapSignificance.minor,
         );
       }
     });

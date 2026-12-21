@@ -286,7 +286,8 @@ void main() {
   ) async {
     final c = await pumpBalances(tester, db, AppRoutes.balanceCheck);
     expect(find.text('1 thing to fix'), findsOneWidget);
-    expect(find.text('Counted twice'), findsOneWidget);
+    // Different codes: the copy is a possibility, not proven (B10).
+    expect(find.text('Might be counted twice'), findsOneWidget);
     final before = (await tester.runAsync(
       () => c.read(balancesOverviewProvider.future),
     ))!.byId(ids.mpesa)!;
