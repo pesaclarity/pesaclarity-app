@@ -304,6 +304,8 @@ List<JournalEntry> _postAccount(
   final money = BookAccount.money(account.id);
   final own = walk.entries;
   final out = <JournalEntry>[];
+  // Corrections already named by a confirmed gap's entry.
+  final confirmedIds = <int>{};
 
   // Entries before the opening date post, but the opening balance already
   // holds them, as balances read it.
@@ -409,18 +411,23 @@ List<JournalEntry> _postAccount(
     if (asMoved != null) out.add(_postAsMoved(asMoved, categories));
     owed = owedNow;
     if (gap != 0 && !e.isCorrection) {
+      // A gap the person confirmed is their correction, and its entry
+      // names that correction, the act that authorised it (audit B9); a
+      // correction that confirmed an earlier gap leaves this one keyed to
+      // its message, so no two entries share a source.
+      final by = confirmingCorrection(e, own, account);
+      final key = by != null && confirmedIds.add(by.id) ? by.id : e.id;
       out.add(
         JournalEntry(
           source: JournalSource.balanceDifference,
-          sourceId: e.id,
+          sourceId: key,
           at: e.occurredAt,
           currency: account.currency,
           accountId: account.id,
           lines: [
             JournalLine(money, gap),
-            // A gap the person confirmed is their correction.
             JournalLine(
-              confirmedByCorrection(e, own, account)
+              by != null
                   ? BookAccount.balanceCorrections
                   : BookAccount.notYetSorted,
               -gap,

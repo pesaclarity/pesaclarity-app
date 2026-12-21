@@ -105,17 +105,29 @@ bool confirmedByCorrection(
   LedgerEntry e,
   Iterable<LedgerEntry> own,
   AccountOpening account,
-) =>
-    !e.isCorrection &&
-    e.balanceAfterMinor != null &&
-    own.any(
-      (c) =>
-          c.isCorrection &&
-          c.balanceAfterMinor != null &&
-          c.occurredAt.isAtSameMomentAs(e.occurredAt) &&
-          c.order > e.order &&
-          checkpointWallet(account, c) == checkpointWallet(account, e),
-    );
+) => confirmingCorrection(e, own, account) != null;
+
+/// The correction that confirmed [e]'s balance (see
+/// [confirmedByCorrection]), or null: the first such, in order.
+LedgerEntry? confirmingCorrection(
+  LedgerEntry e,
+  Iterable<LedgerEntry> own,
+  AccountOpening account,
+) {
+  if (e.isCorrection || e.balanceAfterMinor == null) return null;
+  LedgerEntry? first;
+  for (final c in own) {
+    if (c.isCorrection &&
+        c.balanceAfterMinor != null &&
+        c.occurredAt.isAtSameMomentAs(e.occurredAt) &&
+        c.order > e.order &&
+        checkpointWallet(account, c) == checkpointWallet(account, e) &&
+        (first == null || c.order < first.order)) {
+      first = c;
+    }
+  }
+  return first;
+}
 
 /// One account's entries as balances read them: what each changes the
 /// wallet by, the wallet balance at each checkpoint and, for M-Pesa, the

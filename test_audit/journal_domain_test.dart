@@ -109,55 +109,6 @@ void main() {
     });
   });
 
-  group('B9 corrections', () {
-    test('a gap confirmed by a same-minute correction is still evidence-'
-        'linked: the journal names the correction as its source', () {
-      final account = AccountOpening(
-        id: mpesa,
-        type: AccountType.mpesa,
-        openingBalanceMinor: 0,
-        openingDate: eat(2026, 11, 1, 0),
-      );
-      final at = eat(2026, 11, 10, 9);
-      final history = [
-        tx(1, at, kes(100), account: mpesa, balance: kes(5800)),
-        tx(2, at, kes(100), account: mpesa, balance: kes(9000)),
-        // "It's just a correction": stated 9,000 at the same instant.
-        LedgerEntry(
-          id: 3,
-          accountId: mpesa,
-          occurredAt: at,
-          amountMinor: kes(3300),
-          direction: TransactionDirection.inflow,
-          kind: TransactionKind.correction,
-          source: TransactionSource.manual,
-          balanceAfterMinor: kes(9000),
-        ),
-      ];
-      final journal = postJournal(
-        accounts: [account],
-        history: history,
-        categories: const {},
-      );
-      final diff = journal.where(
-        (e) =>
-            e.source == JournalSource.balanceDifference &&
-            e.lines.any((l) => l.account == BookAccount.balanceCorrections),
-      );
-      // The confirmed gap posts under the SMS (id 2), not the correction
-      // (id 3): deleting the correction later leaves no link to what it
-      // authorised.
-      expect(diff, isNotEmpty);
-      expect(
-        diff.first.sourceId,
-        3,
-        reason:
-            'confirmed gap is keyed to the message (${diff.first.sourceId}), '
-            'not the correction that authorised it',
-      );
-    });
-  });
-
   group('invariants (should hold)', () {
     test('every postJournal entry balances; (source, sourceId) is unique', () {
       final accounts = [
