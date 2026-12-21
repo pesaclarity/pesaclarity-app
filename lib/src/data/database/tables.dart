@@ -858,7 +858,8 @@ class CorrectionTrail extends Table {
   /// When the money moved, as the transaction says.
   DateTimeColumn get occurredAt => dateTime()();
 
-  /// The reason the person gave; null when they gave none. Never made up.
+  /// The reason the person gave, or the repair's own (see `RepairWhy`);
+  /// null when none was given. Never made up for the person.
   TextColumn get reason => text().nullable()();
 
   /// The gap's item it answers: the transaction whose reported balance the
