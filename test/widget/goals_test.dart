@@ -76,6 +76,48 @@ void main() {
     expect(find.text('You owe 21,000'), findsOneWidget);
   });
 
+  testAppWidgets('net worth names a loan not in Debts (PF-04)', (tester) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() async {
+      final mpesa = await db
+          .into(db.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'M-Pesa',
+              type: AccountType.mpesa,
+              openingBalanceMinor: const Value(1000000),
+              openingDate: DateTime.utc(2026, 9),
+            ),
+          );
+      final loans = (await (db.select(
+        db.categories,
+      )..where((c) => c.key.equals('loan_repayment'))).getSingle()).id;
+      await db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: mpesa,
+              occurredAt: DateTime.utc(2026, 10, 10, 9),
+              amountMinor: 5000000,
+              direction: TransactionDirection.inflow,
+              kind: const Value(TransactionKind.received),
+              counterpartyName: const Value('EXAMPLE BANK'),
+              categoryOverrideId: Value(loans),
+              source: TransactionSource.sms,
+            ),
+          );
+    });
+    await pumpGoals(tester, db: db);
+
+    await tester.scrollUntilVisible(find.text('Net worth'), 200);
+    // 60,000 in M-Pesa less the 50,000 borrowed.
+    expect(find.text('10,000'), findsOneWidget);
+    expect(
+      find.textContaining('50,000 borrowed, not in Debts'),
+      findsOneWidget,
+    );
+  });
+
   testAppWidgets('Lending sits under the goals, above net worth', (
     tester,
   ) async {

@@ -17,6 +17,7 @@ class NetWorth {
     required this.assetsMinor,
     required this.debtsMinor,
     required this.startOfMonthMinor,
+    this.outsideDebtsMinor = 0,
     this.leftOutAccountIds = const {},
     this.leftOutDebtCurrencies = const {},
   });
@@ -125,7 +126,7 @@ class NetWorth {
     }
 
     final missingDebts = <String>{};
-    // Debts in other currencies than [base], in [base] at [at].
+    // Debts by currency, in [base] at [at].
     int elsewhereAt(Map<String, int> byCurrency, DateTime at) {
       var total = 0;
       for (final MapEntry(key: c, value: minor) in byCurrency.entries) {
@@ -143,25 +144,53 @@ class NetWorth {
       return total;
     }
 
+    // Borrowed money no debt in Debts holds, by currency ([borrowedOutside
+    // Debts]); none without [entries].
+    Map<String, int> outsideAt(DateTime at) => {
+      if (list != null)
+        for (final c in {for (final a in accounts) a.currency})
+          c: borrowedOutsideDebts(accounts, list, currency: c, at: at),
+    };
+    // What is owed in each currency: the debts in Debts, or the borrowed
+    // money outside them if more. A loan entered in Debts by hand is not
+    // linked to the money it brought, so the two can be the same money:
+    // the larger stands for both, never their sum (PF-04).
+    Map<String, int> owedBy(Map<String, int> debts, DateTime at) {
+      final outside = outsideAt(at);
+      return {
+        for (final c in {...debts.keys, ...outside.keys})
+          if (max(debts[c] ?? 0, outside[c] ?? 0) case final owed
+              when owed != 0 || debts.containsKey(c))
+            c: list == null ? debts[c]! : owed,
+      };
+    }
+
     final owedThen = {...debtsOwedElsewhere};
     for (final MapEntry(key: c, value: minor)
         in debtsRepaidThisMonthElsewhere.entries) {
       owedThen[c] = (owedThen[c] ?? 0) + minor;
     }
+    final registeredNow = {
+      ...debtsOwedElsewhere,
+      base: debtsOwedMinor - countedTwice(now),
+    };
+    final registeredThen = {
+      ...owedThen,
+      base:
+          debtsOwedMinor -
+          countedTwice(monthStart) +
+          debtsRepaidThisMonthMinor -
+          debtsTakenThisMonthMinor,
+    };
+    final debtsNow = elsewhereAt(owedBy(registeredNow, now), now);
     return NetWorth(
       assetsMinor: worthAt(now, monthStart: false) + lentOutstandingMinor,
-      debtsMinor:
-          debtsOwedMinor -
-          countedTwice(now) +
-          elsewhereAt(debtsOwedElsewhere, now),
+      debtsMinor: debtsNow,
       startOfMonthMinor:
           worthAt(monthStart, monthStart: true) +
           lentOutstandingAtMonthStartMinor -
-          (debtsOwedMinor -
-              countedTwice(monthStart) +
-              debtsRepaidThisMonthMinor -
-              debtsTakenThisMonthMinor +
-              elsewhereAt(owedThen, monthStart)),
+          elsewhereAt(owedBy(registeredThen, monthStart), monthStart),
+      outsideDebtsMinor: debtsNow - elsewhereAt(registeredNow, now),
       leftOutAccountIds: leftOut,
       leftOutDebtCurrencies: missingDebts,
     );
@@ -170,6 +199,10 @@ class NetWorth {
   final int assetsMinor;
   final int debtsMinor;
   final int startOfMonthMinor;
+
+  /// What [debtsMinor] holds beyond the debts in Debts: borrowed money no
+  /// debt holds ([borrowedOutsideDebts]), in base units.
+  final int outsideDebtsMinor;
 
   /// Accounts not counted: in a currency with no rate, or with a balance
   /// nothing anchors.
@@ -211,4 +244,47 @@ int borrowedInto(
     if (roleOf(e) == LedgerRole.borrowing) total += e.amountMinor;
   }
   return total;
+}
+
+/// Borrowed money in [currency] still owed at [at] (every entry when null)
+/// that no debt in Debts holds: loans that came into [accounts], read as
+/// [borrowedInto] reads them, not filed as borrowed for a debt
+/// ([LedgerEntry.borrowedForDebt]), less the principal of every loan
+/// repayment, in date order and never below zero. A repayment linked to a
+/// debt comes off too, since that debt may have been entered by hand for
+/// this very money; so does one for a loan from before the records, which
+/// can then never make money owed to the person. Fuliza is left out: its
+/// owed comes off the M-Pesa balance.
+int borrowedOutsideDebts(
+  Iterable<AccountOpening> accounts,
+  Iterable<LedgerEntry> entries, {
+  String? currency,
+  DateTime? at,
+}) {
+  currency ??= BaseCurrency.code;
+  final opened = {
+    for (final a in accounts)
+      if (a.currency == currency) a.id: a.openingDate,
+  };
+  final counted = [
+    for (final e in entries)
+      if (opened[e.accountId] case final from?
+          when !e.occurredAt.isBefore(from) &&
+              (at == null || !e.occurredAt.isAfter(at)))
+        e,
+  ]..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+  var owed = 0;
+  for (final e in counted) {
+    if (e.kind == TransactionKind.fulizaDraw ||
+        e.kind == TransactionKind.fulizaRepayment) {
+      continue;
+    }
+    final role = roleOf(e);
+    if (e.isInflow && role == LedgerRole.borrowing && !e.borrowedForDebt) {
+      owed += e.amountMinor;
+    } else if (e.isOutflow && role == LedgerRole.debtRepayment) {
+      owed = max(0, owed - (e.amountMinor - interestOf(e)));
+    }
+  }
+  return owed;
 }

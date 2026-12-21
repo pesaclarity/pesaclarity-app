@@ -56,6 +56,7 @@ class LedgerEntry {
     this.lentLoanId,
     this.repaysFamilyLoan = false,
     this.repaysDebt = false,
+    this.borrowedForDebt = false,
     this.reversedPair = false,
     this.unpairedReversal = false,
     this.customerPaidMinor,
@@ -216,6 +217,10 @@ class LedgerEntry {
   /// Whether this is linked to a debt in Debts as a repayment: the debt
   /// comes down by it, so it is never spending as well.
   final bool repaysDebt;
+
+  /// Whether this is money in that made a debt in Debts, such as a loan
+  /// from a relative filed as borrowed: the debt holds what is owed on it.
+  final bool borrowedForDebt;
 
   /// Whether this is a payment and the reversal that took it back, tied by
   /// the code the reversal names, or that reversal: together they changed
@@ -478,6 +483,7 @@ class LedgerEntry {
       lentLoanId: lentLoanId,
       repaysFamilyLoan: repaysFamilyLoan,
       repaysDebt: repaysDebt,
+      borrowedForDebt: borrowedForDebt,
       reversedPair: reversedPair,
       unpairedReversal: unpairedReversal,
       customerPaidMinor: customerPaidMinor,

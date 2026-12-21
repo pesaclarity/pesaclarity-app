@@ -31,6 +31,8 @@ LedgerEntry entry({
   bool inLeakageCategory = false,
   String? payeeName,
   int? subcategoryId,
+  bool repaysDebt = false,
+  bool borrowedForDebt = false,
 }) => LedgerEntry(
   id: id ?? _nextId++,
   accountId: accountId,
@@ -52,6 +54,8 @@ LedgerEntry entry({
   inPersonalSpace: inPersonalSpace,
   payeeName: payeeName,
   subcategoryId: subcategoryId,
+  repaysDebt: repaysDebt,
+  borrowedForDebt: borrowedForDebt,
 );
 
 LedgerEntry inflow({
@@ -66,10 +70,12 @@ LedgerEntry inflow({
   CategoryType? categoryType,
   bool inPersonalSpace = false,
   String? payeeName,
+  bool borrowedForDebt = false,
 }) => entry(
   at: at,
   amount: amount,
   direction: TransactionDirection.inflow,
+  borrowedForDebt: borrowedForDebt,
   inPersonalSpace: inPersonalSpace,
   kind: kind,
   id: id,

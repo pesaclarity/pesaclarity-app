@@ -107,4 +107,16 @@ void main() {
     expect(worth.valueMinor, 1000000);
     expect(worth.changeThisMonthMinor, 0);
   });
+
+  test('net worth: a loan not in Debts is owed all the same (PF-04)', () async {
+    // 10 November: a loan of KES 50,000 lands in M-Pesa; Debts is empty.
+    await add(DateTime.utc(2026, 11, 10, 9), 5000000, inflow: true);
+
+    final worth = (await container.read(goalsOverviewProvider.future)).netWorth;
+    expect(worth.assetsMinor, 6000000);
+    expect(worth.debtsMinor, 5000000);
+    expect(worth.outsideDebtsMinor, 5000000);
+    expect(worth.valueMinor, 1000000);
+    expect(worth.changeThisMonthMinor, 0);
+  });
 }

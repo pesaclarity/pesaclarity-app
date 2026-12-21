@@ -332,6 +332,11 @@ class _NetWorthCard extends StatelessWidget {
       subtitle: [
         '${change > 0 ? '+' : ''}'
             '${shownMoney(context, change, withCurrency: false)} this month',
+        // Borrowed money no debt in Debts holds, taken off all the same
+        // (audit PF-04).
+        if (netWorth.outsideDebtsMinor > 0)
+          '${shownMoney(context, netWorth.outsideDebtsMinor, withCurrency: false)} '
+              'borrowed, not in Debts',
         if (leftOut.length == 1)
           'without ${leftOut.single}'
         else if (leftOut.length > 1)
