@@ -91,6 +91,10 @@ abstract interface class DebtsRepository {
   /// hand: interest parts (audit PF-02) never came off what was owed.
   Future<int> repaidBetween(DateTime from, DateTime to);
 
+  /// [repaidBetween] by the currency of the debt repaid, so net worth
+  /// never adds one currency's units to another's (audit E12).
+  Future<Map<String, int>> repaidBetweenByCurrency(DateTime from, DateTime to);
+
   /// Every debt with what is owed now: the confirmed balance, or else the
   /// starting balance, less the repayments linked since. Family loans carry
   /// the instalments still to pay as of [today].
@@ -305,6 +309,28 @@ class DriftDebtsRepository implements DebtsRepository {
       }
     }
     return total;
+  }
+
+  @override
+  Future<Map<String, int>> repaidBetweenByCurrency(
+    DateTime from,
+    DateTime to,
+  ) async {
+    final currencyOf = {
+      for (final row in await _db.select(_db.debts).get()) row.id: row.currency,
+    };
+    final out = <String, int>{};
+    for (final MapEntry(key: id, value: repayments)
+        in (await _repaymentsByDebt()).entries) {
+      final currency = currencyOf[id] ?? BaseCurrency.code;
+      for (final r in repayments) {
+        if (!r.at.isBefore(from) && r.at.isBefore(to)) {
+          out[currency] =
+              (out[currency] ?? 0) + r.amountMinor - r.interestMinor;
+        }
+      }
+    }
+    return out;
   }
 
   @override

@@ -124,11 +124,15 @@ class GoalsScreen extends ConsumerWidget {
               ? (overview.fulizaShown
                     ? 'Loans, cards, Fuliza and family loans'
                     : 'Loans, cards and family loans')
-              : debts.remainingMinor == 0
+              : debts.allCleared
               ? 'Debt-free · all ${debts.count} cleared'
               : [
                   '${debts.count - debts.clearedCount}',
                   if (month != null) 'clear by ${monthLabel(month)}',
+                  // Debts in another currency, in their own (E12).
+                  for (final MapEntry(:key, :value)
+                      in debts.remainingElsewhere.entries)
+                    '+ ${shownMoney(context, value, currency: key, withCurrency: true)}',
                 ].join(' · '),
           value: debts.remainingMinor == 0
               ? null
@@ -146,7 +150,7 @@ class GoalsScreen extends ConsumerWidget {
         padding: EdgeInsetsDirectional.only(start: 50),
         child: Divider(height: 1),
       ),
-      _NetWorthCard(overview.netWorth),
+      _NetWorthCard(overview.netWorth, leftOut: overview.netWorthLeftOut),
     ];
   }
 }
@@ -311,9 +315,12 @@ String? goalPace(SavingsGoal goal, CalendarDate today, {bool hidden = false}) {
 }
 
 class _NetWorthCard extends StatelessWidget {
-  const _NetWorthCard(this.netWorth);
+  const _NetWorthCard(this.netWorth, {this.leftOut = const []});
 
   final NetWorth netWorth;
+
+  /// What the figure leaves out, by name (audit E4, E12).
+  final List<String> leftOut;
 
   @override
   Widget build(BuildContext context) {
@@ -322,9 +329,14 @@ class _NetWorthCard extends StatelessWidget {
       key: const Key('goals-net-worth'),
       icon: Icons.show_chart,
       title: 'Net worth',
-      subtitle:
-          '${change > 0 ? '+' : ''}'
-          '${shownMoney(context, change, withCurrency: false)} this month',
+      subtitle: [
+        '${change > 0 ? '+' : ''}'
+            '${shownMoney(context, change, withCurrency: false)} this month',
+        if (leftOut.length == 1)
+          'without ${leftOut.single}'
+        else if (leftOut.length > 1)
+          'without ${leftOut.length} items',
+      ].join(' · '),
       value: shownMoney(context, netWorth.valueMinor, withCurrency: false),
       gutter: 0,
     );

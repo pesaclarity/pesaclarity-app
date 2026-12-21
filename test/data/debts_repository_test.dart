@@ -345,6 +345,27 @@ void main() {
       );
     });
 
+    test('repaid by currency keeps a USD loan apart (E12)', () async {
+      final kes = await loan();
+      final usd = await debts.add(
+        DebtsCompanion.insert(
+          lender: 'Bank USD',
+          type: DebtType.bankLoan,
+          startingBalanceMinor: 200000,
+          currency: const Value('USD'),
+        ),
+      );
+      await debts.recordPayment(kes, DateTime.utc(2026, 11, 12), 5000);
+      await debts.recordPayment(usd, DateTime.utc(2026, 11, 13), 300);
+      expect(
+        await debts.repaidBetweenByCurrency(
+          DateTime.utc(2026, 11),
+          DateTime.utc(2026, 12),
+        ),
+        {'KES': 5000, 'USD': 300},
+      );
+    });
+
     test('no interest keeps the whole payment principal', () async {
       final id = await loan();
       await debts.recordPayment(id, DateTime.utc(2026, 11, 12), 5000);
