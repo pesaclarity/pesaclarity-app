@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/time/clock.dart';
 import '../../../data/repositories/balances_repository.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/fuliza_tracking.dart';
+import '../../../data/repositories/ledger_controls_repository.dart';
 import '../../../data/repositories/transaction_edits.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/enums.dart';
@@ -81,10 +83,11 @@ Future<void> recordGapCorrection(
   );
 }
 
-/// Adds a payment missing from a gap on account [accountId], in the
-/// category with [categoryKey] when there is one.
+/// Adds a payment missing from [gap] on account [accountId], in the
+/// category with [categoryKey] when there is one, linked to the gap's item.
 Future<void> addMissingEntry(
   WidgetRef ref, {
+  required BalanceGap gap,
   required int accountId,
   required DateTime at,
   required int amountMinor,
@@ -97,7 +100,7 @@ Future<void> addMissingEntry(
   final categoryId = categoryKey == null
       ? null
       : (await ref.read(categoriesRepositoryProvider).byKey(categoryKey))?.id;
-  await ref
+  final id = await ref
       .read(transactionsRepositoryProvider)
       .add(
         missingEntry(
@@ -111,7 +114,23 @@ Future<void> addMissingEntry(
           categoryId: categoryId,
         ),
       );
+  await _linkToGap(ref, gap, currency, id);
 }
+
+/// Links [id], added for [gap], to the gap's item (audit B8).
+Future<void> _linkToGap(
+  WidgetRef ref,
+  BalanceGap gap,
+  String currency,
+  int id,
+) => ref
+    .read(ledgerControlsRepositoryProvider)
+    .linkAdded(
+      gap,
+      currency: currency,
+      transactionId: id,
+      at: ref.read(clockProvider)(),
+    );
 
 /// Answers "Was this a move between your accounts?" for [question].
 Future<void> answerOwnMove(
@@ -183,10 +202,11 @@ Future<int> addOwnMoveSide(
 }
 
 /// Adds cash taken out of [accountId] at [at] as a move into
-/// [cashAccountId], never as spending. Returns both new entries' ids, for
-/// [undoAdding].
+/// [cashAccountId], never as spending, the side on [accountId] linked to
+/// [gap]'s item. Returns both new entries' ids, for [undoAdding].
 Future<List<int>> addCashWithdrawal(
   WidgetRef ref, {
+  required BalanceGap gap,
   required int accountId,
   required int cashAccountId,
   required DateTime at,
@@ -220,6 +240,7 @@ Future<List<int>> addCashWithdrawal(
     ),
   );
   await transactions.match(out, into, remember: false);
+  await _linkToGap(ref, gap, currency, out);
   return [out, into];
 }
 

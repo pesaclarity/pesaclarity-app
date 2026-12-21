@@ -86,6 +86,7 @@ What holds (verified, good news): every entry `postJournal` produces balances pe
 - **Test:** `reconciliation_repo_test.dart` "B8" → **FAIL**: before, M-Pesa + Cash = 4,000 (gap −1,000 in Not yet sorted); after applying what the button does, gap closes and total = **5,000**.
 - **Fix:** keep the lead but require the person to confirm they hold the cash (or prompt a cash count); mark rows `origin = inferredFromGap` with the gap reference; if Cash is later counted, show the difference against this inference.
 - **Migration:** none mandatory; optionally tag existing manual withdrawals created at `missingAt(gap)` times.
+- **Status (2026-12-21):** fixed in part, repro retired by owner decision. P0.1 (58ad40f) removed the one-tap offer: a round gap is no lead (`test/domain/ledger/gap_leads_test.dart`, `test/features/balances/gap_fixes_test.dart`). An entry the person adds in Add what's missing, a cash withdrawal included, is linked to the gap's item (`reconciliation_exceptions` status `explained`, `resolution_transaction_id`; `test/data/gap_link_audit_test.dart`). The repro expected M-Pesa + Cash to stay at 4,000 after the person records a 1,000 cash withdrawal; with the guess gone, that withdrawal is the person's own statement, so Cash rising by 1,000 is correct. No cash-count prompt was built.
 
 ### B9 — Confirmed gaps are not linked to the correction that authorised them
 - **Severity:** Low.

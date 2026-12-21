@@ -175,5 +175,14 @@ void main() {
         .toList();
     expect(added.map((r) => r.accountId).toSet(), {ids.mpesa, ids.other});
     expect(added.every((r) => r.transferPairId != null), isTrue);
+    // The gap's item names the side the person added on M-Pesa (B8).
+    final answers = (await tester.runAsync(
+      () => db.select(db.reconciliationExceptions).get(),
+    ))!;
+    expect(answers.single.status, 'explained');
+    expect(
+      answers.single.resolutionTransactionId,
+      added.singleWhere((r) => r.accountId == ids.mpesa).id,
+    );
   });
 }

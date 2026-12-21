@@ -154,6 +154,7 @@ class _AddMissingSheetState extends ConsumerState<AddMissingSheet> {
       final undo = undoAdding(ref);
       final ids = await addCashWithdrawal(
         ref,
+        gap: widget.gap,
         accountId: widget.gap.accountId,
         cashAccountId: _cash!,
         at: missingAt(widget.gap),
@@ -175,6 +176,7 @@ class _AddMissingSheetState extends ConsumerState<AddMissingSheet> {
     }
     await addMissingEntry(
       ref,
+      gap: widget.gap,
       accountId: widget.gap.accountId,
       at: missingAt(widget.gap),
       amountMinor: amount,
