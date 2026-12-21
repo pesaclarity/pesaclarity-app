@@ -22,10 +22,9 @@ import '../../../domain/income/week_by_week.dart';
 import '../../../domain/ledger/balances.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/ledger/ledger_role.dart';
-import '../../../domain/ledger/on_hand.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/time/calendar.dart';
-import '../../goals/application/goals_aside_providers.dart';
+import '../../balances/application/balances_providers.dart';
 import '../../settings/application/week_start_provider.dart';
 import 'my_plan_providers.dart';
 
@@ -337,7 +336,6 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
   final history = await ref.watch(planHistoryProvider.future);
   if (history == null) return null;
   final today = history.today;
-  final accounts = history.accounts;
   final entries = history.entries;
   final sources = await ref.watch(incomeSourcesProvider.future);
   final pattern = await ref.watch(incomePatternProvider.future);
@@ -379,28 +377,22 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
         BillDue(name: f.name, due: f.date, amountMinor: f.amountMinor),
   ]..sort((a, b) => a.due.compareTo(b.due));
   final pin = await ref.watch(makeItLastProvider.future);
-  final fund = await ref.watch(rainyDayFundProvider.future);
   final latest = await ref.watch(latestArrivalProvider.future);
   final spentToday = entries
       .where((e) => e.date == today)
       .fold(0, (sum, e) => sum + paceSpendOf(e, scheduledIds));
-  // Fuliza owed comes off M-Pesa; savings accounts are not counted.
-  final onHand = OnHand.at(
-    accounts,
-    entries,
-    balances: await readJournal(ref),
-    today: today,
-    rainyDayMinor: fund.balanceMinor,
-    // Goals kept aside leave On hand as the fund does.
-    goalsKeptMinor: (await ref.watch(goalsAsideProvider.future)).totalMinor,
-  );
+  // Home's On hand, one calculation (E13): Fuliza owed comes off M-Pesa,
+  // savings accounts, lines not tracked and the rainy day fund and goals
+  // kept aside are not counted.
+  final onHand = await ref.watch(onHandProvider.future);
+  if (onHand == null) return null;
   final pace = settings.paceFrom(history.learntPace);
 
   final result = UntilNextMoney.calculate(
     today: today,
     basis: basis,
     // Money in the rainy day fund stays in the accounts but is not for spending.
-    onHandAtStartMinor: onHand.totalMinor,
+    onHandAtStartMinor: onHand.spendableMinor,
     fulizaOwedMinor: onHand.fulizaOwedMinor,
     billsMinor: bills.fold(0, (sum, b) => sum + b.amountMinor),
     bills: bills,

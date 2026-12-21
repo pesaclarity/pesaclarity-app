@@ -31,6 +31,7 @@ import '../../accounts/application/mpesa_lines_providers.dart';
 import '../../currency/application/currency_controller.dart';
 import '../../goals/application/goals_aside_providers.dart';
 import '../../income/application/income_providers.dart';
+import '../../spaces/application/money_between_spaces_providers.dart';
 
 /// One account on the Balances screen, in its own currency: its opening,
 /// balances and check, as its messages and statements state them.
@@ -419,8 +420,11 @@ final fulizaAutoProvider = FutureProvider<Map<int, FulizaAuto>>((ref) async {
   };
 });
 
-/// Day-to-day money at the start of today, for Home's On hand and its
-/// breakdown. Null without day-to-day accounts.
+/// Day-to-day money at the start of today: Home's On hand and its
+/// breakdown, and what Safe to spend and Until next money start from
+/// ([OnHand.spendableMinor]), one calculation for all three (E13). Lines
+/// not tracked are left out; other currencies count at the day's rate.
+/// Null without day-to-day accounts.
 final onHandProvider = FutureProvider<OnHand?>((ref) async {
   ref.watch(ledgerChangesProvider);
   final today = CalendarDate.local(ref.watch(clockProvider)());
@@ -448,6 +452,10 @@ final onHandProvider = FutureProvider<OnHand?>((ref) async {
     today: today,
     rainyDayMinor: fund.balanceMinor,
     goalsKeptMinor: goals.totalMinor,
+    converter: ref.watch(currencyConverterProvider),
+    // What the accounts hold for another space is not the owner's to
+    // spend (decision 0027, owner's decision 3).
+    notOwnMinor: await notOwnMinorAt(ref, today.startInstant),
   );
 });
 

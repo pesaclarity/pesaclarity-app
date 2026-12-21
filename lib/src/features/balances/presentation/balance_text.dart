@@ -81,6 +81,10 @@ abstract final class BalanceText {
 
   // Banks whose messages carry no balance.
   static const unknown = 'Unknown';
+
+  /// An account in a currency with no rate for the day: left out of On
+  /// hand, never added as shillings (E3).
+  static const noRate = 'No rate, not counted';
   static const someHistoryMissing = 'Some history missing';
   static const overdrawn = 'Overdrawn';
   static const setIt = 'Set it';
