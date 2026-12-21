@@ -150,13 +150,14 @@ part 'app_database.g.dart';
     BudgetParts,
     BudgetArchives,
     BudgetRollovers,
+    CorrectionTrail,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 98;
+  static const latestSchemaVersion = 99;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -956,6 +957,21 @@ class AppDatabase extends _$AppDatabase {
                 '(t.balance_after_minor IS NOT NULL OR '
                 't.claimed_balance_minor IS NOT NULL) ORDER BY t.id DESC '
                 'LIMIT 1) WHERE checkpoint_id IS NULL',
+              );
+            });
+          }
+          // What is done to balance corrections is kept for good (audits
+          // B7, B9, B11). A confirmed gap's entry now names the correction
+          // that confirmed it: accounts with corrections post again at the
+          // next sync, the old entries reversed, never deleted.
+          if (from < 99 && _at(99)) {
+            await transaction(() async {
+              await _createTablesIfMissing(m, [correctionTrail]);
+              await _createIndexIfMissing(m, correctionTrailTransaction);
+              await customStatement(
+                'INSERT INTO journal_dirty (account_id) SELECT DISTINCT '
+                "account_id FROM transactions WHERE kind = 'correction' AND "
+                'account_id NOT IN (SELECT account_id FROM journal_dirty)',
               );
             });
           }

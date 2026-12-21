@@ -836,6 +836,44 @@ class DeletedTransactions extends Table {
   Set<Column> get primaryKey => {transactionId};
 }
 
+/// Version 99: what was done to a balance correction, and when (audits
+/// B7, B9, B11). One row per act, never edited and never let go of, unlike
+/// Recently deleted: adding a correction, undoing one, putting one back,
+/// and a repair removing a stored copy. [transactionId] has no reference,
+/// so the row outlives what it names.
+@DataClassName('CorrectionTrailRow')
+@TableIndex(name: 'correction_trail_transaction', columns: {#transactionId})
+class CorrectionTrail extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get transactionId => integer()();
+  IntColumn get accountId => integer()();
+
+  /// `set_balance`, `gap_correction`, `fuliza_paid`, `undone`, `restored`
+  /// or `repair_removed`.
+  TextColumn get action => text()();
+
+  /// When the person (or the repair) did it.
+  DateTimeColumn get at => dateTime()();
+
+  /// When the money moved, as the transaction says.
+  DateTimeColumn get occurredAt => dateTime()();
+
+  /// The reason the person gave; null when they gave none. Never made up.
+  TextColumn get reason => text().nullable()();
+
+  /// The gap's item it answers: the transaction whose reported balance the
+  /// gap is in (as [ReconciliationExceptions.checkpointId]).
+  IntColumn get checkpointId => integer().nullable()();
+
+  /// For a repair: the transaction kept in place of the one removed, and
+  /// the repair's version.
+  IntColumn get keptId => integer().nullable()();
+  IntColumn get repairVersion => integer().nullable()();
+
+  /// The transaction as it was, as JSON, when it was removed.
+  TextColumn get snapshot => text().nullable()();
+}
+
 /// Own-transfer pairs the person unmatched, so pairing never makes them
 /// again.
 @DataClassName('DeclinedTransferRow')

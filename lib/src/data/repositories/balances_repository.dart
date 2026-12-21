@@ -1,11 +1,17 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/time/clock.dart';
 import '../../domain/ledger/fuliza_debt.dart' show fulizaPaidNote;
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'correction_trail.dart';
 import 'message_reads_repository.dart';
 import 'savings_links.dart';
+import 'transaction_edits.dart';
+import 'transactions_repository.dart';
 
 export '../../domain/ledger/fuliza_debt.dart' show fulizaPaidNote;
 
@@ -17,22 +23,28 @@ abstract interface class BalancesRepository {
   /// "Balance correction" for [differenceMinor] (what it holds less what
   /// the app showed), which becomes the account's new checkpoint. For
   /// M-Pesa, [statedMinor] is the wallet less any Fuliza owed, so it may be
-  /// below zero. Returns the correction's id.
+  /// below zero. Returns the correction's id. With [checkpointId], it
+  /// answers the gap in that transaction's reported balance; the
+  /// correction trail keeps both.
   Future<int> setBalance(
     int accountId, {
     required int statedMinor,
     required int differenceMinor,
     required DateTime at,
     required String currency,
+    int? checkpointId,
   });
 
   /// Records a correction of [differenceMinor] at [at] on [accountId] that
   /// explains a gap between two reported balances. It is not a checkpoint.
+  /// [checkpointId] is the transaction whose reported balance has the gap;
+  /// the correction trail keeps it.
   Future<int> addGapCorrection(
     int accountId, {
     required int differenceMinor,
     required DateTime at,
     required String currency,
+    int? checkpointId,
   });
 
   /// Records that the Fuliza on M-Pesa account [accountId] is paid, as the
@@ -60,6 +72,8 @@ abstract interface class BalancesRepository {
   /// Removes correction [id]. Only corrections can be undone this way. A
   /// correction that a balance typed for a savings account showed is undone
   /// by removing that balance, which takes any interest it showed with it.
+  /// Never silent (audit B7): the correction goes to Recently deleted, and
+  /// the correction trail keeps what it was for good.
   Future<void> undoCorrection(int id);
 
   /// Removes [copyId], a duplicate of [keptId]: links to the copy (sales,
@@ -87,9 +101,31 @@ abstract interface class BalancesRepository {
 const fulizaRepaymentName = 'Fuliza M-Pesa';
 
 class DriftBalancesRepository implements BalancesRepository {
-  DriftBalancesRepository(this._db);
+  DriftBalancesRepository(this._db, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
+  final DateTime Function() _clock;
+
+  /// Adds correction [row] and keeps the act in the correction trail.
+  Future<int> _add(
+    TransactionsCompanion row,
+    String action, {
+    int? checkpointId,
+  }) => _db.transaction(() async {
+    final id = await _db.into(_db.transactions).insert(row);
+    final added = await (_db.select(
+      _db.transactions,
+    )..where((t) => t.id.equals(id))).getSingle();
+    await keepInTrail(
+      _db,
+      row: added,
+      action: action,
+      at: _clock(),
+      checkpointId: checkpointId,
+    );
+    return id;
+  });
 
   TransactionsCompanion _correction(
     int accountId, {
@@ -140,18 +176,17 @@ class DriftBalancesRepository implements BalancesRepository {
     required int owedMinor,
     required DateTime at,
     required String currency,
-  }) => _db
-      .into(_db.transactions)
-      .insert(
-        _correction(
-          accountId,
-          differenceMinor: owedMinor,
-          at: at,
-          currency: currency,
-          statedMinor: walletMinor,
-          note: fulizaPaidNote,
-        ),
-      );
+  }) => _add(
+    _correction(
+      accountId,
+      differenceMinor: owedMinor,
+      at: at,
+      currency: currency,
+      statedMinor: walletMinor,
+      note: fulizaPaidNote,
+    ),
+    TrailAction.fulizaPaid,
+  );
 
   @override
   Future<int> setBalance(
@@ -160,17 +195,18 @@ class DriftBalancesRepository implements BalancesRepository {
     required int differenceMinor,
     required DateTime at,
     required String currency,
-  }) => _db
-      .into(_db.transactions)
-      .insert(
-        _correction(
-          accountId,
-          differenceMinor: differenceMinor,
-          at: at,
-          currency: currency,
-          statedMinor: statedMinor,
-        ),
-      );
+    int? checkpointId,
+  }) => _add(
+    _correction(
+      accountId,
+      differenceMinor: differenceMinor,
+      at: at,
+      currency: currency,
+      statedMinor: statedMinor,
+    ),
+    TrailAction.setBalance,
+    checkpointId: checkpointId,
+  );
 
   @override
   Future<int> addGapCorrection(
@@ -178,16 +214,17 @@ class DriftBalancesRepository implements BalancesRepository {
     required int differenceMinor,
     required DateTime at,
     required String currency,
-  }) => _db
-      .into(_db.transactions)
-      .insert(
-        _correction(
-          accountId,
-          differenceMinor: differenceMinor,
-          at: at,
-          currency: currency,
-        ),
-      );
+    int? checkpointId,
+  }) => _add(
+    _correction(
+      accountId,
+      differenceMinor: differenceMinor,
+      at: at,
+      currency: currency,
+    ),
+    TrailAction.gapCorrection,
+    checkpointId: checkpointId,
+  );
 
   @override
   Future<void> undoCorrection(int id) => _db.transaction(() async {
@@ -199,11 +236,38 @@ class DriftBalancesRepository implements BalancesRepository {
             ))
             .getSingleOrNull();
     if (row == null) return;
+    // The gap it answered, as the trail kept it when it was added.
+    final added =
+        await (_db.select(_db.correctionTrail)
+              ..where((t) => t.transactionId.equals(id))
+              ..orderBy([(t) => OrderingTerm.asc(t.id)])
+              ..limit(1))
+            .getSingleOrNull();
     if (await isSavingsEntry(_db, id)) {
+      await keepInTrail(
+        _db,
+        row: row,
+        action: TrailAction.undone,
+        at: _clock(),
+        checkpointId: added?.checkpointId,
+        snapshot: jsonEncode(DeletedTransaction(row: row).toJson()),
+      );
       await undoSavingsUpdate(_db, row.accountId, row.occurredAt);
       return;
     }
-    await (_db.delete(_db.transactions)..where((t) => t.id.equals(id))).go();
+    final deleted = await TransactionEdits(
+      _db,
+      DriftTransactionsRepository(_db),
+      clock: _clock,
+    ).delete(id);
+    await keepInTrail(
+      _db,
+      row: row,
+      action: TrailAction.undone,
+      at: _clock(),
+      checkpointId: added?.checkpointId,
+      snapshot: jsonEncode((deleted ?? DeletedTransaction(row: row)).toJson()),
+    );
   });
 
   @override
@@ -261,5 +325,8 @@ class DriftBalancesRepository implements BalancesRepository {
 }
 
 final balancesRepositoryProvider = Provider<BalancesRepository>(
-  (ref) => DriftBalancesRepository(ref.watch(appDatabaseProvider)),
+  (ref) => DriftBalancesRepository(
+    ref.watch(appDatabaseProvider),
+    clock: ref.watch(clockProvider),
+  ),
 );

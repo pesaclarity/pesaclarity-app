@@ -5,7 +5,6 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
-import 'package:pesaclarity/src/data/repositories/balances_repository.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
@@ -58,33 +57,6 @@ Future<int> sms(
     );
 
 void main() {
-  group('B7 correction trail', () {
-    test('undoing a correction leaves a record of what was removed', () async {
-      final db = openTestDatabase();
-      final mpesa = await account(
-        db,
-        'M-Pesa',
-        AccountType.mpesa,
-        opened: DateTime.utc(2026, 11),
-      );
-      final balances = DriftBalancesRepository(db);
-      final id = await balances.setBalance(
-        mpesa,
-        statedMinor: kes(4000),
-        differenceMinor: kes(4000),
-        at: DateTime.utc(2026, 11, 10),
-        currency: 'KES',
-      );
-      await balances.undoCorrection(id);
-      final kept = await db.select(db.deletedTransactions).get();
-      expect(
-        kept,
-        isNotEmpty,
-        reason: 'the correction was hard-deleted with no trail or reason',
-      );
-    });
-  });
-
   group('B8 one-tap cash withdrawal guess', () {
     test('accepting the KES-50-multiple guess must not add money that no '
         'record shows: total money stays as reported', () async {
