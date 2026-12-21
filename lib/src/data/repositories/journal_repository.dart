@@ -52,6 +52,18 @@ class JournalSync {
   String toString() => 'JournalSync(posted: $posted, reversed: $reversed)';
 }
 
+/// A gap a reported balance left unexplained (see
+/// [JournalRepository.openItems]): the account, the transaction whose
+/// balance it is in, when, in which currency, and how much (positive when
+/// the account held more than the records explain).
+typedef OpenGapItem = ({
+  int accountId,
+  int checkpointId,
+  DateTime at,
+  String currency,
+  int gapMinor,
+});
+
 /// The open space's double-entry journal (decision 0018), kept in the
 /// space's own database. Balances, On hand and everything that shows money
 /// held read it through [read].
@@ -958,22 +970,48 @@ class JournalRepository {
     }.toList()..sort();
   }
 
-  /// What each account's reported balances do not explain: the gaps their
-  /// assertions left in Not yet sorted, by account id. Accounts whose
-  /// balances all reconcile are left out.
-  Future<Map<int, int>> openGaps() async {
-    final out = <int, int>{};
-    for (final e in await entries()) {
+  /// Each gap a reported balance left in Not yet sorted, as its own item
+  /// (audit B1): never netted with another, and none for a gap the person
+  /// confirmed as a correction (Balance corrections takes it) or chose to
+  /// ignore (an answer kept for the item as written off, B13). In date
+  /// order.
+  Future<List<OpenGapItem>> openItems() async {
+    final ignored = {
+      for (final e in await _db.select(_db.reconciliationExceptions).get())
+        if (e.status == 'written_off' && e.checkpointId != null)
+          e.checkpointId!,
+    };
+    final out = <OpenGapItem>[];
+    for (final e in await entries(live: true)) {
       if (e.source != JournalSource.balanceDifference) continue;
       final id = e.accountId;
-      if (id == null) continue;
-      for (final l in e.lines) {
-        if (l.account == BookAccount.money(id)) {
-          out[id] = (out[id] ?? 0) + l.amountMinor;
-        }
-      }
+      if (id == null || ignored.contains(e.sourceId)) continue;
+      if (!e.lines.any((l) => l.account == BookAccount.notYetSorted)) continue;
+      final gap = e.lines
+          .where((l) => l.account == BookAccount.money(id))
+          .fold(0, (sum, l) => sum + l.amountMinor);
+      if (gap == 0) continue;
+      out.add((
+        accountId: id,
+        checkpointId: e.sourceId,
+        at: e.at,
+        currency: e.currency,
+        gapMinor: gap,
+      ));
     }
-    out.removeWhere((_, gap) => gap == 0);
+    return out..sort((a, b) => a.at.compareTo(b.at));
+  }
+
+  /// The accounts with open gaps ([openItems]), each with what its gaps
+  /// come to. An account stays listed while it has an open gap, even when
+  /// two of them come to zero together: +5,000 and -5,000 are two things
+  /// to sort, not a reconciled account. Accounts whose balances all
+  /// reconcile are left out.
+  Future<Map<int, int>> openGaps() async {
+    final out = <int, int>{};
+    for (final item in await openItems()) {
+      out[item.accountId] = (out[item.accountId] ?? 0) + item.gapMinor;
+    }
     return out;
   }
 

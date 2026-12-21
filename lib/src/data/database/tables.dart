@@ -2914,6 +2914,16 @@ class ReconciliationExceptions extends Table {
   )();
   TextColumn get reason => text().nullable()();
   DateTimeColumn get resolvedAt => dateTime().nullable()();
+
+  /// The transaction whose reported balance the gap is in (version 98,
+  /// audit B13): the gap's journal item, which keeps the answer when a
+  /// message found later splits the window. Null only for an answer whose
+  /// checkpoint is gone.
+  IntColumn get checkpointId => integer().nullable().references(
+    Transactions,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
 }
 
 /// A closed month (A.2.2). Policy (owner, 2026-12-14): post-forward. A

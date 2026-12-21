@@ -9,7 +9,6 @@ import 'package:pesaclarity/src/data/repositories/balances_repository.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
-import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/ledger/balance_check.dart';
 
 import '../test/helpers/test_app.dart';
@@ -59,89 +58,6 @@ Future<int> sms(
     );
 
 void main() {
-  group('B1 openGaps()', () {
-    test(
-      'opposing differences on one account do not net to "reconciled"',
-      () async {
-        final db = openTestDatabase();
-        final journal = JournalRepository(db);
-        final bank = await account(
-          db,
-          'Sample bank',
-          AccountType.bank,
-          opened: DateTime.utc(2026, 9),
-        );
-        await sms(
-          db,
-          bank,
-          DateTime.utc(2026, 9, 5, 9),
-          kes(100),
-          balance: kes(9900),
-        );
-        // Records say 9,800; the bank says 14,800: +5,000 unexplained.
-        await sms(
-          db,
-          bank,
-          DateTime.utc(2026, 10, 1, 9),
-          kes(100),
-          balance: kes(14800),
-        );
-        // Records say 14,700; the bank says 9,700: -5,000 unexplained.
-        await sms(
-          db,
-          bank,
-          DateTime.utc(2026, 11, 1, 9),
-          kes(100),
-          balance: kes(9700),
-        );
-        await journal.rebuild();
-        final diffs = (await journal.entries(live: true))
-            .where((e) => e.source == JournalSource.balanceDifference)
-            .toList();
-        expect(diffs, hasLength(2), reason: 'two separate unexplained gaps');
-        final open = await journal.openGaps();
-        expect(
-          open.containsKey(bank),
-          isTrue,
-          reason: 'two open gaps of +5,000 and -5,000 reported as $open',
-        );
-      },
-    );
-
-    test(
-      'a gap the person confirmed as a correction is not an open gap',
-      () async {
-        final db = openTestDatabase();
-        final journal = JournalRepository(db);
-        final mpesa = await account(
-          db,
-          'M-Pesa',
-          AccountType.mpesa,
-          opened: DateTime.utc(2026, 11),
-        );
-        final at = DateTime.utc(2026, 11, 10, 6);
-        await sms(db, mpesa, at, kes(100), balance: kes(5800));
-        await sms(db, mpesa, at, kes(100), balance: kes(9000));
-        await DriftBalancesRepository(db).setBalance(
-          mpesa,
-          statedMinor: kes(9000),
-          differenceMinor: kes(3300),
-          at: at,
-          currency: 'KES',
-        );
-        await journal.rebuild();
-        final ns = (await journal
-            .balances())[(BookAccount.notYetSorted, 'KES')];
-        expect(ns ?? 0, 0, reason: 'confirmed: Balance corrections, not NYS');
-        expect(
-          await journal.openGaps(),
-          isEmpty,
-          reason: 'openGaps counts the confirmed correction as open',
-        );
-      },
-    );
-  });
-
   group('B7 correction trail', () {
     test('undoing a correction leaves a record of what was removed', () async {
       final db = openTestDatabase();
