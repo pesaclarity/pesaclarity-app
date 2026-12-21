@@ -73,6 +73,14 @@ enum JournalSource {
   /// `fuliza-charge/2026-10-31`.
   fulizaCharge,
 
+  /// Borrowed money owed from before the records (audit D16): what loan
+  /// repayments took off Borrowed beyond what the records ever borrowed,
+  /// so Borrowed, a liability, never reads as money owed to the person.
+  /// Opening balances against Borrowed, one entry per currency, dated
+  /// when the books start: [JournalEntry.sourceId] is 0 and
+  /// [JournalEntry.memo] names the currency, as `borrowed-before/KES`.
+  borrowedBefore,
+
   /// A consulting invoice's Books (doc 18 §6), or a client credit's:
   /// [JournalEntry.sourceId] is the invoice's id (the credit's for a
   /// credit) and [JournalEntry.memo] the posting's identity, such as
@@ -314,6 +322,7 @@ class Books {
     // balance's gap last, after the transaction that reported the balance.
     int rank(JournalSource s) => switch (s) {
       JournalSource.opening ||
+      JournalSource.borrowedBefore ||
       JournalSource.owedBefore ||
       JournalSource.stock => 0,
       JournalSource.transaction ||

@@ -4,6 +4,7 @@ import '../ledger/cross_currency_transfers.dart';
 import '../ledger/fuliza_debt.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/own_transfers.dart';
+import 'adjustment_postings.dart';
 import 'book_account.dart';
 import 'books.dart';
 
@@ -67,6 +68,11 @@ import 'books.dart';
 /// [partners] holds the other sides of the own transfers in [history] that
 /// [history] leaves out, by id, for posting only some accounts: a money
 /// out's entry needs what arrived, and an exchange entry needs both sides.
+///
+/// With [borrowedBefore], the entries end with the Borrowed owed from
+/// before the records ([borrowedBeforeRecords]). It reads every account,
+/// so posting only some accounts leaves it out (the stored journal posts
+/// it apart).
 List<JournalEntry> postJournal({
   required Iterable<AccountOpening> accounts,
   required Iterable<LedgerEntry> history,
@@ -74,6 +80,7 @@ List<JournalEntry> postJournal({
   Map<int, LedgerEntry> partners = const {},
   Map<int, LedgerEntry> moved = const {},
   DayRate? rateOn,
+  bool borrowedBefore = true,
 }) {
   final all = history.toList();
   final byId = {for (final e in all) e.id: e};
@@ -108,7 +115,73 @@ List<JournalEntry> postJournal({
       out.add(entry);
     }
   }
-  return postedBetweenSpaces(out, accounts);
+  final posted = postedBetweenSpaces(out, accounts);
+  if (!borrowedBefore) return posted;
+  return [...posted, ...borrowedBeforeRecords(posted)];
+}
+
+/// The memo of a [JournalSource.borrowedBefore] entry, before its currency.
+const borrowedBeforeMemo = 'borrowed-before/';
+
+/// Borrowed owed from before the records (audit D16), one entry per
+/// currency, from [journal]: loan repayments for a loan the records never
+/// saw borrowed take Borrowed below zero, as if money were owed to the
+/// person. The deepest it goes, in date order, was owed when the books
+/// start: Opening balances against Borrowed, dated at the earliest
+/// opening in that currency, or the first Borrowed line if that is
+/// earlier, so Borrowed is never below zero at any date.
+///
+/// Adjustment entries ([adjustmentSources]) and consulting entries are
+/// left out, as the journal's balances leave them out; an earlier
+/// [JournalSource.borrowedBefore] entry is too.
+List<JournalEntry> borrowedBeforeRecords(Iterable<JournalEntry> journal) {
+  // Borrowed lines, credit positive, by currency.
+  final moves = <String, List<(DateTime, int)>>{};
+  final opened = <String, DateTime>{};
+  for (final e in journal) {
+    if (e.source == JournalSource.borrowedBefore ||
+        e.source == JournalSource.consulting ||
+        adjustmentSources.contains(e.source)) {
+      continue;
+    }
+    if (e.source == JournalSource.opening) {
+      final at = opened[e.currency];
+      if (at == null || e.at.isBefore(at)) opened[e.currency] = e.at;
+    }
+    for (final l in e.lines) {
+      if (l.account != BookAccount.borrowed) continue;
+      (moves[e.currency] ??= []).add((e.at, -l.amountMinor));
+    }
+  }
+  final out = <JournalEntry>[];
+  for (final MapEntry(key: currency, value: lines) in moves.entries) {
+    lines.sort((a, b) => a.$1.compareTo(b.$1));
+    var held = 0;
+    var deepest = 0;
+    for (var i = 0; i < lines.length; i++) {
+      held += lines[i].$2;
+      // Lines at the same instant count together.
+      final last = i == lines.length - 1 || lines[i + 1].$1 != lines[i].$1;
+      if (last && held < deepest) deepest = held;
+    }
+    if (deepest == 0) continue;
+    final first = lines.first.$1;
+    final start = opened[currency];
+    out.add(
+      JournalEntry(
+        source: JournalSource.borrowedBefore,
+        sourceId: 0,
+        at: start != null && start.isBefore(first) ? start : first,
+        currency: currency,
+        memo: '$borrowedBeforeMemo$currency',
+        lines: [
+          JournalLine(BookAccount.openingBalances, -deepest),
+          JournalLine(BookAccount.borrowed, deepest),
+        ],
+      ),
+    );
+  }
+  return out;
 }
 
 /// [entries] with each account kept for money between spaces (decision

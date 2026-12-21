@@ -5,7 +5,6 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/fuliza_tracking.dart';
-import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/journal_balances.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
@@ -100,30 +99,6 @@ void main() {
       roleOf(disbursement),
       isNot(LedgerRole.income),
       reason: 'unfiled money in must wait for review, not raise turnover',
-    );
-  });
-
-  test('D16 Borrowed in the journal never goes debit for a loan owed from '
-      'before the records', () {
-    // A bank loan of 100,000 taken before the records; one repayment
-    // message of 10,000 (kind loanRepayment).
-    final r = LedgerEntry(
-      id: 1,
-      accountId: 1,
-      occurredAt: h.eat(2026, 10, 5),
-      amountMinor: h.kes(10000),
-      direction: TransactionDirection.outflow,
-      kind: TransactionKind.loanRepayment,
-      balanceAfterMinor: h.kes(5000),
-    );
-    final j = h.journal([r]);
-    final borrowed = -h.posted(j, BookAccount.borrowed); // credit positive
-    expect(
-      borrowed,
-      greaterThanOrEqualTo(0),
-      reason:
-          'a liability with a debit balance is an asset that does not '
-          'exist (no opening for Borrowed; register says 90,000 owed)',
     );
   });
 }

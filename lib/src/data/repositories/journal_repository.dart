@@ -227,6 +227,7 @@ class JournalRepository {
       await (_db.delete(
         _db.journalDirty,
       )..where((d) => d.accountId.isIn(dirty))).go();
+      done = done + await _postBorrowedBefore();
     }
     if (consulting) done = done + await _postConsulting();
     if (await _adjustmentsChanged()) done = done + await _postAdjustments();
@@ -240,7 +241,10 @@ class JournalRepository {
     final done = await _repost(null);
     await _db.delete(_db.journalDirty).go();
     await _adjustmentsChanged();
-    return done + await _postConsulting() + await _postAdjustments();
+    return done +
+        await _postBorrowedBefore() +
+        await _postConsulting() +
+        await _postAdjustments();
   });
 
   /// The fingerprint of what the adjustment entries are read from, as last
@@ -263,6 +267,41 @@ class JournalRepository {
         for (final e in await BooksAdjustmentsJournal(_db).wanted())
           (e, List<int?>.filled(e.lines.length, null)),
       ]);
+
+  /// Posts the Borrowed owed from before the records (audit D16), one
+  /// entry per currency ([borrowedBeforeRecords]), from the live entries
+  /// that open an account or touch Borrowed, across every account: posting
+  /// one account at a time cannot see a loan that came into another.
+  Future<JournalSync> _postBorrowedBefore() async {
+    final read = [
+      for (final (row, lines) in await _withPostings(
+        "$_liveOnly AND (j.source_kind = 'opening' OR j.id IN "
+        '(SELECT entry_id FROM postings WHERE account = ?))',
+        [Variable(BookAccount.borrowed.key)],
+      ))
+        if (lines.isNotEmpty)
+          JournalEntry(
+            source: row.sourceKind,
+            sourceId: row.sourceId,
+            at: _logicalAt(row),
+            currency: lines.first.currency,
+            accountId: row.accountId,
+            memo: row.memo,
+            lines: [
+              for (final p in lines)
+                if (BookAccount.parse(p.account) case final account?)
+                  JournalLine(account, p.amountMinor),
+            ],
+          ),
+    ];
+    return _postKeyed(
+      {JournalSource.borrowedBefore},
+      [
+        for (final e in borrowedBeforeRecords(read))
+          (e, List<int?>.filled(e.lines.length, null)),
+      ],
+    );
+  }
 
   /// The consulting rows' fingerprint as last posted, in this repository.
   String? _seenConsulting;
@@ -495,6 +534,7 @@ class JournalRepository {
           partners: r.partners,
           moved: r.moved,
           rateOn: acrossCurrencies ? dayRatesOf(converter) : null,
+          borrowedBefore: false,
         ).map((e) {
           // A receipt linked to a consulting invoice settles the receivable;
           // its own income is replaced, never counted again (doc 18 §7.3).
@@ -527,8 +567,10 @@ class JournalRepository {
     ) => (source, id, source == JournalSource.fulizaCharge ? memo : null);
     final byKey = <(JournalSource, int, String?), List<_Stored>>{};
     for (final s in await _live(accountIds)) {
-      // Consulting and adjustment entries are posted apart ([_postKeyed]).
+      // Consulting, adjustment and Borrowed-before entries are posted
+      // apart ([_postKeyed]).
       if (s.row.sourceKind == JournalSource.consulting ||
+          s.row.sourceKind == JournalSource.borrowedBefore ||
           adjustmentSources.contains(s.row.sourceKind)) {
         continue;
       }
