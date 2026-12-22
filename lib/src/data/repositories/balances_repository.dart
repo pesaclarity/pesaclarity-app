@@ -79,13 +79,21 @@ abstract interface class BalancesRepository {
   /// Removes [copyId], a duplicate of [keptId]: links to the copy (sales,
   /// quick records, tags) move to the one kept. The copy goes to Recently
   /// deleted and the correction trail keeps it. A copy's entry on a savings
-  /// account the app keeps goes with it.
-  Future<void> removeCopy(int copyId, {required int keptId});
+  /// account the app keeps goes with it. Returns what moved, for
+  /// [putBackCopy]; null when either row is gone.
+  Future<RemovedCopy?> removeCopy(int copyId, {required int keptId});
+
+  /// Undoes [removeCopy]: the copy comes back from Recently deleted with
+  /// its tags and links, what moved to the row kept moves back, and the
+  /// correction trail keeps the restore. Returns false when it cannot come
+  /// back.
+  Future<bool> putBackCopy(RemovedCopy removed);
 
   /// Moves transaction [id] to [accountId], whole. An entry on a savings
   /// account the app keeps stays there; a payment that has such an entry
-  /// takes it along.
-  Future<void> moveToAccount(int id, int accountId);
+  /// takes it along. Returns the account it was on, for moving it back;
+  /// null when it did not move.
+  Future<int?> moveToAccount(int id, int accountId);
 
   /// Adds an account without messages, such as cash, holding [balanceMinor]
   /// from [at]. Returns its id.
@@ -96,6 +104,32 @@ abstract interface class BalancesRepository {
     required int balanceMinor,
     required DateTime at,
   });
+}
+
+/// What "Remove the copy" moved from copy [copyId] to row [keptId], so
+/// that [BalancesRepository.putBackCopy] puts back exactly that.
+class RemovedCopy {
+  const RemovedCopy({
+    required this.copyId,
+    required this.keptId,
+    this.salePaymentIds = const [],
+    this.quickRecordIds = const [],
+    this.tagIdsAdded = const [],
+    this.messagesSetAside = const [],
+  });
+
+  final int copyId;
+  final int keptId;
+
+  /// Sale payments and quick records that pointed at the copy.
+  final List<int> salePaymentIds;
+  final List<int> quickRecordIds;
+
+  /// The copy's tags the row kept did not have.
+  final List<int> tagIdsAdded;
+
+  /// The copy's messages set aside by the removal, not before it.
+  final List<String> messagesSetAside;
 }
 
 /// Why the balance check's "Remove the copy" took a row out, as Recently
@@ -275,8 +309,27 @@ class DriftBalancesRepository implements BalancesRepository {
     );
   });
 
+  /// The ids in [table] whose `transaction_id` is [id].
+  Future<List<int>> _pointingAt(String table, int id) async => [
+    for (final row
+        in await _db
+            .customSelect(
+              'SELECT id FROM $table WHERE transaction_id = ?',
+              variables: [Variable.withInt(id)],
+            )
+            .get())
+      row.read<int>('id'),
+  ];
+
+  Future<Set<int>> _tagsOf(int id) async => {
+    for (final t in await (_db.select(
+      _db.transactionTags,
+    )..where((t) => t.transactionId.equals(id))).get())
+      t.tagId,
+  };
+
   @override
-  Future<void> removeCopy(int copyId, {required int keptId}) =>
+  Future<RemovedCopy?> removeCopy(int copyId, {required int keptId}) =>
       _db.transaction(() async {
         final copy = await (_db.select(
           _db.transactions,
@@ -284,7 +337,32 @@ class DriftBalancesRepository implements BalancesRepository {
         final kept = await (_db.select(
           _db.transactions,
         )..where((t) => t.id.equals(keptId))).getSingleOrNull();
-        if (copy == null || kept == null) return;
+        if (copy == null || kept == null) return null;
+        // What moves to the row kept, so Undo can move exactly that back.
+        final keptTags = await _tagsOf(keptId);
+        final hashes = {?copy.messageHash, ?copy.twinMessageHash};
+        final setAside = hashes.isEmpty
+            ? const <String>{}
+            : {
+                for (final m in await (_db.select(
+                  _db.setAsideMessages,
+                )..where((m) => m.messageHash.isIn(hashes))).get())
+                  m.messageHash,
+              };
+        final removed = RemovedCopy(
+          copyId: copyId,
+          keptId: keptId,
+          salePaymentIds: await _pointingAt('sale_payments', copyId),
+          quickRecordIds: await _pointingAt('quick_records', copyId),
+          tagIdsAdded: [
+            for (final t in await _tagsOf(copyId))
+              if (!keptTags.contains(t)) t,
+          ],
+          messagesSetAside: [
+            for (final h in hashes)
+              if (!setAside.contains(h)) h,
+          ],
+        );
         for (final table in ['sale_payments', 'quick_records']) {
           await _db.customStatement(
             'UPDATE $table SET transaction_id = ? WHERE transaction_id = ?',
@@ -313,15 +391,72 @@ class DriftBalancesRepository implements BalancesRepository {
           _db.transactions,
         )..where((t) => t.id.equals(copyId))).go();
         await syncSavingsAccounts(_db);
+        return removed;
       });
 
   @override
-  Future<void> moveToAccount(int id, int accountId) =>
+  Future<bool> putBackCopy(RemovedCopy removed) => _db.transaction(() async {
+    final copyId = removed.copyId;
+    final keptId = removed.keptId;
+    // Recently deleted's own restore: the same row, id, tags and links.
+    final back = await TransactionEdits(
+      _db,
+      DriftTransactionsRepository(_db),
+      clock: _clock,
+    ).restoreDeleted(copyId);
+    if (!back) return false;
+    for (final (table, ids) in [
+      ('sale_payments', removed.salePaymentIds),
+      ('quick_records', removed.quickRecordIds),
+    ]) {
+      for (final id in ids) {
+        await _db.customStatement(
+          'UPDATE $table SET transaction_id = ? '
+          'WHERE id = ? AND transaction_id = ?',
+          [copyId, id, keptId],
+        );
+      }
+    }
+    if (removed.tagIdsAdded.isNotEmpty) {
+      await (_db.delete(_db.transactionTags)..where(
+            (t) =>
+                t.transactionId.equals(keptId) &
+                t.tagId.isIn(removed.tagIdsAdded),
+          ))
+          .go();
+    }
+    if (removed.messagesSetAside.isNotEmpty) {
+      await (_db.delete(
+        _db.setAsideMessages,
+      )..where((m) => m.messageHash.isIn(removed.messagesSetAside))).go();
+    }
+    final row = await (_db.select(
+      _db.transactions,
+    )..where((t) => t.id.equals(copyId))).getSingle();
+    // The trail keeps the restore beside the removal (audit B10).
+    await keepInTrail(
+      _db,
+      row: row,
+      action: TrailAction.restored,
+      at: _clock(),
+      keptId: keptId,
+    );
+    await syncSavingsAccounts(_db);
+    return true;
+  });
+
+  @override
+  Future<int?> moveToAccount(int id, int accountId) =>
       _db.transaction(() async {
-        if (await isSavingsEntry(_db, id)) return;
+        if (await isSavingsEntry(_db, id)) return null;
+        final row = await (_db.select(
+          _db.transactions,
+        )..where((t) => t.id.equals(id))).getSingleOrNull();
+        if (row == null) return null;
         await (_db.update(_db.transactions)..where((t) => t.id.equals(id)))
             .write(TransactionsCompanion(accountId: Value(accountId)));
         await linkSavingsPayments(_db, [id]);
+        return row.accountId;
       });
 
   @override
