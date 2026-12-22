@@ -362,6 +362,15 @@ The register reads from the journal. Hand payments carry `fromAccountId` (or "ou
   - A repayment that includes accrued daily charges, where both totals are printed. Charges equal the stated difference, posted on the days they accrued.
 - **Missing and delayed messages** (extend `d_fuliza_property_test.dart`)
   - Drop notices (P4 and P5 currently fail).
+    - Status (2026-12-22): P4 and P5 as written are not adopted: they need
+      the lost draw held exactly, which the owner's rules rule out (Fuliza
+      from balances alone never counts; charges only from evidence). Under
+      those rules they found a real defect: a lost draw's money was taken
+      as daily charges on the next total (19 and 13 seeds of 300). Fixed:
+      a payment that leaves the wallet at 0 with no draw message is paid
+      out of the next printed total first; only the rest can be daily
+      charges. `test/domain/ledger/fuliza_lost_notice_property_test.dart`
+      checks that charges and owed never exceed what happened.
   - Drop repayment messages (P2 passes).
   - Drop a money-in message.
   - Duplicate messages and a statement overlapping SMS.

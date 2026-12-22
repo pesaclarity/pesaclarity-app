@@ -285,7 +285,18 @@ class WalletWalk {
       }
       running += delta;
       if (reported != null) {
-        running = checkpointWallet(account, e);
+        final wallet = checkpointWallet(account, e);
+        // A payment that left the wallet at nothing having taken more than
+        // it held, with no draw message to pay for it (audit P4, P5).
+        if (fuliza &&
+            !e.isCorrection &&
+            e.isOutflow &&
+            e.kind != TransactionKind.fulizaRepayment &&
+            wallet == 0 &&
+            running < 0) {
+          book.unpaidFrom(e, -running);
+        }
+        running = wallet;
         walk.checkpoints[e.id] = running;
         if (fuliza) {
           if (e.isCorrection) {

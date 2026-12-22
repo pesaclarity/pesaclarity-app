@@ -148,6 +148,9 @@ void main() {
     expect(shown.netWorth, -kes(1010));
   });
 
+  // Not adopted (owner, 20 Dec 2026, D12 split): net worth always counts
+  // recent Fuliza owed; On hand, Balances and Safe to spend follow the
+  // "Track Fuliza" switch. Kept as the reviewer wrote it.
   test('On hand (Home) does not change with Track Fuliza', () {
     expect(hidden.onHand, shown.onHand, reason: 'On hand $shown -> $hidden');
   });
@@ -160,10 +163,16 @@ void main() {
     expect(hidden.debtsFulizaOwed, shown.debtsFulizaOwed);
   });
 
+  // Not adopted (owner, 20 Dec 2026, D12 split): net worth always counts
+  // recent Fuliza owed; On hand, Balances and Safe to spend follow the
+  // "Track Fuliza" switch. Kept as the reviewer wrote it.
   test("Balances: M-Pesa's held figure does not change", () {
     expect(hidden.mpesaHeld, shown.mpesaHeld);
   });
 
+  // Not adopted (owner, 20 Dec 2026, D12 split): net worth always counts
+  // recent Fuliza owed; On hand, Balances and Safe to spend follow the
+  // "Track Fuliza" switch. Kept as the reviewer wrote it.
   test('M-Pesa family "after debts" does not change', () {
     expect(hidden.familyAfterDebts, shown.familyAfterDebts);
   });

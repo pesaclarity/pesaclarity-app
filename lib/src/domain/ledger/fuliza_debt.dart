@@ -114,6 +114,12 @@ class FulizaBook {
   final _charges = <FulizaDailyCharge>[];
   final _auto = <FulizaAuto>[];
 
+  /// Money that left the wallet with nothing to pay it and no draw message
+  /// for it since the debt was last known: a draw whose message never
+  /// came. The next figure M-Pesa prints holds it, so it is not daily
+  /// charges.
+  var _lost = 0;
+
   int get owedMinor => _owed;
 
   void _add(int minor, CalendarDate day) {
@@ -122,6 +128,7 @@ class FulizaBook {
   }
 
   void _clear(CalendarDate day) {
+    _lost = 0;
     _owed = 0;
     _dueAt = null;
     _known = day;
@@ -153,6 +160,23 @@ class FulizaBook {
     }
   }
 
+  /// [e] left the wallet at nothing having taken [minor] more than it
+  /// held, with no draw message for it: most likely a draw whose message
+  /// was lost. What the next figure holds beyond the debt pays for it
+  /// before any of it can be daily charges.
+  void unpaidFrom(LedgerEntry e, int minor) {
+    if (minor > 0) _lost += minor;
+  }
+
+  /// [extra], what a printed figure holds beyond the debt worked out, less
+  /// the money lost draws took ([_lost]), which is used up.
+  int _lessLost(int extra) {
+    if (extra <= 0) return extra;
+    final lost = _lost < extra ? _lost : extra;
+    _lost -= lost;
+    return extra - lost;
+  }
+
   /// The daily charges the terms allow on [owedMinor] from when the debt
   /// was last known up to [day]; none when it never was.
   int _allowance(int owedMinor, CalendarDate day) {
@@ -179,13 +203,15 @@ class FulizaBook {
         if (first) {
           _on(_beforeOn, e.id, extra);
         } else if (since != null) {
+          final charged = _lessLost(extra);
           final allowed = _allowance(before, e.date);
-          _daily(e.id, extra < allowed ? extra : allowed, since, e.date);
+          _daily(e.id, charged < allowed ? charged : allowed, since, e.date);
         }
       }
       _owed = total;
       _since ??= e.date;
       _known = e.date;
+      _lost = 0;
     }
     _dueAt = e.owedDueAt ?? _dueAt;
   }
@@ -202,7 +228,7 @@ class FulizaBook {
     if (excess > 0 && !_seen) _on(_beforeOn, atId, excess);
     final from = _known ?? _since;
     final charges = fulizaTerms.repaymentCharges(
-      excessMinor: excess,
+      excessMinor: _seen ? _lessLost(excess) : excess,
       owedMinor: _owed,
       days: from?.daysUntil(r.date),
       seen: _seen,
@@ -231,6 +257,7 @@ class FulizaBook {
     } else {
       _owed = owed;
       _known = e.date;
+      _lost = 0;
     }
   }
 
@@ -268,6 +295,7 @@ class FulizaBook {
     if (stated == 0 && e.note != fulizaPaidNote) return;
     _owed = stated < 0 ? -stated : 0;
     _known = e.date;
+    _lost = 0;
     _since = _owed > 0 ? e.date : null;
     if (_owed == 0) _dueAt = null;
   }
