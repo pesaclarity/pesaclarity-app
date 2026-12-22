@@ -54,14 +54,15 @@ class OtherAccountLead extends GapLead {
 }
 
 /// Money in on M-Pesa that M-Pesa may have kept [amountMinor] of to repay
-/// Fuliza: "It went to Fuliza".
+/// Fuliza: "It went to Fuliza". A candidate from the gap's size and what
+/// was owed, so never [exact]: a missed payment has the same shape.
 class FulizaLead extends GapLead {
   const FulizaLead(this.inflow, this.amountMinor);
 
   final LedgerEntry inflow;
   final int amountMinor;
   @override
-  bool get exact => true;
+  bool get exact => false;
 }
 
 /// The same payment twice: "Remove the copy" when that is safe.
@@ -72,6 +73,26 @@ class CopyLead extends GapLead {
   @override
   bool get exact => true;
 }
+
+/// The other side of a move between own accounts, on [entry]'s account
+/// and of exactly the gap, with this side missing: "Went to your other
+/// account?". One tap adds this side and pairs the two. Only a row nobody
+/// filed as income or spending is offered, and it is [exact] only when
+/// the row itself names this account; an equal amount alone is a question.
+class OwnMoveLead extends GapLead {
+  const OwnMoveLead(this.entry, {this.exact = false});
+
+  final LedgerEntry entry;
+  @override
+  final bool exact;
+}
+
+/// Whether [e] can be the other side of a move: unpaired, counted, and not
+/// filed as income, spending or anything but a transfer.
+bool _couldBeMove(LedgerEntry e) =>
+    e.transferPairId == null &&
+    !e.hiddenFromTotals &&
+    (e.categoryType == null || e.categoryType == CategoryType.transfer);
 
 /// Everything behind one gap: what may explain it, best first, and what
 /// happened on the account around it.
@@ -103,8 +124,10 @@ class GapPicture {
 /// and the Fuliza worked out from M-Pesa's balances.
 ///
 /// Ranked: a waiting message of exactly the gap, a row of exactly the gap
-/// on another account, Fuliza keeping part of money in, a payment counted
-/// twice, then waiting messages of other amounts in the gap.
+/// on another account, the other side of an own move, Fuliza keeping part
+/// of money in, a payment counted twice, then waiting messages of other
+/// amounts in the gap. Nothing is offered on the gap's size alone: a round
+/// amount is not evidence of a cash withdrawal.
 GapPicture gapPicture(
   AccountOpening account,
   BalanceGap gap,
@@ -143,6 +166,16 @@ GapPicture gapPicture(
       if (exact && !inGap(w.receivedAt)) UnreadLead(w, exact: true),
     for (final h in gap.hints)
       if (h.fix case final MoveHere fix) OtherAccountLead(h.entries.first, fix),
+    for (final h in gap.hints)
+      // Not one already waiting for a third account.
+      if (h.cause == GapCause.unpairedTransfer &&
+          h.entries.isNotEmpty &&
+          _couldBeMove(h.entries.first) &&
+          (h.entries.first.transferAccountId ?? account.id) == account.id)
+        OwnMoveLead(
+          h.entries.first,
+          exact: h.entries.first.transferAccountId == account.id,
+        ),
   ];
 
   final walk = account.canOweFuliza ? WalletWalk.of(account, all) : null;
@@ -227,11 +260,6 @@ MoneyLeaks whereItWent(
       if (e.kind == TransactionKind.charge && e.isOutflow) {
         fees += e.amountMinor;
       }
-    }
-  }
-  for (final a in walk.fuliza.auto) {
-    if (a.kind == FulizaAutoKind.drawn && month.contains(a.entry.date)) {
-      fuliza += a.feeMinor;
     }
   }
   fuliza += walk.fuliza.chargesIn(month);

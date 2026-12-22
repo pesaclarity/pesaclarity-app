@@ -28,6 +28,7 @@ import 'package:pesaclarity/src/features/home/presentation/add_menu.dart';
 import 'package:pesaclarity/src/features/spaces/application/business_setup_providers.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
 import 'package:pesaclarity/src/routing/app_routes.dart';
+import 'package:pesaclarity/src/routing/app_shell.dart';
 
 import '../features/balances/balances_harness.dart';
 import '../features/consulting/invoices_test.dart' show sampleInvoices;
@@ -114,8 +115,46 @@ Widget _consulting(AppDatabase db, DateTime now, Widget home) => ProviderScope(
   child: shotApp(home),
 );
 
+/// [screen] as a consulting space's tab [index], as the app's shell shows it.
+Widget _consultingTab(AppDatabase db, DateTime now, Widget screen, int index) =>
+    ProviderScope(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => now),
+        activeSpaceProvider.overrideWithValue(
+          const Space(
+            id: 'consult',
+            name: 'Amina Consulting',
+            kind: SpaceKind.business,
+          ),
+        ),
+      ],
+      child: shotApp(tabShell(screen, tabs: serviceTabs, index: index)),
+    );
+
 void main() {
   final now = DateTime.utc(2026, 12, 16, 9);
+
+  // Consulting tabs in the Ledger look: the top bar, then the title.
+  screenshot('exp-clients-tab', (tester) async {
+    final db = openTestDatabase();
+    await sampleInvoices(tester, db, now);
+    await tester.pumpWidget(
+      _consultingTab(db, now, const ClientsListScreen(asTab: true), 1),
+    );
+    await _wait(tester);
+    await snap(tester);
+  });
+
+  screenshot('exp-invoices-tab', (tester) async {
+    final db = openTestDatabase();
+    await sampleInvoices(tester, db, now);
+    await tester.pumpWidget(
+      _consultingTab(db, now, const ConsultingInvoicesScreen(asTab: true), 3),
+    );
+    await _wait(tester);
+    await snap(tester);
+  });
 
   screenshot('exp-personal-home', (tester) async {
     final db = openTestDatabase();
@@ -307,6 +346,9 @@ void main() {
     await tester.tap(_key('calendar-span-day'));
     await _wait(tester);
     await snap(tester, variant: 'exp-work-calendar-day');
+    await tester.tap(_key('calendar-span-month'));
+    await _wait(tester);
+    await snap(tester, variant: 'exp-work-calendar-month');
   });
 
   screenshot('exp-invoices-filters', (tester) async {
@@ -316,6 +358,8 @@ void main() {
       _consulting(db, now, const ConsultingInvoicesScreen()),
     );
     await _wait(tester);
+    await tester.tap(_key('invoices-status'));
+    await settleFrames(tester);
     await tester.tap(_key('invoices-filter-issued'));
     await settleFrames(tester);
     await snap(tester);

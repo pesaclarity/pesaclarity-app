@@ -7,18 +7,27 @@ import '../../../core/money/money_format.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/form_sheet_parts.dart';
-import '../../../shared/widgets/marks.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/search_decoration.dart';
+import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
+import '../../../theme/pesa_colors.dart';
 import '../application/client_providers.dart';
+import 'client_initials.dart';
 
 String _money(int minor, String code) =>
     formatMoney(Money(minor, currency: code), alwaysShowMinorUnits: true);
 
-/// The Clients tab of a consulting space (mockup 03 A): search, clients in
-/// use (or archived), and New client. A client needs no sale or invoice.
+/// The Clients tab of a consulting space (Ledger): search, then a line
+/// for each client in use (or archived) with what they owe at the end, and
+/// New client at the top. A client needs no sale or invoice.
 class ClientsListScreen extends ConsumerStatefulWidget {
-  const ClientsListScreen({super.key});
+  const ClientsListScreen({this.asTab = false, super.key});
+
+  /// Shown as a consulting space's Clients tab.
+  final bool asTab;
 
   @override
   ConsumerState<ClientsListScreen> createState() => _ClientsListState();
@@ -42,73 +51,106 @@ class _ClientsListState extends ConsumerState<ClientsListScreen> {
             (i.client.email?.toLowerCase().contains(q) ?? false))
           i,
     ];
-    return Scaffold(
-      appBar: AppBar(title: Text(_archived ? 'Archived clients' : 'Clients')),
-      body: ListView(
-        padding: Layout.screenList(context),
-        children: [
-          TextField(
-            key: const Key('clients-search'),
-            decoration: const InputDecoration(
-              hintText: 'Search clients',
-              prefixIcon: Icon(Icons.search),
-            ),
-            onChanged: (v) => setState(() => _query = v),
+    final title = _archived ? 'Archived clients' : 'Clients';
+    final actions = [
+      if (!_archived)
+        IconButton(
+          key: const Key('clients-new'),
+          tooltip: 'New client',
+          icon: const Icon(Icons.add),
+          onPressed: () => showClientForm(context),
+        ),
+    ];
+    Widget gutter(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+      child: child,
+    );
+    final children = [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(ledgerGutter, 8, ledgerGutter, 6),
+        child: TextField(
+          key: const Key('clients-search'),
+          decoration: searchDecoration(context, hint: 'Search clients'),
+          onChanged: (v) => setState(() => _query = v),
+        ),
+      ),
+      if (loaded.hasError && !loaded.hasValue)
+        gutter(
+          ErrorView(
+            'Clients could not load.',
+            onRetry: () => ref.invalidate(clientListProvider),
           ),
-          const SizedBox(height: 12),
-          if (loaded.hasError && !loaded.hasValue)
-            ErrorView(
-              'Clients could not load.',
-              onRetry: () => ref.invalidate(clientListProvider),
-            )
-          else if (!loaded.hasValue)
-            const LoadingView()
-          else if (items.isEmpty)
-            EmptyNote(
-              q.isNotEmpty
-                  ? 'No client matches.'
-                  : _archived
-                  ? 'No archived clients.'
-                  : 'No clients yet.',
-            )
-          else
-            Card(
-              child: Column(
-                children: [
-                  for (final (n, i) in items.indexed) ...[
-                    if (n > 0) const Divider(height: 1),
-                    _ClientTile(i, archived: _archived),
-                  ],
-                ],
-              ),
+        )
+      else if (!loaded.hasValue)
+        const LoadingView(inList: true)
+      else if (items.isEmpty && q.isEmpty && !_archived)
+        EmptyAction(
+          icon: Icons.people_outline,
+          title: 'No clients yet',
+          line: 'Clients you bill.',
+          action: 'New client',
+          actionKey: const Key('clients-empty-new'),
+          onAction: () => showClientForm(context),
+        )
+      else if (items.isEmpty)
+        gutter(
+          EmptyNote(
+            q.isNotEmpty ? 'No client matches.' : 'No archived clients.',
+          ),
+        )
+      else
+        for (final (n, i) in items.indexed) ...[
+          if (n > 0) const LedgerHair(indent: true),
+          _ClientTile(i, archived: _archived),
+        ],
+      const LedgerHair(),
+      LedgerRow(
+        key: const Key('clients-show-archived'),
+        icon: _archived ? Icons.people_outline : Icons.archive_outlined,
+        title: _archived
+            ? 'Clients in use'
+            : 'Archived clients ($archivedCount)',
+        onTap: () => setState(() => _archived = !_archived),
+      ),
+      const LedgerHair(),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(ledgerGutter, 20, ledgerGutter, 8),
+        child: Text(
+          'What a client owes is in the currency you bill them in. '
+          'Currencies are never added together.',
+          style: Theme.of(context).textTheme.bodySmall!
+              .copyWith(color: PesaColors.of(context).textMuted),
+        ),
+      ),
+    ];
+    // Ledger lines run to the screen's edges, so the list has no side
+    // padding; the rows keep the gutter themselves.
+    if (widget.asTab) {
+      return Scaffold(
+        body: TabBody(
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(
+              0,
+              Layout.tabTop,
+              0,
+              Layout.tabEnd(context),
             ),
-          Row(
             children: [
-              Expanded(
-                child: TextButton(
-                  key: const Key('clients-show-archived'),
-                  style: TextButton.styleFrom(alignment: Alignment.centerLeft),
-                  onPressed: () => setState(() => _archived = !_archived),
-                  child: Text(
-                    _archived
-                        ? 'Clients in use'
-                        : 'Archived clients ($archivedCount)',
-                  ),
-                ),
-              ),
+              gutter(TabHeader(title, actions: actions)),
+              ...children,
             ],
           ),
-          const SizedBox(height: 8),
-          if (!_archived)
-            SizedBox(
-              height: Layout.minTouch,
-              child: FilledButton(
-                key: const Key('clients-new'),
-                onPressed: () => showClientForm(context),
-                child: const Text('New client'),
-              ),
-            ),
-        ],
+        ),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title),
+        actions: [...actions, const SizedBox(width: 8)],
+      ),
+      body: ListView(
+        padding: EdgeInsets.only(top: 8, bottom: Layout.listEnd(context)),
+        children: children,
       ),
     );
   }
@@ -124,29 +166,46 @@ class _ClientTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = item.client;
     final n = item.engagements;
-    final due = item.due.entries
-        .map((e) => '${_money(e.value, e.key)} due')
-        .join(' · ');
+    final owes = item.due.isNotEmpty;
     final detail = [
       if (n > 0) '$n ${n == 1 ? 'engagement' : 'engagements'}',
-      if (due.isNotEmpty) due else if (n > 0) 'nothing due',
-      if (n == 0 && due.isEmpty) 'No work yet',
+      if (owes)
+        item.overdue ? 'Overdue' : 'Not due yet'
+      else if (n > 0)
+        'Nothing due',
+      if (n == 0 && !owes && item.unbilledMinutes == 0) 'No work yet',
+      if (item.unbilledMinutes > 0)
+        '${hoursOf(item.unbilledMinutes)} h unbilled',
     ].join(' · ');
-    return ListTile(
+    final prepare = !archived && item.unbilledMinutes > 0;
+    return LedgerRow(
       key: Key('client-row-${c.id}'),
-      title: Text(c.name),
-      subtitle: Text(detail),
+      leading: ClientInitials(c.name),
+      title: c.name,
+      subtitle: detail,
+      value: owes
+          ? item.due.entries.map((e) => _money(e.value, e.key)).join(' · ')
+          : null,
+      valueColor: item.overdue ? Theme.of(context).colorScheme.error : null,
       trailing: archived
           ? TextButton(
               key: Key('client-restore-${c.id}'),
               onPressed: () => archiveClient(ref, c.id, restore: true),
               child: const Text('Restore'),
             )
-          : item.overdue
-          ? const Tag('Overdue', tone: Tone.warning)
-          : n == 0 && due.isEmpty
-          ? const Tag('New')
+          : prepare
+          ? Padding(
+              padding: const EdgeInsetsDirectional.only(start: 10),
+              child: LedgerChip(
+                key: Key('client-prepare-${c.id}'),
+                label: 'Prepare invoice',
+                primary: true,
+                onPressed: () =>
+                    context.push(AppRoutes.consultingToInvoice(c.id)),
+              ),
+            )
           : null,
+      chevron: !archived && !prepare,
       onTap: () => context.push(AppRoutes.consultingClient(c.id)),
     );
   }

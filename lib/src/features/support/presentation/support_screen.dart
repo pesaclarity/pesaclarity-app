@@ -6,14 +6,11 @@ import '../../../config/links.dart';
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../routing/app_routes.dart';
-import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
-import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
-import '../../../theme/pesa_colors.dart';
 import '../application/support_providers.dart';
 import '../domain/support.dart';
 
@@ -74,27 +71,22 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
   @override
   Widget build(BuildContext context) {
     final config = ref.watch(supportConfigProvider);
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
-    final muted = theme.textTheme.bodyMedium!.copyWith(color: colors.textMuted);
     if (config == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Support Pesa Clarity')),
-        body: ListView(
-          padding: EdgeInsets.fromLTRB(
-            Layout.gutter,
-            0,
-            Layout.gutter,
-            Layout.listEnd(context),
-          ),
+        body: LedgerPageList(
+          lazy: false,
           children: [
-            const EmptyNote('Giving is on the website.'),
-            Center(
-              child: OutlinedButton(
-                key: const Key('support-website'),
-                onPressed: _openWebsite,
-                child: const Text('Open the website'),
-              ),
+            const LedgerNote('Giving is on the website.', lead: true),
+            LedgerActions(
+              top: 0,
+              children: [
+                OutlinedButton(
+                  key: const Key('support-website'),
+                  onPressed: _openWebsite,
+                  child: const Text('Open the website'),
+                ),
+              ],
             ),
           ],
         ),
@@ -109,140 +101,115 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
     ];
     return Scaffold(
       appBar: AppBar(title: const Text('Support Pesa Clarity')),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          Layout.gutter,
-          8,
-          Layout.gutter,
-          Layout.listEnd(context),
-        ),
+      body: LedgerPageList(
+        lazy: false,
+        top: 0,
         children: [
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(Layout.cardPadding),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const IconBadge(Icons.coffee_outlined),
-                  const SizedBox(height: 12),
-                  Text(
-                    'Free, and it stays free',
-                    style: theme.textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Pesa Clarity has no ads and no investors, and your '
-                    'money data stays on your phone. Gifts from people who '
-                    'use it pay for the stores, the website and the time it '
-                    'takes.',
-                    style: muted,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Giving never unlocks anything. Every feature is free '
-                    'for everyone.',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                ],
+          const LedgerStepTitle(
+            'Free, and it stays free',
+            detail:
+                'Pesa Clarity has no ads and no investors, and your '
+                'money data stays on your phone. Gifts from people who '
+                'use it pay for the stores, the website and the time it '
+                'takes.',
+          ),
+          const LedgerNote(
+            'Giving never unlocks anything. Every feature is free '
+            'for everyone.',
+            lead: true,
+          ),
+          const LedgerSection('Buy us a coffee'),
+          if (config.takesAmount) ...[
+            ChoiceTile<int?>(
+              title: const Text('Amount'),
+              trailing: ChoiceMenu<int?>(
+                key: const Key('support-amount'),
+                name: 'Amount',
+                options: amountsOther,
+                value: _amount,
+                itemKey: (a) => Key('support-amount-${a ?? 'other'}'),
+                onChanged: (a) => setState(() => _amount = a),
               ),
             ),
-          ),
-          const SectionLabel('Buy us a coffee'),
-          if (config.takesAmount) ...[
-            Card(
-              child: ChoiceTile<int?>(
-                title: const Text('Amount'),
-                trailing: ChoiceMenu<int?>(
-                  key: const Key('support-amount'),
-                  name: 'Amount',
-                  options: amountsOther,
-                  value: _amount,
-                  itemKey: (a) => Key('support-amount-${a ?? 'other'}'),
-                  onChanged: (a) => setState(() => _amount = a),
+            if (_amount == null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  ledgerGutter,
+                  12,
+                  ledgerGutter,
+                  0,
+                ),
+                child: AmountField(
+                  key: const Key('support-other'),
+                  controller: _other,
+                  label: 'Amount',
+                  currency: _giftCurrency,
+                  autofocus: true,
+                  onChanged: (_) => setState(() {}),
                 ),
               ),
+          ] else
+            LedgerNote(
+              'Choose ${supportAmounts.map(_plain).join(', ')} shillings '
+              'or any amount on the next page.',
             ),
-            if (_amount == null) ...[
-              const SizedBox(height: 12),
-              AmountField(
-                key: const Key('support-other'),
-                controller: _other,
-                label: 'Amount',
-                currency: _giftCurrency,
-                autofocus: true,
-                onChanged: (_) => setState(() {}),
+          LedgerActions(
+            children: [
+              FilledButton(
+                key: const Key('support-give'),
+                onPressed: config.takesAmount && shillings == null
+                    ? null
+                    : () => _give(config),
+                child: Text(
+                  config.takesAmount && shillings != null
+                      ? 'Give ${_plain(shillings)} with M-Pesa'
+                      : 'Give with M-Pesa',
+                ),
               ),
             ],
-            const SizedBox(height: 16),
-          ] else
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: Text(
-                'Choose ${supportAmounts.map(_plain).join(', ')} shillings '
-                'or any amount on the next page.',
-                style: muted,
-              ),
-            ),
-          FilledButton(
-            key: const Key('support-give'),
-            onPressed: config.takesAmount && shillings == null
-                ? null
-                : () => _give(config),
-            child: Text(
-              config.takesAmount && shillings != null
-                  ? 'Give ${_plain(shillings)} with M-Pesa'
-                  : 'Give with M-Pesa',
-            ),
           ),
-          const SizedBox(height: 8),
-          Text(
+          const LedgerNote(
             'Opens the giving page in your browser. M-Pesa asks for your PIN '
             'as usual. Nothing from the app is shared.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall!.copyWith(
-              color: colors.mutedSmall(theme.colorScheme.onSurface),
-            ),
           ),
-          const SizedBox(height: 20),
-          GroupedSection(
-            children: [
-              if (config.costs case final costs?)
-                ListTile(
-                  key: const Key('support-costs'),
-                  title: const Text('Costs'),
-                  subtitle: const Text('Where gifts go, on the website'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => ref.read(supportOpenerProvider).open(costs),
+          ...ledgerGroup([
+            if (config.knowsGifts)
+              ListTile(
+                key: const Key('support-gifts'),
+                leading: const Icon(Icons.favorite_border),
+                title: const Text('Your gifts'),
+                subtitle: Text(
+                  gifts.isEmpty
+                      ? 'Read from their M-Pesa messages'
+                      : gifts.length == 1
+                      ? '1 gift'
+                      : '${gifts.length} gifts',
                 ),
-              if (config.knowsGifts)
-                ListTile(
-                  key: const Key('support-gifts'),
-                  title: const Text('Your gifts'),
-                  subtitle: Text(
-                    gifts.isEmpty
-                        ? 'Read from their M-Pesa messages'
-                        : gifts.length == 1
-                        ? '1 gift'
-                        : '${gifts.length} gifts',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => context.push(AppRoutes.supportGifts),
-                ),
-              SwitchListTile.adaptive(
-                key: const Key('support-dont-ask'),
-                title: const Text("Don't ask me again"),
-                subtitle: const Text('The card on Home stops showing'),
-                value: state?.optedOut ?? false,
-                onChanged: state == null
-                    ? null
-                    : (on) => ref
-                          .read(supportStateProvider.notifier)
-                          .setOptedOut(on),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push(AppRoutes.supportGifts),
               ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          const Notice(
+            if (config.costs case final costs?)
+              ListTile(
+                key: const Key('support-costs'),
+                leading: const Icon(Icons.info_outline),
+                title: const Text('Costs'),
+                subtitle: const Text('Where gifts go, on the website'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => ref.read(supportOpenerProvider).open(costs),
+              ),
+            SwitchListTile.adaptive(
+              key: const Key('support-dont-ask'),
+              secondary: const Icon(Icons.notifications_off_outlined),
+              title: const Text("Don't ask me again"),
+              subtitle: const Text('The card on Home stops showing'),
+              value: state?.optedOut ?? false,
+              onChanged: state == null
+                  ? null
+                  : (on) =>
+                        ref.read(supportStateProvider.notifier).setOptedOut(on),
+            ),
+          ]),
+          const LedgerNote(
             'We never call you, never send an M-Pesa request you didn\'t '
             'start, and never ask for your PIN.',
             icon: Icons.lock_outline,

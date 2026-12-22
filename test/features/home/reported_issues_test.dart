@@ -35,7 +35,12 @@ void main() {
       size: const Size(1000, 4000),
     );
     expect(_key('home-open-issues'), findsNothing);
+    // The calculation opens in place from the lead figure.
+    await tester.tap(_key('home-safe'));
+    await settle(tester);
     expect(_key('home-calculation'), findsOneWidget);
+    await tester.tap(_key('home-safe'));
+    await tester.pumpAndSettle();
 
     await tester.ensureVisible(_key('needs-you-report'));
     await tester.tap(_key('needs-you-report'));
@@ -48,7 +53,7 @@ void main() {
 
     // One banner, below Safe to spend.
     expect(_key('home-open-issues'), findsOneWidget);
-    expect(find.text('Open issues (1)'), findsNWidgets(2));
+    expect(find.text('1 issue open'), findsOneWidget);
     expect(
       tester.getTopLeft(_key('home-safe')).dy,
       lessThan(tester.getTopLeft(_key('home-open-issues')).dy),
@@ -90,7 +95,7 @@ void main() {
       await wait(tester);
     }
     expect(_key('home-open-issues'), findsOneWidget);
-    expect(find.text('Open issues (2)'), findsNWidgets(2));
+    expect(find.text('2 issues open'), findsOneWidget);
   });
 
   testAppWidgets('the calculation lists its lines and opens Report issue', (

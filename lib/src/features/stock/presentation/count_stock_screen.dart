@@ -7,9 +7,9 @@ import '../../../core/time/clock.dart';
 import '../../../domain/enums.dart';
 import '../../../domain/stock/stock.dart';
 import '../../../shared/widgets/choice_menu.dart';
-import '../../../shared/widgets/marks.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/stock_providers.dart';
 
@@ -164,88 +164,161 @@ class _CountStockScreenState extends ConsumerState<CountStockScreen> {
       return unit == null ? q : '$q ${unitFor(unit, milliQ.abs())}';
     }
 
+    Widget pad(Widget child, {double top = 0}) => Padding(
+      padding: EdgeInsets.fromLTRB(ledgerGutter, top, ledgerGutter, 0),
+      child: child,
+    );
+
+    // Ledger (mockup KCount): a quiet note, then each item on a line with
+    // what is there; a difference opens why under its line.
     return Scaffold(
       appBar: AppBar(title: const Text('Count stock')),
       body: ListView(
-        padding: Layout.screenList(context),
+        padding: ledgerList(context, top: 0),
         children: [
-          Text(
-            'Type what is really there. The difference is kept as spoiled, '
-            'used or lost.',
-            style: theme.textTheme.bodyLarge!.copyWith(color: colors.textMuted),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Column(
-              children: [
-                for (final (i, item) in products.indexed) ...[
-                  if (i > 0) const Divider(height: 1),
-                  ListTile(
-                    title: Text(item.name),
-                    subtitle: Text(() {
-                      final d = _difference(item);
-                      final says = 'Records say ${stockText(item)}';
-                      if (d == null) return '$says · Matches';
-                      return '$says · ${amount(item, d)} '
-                          '${d < 0 ? 'less' : 'more'}';
-                    }()),
-                    trailing: SizedBox(
-                      width: 96,
-                      child: TextField(
-                        key: Key('count-${item.id}'),
-                        controller: _controllerFor(item),
-                        textAlign: TextAlign.end,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          suffixText: item.unit,
-                        ),
-                        onChanged: (_) => setState(() {}),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
+          pad(
+            top: 4,
+            Text(
+              'Type what is really there. The difference is kept as spoiled, '
+              'used or lost.',
+              style: theme.textTheme.bodyMedium!.copyWith(
+                color: colors.textMuted,
+              ),
             ),
           ),
-          for (final item in changed) ...[
-            const SizedBox(height: 12),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(Layout.cardPadding),
+          const SizedBox(height: 8),
+          for (final (i, item) in products.indexed) ...[
+            if (i > 0) const LedgerHair(),
+            _CountLine(
+              item: item,
+              difference: _difference(item),
+              amount: amount,
+              field: SizedBox(
+                width: 96,
+                child: TextField(
+                  key: Key('count-${item.id}'),
+                  controller: _controllerFor(item),
+                  textAlign: TextAlign.end,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  style: _difference(item) == null
+                      ? null
+                      : TextStyle(color: colors.warningOnSoft),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    suffixText: item.unit,
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+            ),
+            if (_difference(item) case final d?)
+              Padding(
+                key: Key('count-why-${item.id}'),
+                padding: const EdgeInsets.fromLTRB(
+                  ledgerGutter,
+                  0,
+                  ledgerGutter,
+                  14,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '${item.name}: ${amount(item, _difference(item)!)} '
-                      '${_difference(item)! < 0 ? 'less' : 'more'}',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
                     _reasonPicker(item),
-                    const SizedBox(height: 8),
-                    Notice(
-                      _reasonFor(item.id, _difference(item)!) ==
-                              CountReason.miscounted
+                    const SizedBox(height: 6),
+                    Text(
+                      _reasonFor(item.id, d) == CountReason.miscounted
                           ? 'The records are corrected, with no cost.'
                           : 'Counts as a cost of '
-                                '${formatMoney(Money(costOf(_difference(item)!.abs(), item.averageCostMinor)), withCurrency: false)}'
+                                '${formatMoney(Money(costOf(d.abs(), item.averageCostMinor)), withCurrency: false)}'
                                 ', so profit stays right.',
+                      style: theme.textTheme.bodySmall!.copyWith(
+                        color: colors.textMuted,
+                      ),
                     ),
                   ],
                 ),
               ),
-            ),
           ],
-          const SizedBox(height: 16),
-          FilledButton(
-            key: const Key('count-save'),
-            onPressed: _saving ? null : () => _save(products),
-            child: const Text('Save the count'),
+          pad(
+            top: 16,
+            FilledButton(
+              key: const Key('count-save'),
+              onPressed: _saving ? null : () => _save(products),
+              child: Text(
+                changed.isEmpty
+                    ? 'Save the count'
+                    : changed.length == 1
+                    ? 'Save 1 change'
+                    : 'Save ${changed.length} changes',
+              ),
+            ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One item's line: its name, what the records say and how far the count
+/// is from it, and the box for what is there.
+class _CountLine extends StatelessWidget {
+  const _CountLine({
+    required this.item,
+    required this.difference,
+    required this.amount,
+    required this.field,
+  });
+
+  final Item item;
+  final int? difference;
+  final String Function(Item item, int milliQ) amount;
+  final Widget field;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
+    final d = difference;
+    final says = 'Records say ${stockText(item)}';
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: ledgerGutter,
+          vertical: 10,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.name,
+                    style: theme.textTheme.bodyLarge!.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    d == null
+                        ? '$says · Matches'
+                        : '$says · ${amount(item, d)} '
+                              '${d < 0 ? 'less' : 'more'}',
+                    style: theme.textTheme.bodySmall!.copyWith(
+                      color: d == null
+                          ? colors.textMuted
+                          : colors.warningOnSoft,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            field,
+          ],
+        ),
       ),
     );
   }

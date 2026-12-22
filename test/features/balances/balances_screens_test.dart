@@ -115,6 +115,44 @@ void main() {
     expect(find.byKey(const Key('account-set-balance')), findsOneWidget);
   });
 
+  testAppWidgets('an account opens in place with its change, fees and rows', (
+    tester,
+  ) async {
+    await pumpBalances(tester, db, AppRoutes.balances);
+    final row = find.byKey(Key('balance-account-${ids.kcb}'));
+    final detail = find.byKey(Key('account-detail-${ids.kcb}'));
+    expect(detail, findsNothing);
+    await tester.tap(row);
+    await settle(tester);
+    // In the list, not a sheet.
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(detail, findsOneWidget);
+    // KCB's last message printed 50, and it still holds 50.
+    expect(
+      tester.widget<Text>(find.byKey(Key('account-change-${ids.kcb}'))).data,
+      startsWith('No change since '),
+    );
+    // The 30 fee on sending M-Pesa 3,920 this month.
+    expect(
+      find.descendant(
+        of: find.byKey(Key('account-fees-${ids.kcb}')),
+        matching: find.textContaining('Fees 30'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: detail, matching: find.text('3,920')),
+      findsOneWidget,
+    );
+    for (final key in ['account-set-balance', 'account-see-all']) {
+      expect(find.byKey(Key(key)), findsOneWidget);
+    }
+    // Tapping the row again closes it.
+    await tester.tap(row);
+    await settle(tester);
+    expect(detail, findsNothing);
+  });
+
   testAppWidgets('Your month: On hand below zero takes the danger colour', (
     tester,
   ) async {
@@ -172,7 +210,8 @@ void main() {
     do {
       await tester.drag(find.byType(ListView).first, const Offset(0, -4000));
       await settle(tester);
-    } while (list.position.pixels < list.position.maxScrollExtent);
+      // Within half a pixel: the two can differ in the last digit.
+    } while (list.position.maxScrollExtent - list.position.pixels > 0.5);
     final barTop =
         tester.getBottomLeft(find.byType(AskBarScope)).dy -
         AskBarScope.margin.bottom -
@@ -211,7 +250,10 @@ void main() {
     expect(correction.balanceAfterMinor, 6000);
     expect(find.text('60'), findsWidgets);
 
-    await tester.tap(find.byKey(Key('balance-account-${ids.cash}')));
+    // The account stays open in place after setting it.
+    await tester.ensureVisible(
+      find.byKey(const Key('account-undo-correction')),
+    );
     await settle(tester);
     await tester.tap(find.byKey(const Key('account-undo-correction')));
     await settle(tester);
@@ -225,6 +267,8 @@ void main() {
     await pumpBalances(tester, db, AppRoutes.balances);
     await tester.tap(find.byKey(Key('balance-account-${ids.mpesa}')));
     await settle(tester);
+    await tester.ensureVisible(find.byKey(const Key('account-set-balance')));
+    await settle(tester);
     await tester.tap(find.byKey(const Key('account-set-balance')));
     await settle(tester);
     await tester.tap(find.text('Owes Fuliza').last);
@@ -237,11 +281,29 @@ void main() {
     expect(correction.amountMinor, 20000);
   });
 
+  testAppWidgets('a copy no record proves is named, not removed in one tap', (
+    tester,
+  ) async {
+    await pumpBalances(tester, db, AppRoutes.balanceCheck);
+    expect(find.text('1 thing to fix'), findsOneWidget);
+    // Different codes: the copy is a possibility, not proven (B10), so
+    // nothing removes it in one tap.
+    expect(find.text('Might be counted twice'), findsOneWidget);
+    expect(find.byKey(const Key('balance-check-fix-all')), findsNothing);
+    expect(
+      (await rows(tester))
+          .where((r) => r.source == TransactionSource.statement),
+      hasLength(1),
+    );
+  });
+
   testAppWidgets('the balance check finds the copy and removes it', (
     tester,
   ) async {
+    await tester.runAsync(() => proveStatementCopy(db));
     final c = await pumpBalances(tester, db, AppRoutes.balanceCheck);
     expect(find.text('1 thing to fix'), findsOneWidget);
+    // One code on both: a record proves the copy.
     expect(find.text('Counted twice'), findsOneWidget);
     final before = (await tester.runAsync(
       () => c.read(balancesOverviewProvider.future),
@@ -267,6 +329,16 @@ void main() {
           .where((r) => r.source == TransactionSource.statement),
       isEmpty,
     );
+    // Never a silent removal: Recently deleted and the trail keep it.
+    final deleted = (await tester.runAsync(
+      () => db.select(db.deletedTransactions).get(),
+    ))!;
+    expect(deleted, hasLength(1));
+    final trail = (await tester.runAsync(
+      () => db.select(db.correctionTrail).get(),
+    ))!;
+    expect(trail.single.action, 'copy_removed');
+    expect(trail.single.transactionId, deleted.single.transactionId);
   });
 
   testAppWidgets('adds a cash account with what it holds', (tester) async {

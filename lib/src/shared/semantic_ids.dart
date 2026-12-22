@@ -32,6 +32,11 @@ abstract final class SemanticIds {
   static const homeProfile = 'home-profile';
   static const profileMyAccounts = 'profile-my-accounts';
   static const myAccountsChoose = 'my-accounts-choose';
+
+  /// Settings rows that open a page of settings.
+  static const settingsSafety = 'settings-privacy-security';
+  static const settingsData = 'settings-backup-data';
+  static const settingsApp = 'settings-more-app';
   static const profileBackup = 'profile-backup';
   static const profileFirefly = 'profile-firefly';
   static const profilePrivacy = 'profile-privacy';

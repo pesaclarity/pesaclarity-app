@@ -12,6 +12,7 @@ import '../../../shared/format/ledger_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/figures.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
@@ -188,12 +189,14 @@ class _PasteMessagesScreenState extends ConsumerState<PasteMessagesScreen> {
     final count = splitPastedMessages(_text.text).length;
     return Scaffold(
       appBar: AppBar(title: const Text('Paste messages')),
+      // Ledger: a short note, the box, and the main button; the privacy
+      // promise as a quiet line, not a box.
       body: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
-            Layout.gutter,
+            ledgerGutter,
             8,
-            Layout.gutter,
+            ledgerGutter,
             Layout.listEnd(context),
           ),
           child: Column(
@@ -202,7 +205,7 @@ class _PasteMessagesScreenState extends ConsumerState<PasteMessagesScreen> {
               Text(
                 'In Messages, press and hold an M-Pesa message, tap Copy, then '
                 'paste it below. You can paste many at once.',
-                style: theme.textTheme.bodyLarge!.copyWith(
+                style: theme.textTheme.bodyMedium!.copyWith(
                   color: colors.textMuted,
                 ),
               ),
@@ -245,11 +248,23 @@ class _PasteMessagesScreenState extends ConsumerState<PasteMessagesScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              const Notice(
-                'Only what you paste is read, here on this iPhone. Nothing else '
-                'in your Messages is touched, and nothing leaves the phone.',
-                icon: Icons.lock_outline,
+              const SizedBox(height: 16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.lock_outline, size: 18, color: colors.textMuted),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Only what you paste is read, here on this iPhone. '
+                      'Nothing else in your Messages is touched, and nothing '
+                      'leaves the phone.',
+                      style: theme.textTheme.bodySmall!.copyWith(
+                        color: colors.textMuted,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 20),
               FilledButton(
@@ -493,36 +508,22 @@ class _AddedSheet extends StatelessWidget {
   }
 }
 
-/// My accounts on iPhone, under M-Pesa: Paste messages, for messages
+/// My accounts on iPhone, under Change: Paste messages, for messages
 /// Shortcuts missed, beside Import a statement.
-class PasteMessagesRows extends ConsumerWidget {
-  const PasteMessagesRows({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => Padding(
-    padding: const EdgeInsets.only(top: Layout.cardGap),
-    child: Card(
-      child: Column(
-        children: [
-          ListTile(
-            key: const Key('accounts-paste'),
-            title: const Text('Paste messages'),
-            subtitle: const Text('Add M-Pesa messages Shortcuts missed'),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.push(AppRoutes.pasteMessages),
-          ),
-          if (ref.watch(canImportStatementsProvider)) ...[
-            const Divider(height: 1),
-            ListTile(
-              key: const Key('accounts-import'),
-              title: const Text('Import a statement'),
-              subtitle: const Text('M-Pesa or bank PDF, for older history'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => context.push(AppRoutes.importStatement),
-            ),
-          ],
-        ],
-      ),
+List<Widget> pasteMessagesTiles(BuildContext context, WidgetRef ref) => [
+  ListTile(
+    key: const Key('accounts-paste'),
+    title: const Text('Paste messages'),
+    subtitle: const Text('Add M-Pesa messages Shortcuts missed'),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => context.push(AppRoutes.pasteMessages),
+  ),
+  if (ref.watch(canImportStatementsProvider))
+    ListTile(
+      key: const Key('accounts-import'),
+      title: const Text('Import a statement'),
+      subtitle: const Text('M-Pesa or bank PDF, for older history'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.importStatement),
     ),
-  );
-}
+];

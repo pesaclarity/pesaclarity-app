@@ -10,9 +10,9 @@ enum GapSignificance {
   /// Within one unit of the currency: rounding in fees and charges.
   rounding,
 
-  /// A known pattern explains it (counted twice, wrong account, wrong way
-  /// round, an own transfer missing a side, Fuliza timing), so the fix is
-  /// named.
+  /// A record proves the reason (the same receipt or message twice, a
+  /// Fuliza message, a move naming this account, rounding), so the fix is
+  /// named. A reason that only fits the amount does not count (B10).
   explained,
 
   /// Unexplained but small, for its currency and for the money around it.
@@ -40,10 +40,9 @@ GapSignificance significanceOf(BalanceGap gap, String currency) {
   final unit = claimToleranceMinor(currency);
   final size = gap.gapMinor.abs();
   if (size <= unit) return GapSignificance.rounding;
-  final cause = gap.hints.isEmpty ? GapCause.missed : gap.hints.first.cause;
-  if (cause != GapCause.missed && cause != GapCause.doubtfulBalance) {
-    return GapSignificance.explained;
-  }
+  // Only a hint a record proves explains a gap; one that only fits the
+  // amount is a candidate, and the gap is weighed by its size (B10).
+  if (gap.hints.any((h) => h.proven)) return GapSignificance.explained;
   if (size >= significanceCeilingUnits * unit) {
     return GapSignificance.significant;
   }

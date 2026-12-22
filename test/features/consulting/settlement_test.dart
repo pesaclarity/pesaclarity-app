@@ -120,7 +120,7 @@ void main() {
       (w) =>
           w.key is ValueKey<String> &&
           (w.key! as ValueKey<String>).value.startsWith('settlement-') &&
-          w is Card,
+          w is Padding,
     );
     await tester.ensureVisible(panel);
     expect(panel, findsOneWidget);

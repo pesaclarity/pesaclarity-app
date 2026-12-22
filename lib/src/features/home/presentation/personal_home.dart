@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/home/home_period.dart';
+import '../../../domain/home/safe_calculation.dart';
 import '../../../domain/ledger/activity_feed.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
@@ -12,15 +13,14 @@ import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/hero_figure_card.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
 import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/presentation/add_transaction_sheet.dart';
 import '../../balances/presentation/balance_text.dart';
 import '../../habits/presentation/within_daily_amount_widgets.dart';
-import '../../plan/presentation/budget_alert_cards.dart';
 import '../../review/presentation/review_spike_card.dart';
 import '../../settings/application/week_start_provider.dart';
 import '../../support/presentation/support_card.dart';
@@ -65,61 +65,80 @@ class PersonalHome extends ConsumerWidget {
     // On the monthly figure, keeps today's daily amount for the streak.
     ref.watch(monthlyDailyAmountProvider);
 
+    Widget pad(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+      child: child,
+    );
+    // Ledger (approved 2026-12-17): one big figure, then lines.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Thanks a gift as its message comes in; the card that asks is in
         // Things to sort.
-        SupportHomeCard(
-          moneyTight: ref.watch(homeMoneyTightProvider),
-          thanksOnly: true,
+        pad(
+          SupportHomeCard(
+            moneyTight: ref.watch(homeMoneyTightProvider),
+            thanksOnly: true,
+          ),
         ),
         const _SafeToday(),
-        // Issues the person reported: one banner, below Safe to spend.
-        const OpenIssuesBanner(),
+        const SizedBox(height: 6),
         const WithinDailyAmountCard(),
-        const YourWeekCard(),
-        const ForYouShelf(),
-        const YourYearHomeCard(),
-        SectionLabel(
-          view?.sincePayday ?? false ? 'Since payday' : 'This month',
-          trailing: view == null
-              ? null
-              : Text(
-                  view.sincePayday
-                      ? '${shortDate(view.span.first)} – ${shortDate(view.span.last)}'
-                      : '1 – ${shortDate(view.span.last)}',
-                  style: Theme.of(context).textTheme.bodySmall!
-                      .copyWith(color: PesaColors.of(context).textMuted),
-                ),
-        ),
-        _InOutCard(view: view),
-        const SizedBox(height: Layout.cardGap),
-        // Routine checks, once, below the main figures (mockup 01 B).
-        const FinancialHealthCard(),
+        const LedgerHair(),
+        // Issues the person reported: one line, below Safe to spend.
+        const OpenIssuesBanner(),
         // Real problems, each on its own.
-        const CashBelowZeroCard(),
-        const WhatWasThisCard(),
-        const ReviewSpikeCard(),
-        for (final alert in over)
-          BudgetAlertCard(
-            alert,
-            key: Key('home-over-${alert.categoryId}'),
-            inPlan: false,
-            onTap: () => context.go(AppRoutes.plan),
+        pad(const CashBelowZeroCard()),
+        pad(const WhatWasThisCard()),
+        pad(const ReviewSpikeCard()),
+        // Before anything is read, how to start, in place of three zeros:
+        // an empty section takes space (Ledger).
+        if (isNew) ...[
+          pad(const _NewUserCard()),
+          const LedgerHair(),
+        ] else ...[
+          LedgerSection(
+            view?.sincePayday ?? false ? 'Since payday' : 'This month',
+            note: view == null
+                ? null
+                : view.sincePayday
+                ? '${shortDate(view.span.first)} – ${shortDate(view.span.last)}'
+                : '1 – ${shortDate(view.span.last)}',
           ),
-        if (things.isNotEmpty) ...[
-          _RowCard(
+          _InOutCard(view: view),
+          const LedgerHair(),
+        ],
+        if (things.isNotEmpty)
+          LedgerRow(
             key: const Key('home-things-to-sort'),
+            icon: Icons.checklist_rounded,
+            tone: things.any((t) => t.group == SortGroup.needsYou)
+                ? PesaColors.of(context).warning
+                : null,
             title: 'Things to sort (${things.length})',
             subtitle: sortSummary(things),
-            dot: things.any((t) => t.group == SortGroup.needsYou),
             onTap: () => context.push(AppRoutes.thingsToSort),
           ),
-          const SizedBox(height: Layout.cardGap),
+        for (final alert in over) ...[
+          if (things.isNotEmpty || alert != over.first)
+            const LedgerHair(indent: true),
+          LedgerRow(
+            key: Key('home-over-${alert.categoryId}'),
+            icon: Icons.warning_amber_rounded,
+            tone: Theme.of(context).colorScheme.error,
+            title: alert.name,
+            subtitle:
+                'Over by ${shownMoney(context, alert.usedMinor - alert.plannedMinor)} this month',
+            onTap: () => context.go(AppRoutes.plan),
+          ),
         ],
-        if (isNew) const _NewUserCard(),
+        if (things.isNotEmpty || over.isNotEmpty) const LedgerHair(),
         HomeComingUp(bills: bills, today: today),
+        const ForYouShelf(),
+        pad(const YourWeekCard()),
+        pad(const YourYearHomeCard()),
+        // Routine checks, once, at the foot (mockup 01 B).
+        const FinancialHealthCard(),
       ],
     );
   }
@@ -142,16 +161,48 @@ class _InOutCard extends StatelessWidget {
     final label = theme.textTheme.bodySmall!.copyWith(color: colors.textMuted);
     final largeText =
         MediaQuery.textScalerOf(context).scale(1) >= _stackFromScale;
+    final span = view?.span;
     final figures = [
       ('Money in', sums.inMinor, colors.successText, ActivityType.moneyIn),
       ('Money out', sums.outMinor, onSurface, ActivityType.spending),
       ('Difference', sums.differenceMinor, onSurface, ActivityType.all),
     ];
-    Widget figure(int minor, Color color) => FigureText(
-      shownMoney(context, minor),
-      style: AppTypography.tileFigure(color),
+    Widget figure(int minor, Color color, {bool signed = false}) => FigureText(
+      '${signed && minor > 0 ? '+' : ''}${shownMoney(context, minor)}',
+      style: AppTypography.amount(size: 19, color: color),
     );
-    final span = view?.span;
+    // Fees under money out, in red, opening the period's fees (Ledger).
+    Widget fees() => InkWell(
+      onTap: span == null
+          ? null
+          : () => context.go(
+              AppRoutes.activityWith(
+                ActivityFilter(
+                  type: ActivityType.fees,
+                  from: span.first,
+                  to: span.last,
+                ),
+              ),
+            ),
+      // A full touch target, the text where it was.
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: Layout.minTouch),
+        child: Align(
+          alignment: AlignmentDirectional.topStart,
+          widthFactor: 1,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '${shownMoney(context, sums.feesMinor)} fees',
+              key: const Key('home-fees'),
+              style: theme.textTheme.bodyMedium!.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
     // Each figure opens Activity for the period, for its direction.
     Widget open(String name, ActivityType type, Widget child) => InkWell(
       key: Key('home-figure-${type.name}'),
@@ -168,10 +219,10 @@ class _InOutCard extends StatelessWidget {
         child: child,
       ),
     );
-    return Card(
+    return KeyedSubtree(
       key: const Key('home-in-out'),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        padding: const EdgeInsets.fromLTRB(ledgerGutter, 4, ledgerGutter, 10),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final third = (constraints.maxWidth - 2 * _figureGap) / 3;
@@ -182,7 +233,7 @@ class _InOutCard extends StatelessWidget {
                       FigureText.numberWidth(
                         context,
                         shownMoney(context, f.$2),
-                        AppTypography.tileFigure(f.$3),
+                        AppTypography.amount(size: 19, color: f.$3),
                       ) >
                       third,
                 );
@@ -217,38 +268,63 @@ class _InOutCard extends StatelessWidget {
                       ),
                     )
                 else
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  // A table so the hairlines between the figures run the
+                  // full height without measuring intrinsics.
+                  Table(
+                    columnWidths: const {
+                      0: FlexColumnWidth(),
+                      1: FixedColumnWidth(1),
+                      2: FlexColumnWidth(),
+                      3: FixedColumnWidth(1),
+                      4: FlexColumnWidth(),
+                    },
                     children: [
-                      for (final (i, (name, minor, color, type))
-                          in figures.indexed) ...[
-                        if (i > 0) const SizedBox(width: _figureGap),
-                        Expanded(
-                          child: open(
-                            name,
-                            type,
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(name, style: label),
-                                figure(minor, color),
-                              ],
+                      TableRow(
+                        children: [
+                          for (final (i, (name, minor, color, type))
+                              in figures.indexed) ...[
+                            if (i > 0)
+                              TableCell(
+                                verticalAlignment:
+                                    TableCellVerticalAlignment.fill,
+                                child: ColoredBox(color: colors.border),
+                              ),
+                            Padding(
+                              padding: EdgeInsetsDirectional.only(
+                                start: i == 0 ? 0 : _figureGap / 2,
+                                end: i == 2 ? 0 : _figureGap / 2,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  open(
+                                    name,
+                                    type,
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(name, style: label),
+                                        figure(
+                                          minor,
+                                          color,
+                                          signed: type == ActivityType.all,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  if (type == ActivityType.spending &&
+                                      sums.feesMinor != 0)
+                                    fees(),
+                                ],
+                              ),
                             ),
-                          ),
-                        ),
-                      ],
+                          ],
+                        ],
+                      ),
                     ],
                   ),
-                if (sums.feesMinor != 0) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    'of which fees ${shownMoney(context, sums.feesMinor, withCurrency: true)}',
-                    key: const Key('home-fees'),
-                    style: theme.textTheme.bodyMedium!.copyWith(
-                      color: colors.textMuted,
-                    ),
-                  ),
-                ],
+                if (stack && sums.feesMinor != 0) fees(),
               ],
             );
           },
@@ -258,31 +334,43 @@ class _InOutCard extends StatelessWidget {
   }
 }
 
-/// Safe to spend today, Home's main card: today's amount, large, and about
-/// how much a day for how many days under it, on the red lead card with
-/// the eye that hides amounts.
-class _SafeToday extends ConsumerWidget {
+/// Safe to spend today, Home's lead figure: today's amount, large, and
+/// about how much a day for how many days under it, with the eye that
+/// hides amounts. Tapping it opens the calculation in place (Ledger), with
+/// the way to the full calculation and its records.
+class _SafeToday extends ConsumerStatefulWidget {
   const _SafeToday();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SafeToday> createState() => _SafeTodayState();
+}
+
+class _SafeTodayState extends ConsumerState<_SafeToday> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
     final safe = ref.watch(homeSafeProvider);
     final monthly = safe.monthly;
     final untilNext = safe.untilNext;
     final int amount;
     final String line;
     final bool below;
-    String plain(int minor) => shownMoney(context, minor, withCurrency: true);
+    // The lead figure in whole shillings (Ledger).
+    String whole(int minor) => 'KES ${wholeAmount(minor)}';
     // About: whole shillings, never cents.
     String about(int daily, int days) =>
-        'About ${plain(daily ~/ 100 * 100)} a day for '
+        'About ${shownMoney(context, daily ~/ 100 * 100, withCurrency: false)} a day for '
         '${days == 1 ? '1 day' : '$days days'}';
     if (untilNext != null && untilNext.balanceUnknown) {
-      return const HeroFigureCard(
-        key: Key('home-safe'),
-        label: 'Safe to spend today',
-        caption: BalanceText.safeNeedsBalance,
-        showEye: true,
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: ledgerGutter),
+        child: HeroFigureCard(
+          key: Key('home-safe'),
+          label: 'Safe to spend today',
+          caption: BalanceText.safeNeedsBalance,
+          showEye: false,
+        ),
       );
     } else if (untilNext != null) {
       below = untilNext.belowZero;
@@ -304,86 +392,106 @@ class _SafeToday extends ConsumerWidget {
           ? (monthly.payCycle
                 ? "This pay cycle's day-to-day budget is used up"
                 : "This month's day-to-day budget is used up")
-          : about(days <= 0 ? left : left ~/ days, days <= 0 ? 1 : days);
+          : [
+              about(days <= 0 ? left : left ~/ days, days <= 0 ? 1 : days),
+              // A pay cycle runs to the next payday (mockup 27 C).
+              if (monthly.payCycle && monthly.periodLast != null)
+                'to payday by ${shortDate(monthly.periodLast!.addDays(1))}',
+            ].join(', ');
     } else {
-      return const HeroFigureCard(
-        key: Key('home-safe'),
-        label: 'Safe to spend today',
-        caption:
-            'Shows once your messages have been read and Plan has a budget.',
-        showEye: true,
+      return const Padding(
+        padding: EdgeInsets.symmetric(horizontal: ledgerGutter),
+        child: HeroFigureCard(
+          key: Key('home-safe'),
+          label: 'Safe to spend today',
+          caption: 'Needs your messages and a budget in Plan.',
+          showEye: false,
+        ),
       );
     }
-    // Today's red lead card, with the eye that hides every amount.
-    return HeroFigureCard(
-      key: const Key('home-safe'),
-      label: 'Safe to spend today',
-      figure: plain(amount),
-      caption: line,
-      showEye: true,
-      belowZero: below,
-      footer: const _CalculationLink(),
+    final lines = untilNext != null
+        ? untilNextLines(untilNext).lines
+        : monthlyLines(monthly!);
+    // Today's lead figure, with the eye that hides every amount.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+          child: Semantics(
+            expanded: _open,
+            child: HeroFigureCard(
+              key: const Key('home-safe'),
+              label: 'Safe to spend today',
+              figure: whole(amount),
+              caption: line,
+              // The eye is in the top bar (Ledger).
+              showEye: false,
+              belowZero: below,
+              onTap: () => setState(() => _open = !_open),
+            ),
+          ),
+        ),
+        AnimatedSize(
+          duration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: _open
+              ? _CalculationLines(lines: lines)
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
     );
   }
 }
 
-/// "Calculation" on the Safe to spend card: the real calculation behind
-/// the figure, with its records, before anyone reports an issue (mockup
-/// 08 B).
-class _CalculationLink extends StatelessWidget {
-  const _CalculationLink();
+/// Safe to spend's calculation, opened under the figure: each line Home
+/// worked out, then the way to the full calculation with its records
+/// (mockup 08 B).
+class _CalculationLines extends StatelessWidget {
+  const _CalculationLines({required this.lines});
+
+  final List<CalcLine> lines;
 
   @override
   Widget build(BuildContext context) {
-    final onCard = Theme.of(context).colorScheme.onPrimary;
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: TextButton(
-        key: const Key('home-calculation'),
-        style: TextButton.styleFrom(
-          foregroundColor: onCard,
-          padding: EdgeInsets.zero,
-          minimumSize: const Size(0, Layout.minTouch),
-        ),
-        onPressed: () => context.push(AppRoutes.calculation),
-        child: const Text(
-          'Calculation',
-          style: TextStyle(decoration: TextDecoration.underline),
-        ),
-      ),
-    );
-  }
-}
-
-/// A plain card with a title, a line under it and a chevron; with [dot],
-/// the amber dot of something that needs the person.
-class _RowCard extends StatelessWidget {
-  const _RowCard({
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    this.dot = false,
-    super.key,
-  });
-
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-  final bool dot;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = PesaColors.of(context);
-    return Card(
-      child: ListTile(
-        leading: dot
-            ? Icon(Icons.circle, size: 10, color: colors.warning)
-            : null,
-        minLeadingWidth: 10,
-        title: Text(title),
-        subtitle: Text(subtitle),
-        trailing: Icon(Icons.chevron_right, color: colors.textMuted),
-        onTap: onTap,
+    final theme = Theme.of(context);
+    final muted = PesaColors.of(context).textMuted;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+      child: Column(
+        key: const Key('home-calculation-lines'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, l) in lines.indexed)
+            LabelValueRow(
+              label: l.op.isEmpty ? l.label : '${l.op} ${l.label}',
+              value: l.op == '÷'
+                  ? '${l.minor}'
+                  : shownMoney(context, l.minor, withCurrency: false),
+              strong: i == lines.length - 1,
+            ),
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              key: const Key('home-calculation'),
+              style: TextButton.styleFrom(
+                foregroundColor: PesaColors.of(context).link,
+                minimumSize: const Size(0, Layout.minTouch),
+              ),
+              onPressed: () => context.push(AppRoutes.calculation),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text('Full calculation', style: theme.textTheme.labelLarge),
+                  Icon(Icons.chevron_right, size: 18, color: muted),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -397,34 +505,32 @@ class _NewUserCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
+    return Padding(
       key: const Key('home-new-user'),
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Shows once this space has transactions. Read your M-Pesa '
-              'messages, or add one by hand.',
-              style: theme.textTheme.bodyMedium!.copyWith(
-                color: PesaColors.of(context).textMuted,
-              ),
+      padding: const EdgeInsets.symmetric(vertical: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              'No transactions yet',
+              style: theme.textTheme.titleMedium,
             ),
-            const SizedBox(height: 16),
-            FilledButton(
-              key: const Key('home-read-messages'),
-              onPressed: () => context.go(AppRoutes.myAccounts),
-              child: const Text('Read my messages'),
-            ),
-            const SizedBox(height: 8),
-            TextButton(
-              key: const Key('home-add-by-hand'),
-              onPressed: () => showAddTransactionSheet(context),
-              child: const Text('Add by hand'),
-            ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            key: const Key('home-read-messages'),
+            onPressed: () => context.go(AppRoutes.myAccounts),
+            child: const Text('Read my messages'),
+          ),
+          const SizedBox(height: 8),
+          TextButton(
+            key: const Key('home-add-by-hand'),
+            onPressed: () => showAddTransactionSheet(context),
+            child: const Text('Add by hand'),
+          ),
+        ],
       ),
     );
   }

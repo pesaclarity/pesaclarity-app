@@ -1,8 +1,10 @@
 import '../enums.dart';
 import '../ledger/balances.dart';
 import '../ledger/cross_currency_transfers.dart';
+import '../ledger/fuliza_debt.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/own_transfers.dart';
+import 'adjustment_postings.dart';
 import 'book_account.dart';
 import 'books.dart';
 
@@ -36,8 +38,8 @@ import 'books.dart';
 ///   Not yet sorted, in an entry of its own.
 /// * Each side of an own transfer goes through Money in transit, and once
 ///   both sides are paired the money out's entry clears what the transfer
-///   lost on the way ([transferShortfall]): a fee when less arrived than
-///   left, Not yet sorted when more did.
+///   lost on the way ([transferShortfall]) to Not yet sorted, whichever
+///   way: only a fee a message prints is a fee (C2).
 /// * A paired transfer between two currencies posts one exchange entry per
 ///   currency, dated when the money arrived ([JournalSource.exchange]):
 ///   the money out's currency moves what left from transit to Currency
@@ -66,6 +68,11 @@ import 'books.dart';
 /// [partners] holds the other sides of the own transfers in [history] that
 /// [history] leaves out, by id, for posting only some accounts: a money
 /// out's entry needs what arrived, and an exchange entry needs both sides.
+///
+/// With [borrowedBefore], the entries end with the Borrowed owed from
+/// before the records ([borrowedBeforeRecords]). It reads every account,
+/// so posting only some accounts leaves it out (the stored journal posts
+/// it apart).
 List<JournalEntry> postJournal({
   required Iterable<AccountOpening> accounts,
   required Iterable<LedgerEntry> history,
@@ -73,6 +80,7 @@ List<JournalEntry> postJournal({
   Map<int, LedgerEntry> partners = const {},
   Map<int, LedgerEntry> moved = const {},
   DayRate? rateOn,
+  bool borrowedBefore = true,
 }) {
   final all = history.toList();
   final byId = {for (final e in all) e.id: e};
@@ -107,7 +115,73 @@ List<JournalEntry> postJournal({
       out.add(entry);
     }
   }
-  return postedBetweenSpaces(out, accounts);
+  final posted = postedBetweenSpaces(out, accounts);
+  if (!borrowedBefore) return posted;
+  return [...posted, ...borrowedBeforeRecords(posted)];
+}
+
+/// The memo of a [JournalSource.borrowedBefore] entry, before its currency.
+const borrowedBeforeMemo = 'borrowed-before/';
+
+/// Borrowed owed from before the records (audit D16), one entry per
+/// currency, from [journal]: loan repayments for a loan the records never
+/// saw borrowed take Borrowed below zero, as if money were owed to the
+/// person. The deepest it goes, in date order, was owed when the books
+/// start: Opening balances against Borrowed, dated at the earliest
+/// opening in that currency, or the first Borrowed line if that is
+/// earlier, so Borrowed is never below zero at any date.
+///
+/// Adjustment entries ([adjustmentSources]) and consulting entries are
+/// left out, as the journal's balances leave them out; an earlier
+/// [JournalSource.borrowedBefore] entry is too.
+List<JournalEntry> borrowedBeforeRecords(Iterable<JournalEntry> journal) {
+  // Borrowed lines, credit positive, by currency.
+  final moves = <String, List<(DateTime, int)>>{};
+  final opened = <String, DateTime>{};
+  for (final e in journal) {
+    if (e.source == JournalSource.borrowedBefore ||
+        e.source == JournalSource.consulting ||
+        adjustmentSources.contains(e.source)) {
+      continue;
+    }
+    if (e.source == JournalSource.opening) {
+      final at = opened[e.currency];
+      if (at == null || e.at.isBefore(at)) opened[e.currency] = e.at;
+    }
+    for (final l in e.lines) {
+      if (l.account != BookAccount.borrowed) continue;
+      (moves[e.currency] ??= []).add((e.at, -l.amountMinor));
+    }
+  }
+  final out = <JournalEntry>[];
+  for (final MapEntry(key: currency, value: lines) in moves.entries) {
+    lines.sort((a, b) => a.$1.compareTo(b.$1));
+    var held = 0;
+    var deepest = 0;
+    for (var i = 0; i < lines.length; i++) {
+      held += lines[i].$2;
+      // Lines at the same instant count together.
+      final last = i == lines.length - 1 || lines[i + 1].$1 != lines[i].$1;
+      if (last && held < deepest) deepest = held;
+    }
+    if (deepest == 0) continue;
+    final first = lines.first.$1;
+    final start = opened[currency];
+    out.add(
+      JournalEntry(
+        source: JournalSource.borrowedBefore,
+        sourceId: 0,
+        at: start != null && start.isBefore(first) ? start : first,
+        currency: currency,
+        memo: '$borrowedBeforeMemo$currency',
+        lines: [
+          JournalLine(BookAccount.openingBalances, -deepest),
+          JournalLine(BookAccount.borrowed, deepest),
+        ],
+      ),
+    );
+  }
+  return out;
 }
 
 /// [entries] with each account kept for money between spaces (decision
@@ -230,6 +304,8 @@ List<JournalEntry> _postAccount(
   final money = BookAccount.money(account.id);
   final own = walk.entries;
   final out = <JournalEntry>[];
+  // Corrections already named by a confirmed gap's entry.
+  final confirmedIds = <int>{};
 
   // Entries before the opening date post, but the opening balance already
   // holds them, as balances read it.
@@ -246,10 +322,12 @@ List<JournalEntry> _postAccount(
   // payment's balance was trusted: the draw is real money either way.
   int change(LedgerEntry e) => walk.change(e) + walk.fundedBy(e);
 
-  // The first reported balance says what the account started from, so the
-  // opening is that figure, as the person would have typed it.
+  // Unless the person or the bank gave the opening, the first
+  // reported balance says what the account started from, so the opening
+  // is that figure, as the person would have typed it. A given opening
+  // stays: what the first balance shows beyond it is a gap (B2).
   var start = account.openingBalanceMinor;
-  final first = own.indexWhere(walk.isCheckpoint);
+  final first = account.openingFixed ? -1 : own.indexWhere(walk.isCheckpoint);
   if (first >= 0) {
     final upToFirst = own.take(first + 1).fold(0, (s, e) => s + change(e));
     start = walk.checkpoints[own[first].id]! - upToFirst;
@@ -282,6 +360,29 @@ List<JournalEntry> _postAccount(
       running = reported;
     }
     final asMoved = _asMoved(abroad[e.id]);
+    // Daily charges post on the days they accrued, each its own entry
+    // (audit D6); what [e] owes beyond them is its own.
+    final daily = account.canOweFuliza
+        ? walk.fuliza.dailyOn(e.id)
+        : const <FulizaDailyCharge>[];
+    var accrued = 0;
+    for (final c in daily) {
+      accrued += c.amountMinor;
+      out.add(
+        JournalEntry(
+          source: JournalSource.fulizaCharge,
+          sourceId: e.id,
+          at: c.date.startInstant,
+          currency: account.currency,
+          accountId: account.id,
+          memo: '$fulizaChargeMemo${c.date}',
+          lines: [
+            JournalLine(BookAccount.fulizaCharges, c.amountMinor),
+            JournalLine(BookAccount.fulizaOwed(account.id), -c.amountMinor),
+          ],
+        ),
+      );
+    }
     out.add(
       _postOne(
         e,
@@ -289,12 +390,20 @@ List<JournalEntry> _postAccount(
         moneyChange: moved + (e.isCorrection ? gap : 0),
         // Only M-Pesa's walk keeps Fuliza; elsewhere a draw or repayment
         // moves what is borrowed by its own amount.
-        owedDelta: account.canOweFuliza ? owedNow - owed : _plainOwed(e),
+        owedDelta: account.canOweFuliza
+            ? owedNow - owed - accrued
+            : _plainOwed(e),
         fuliza: account.canOweFuliza
             ? BookAccount.fulizaOwed(account.id)
             : BookAccount.borrowed,
         fundedBy: fundedBy,
         funded: walk.isFunded(e),
+        fulizaCharges: account.canOweFuliza
+            ? walk.fuliza.chargesOn(e.id) - accrued
+            : 0,
+        fulizaBefore: account.canOweFuliza
+            ? walk.fuliza.beforeRecordsOn(e.id)
+            : 0,
         partner: partnerOf(e),
         accountSide: asMoved == null ? null : _accountSide(e),
       ),
@@ -302,18 +411,23 @@ List<JournalEntry> _postAccount(
     if (asMoved != null) out.add(_postAsMoved(asMoved, categories));
     owed = owedNow;
     if (gap != 0 && !e.isCorrection) {
+      // A gap the person confirmed is their correction, and its entry
+      // names that correction, the act that authorised it (audit B9); a
+      // correction that confirmed an earlier gap leaves this one keyed to
+      // its message, so no two entries share a source.
+      final by = confirmingCorrection(e, own, account);
+      final key = by != null && confirmedIds.add(by.id) ? by.id : e.id;
       out.add(
         JournalEntry(
           source: JournalSource.balanceDifference,
-          sourceId: e.id,
+          sourceId: key,
           at: e.occurredAt,
           currency: account.currency,
           accountId: account.id,
           lines: [
             JournalLine(money, gap),
-            // A gap the person confirmed is their correction.
             JournalLine(
-              confirmedByCorrection(e, own, account)
+              by != null
                   ? BookAccount.balanceCorrections
                   : BookAccount.notYetSorted,
               -gap,
@@ -326,9 +440,17 @@ List<JournalEntry> _postAccount(
   return out;
 }
 
+/// The start of a [JournalSource.fulizaCharge] entry's memo; the day
+/// follows.
+const fulizaChargeMemo = 'fuliza-charge/';
+
 /// One transaction's entry. [moneyChange] is what it moves its money
 /// account by and [owedDelta] what it moves Fuliza owed by; [fundedBy] is
 /// a Fuliza draw that funded it, and [funded] says it is such a draw.
+/// What Fuliza work leaves over is Fuliza charges up to [fulizaCharges]
+/// (what the evidence shows, see [FulizaBook]), then Fuliza owed from
+/// before the records up to [fulizaBefore], then Not yet sorted: never a
+/// charge only because it closes the entry (audit D1, D2, D7).
 /// [partner] is the other side of the own transfer it is half of.
 ///
 /// With [accountSide] (see [_accountSide]), [e] moved in another currency
@@ -343,6 +465,8 @@ JournalEntry _postOne(
   BookAccount? fuliza,
   int fundedBy = 0,
   bool funded = false,
+  int fulizaCharges = 0,
+  int fulizaBefore = 0,
   LedgerEntry? partner,
   List<JournalLine>? accountSide,
 }) {
@@ -360,12 +484,7 @@ JournalEntry _postOne(
   if (lost != 0) {
     lines
       ..add(JournalLine(BookAccount.moneyInTransit, -lost))
-      ..add(
-        JournalLine(
-          lost > 0 ? BookAccount.fees : BookAccount.notYetSorted,
-          lost,
-        ),
-      );
+      ..add(JournalLine(BookAccount.notYetSorted, lost));
   }
 
   final extra = moneyChange - moneyIn(lines);
@@ -375,23 +494,27 @@ JournalEntry _postOne(
   lines.add(JournalLine(BookAccount.moneyInTransit, -fundedBy));
   if (funded) lines.add(JournalLine(BookAccount.moneyInTransit, e.amountMinor));
 
-  final rest = -lines.fold(0, (sum, l) => sum + l.amountMinor);
-  if (rest != 0) {
-    final fulizaWork =
-        e.kind == TransactionKind.fulizaDraw ||
-        e.kind == TransactionKind.fulizaRepayment ||
-        extra - fundedBy != 0;
-    lines.add(
-      JournalLine(
-        e.isCorrection
-            ? BookAccount.balanceCorrections
-            : fulizaWork
-            ? BookAccount.fulizaCharges
-            : BookAccount.notYetSorted,
-        rest,
-      ),
-    );
+  var rest = -lines.fold(0, (sum, l) => sum + l.amountMinor);
+  if (rest != 0 && e.isCorrection) {
+    lines.add(JournalLine(BookAccount.balanceCorrections, rest));
+    rest = 0;
   }
+  final fulizaWork =
+      e.kind == TransactionKind.fulizaDraw ||
+      e.kind == TransactionKind.fulizaRepayment ||
+      extra - fundedBy != 0;
+  if (rest > 0 && fulizaWork) {
+    for (final (account, most) in [
+      (BookAccount.fulizaCharges, fulizaCharges),
+      (BookAccount.openingBalances, fulizaBefore),
+    ]) {
+      final part = most <= 0 ? 0 : (rest < most ? rest : most);
+      if (part == 0) continue;
+      lines.add(JournalLine(account, part));
+      rest -= part;
+    }
+  }
+  if (rest != 0) lines.add(JournalLine(BookAccount.notYetSorted, rest));
   return JournalEntry(
     source: accountSide != null
         ? JournalSource.exchange

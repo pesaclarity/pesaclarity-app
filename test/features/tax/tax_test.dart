@@ -193,7 +193,7 @@ void main() {
       ),
     );
     await settleFrames(tester);
-    expect(find.text('Tax you may still owe for 2026'), findsOneWidget);
+    expect(find.text('TAX YOU MAY STILL OWE FOR 2026'), findsOneWidget);
     expect(find.text('Fees earned'), findsOneWidget);
     expect(find.text('Jan to Nov'), findsOneWidget);
     // 1,260,000: 28,800 + 25,000 + 261,600, less 28,800 relief.

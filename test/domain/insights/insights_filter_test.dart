@@ -46,6 +46,51 @@ void main() {
       final nov = InsightsTime.month(YearMonth(2026, 11));
       expect(nov.shownMonth(today), YearMonth(2026, 11));
     });
+
+    group('a pay cycle', () {
+      // Newest first, as payCyclesProvider gives them.
+      final cycles = [
+        (first: CalendarDate(2026, 11, 29), last: CalendarDate(2026, 12, 28)),
+        (first: CalendarDate(2026, 10, 29), last: CalendarDate(2026, 11, 28)),
+        (first: CalendarDate(2026, 10, 1), last: CalendarDate(2026, 10, 28)),
+      ];
+
+      test('runs from payday to the day before the next', () {
+        final now = InsightsTime.payCycleIn(cycles, 0)!;
+        expect(now.kind, InsightsTimeKind.payCycle);
+        expect(w(now).start, CalendarDate(2026, 11, 29));
+        expect(w(now).end, CalendarDate(2026, 12, 29));
+        // Compared with the cycle before, whatever its length.
+        final before = now.previous(w(now));
+        expect(before.start, CalendarDate(2026, 10, 29));
+        expect(before.end, CalendarDate(2026, 11, 29));
+        expect(now.shownMonth(today), isNull);
+      });
+
+      test('the oldest compares with as many days before', () {
+        final oldest = InsightsTime.payCycleIn(cycles, 2)!;
+        expect(oldest.before, isNull);
+        expect(oldest.previous(w(oldest)).start, CalendarDate(2026, 9, 3));
+      });
+
+      test('a cycle that is a calendar month still steps by cycles', () {
+        final month = InsightsTime.payCycle(
+          CalendarDate(2026, 11, 1),
+          CalendarDate(2026, 11, 30),
+        );
+        expect(month.shownMonth(today), isNull);
+      });
+
+      test('finds itself among the cycles; nothing past either end', () {
+        expect(InsightsTime.payCycleIn(cycles, 1)!.cycleIndexIn(cycles), 1);
+        expect(InsightsTime.payCycleIn(cycles, 3), isNull);
+        expect(InsightsTime.payCycleIn(cycles, -1), isNull);
+        expect(
+          InsightsTime.month(YearMonth(2026, 11)).cycleIndexIn(cycles),
+          isNull,
+        );
+      });
+    });
   });
 
   group('accounts', () {

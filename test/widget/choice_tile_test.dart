@@ -117,7 +117,7 @@ void main() {
       await pumpSecurity(tester);
       final title = tester.getRect(find.text('Lock after'));
       final pill = tester.getRect(find.byKey(const Key('lock-after')));
-      final card = tester.getRect(find.byType(Card));
+      final card = tester.getRect(find.byType(SecuritySettingsCard));
       expect(pill.center.dy, closeTo(title.center.dy, 0.5));
       expect(pill.right, card.right - 24);
     });
@@ -125,11 +125,13 @@ void main() {
     testWidgets('moves its menu under it, at the end, at twice the size', (
       tester,
     ) async {
-      phone(tester, 2);
+      // A small phone: with Ledger's 15 body text, a 390 one now keeps the
+      // menu beside the title at twice the size.
+      phone(tester, 2, width: 320);
       await pumpSecurity(tester);
       final title = tester.getRect(find.text('Lock after'));
       final pill = tester.getRect(find.byKey(const Key('lock-after')));
-      final card = tester.getRect(find.byType(Card));
+      final card = tester.getRect(find.byType(SecuritySettingsCard));
       expect(pill.top, greaterThanOrEqualTo(title.bottom));
       expect(pill.right, card.right - 24);
       // With the width to itself, the title is on one line.

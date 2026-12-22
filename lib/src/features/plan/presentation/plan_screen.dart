@@ -1,20 +1,23 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/money/money.dart';
-import '../../../domain/budget/budget_alerts.dart';
-import '../../../domain/categories/default_categories.dart';
+import '../../../core/time/clock.dart';
+import '../../../domain/budget/budget_alerts.dart' show isBudgetCategory;
+import '../../../domain/plan/month_end_estimate.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/plan/plan_groups.dart';
-import '../../../domain/reminders/reminder_settings.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
-import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/choice_menu.dart';
+import '../../../shared/widgets/hero_figure_card.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
@@ -30,10 +33,11 @@ import '../../reminders/application/reminders_controller.dart';
 import '../application/budget_alert_providers.dart';
 import '../application/plan_providers.dart';
 import 'bills_calendar_view.dart';
-import 'budget_alert_cards.dart';
 import 'mark_paid_sheet.dart';
 import 'payday_banner.dart';
+import 'plan_budget_rows.dart';
 import 'plan_item_sheet.dart';
+import 'plan_starters.dart';
 
 /// Plan tab: what's coming, and is it covered?
 class PlanScreen extends ConsumerStatefulWidget {
@@ -72,23 +76,25 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     final names = {for (final c in categories) c.id: c.name};
 
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
+      body: TabBody(
         child: ListView(
           padding: EdgeInsets.fromLTRB(
             Layout.gutter,
-            16,
+            Layout.tabTop,
             Layout.gutter,
             Layout.tabEnd(context),
           ),
           children: [
             _Header(month),
-            if (month == current) ...[
-              const _MyPlanEntry(),
-              const PaydayBanner(),
-            ],
+            if (month == current) const PaydayBanner(),
             ...switch (view) {
-              AsyncData(:final value) => _body(context, value, names),
+              // While it reloads after a change, the last plan stays, and
+              // so does the budget the person has open.
+              AsyncValue(:final value?, hasError: false) => _body(
+                context,
+                value,
+                names,
+              ),
               AsyncError() => [
                 ErrorView(
                   'Your plan could not load.',
@@ -122,29 +128,69 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         if (!_pendingOnly || row.status != PlanStatus.done) row,
     ];
 
+    final overCount = view.categoryRows
+        .where((r) => r.status == PlanStatus.over)
+        .length;
     return [
       if (!view.isClosed) const LeftoverRepaymentCards(),
-      _IncomeCard(view),
+      // Ledger: what is left, large, with one bar part a budget.
+      _LeftHero(
+        view,
+        current: view.plan.month == ref.watch(currentMonthProvider),
+        today: CalendarDate.local(ref.watch(clockProvider)()),
+      ),
       SectionTitle(
-        'By category',
-        action: PillButton(
-          label: _pendingOnly ? 'Show all' : 'Pending only',
-          onPressed: () => setState(() => _pendingOnly = !_pendingOnly),
+        'Budgets',
+        // Wraps at large text rather than run past the edge.
+        action: Wrap(
+          alignment: WrapAlignment.end,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (overCount > 0)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: Text(
+                  '$overCount over',
+                  style: theme.textTheme.bodySmall!.copyWith(
+                    color: PesaColors.of(context).textMuted,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            TextButton(
+              onPressed: () => setState(() => _pendingOnly = !_pendingOnly),
+              style: TextButton.styleFrom(
+                foregroundColor: PesaColors.of(context).link,
+              ),
+              child: Text(_pendingOnly ? 'Show all' : 'Pending only'),
+            ),
+          ],
         ),
       ),
-      _CategoryList(
-        rows: rows,
-        names: names,
-        alerts:
-            view.isClosed || view.plan.month != ref.watch(currentMonthProvider)
-            ? null
-            : ref.watch(remindersControllerProvider).value,
-        plan: view.plan,
-        emptyText: view.categoryRows.isEmpty
-            ? 'Add rent, salary and other bills below to see how each '
-                  'category is doing.'
-            : 'Every category is done.',
-      ),
+      if (view.categoryRows.isEmpty && !view.isClosed)
+        PlanStarters(month: view.plan.month)
+      else
+        PlanBudgetList(
+          view: view,
+          rows: rows,
+          names: names,
+          alerts:
+              view.isClosed ||
+                  view.plan.month != ref.watch(currentMonthProvider)
+              ? null
+              : ref.watch(remindersControllerProvider).value,
+          emptyText: view.categoryRows.isEmpty
+              ? 'No budgets this month.'
+              : 'Every category is done.',
+        ),
+      PlanNotInBudget(view: view, names: names),
+      PlanArchived(view: view, names: names),
+      const SectionTitle('Income and plan'),
+      if (view.plan.month == ref.watch(currentMonthProvider)) ...[
+        const _MyPlanEntry(),
+        const Divider(height: 1),
+      ],
+      _IncomeCard(view),
       const SizedBox(height: Layout.cardGap),
       _SurplusCard(view),
       if (view.isClosed) ...[
@@ -160,61 +206,26 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
   }
 }
 
-/// The way into My plan: one line, with how long the money lasts and the
-/// daily amount once the plan is known.
+/// The way into My plan (Ledger): a line under Income and plan, with how
+/// long the money lasts and the daily amount once the plan is known.
 class _MyPlanEntry extends ConsumerWidget {
   const _MyPlanEntry();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final plan = ref.watch(untilNextMoneyProvider).value;
     final unit = Money.major(1).minorUnits;
     final summary = plan == null
-        ? ''
+        ? null
         : 'Lasts to ${dayLabel(plan.lastDay)} · '
               '${shownMoney(context, (plan.dailyMinor + unit ~/ 2) ~/ unit * unit)}/day';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Layout.cardGap),
-      child: Card(
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: const Key('plan-my-plan'),
-          onTap: () => context.go(AppRoutes.myPlan),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: Layout.minTouch),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(
-                start: Layout.cardPadding,
-                end: 8,
-                top: 12,
-                bottom: 12,
-              ),
-              child: Row(
-                children: [
-                  Text('My plan', style: theme.textTheme.bodyLarge),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      summary,
-                      key: const Key('plan-my-plan-summary'),
-                      textAlign: TextAlign.end,
-                      // Wraps at large text rather than cut the amount.
-                      style: theme.textTheme.bodyMedium!.copyWith(
-                        color: PesaColors.of(context).textMuted,
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    Icons.chevron_right,
-                    color: PesaColors.of(context).textMuted,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+    return LedgerRow(
+      key: const Key('plan-my-plan'),
+      title: 'My plan',
+      subtitle: summary,
+      icon: Icons.event_note_outlined,
+      gutter: 0,
+      onTap: () => context.go(AppRoutes.myPlan),
     );
   }
 }
@@ -240,7 +251,7 @@ class _Header extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Text(
             monthLabel(month),
-            style: Theme.of(context).textTheme.titleMedium,
+            style: Theme.of(context).textTheme.labelMedium,
           ),
         ),
         IconButton(
@@ -256,6 +267,133 @@ class _Header extends ConsumerWidget {
 
 String _amount(BuildContext context, int minor) =>
     shownMoney(context, minor, withCurrency: false);
+
+/// Plan's lead figure (Ledger): what is left of the month's budgets, the
+/// spent and the budgeted under it, and a bar with one part a budget, each
+/// filled by its spent share.
+class _LeftHero extends StatelessWidget {
+  const _LeftHero(this.view, {required this.current, required this.today});
+
+  final PlanView view;
+  final bool current;
+  final CalendarDate today;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
+    final plan = view.plan;
+    // Budgets are the rows of money going out; income is not a budget.
+    final rows = [
+      for (final r in view.categoryRows)
+        if (r.plannedMinor > 0 &&
+            !plan.incomeLines.any((l) => l.categoryId == r.categoryId))
+          r,
+    ];
+    final budgeted = rows.fold<int>(0, (s, r) => s + r.plannedMinor);
+    final spent = rows.fold<int>(0, (s, r) => s + r.actualMinor);
+    final left = budgeted - spent;
+    // Bills still to pay this month: what is left that is already spoken for.
+    final due = view.isClosed
+        ? 0
+        : [
+            for (final c in view.review.categories)
+              if (plan.isBillCategory(c.categoryId))
+                for (final l in c.lines)
+                  if (!plan.isIncome(l.line)) l.unpaidMinor,
+          ].fold<int>(0, (s, v) => s + v);
+    // Where this month is heading, at its pace so far (an estimate).
+    final estimate = current && !view.isClosed
+        ? monthEndEstimate(
+            [
+              for (final r in rows)
+                (
+                  plannedMinor: r.plannedMinor,
+                  actualMinor: r.actualMinor,
+                  dayToDay: isBudgetCategory(plan, r.categoryId),
+                ),
+            ],
+            day: today.day,
+            daysInMonth: plan.month.lastDay.day,
+          )
+        : null;
+    // An estimate, so shown to the nearest 100.
+    final rounded = estimate == null
+        ? null
+        : (estimate + 5000) ~/ 10000 * 10000;
+    final off = rounded == null ? 0 : rounded - budgeted;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HeroFigureCard(
+          key: const Key('plan-left'),
+          label: current
+              ? 'Left this month'
+              : 'Left in ${monthLabel(view.plan.month)}',
+          figure: 'KES ${wholeAmount(left)}',
+          caption: [
+            '${_amount(context, spent)} of ${_amount(context, budgeted)} spent',
+            if (due > 0) '${_amount(context, due)} bills due',
+          ].join(' · '),
+          showEye: false,
+          belowZero: left < 0,
+        ),
+        if (rounded != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              [
+                'Heading for ${_amount(context, rounded)}',
+                // Within 100 either way is on plan.
+                if (off.abs() >= 10000)
+                  '${_amount(context, off.abs())} ${off > 0 ? 'over' : 'under'}',
+              ].join(', '),
+              key: const Key('plan-estimate'),
+              style: theme.textTheme.bodySmall!.copyWith(
+                color: off >= 10000
+                    ? theme.colorScheme.error
+                    : colors.textMuted,
+              ),
+            ),
+          ),
+        if (rows.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          ExcludeSemantics(
+            child: SizedBox(
+              height: 6,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, r) in rows.indexed) ...[
+                    if (i > 0) const SizedBox(width: 3),
+                    Expanded(
+                      flex: math.max(1, r.plannedMinor ~/ 100),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: (r.actualMinor / r.plannedMinor).clamp(
+                            0.0,
+                            1.0,
+                          ),
+                          minHeight: 6,
+                          backgroundColor: colors.border,
+                          // Only an overspent budget is coloured.
+                          color: r.status == PlanStatus.over
+                              ? theme.colorScheme.error
+                              : theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
 
 /// A card with [Layout.cardPadding] inside.
 class _PaddedCard extends StatelessWidget {
@@ -413,135 +551,6 @@ class _IncomeCard extends StatelessWidget {
   }
 }
 
-class _CategoryList extends StatelessWidget {
-  const _CategoryList({
-    required this.rows,
-    required this.names,
-    required this.emptyText,
-    required this.plan,
-    this.alerts,
-  });
-
-  final List<CategoryRow> rows;
-  final Map<int, String> names;
-  final String emptyText;
-  final MonthPlan plan;
-
-  /// Budget alert settings, this month only: its day-to-day categories
-  /// open their own "Warn me at".
-  final ReminderSettings? alerts;
-
-  @override
-  Widget build(BuildContext context) {
-    if (rows.isEmpty) return EmptyNote(emptyText);
-    return Card(
-      child: Column(
-        children: [
-          for (final (i, row) in rows.indexed) ...[
-            if (i > 0) const Divider(height: 1),
-            _CategoryTile(
-              row,
-              _categoryName(row.categoryId, names),
-              alerts: isBudgetCategory(plan, row.categoryId) ? alerts : null,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-String _categoryName(int? id, Map<int, String> names) =>
-    id == null ? uncategorisedName : names[id] ?? 'Removed category';
-
-class _CategoryTile extends StatelessWidget {
-  const _CategoryTile(this.row, this.name, {this.alerts});
-
-  final CategoryRow row;
-  final String name;
-
-  /// Set when the row opens its budget alert sheet.
-  final ReminderSettings? alerts;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
-    // Only going over needs saying: the bar shows the rest.
-    final over = row.status == PlanStatus.over;
-    final colour = over ? theme.colorScheme.error : theme.colorScheme.onSurface;
-    final progress = row.plannedMinor <= 0
-        ? 1.0
-        : (row.actualMinor / row.plannedMinor).clamp(0.0, 1.0);
-    final settings = alerts;
-    final id = row.categoryId;
-    // A share of its own shows on the row; the share for all does not.
-    final own = settings == null || id == null
-        ? null
-        : settings.budgetAlertCategoryPercents[id];
-    final share = switch (own) {
-      null => null,
-      ReminderSettings.budgetAlertOff => 'alerts off',
-      _ => 'warns at $own%',
-    };
-
-    final tile = Padding(
-      padding: const EdgeInsets.symmetric(
-        horizontal: Layout.cardPadding,
-        vertical: 12,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          BesideOrUnder(
-            lead: Text(name, style: theme.textTheme.bodyLarge),
-            end: over
-                ? Text(
-                    'Over by '
-                    '${_amount(context, row.actualMinor - row.plannedMinor)}',
-                    style: theme.textTheme.labelLarge!.copyWith(color: colour),
-                  )
-                : const SizedBox.shrink(),
-          ),
-          const SizedBox(height: 10),
-          ExcludeSemantics(
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 8,
-              color: colour,
-              backgroundColor: colors.border,
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            [
-              '${_amount(context, row.actualMinor)} of '
-                  '${_amount(context, row.plannedMinor)}',
-              ?share,
-            ].join(' · '),
-            style: theme.textTheme.bodyMedium!.copyWith(
-              color: colors.textMuted,
-            ),
-          ),
-        ],
-      ),
-    );
-    if (settings == null || id == null) return tile;
-    return InkWell(
-      key: Key('plan-category-$id'),
-      onTap: () => showCategoryAlertSheet(
-        context,
-        categoryId: id,
-        name: name,
-        usedMinor: row.actualMinor,
-        plannedMinor: row.plannedMinor,
-      ),
-      child: tile,
-    );
-  }
-}
-
 /// How the surplus is split, in words.
 String surplusSplitLabel(int debtShareBasisPoints, {required bool hasDebt}) {
   if (!hasDebt) return 'All to savings';
@@ -696,8 +705,7 @@ class _LinesSection extends ConsumerWidget {
                         line: group.single,
                       ),
                     ),
-                    if (_markable(view, group.single))
-                      _markedRow(view, group.single),
+                    ?markPaidRowFor(view, group.single),
                   ] else
                     _BillWithParts(
                       parts: group,
@@ -716,36 +724,6 @@ class _LinesSection extends ConsumerWidget {
         const SizedBox(height: 8),
         const _SubscriptionsRow(),
       ],
-    );
-  }
-
-  /// Whether [line] is a recurring bill that can be marked paid without a
-  /// transaction (mockup 17): an outgoing one in an open month.
-  static bool _markable(PlanView view, PlanLine line) =>
-      !view.isClosed &&
-      line.source == PlanLineSource.recurring &&
-      line.sourceId != null &&
-      line.dueDate != null &&
-      !view.plan.isIncome(line);
-
-  static Widget _markedRow(PlanView view, PlanLine line) {
-    final payment = view.markedPaid
-        .where(
-          (p) =>
-              p.recurringId == line.sourceId &&
-              CalendarDate.local(p.dueOn) == line.dueDate,
-        )
-        .firstOrNull;
-    final progress = [
-      for (final c in view.review.categories)
-        for (final l in c.lines)
-          if (identical(l.line, line)) l,
-    ].firstOrNull;
-    return MarkedPaidRow(
-      line: line,
-      payment: payment,
-      duplicateOf: payment == null ? null : view.possibleDuplicates[payment.id],
-      isPaid: progress?.isPaid ?? false,
     );
   }
 
@@ -777,7 +755,7 @@ class _LinesSection extends ConsumerWidget {
   }
 
   static String _describe(PlanLine line, Map<int, String> names) {
-    final category = _categoryName(line.categoryId, names);
+    final category = planCategoryName(line.categoryId, names);
     final what = switch (line.source) {
       PlanLineSource.recurring => 'Due ${dayLabel(line.dueDate!)}',
       PlanLineSource.oneOff => line.isMarkedPaid ? 'One-off, paid' : 'One-off',

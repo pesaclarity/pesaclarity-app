@@ -81,6 +81,18 @@ const walletNotices = <String, WalletNotice>{
 /// The packs in [walletNotices].
 Set<String> get walletNoticeBanks => walletNotices.keys.toSet();
 
+/// The packs whose banks send a plain account alert and a confirmation
+/// with a reference for one payment, by pack id: KCB's account debit and
+/// its completion. Elsewhere a plain alert of the same amount minutes from
+/// a payment with a code is another payment (A6).
+const alertTwinPacks = {'kcb'};
+
+/// The packs whose banks send a card payment in another currency and a
+/// separate account debit for it, by pack id: KCB's. Elsewhere a payment
+/// in the account's currency near a card payment abroad is another payment,
+/// whatever its amount (A12).
+const cardTwinPacks = {'kcb'};
+
 /// Whether [receipt] is shaped as an M-Pesa receipt: ten letters and digits,
 /// such as `TJA0000001`. Banks print longer references.
 bool isMpesaReceipt(String? receipt) =>
@@ -115,8 +127,9 @@ enum TwinMatch {
 ///   ... via KCB") and money M-Pesa's own message says was received from
 ///   the bank or the same sender ([walletCreditNamesAgree]), within
 ///   [twinWindow], and [stored] not already merged with another message;
-/// * one prints a reference: the same money when they are within
-///   [twinWindow], the one without is a plain alert (or the same kind), and
+/// * one prints a reference: the same money when both came from one pack
+///   in [alertTwinPacks], they are within [twinWindow], the one without is
+///   a plain alert (or the same kind), and
 ///   [stored] has not already taken a twin, so a second alert for the same
 ///   amount stays a payment of its own;
 /// * neither prints one: never merged. Two plain alerts for the same amount
@@ -157,6 +170,10 @@ TwinMatch? twinMatch(TwinFacts stored, TwinFacts incoming) {
   if (stored.twinHash != null && stored.twinHash != incomingHash) return null;
   final plain = a == null ? stored : incoming;
   final rich = a == null ? incoming : stored;
+  final pack = packOf(plain.readBy);
+  if (!alertTwinPacks.contains(pack) || packOf(rich.readBy) != pack) {
+    return null;
+  }
   if (plain.kind != TransactionKind.bank && plain.kind != rich.kind) {
     return null;
   }

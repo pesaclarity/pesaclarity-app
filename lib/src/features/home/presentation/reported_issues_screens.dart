@@ -15,11 +15,11 @@ import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/amounts_list_screen.dart';
 import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
-import '../../../theme/pesa_colors.dart';
 import '../../balances/application/balances_providers.dart';
 import '../application/home_safe_provider.dart';
 import '../application/reported_issues_provider.dart';
@@ -39,42 +39,26 @@ class OpenIssuesBanner extends ConsumerWidget {
         if (!i.hiddenFromHome) i,
     ];
     if (shown.isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(top: Layout.cardGap),
-      child: Card(
-        key: const Key('home-open-issues'),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Layout.panelRadius),
-          side: BorderSide(color: theme.colorScheme.error),
-        ),
-        child: ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: Layout.cardPadding,
-            vertical: 4,
-          ),
-          title: Text(
-            'Open issues (${shown.length})',
-            style: theme.textTheme.titleMedium!.copyWith(
-              color: theme.colorScheme.error,
-            ),
-          ),
-          subtitle: Text(
-            {for (final i in shown) _scope(i)}.join(' · '),
-            style: theme.textTheme.bodySmall!.copyWith(color: colors.textMuted),
-          ),
-          trailing: Text(
-            'Review',
-            style: theme.textTheme.labelLarge!.copyWith(color: colors.link),
-          ),
+    // Ledger: one line with the warning, then a hairline.
+    return Column(
+      key: const Key('home-open-issues'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LedgerRow(
+          icon: Icons.warning_amber_rounded,
+          tone: Theme.of(context).colorScheme.error,
+          title: shown.length == 1
+              ? '1 issue open'
+              : '${shown.length} issues open',
+          subtitle: {for (final i in shown) _scope(i)}.join(' · '),
           onTap: () => context.push(
             shown.length == 1
                 ? AppRoutes.issue(shown.single.id)
                 : AppRoutes.issues,
           ),
         ),
-      ),
+        const LedgerHair(),
+      ],
     );
   }
 }

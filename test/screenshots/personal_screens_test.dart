@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
+import 'package:pesaclarity/src/features/activity/presentation/activity_screen.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
 import 'package:pesaclarity/src/features/debts/presentation/debts_screen.dart';
 import 'package:pesaclarity/src/features/goals/presentation/goals_screen.dart';
@@ -15,6 +16,7 @@ import 'package:pesaclarity/src/features/insights/presentation/insights_screen.d
 import 'package:pesaclarity/src/features/plan/presentation/plan_screen.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
 import 'package:pesaclarity/src/routing/app_shell.dart';
+import 'package:pesaclarity/src/shared/widgets/glass.dart';
 
 import '../helpers/fake_app_lock.dart';
 import '../helpers/test_app.dart';
@@ -22,8 +24,14 @@ import 'harness.dart';
 import 'personal_records.dart';
 
 /// [screen] in the personal tab bar; over [root] when given.
-Widget _shell(Widget screen, int tab, {Widget? root}) =>
-    tabShell(screen, tabs: personalTabs, index: tab, root: root);
+Widget _shell(Widget screen, int tab, {Widget? root, bool compact = false}) =>
+    tabShell(
+      screen,
+      tabs: personalTabs,
+      index: tab,
+      root: root,
+      compact: compact,
+    );
 
 Future<void> _pump(WidgetTester tester, Widget home, {bool seed = true}) async {
   final db = openTestDatabase();
@@ -50,6 +58,34 @@ void main() {
     await snap(tester);
   });
 
+  // Scrolled on: the top bar stays, with the tab's name, and the tab bar
+  // is small.
+  screenshot('home-scrolled', (tester) async {
+    await _pump(tester, _shell(const HomeScreen(), 0, compact: true));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await snap(tester);
+  });
+
+  // Ledger, Glass look: the list runs on under a blurred tab bar.
+  screenshot('home-glass', (tester) async {
+    await _pump(
+      tester,
+      GlassScope(
+        on: true,
+        child: tabShell(
+          const HomeScreen(),
+          tabs: personalTabs,
+          index: 0,
+          glass: true,
+        ),
+      ),
+    );
+    await tester.drag(find.byType(ListView).first, const Offset(0, -120));
+    await tester.pumpAndSettle();
+    await snap(tester);
+  });
+
   // Home's list of things to sort, opened from its row (fx-12c).
   screenshot('home-things-to-sort', (tester) async {
     await _pump(
@@ -62,6 +98,11 @@ void main() {
   // Home before anything is read (fx-12d).
   screenshot('home-new-user', (tester) async {
     await _pump(tester, _shell(const HomeScreen(), 0), seed: false);
+    await snap(tester);
+  });
+
+  screenshot('activity', (tester) async {
+    await _pump(tester, _shell(const ActivityScreen(), 1));
     await snap(tester);
   });
 

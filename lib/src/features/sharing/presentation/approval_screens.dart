@@ -117,17 +117,13 @@ class RulesRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final policy = ref.watch(sharePolicyProvider).value;
-    return GroupedSection(
-      children: [
-        ListTile(
-          key: const Key('share-rules'),
-          leading: const Icon(Icons.tune),
-          title: const Text('Who can change what'),
-          subtitle: policy == null ? null : Text(policySummary(policy)),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push(AppRoutes.shareRules(spaceId)),
-        ),
-      ],
+    return ListTile(
+      key: const Key('share-rules'),
+      leading: const Icon(Icons.tune),
+      title: const Text('Who can change what'),
+      subtitle: policy == null ? null : Text(policySummary(policy)),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.shareRules(spaceId)),
     );
   }
 }

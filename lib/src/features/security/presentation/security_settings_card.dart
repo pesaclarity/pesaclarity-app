@@ -1,8 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/choice_menu.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../application/app_lock_controller.dart';
 import '../application/security_actions.dart';
@@ -26,84 +27,77 @@ class SecuritySettingsCard extends ConsumerWidget {
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SectionLabel('Security'),
-        Card(
-          child: Column(
-            children: [
-              SwitchListTile.adaptive(
-                title: const Text('App lock'),
-                subtitle: Text(
-                  settings.pinSet
-                      ? 'Asks for your PIN to open the app'
-                      : 'Set a PIN to open the app',
-                ),
-                value: settings.pinSet,
-                onChanged: (on) =>
-                    on ? _turnOn(context, ref) : _turnOff(context, ref),
-              ),
-              if (settings.pinSet) ...[
-                const Divider(height: 1),
-                SwitchListTile.adaptive(
-                  title: const Text('Fingerprint unlock'),
-                  subtitle: biometricAvailable
-                      ? null
-                      : const Text('Add a fingerprint in phone settings first'),
-                  value: settings.biometricEnabled,
-                  onChanged: biometricAvailable || settings.biometricEnabled
-                      ? controller.setBiometricEnabled
-                      : null,
-                ),
-                const Divider(height: 1),
-                ChoiceTile<Duration>(
-                  title: const Text('Lock after'),
-                  trailing: ChoiceMenu<Duration>(
-                    key: const Key('lock-after'),
-                    name: 'Lock after',
-                    options: [
-                      for (final option in LockSettings.lockAfterChoices)
-                        (option, lockAfterLabel(option)),
-                    ],
-                    value: settings.lockAfter,
-                    onChanged: controller.setLockAfter,
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: const Text('Change PIN'),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => _changePin(context, ref),
-                ),
-              ],
-              const Divider(height: 1),
-              SwitchListTile.adaptive(
-                title: const Text('Hide balances on open'),
-                subtitle: const Text(
-                  'Tap the eye on any screen to show or hide them. Selling '
-                  'and forms always show amounts.',
-                ),
-                value: settings.hideBalancesOnOpen,
-                onChanged: controller.setHideBalancesOnOpen,
-              ),
-              if (canBlockScreenCapture) ...[
-                const Divider(height: 1),
-                SwitchListTile.adaptive(
-                  title: const Text('Allow screenshots and screen recording'),
-                  subtitle: Text(
-                    settings.allowScreenCapture
-                        ? 'Screenshots, recordings and recent apps show your '
-                              'amounts. Tap the eye to hide them first.'
-                        : "Blocked. Pesa Clarity's screen is also hidden in "
-                              'recent apps.',
-                  ),
-                  value: settings.allowScreenCapture,
-                  onChanged: controller.setAllowScreenCapture,
-                ),
-              ],
-            ],
+      children: ledgerGroup(title: 'Security', [
+        SwitchListTile.adaptive(
+          secondary: const RowIcon(Icons.lock_outline),
+          title: const Text('App lock'),
+          subtitle: Text(
+            settings.pinSet
+                ? 'Asks for your PIN to open the app'
+                : 'Set a PIN to open the app',
           ),
+          value: settings.pinSet,
+          onChanged: (on) =>
+              on ? _turnOn(context, ref) : _turnOff(context, ref),
         ),
-      ],
+        if (settings.pinSet) ...[
+          SwitchListTile.adaptive(
+            secondary: const RowIcon(Icons.fingerprint),
+            title: const Text('Fingerprint unlock'),
+            subtitle: biometricAvailable
+                ? null
+                : const Text('Add a fingerprint in phone settings first'),
+            value: settings.biometricEnabled,
+            onChanged: biometricAvailable || settings.biometricEnabled
+                ? controller.setBiometricEnabled
+                : null,
+          ),
+          ListTile(
+            leading: const RowIcon(Icons.edit_outlined),
+            title: const Text('Change PIN'),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => _changePin(context, ref),
+          ),
+          ChoiceTile<Duration>(
+            leading: const RowIcon(Icons.schedule_outlined),
+            title: const Text('Lock after'),
+            trailing: ChoiceMenu<Duration>(
+              key: const Key('lock-after'),
+              name: 'Lock after',
+              options: [
+                for (final option in LockSettings.lockAfterChoices)
+                  (option, lockAfterLabel(option)),
+              ],
+              value: settings.lockAfter,
+              onChanged: controller.setLockAfter,
+            ),
+          ),
+        ],
+        SwitchListTile.adaptive(
+          secondary: const RowIcon(Icons.visibility_off_outlined),
+          title: const Text('Hide balances on open'),
+          subtitle: const Text(
+            'Tap the eye on any screen to show or hide them. Selling '
+            'and forms always show amounts.',
+          ),
+          value: settings.hideBalancesOnOpen,
+          onChanged: controller.setHideBalancesOnOpen,
+        ),
+        if (canBlockScreenCapture)
+          SwitchListTile.adaptive(
+            secondary: const RowIcon(Icons.screenshot_outlined),
+            title: const Text('Allow screenshots and screen recording'),
+            subtitle: Text(
+              settings.allowScreenCapture
+                  ? 'Screenshots, recordings and recent apps show your '
+                        'amounts. Tap the eye to hide them first.'
+                  : "Blocked. Pesa Clarity's screen is also hidden in "
+                        'recent apps.',
+            ),
+            value: settings.allowScreenCapture,
+            onChanged: controller.setAllowScreenCapture,
+          ),
+      ]),
     );
   }
 

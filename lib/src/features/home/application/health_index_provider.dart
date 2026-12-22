@@ -5,6 +5,7 @@ import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/leakage_repository.dart';
 import '../../../data/repositories/ledger_history.dart';
+import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/health/health_index.dart';
@@ -38,6 +39,7 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
       if (!untracked.contains(a.id)) a,
   ];
   final plans = ref.watch(planRepositoryProvider);
+  final payments = ref.watch(planPaymentsRepositoryProvider);
   final monthPlan = await plans.monthPlan(month);
   final beforePlan = await plans.monthPlan(before);
 
@@ -56,8 +58,9 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
   final journal = await readJournal(ref);
   // Confirmed leakage only counts (D-L).
   final assessments = await ref.watch(leakageRepositoryProvider).all();
-  HealthIndex? scoreOf(MonthPlan plan) {
+  Future<HealthIndex?> scoreOf(MonthPlan plan) async {
     if (!entries.any((e) => plan.month.contains(e.date))) return null;
+    final markedPaid = await payments.markedPaidBills(plan);
     return HealthIndex.compute(
       HealthInputs.forMonth(
         plan: plan,
@@ -69,11 +72,12 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
         ),
         journal: journal,
         leakageAssessments: assessments,
+        markedPaid: markedPaid,
       ),
     );
   }
 
-  final current = scoreOf(monthPlan);
+  final current = await scoreOf(monthPlan);
   if (current == null) return null;
-  return HealthOnHome(current, current.changeSince(scoreOf(beforePlan)));
+  return HealthOnHome(current, current.changeSince(await scoreOf(beforePlan)));
 });

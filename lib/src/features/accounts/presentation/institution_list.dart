@@ -6,6 +6,7 @@ import '../../../domain/spaces/space.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/semantic_ids.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/states.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../application/account_actions.dart';
@@ -17,9 +18,16 @@ enum InstitutionControl { checkbox, toggle }
 
 /// The institution catalogue with a control per row that saves the choice.
 class InstitutionList extends ConsumerWidget {
-  const InstitutionList({required this.control, super.key});
+  const InstitutionList({
+    required this.control,
+    this.ledger = false,
+    super.key,
+  });
 
   final InstitutionControl control;
+
+  /// In the Ledger design: lines with hairlines between, no box.
+  final bool ledger;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -36,31 +44,30 @@ class InstitutionList extends ConsumerWidget {
       );
     }
 
-    return Card(
-      child: Column(
-        children: [
-          for (final (index, institution) in catalogue.indexed) ...[
-            if (index > 0) const Divider(height: 1),
-            _InstitutionTile(
-              institution: institution,
-              control: control,
-              selected: selected?.contains(institution.id) ?? false,
-              enabled: selected != null,
-              onChanged: (value) => _saving(
-                context,
-                value
-                    ? _switchOn(context, ref, institution)
-                    : setInstitutionSelected(
-                        ref,
-                        institution.id,
-                        selected: false,
-                      ),
-              ),
+    final rows = Column(
+      children: [
+        for (final (index, institution) in catalogue.indexed) ...[
+          if (index > 0) ledger ? const LedgerHair() : const Divider(height: 1),
+          _InstitutionTile(
+            institution: institution,
+            control: control,
+            selected: selected?.contains(institution.id) ?? false,
+            enabled: selected != null,
+            onChanged: (value) => _saving(
+              context,
+              value
+                  ? _switchOn(context, ref, institution)
+                  : setInstitutionSelected(
+                      ref,
+                      institution.id,
+                      selected: false,
+                    ),
             ),
-          ],
+          ),
         ],
-      ),
+      ],
     );
+    return ledger ? rows : Card(child: rows);
   }
 }
 

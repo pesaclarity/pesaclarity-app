@@ -18,6 +18,7 @@ import '../../domain/payees/payee_directory.dart';
 import '../../domain/payees/payee_identifier.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/split/split_payment.dart';
+import '../../domain/time/calendar.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
@@ -111,8 +112,10 @@ abstract interface class TransactionsRepository {
   Future<int> pairOwnTransfers({DateTime? from, DateTime? to});
 
   /// Pairs [outflowId] and [inflowId] as one own transfer, as the person
-  /// chose.
-  Future<void> match(int outflowId, int inflowId);
+  /// chose. With [remember], the sender is remembered as the person's own
+  /// for later guesses; a side the app added itself (a balance check fix)
+  /// says nothing about who the sender is, so it pairs without it.
+  Future<void> match(int outflowId, int inflowId, {bool remember = true});
 
   /// Answers "Was this a move between your accounts?" for the guessed own
   /// transfer of [outflowId] and [inflowId] (decision 0030, rule 5). The
@@ -215,6 +218,18 @@ class DriftTransactionsRepository implements TransactionsRepository {
           var key = transaction.dedupeKey.present
               ? transaction.dedupeKey.value
               : null;
+          // A key with no code is only an amount and a minute: two payments
+          // can share it (A1, A4). Messages are known by their hash, and a
+          // statement's lines were matched one to one before they came here.
+          // Stored keys stay unique, so a second payment takes a free one.
+          if (key != null && !keyPrintsCode(key)) {
+            if (await _isStored(transaction, key)) {
+              transaction = transaction.copyWith(
+                dedupeKey: Value(await _freeKey(transaction, key)),
+              );
+            }
+            key = null;
+          }
           // The same code, amount and minute on money the other way or of
           // another kind is another transaction: a payment Fuliza paid for
           // in full and Fuliza's notice for it print one code.
@@ -245,6 +260,30 @@ class DriftTransactionsRepository implements TransactionsRepository {
             changed.add(twin.record.id);
             merged++;
             touched(twin.record.occurredAt);
+            touched(row.occurredAt.value);
+            continue;
+          }
+          // A payment typed in by hand, now brought by its own message or
+          // statement line: one transaction, what the person said about it
+          // kept (A7).
+          final hand = await _handEntryFor(row);
+          if (hand != null) {
+            await (_db.update(
+              _db.transactions,
+            )..where((t) => t.id.equals(hand.id))).write(
+              row.copyWith(
+                counterpartyName:
+                    (hand.counterpartyName?.trim().isNotEmpty ?? false)
+                    ? Value(hand.counterpartyName)
+                    : row.counterpartyName,
+                payeeId: hand.payeeId != null
+                    ? Value(hand.payeeId)
+                    : row.payeeId,
+              ),
+            );
+            inserted.add(hand.id);
+            merged++;
+            touched(hand.occurredAt);
             touched(row.occurredAt.value);
             continue;
           }
@@ -282,6 +321,50 @@ class DriftTransactionsRepository implements TransactionsRepository {
         }
         return added;
       });
+
+  /// The one payment typed in by hand that [row], read from a message or a
+  /// statement, is: on the same account and local day, of the same amount,
+  /// currency and direction, with no code or message of its own. Null when
+  /// there is none, or more than one, which stays for the person to sort.
+  Future<TransactionRecord?> _handEntryFor(TransactionsCompanion row) async {
+    final source = row.source.present ? row.source.value : null;
+    if (source != TransactionSource.sms &&
+        source != TransactionSource.statement) {
+      return null;
+    }
+    final at = row.occurredAt.value;
+    final day = CalendarDate.local(at);
+    final currency = row.currency.present ? row.currency.value : null;
+    final candidates =
+        await (_db.select(_db.transactions)..where(
+              (t) =>
+                  t.accountId.equals(row.accountId.value) &
+                  t.amountMinor.equals(row.amountMinor.value) &
+                  t.direction.equalsValue(row.direction.value) &
+                  t.source.equalsValue(TransactionSource.manual) &
+                  (t.receiptNo.isNull() | t.receiptNo.equals('')) &
+                  t.messageHash.isNull() &
+                  // Typed in by the person: never a row the app made
+                  // (a mirror, a corrected balance) or one already paired.
+                  t.transferPairId.isNull() &
+                  t.dedupeKey.isNull() &
+                  t.balanceAfterMinor.isNull() &
+                  (t.kind.isNull() |
+                      t.kind.equalsValue(TransactionKind.correction).not()) &
+                  t.occurredAt.isBetweenValues(
+                    at.subtract(const Duration(days: 2)),
+                    at.add(const Duration(days: 2)),
+                  ),
+            ))
+            .get();
+    final same = [
+      for (final r in candidates)
+        if (CalendarDate.local(r.occurredAt) == day &&
+            (currency == null || r.currency == currency))
+          r,
+    ];
+    return same.length == 1 ? same.single : null;
+  }
 
   /// The stored message on [transaction]'s account with [key], when it is
   /// another message than [transaction]'s.
@@ -383,6 +466,15 @@ class DriftTransactionsRepository implements TransactionsRepository {
                 ..limit(1))
               .getSingleOrNull() !=
           null;
+
+  /// [key] made a key of its own ([isKeyOfItsOwn]) that no transaction on
+  /// [transaction]'s account has yet.
+  Future<String> _freeKey(TransactionsCompanion transaction, String key) async {
+    for (var n = 2; ; n++) {
+      final free = '$key|#$n';
+      if (!await _isStored(transaction, free)) return free;
+    }
+  }
 
   Future<bool> _isStored(TransactionsCompanion transaction, String key) =>
       (_db.selectOnly(_db.transactions)
@@ -624,29 +716,38 @@ class DriftTransactionsRepository implements TransactionsRepository {
             ))
             .get();
     if (reversals.isEmpty) return const {};
-    final codes = {for (final r in reversals) r.linkedReceiptNo!};
+    // Codes compared as printed, whatever case or spacing was stored (A14).
+    String code(String c) => c.trim().toUpperCase();
+    final codes = {for (final r in reversals) code(r.linkedReceiptNo!)};
     final paid = <TransactionRecord>[];
     for (final chunk in [
       for (var i = 0; i < codes.length; i += 500)
         codes.skip(i).take(500).toList(),
     ]) {
       paid.addAll(
-        await (_db.select(t)..where((t) => t.receiptNo.isIn(chunk))).get(),
+        await (_db.select(
+          t,
+        )..where((t) => t.receiptNo.trim().upper().isIn(chunk))).get(),
       );
     }
     final out = <int>{};
-    for (final r in reversals) {
+    // A payment is taken back once: a second reversal naming it stays
+    // visible (A8).
+    for (final r in reversals..sort((a, b) => a.id.compareTo(b.id))) {
       final original = paid
           .where(
             (p) =>
                 p.id != r.id &&
-                p.receiptNo == r.linkedReceiptNo &&
+                !out.contains(p.id) &&
+                code(p.receiptNo!) == code(r.linkedReceiptNo!) &&
                 p.accountId == r.accountId &&
                 p.amountMinor == r.amountMinor &&
                 p.direction != r.direction,
           )
           .firstOrNull;
-      if (original != null) out.addAll([r.id, original.id]);
+      if (original != null && !out.contains(r.id)) {
+        out.addAll([r.id, original.id]);
+      }
     }
     return out;
   }
@@ -872,11 +973,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
         return all.length;
       });
 
-  /// Unmatches each own transfer across currencies in [entries] whose side
-  /// the bank undid (see [reversedEntries]): nothing is left to arrive in
-  /// the other currency, so both count as they were and the reversal
-  /// cancels its side. The pair is never matched again. Returns whether
-  /// any was unmatched.
+  /// Unmatches each own transfer in [entries] whose side the bank undid
+  /// (see [reversedEntries]), in one currency or across two: nothing is
+  /// left to arrive, so both count as they were and the reversal cancels
+  /// its side (C10). The pair is never matched again. Returns whether any
+  /// was unmatched.
   Future<bool> _unmatchReversed(List<LedgerEntry> entries) async {
     final reversed = reversedEntries(entries);
     if (reversed.isEmpty) return false;
@@ -886,8 +987,6 @@ class DriftTransactionsRepository implements TransactionsRepository {
       final entry = byId[id]!;
       final partner = byId[entry.transferPairId];
       if (partner == null || undone.contains(partner.id)) continue;
-      final (out, into) = entry.isOutflow ? (entry, partner) : (partner, entry);
-      if (!isCrossCurrencyPair(out, into)) continue;
       await unmatch(entry.id);
       undone.addAll([entry.id, partner.id]);
     }
@@ -895,16 +994,19 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }
 
   @override
-  Future<void> match(int outflowId, int inflowId) => _db.transaction(() async {
-    await (_db.delete(_db.declinedTransfers)..where(
-          (d) => d.outflowId.equals(outflowId) & d.inflowId.equals(inflowId),
-        ))
-        .go();
-    await saveTransferPairs([TransferPair(outflowId, inflowId)]);
-    // Matched by the person: their own money, never asked about again.
-    final key = await _moveSenderKey(outflowId, inflowId);
-    if (key != null) await rememberOwnMoveAnswer(_db, key, yes: true);
-  });
+  Future<void> match(int outflowId, int inflowId, {bool remember = true}) =>
+      _db.transaction(() async {
+        await (_db.delete(_db.declinedTransfers)..where(
+              (d) =>
+                  d.outflowId.equals(outflowId) & d.inflowId.equals(inflowId),
+            ))
+            .go();
+        await saveTransferPairs([TransferPair(outflowId, inflowId)]);
+        if (!remember) return;
+        // Matched by the person: their own money, never asked about again.
+        final key = await _moveSenderKey(outflowId, inflowId);
+        if (key != null) await rememberOwnMoveAnswer(_db, key, yes: true);
+      });
 
   @override
   Future<void> answerOwnMove(
@@ -1207,6 +1309,7 @@ class _RowReader {
       goalId: d['goal_id'] as int?,
       debtId: d['debt_id'] as int?,
       receiptNo: d['receipt_no'] as String?,
+      linkedReceiptNo: d['linked_receipt_no'] as String?,
       source: _enum(
         _sources,
         d['source'],
@@ -1472,6 +1575,7 @@ LedgerEntry _toLedgerEntry(
     note: record.item,
     balanceAfterMinor: inBase(record.balanceAfterMinor),
     claimedBalanceMinor: inBase(record.claimedBalanceMinor),
+    receiptNo: record.receiptNo,
     availableBalanceMinor: inBase(record.availableBalanceMinor),
     owedAfterMinor: inBase(record.owedAfterMinor),
     owedDueAt: record.owedDueAt,
@@ -1484,6 +1588,16 @@ LedgerEntry _toLedgerEntry(
     repaysFamilyLoan:
         repaysFamilyLoan && record.direction == TransactionDirection.outflow,
     reversedPair: reversedPair,
+    repaysDebt:
+        record.debtId != null &&
+        record.direction == TransactionDirection.outflow,
+    borrowedForDebt:
+        record.debtId != null &&
+        record.direction == TransactionDirection.inflow,
+    unpairedReversal:
+        !reversedPair &&
+        record.kind == TransactionKind.reversal &&
+        (record.linkedReceiptNo?.trim().isNotEmpty ?? false),
     customerPaidMinor: customerPaidMinor,
     loanPartMinor: inBase(loanPartMinor),
     interestPartMinor: inBase(record.interestPartMinor),
@@ -1514,6 +1628,8 @@ Stream<void> ledgerTableUpdates(AppDatabase db) => db.tableUpdates(
     db.accounts,
     db.recurring,
     db.budgetItems,
+    // Bills marked paid without a transaction count as paid.
+    db.planPayments,
     db.sales,
     db.salePayments,
     db.lentLoans,

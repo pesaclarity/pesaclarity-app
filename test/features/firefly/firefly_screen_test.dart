@@ -51,7 +51,7 @@ void main() {
 
   testWidgets('setting up: check, choose, start', (tester) async {
     await pump(tester, FakeFireflyService.new);
-    expect(find.text('Your server'.toUpperCase()), findsOneWidget);
+    expect(find.text('Your server'), findsOneWidget);
     expect(find.text('Server address'), findsOneWidget);
     expect(find.text('Personal access token'), findsOneWidget);
     expect(find.textContaining('Remote access and tokens'), findsOneWidget);

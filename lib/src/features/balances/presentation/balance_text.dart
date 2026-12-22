@@ -81,6 +81,10 @@ abstract final class BalanceText {
 
   // Banks whose messages carry no balance.
   static const unknown = 'Unknown';
+
+  /// An account in a currency with no rate for the day: left out of On
+  /// hand, never added as shillings (E3).
+  static const noRate = 'No rate, not counted';
   static const someHistoryMissing = 'Some history missing';
   static const overdrawn = 'Overdrawn';
   static const setIt = 'Set it';
@@ -165,6 +169,7 @@ abstract final class BalanceText {
   static const missingFees = 'Fees and charges';
   static String missingKind(MissingKind kind) => switch (kind) {
     MissingKind.sentToSomeone => 'Sent to someone',
+    MissingKind.cashWithdrawal => cashWithdrawal,
     MissingKind.airtime => 'Airtime or bundles',
     MissingKind.fulizaRepayment => 'Fuliza repayment',
     MissingKind.fees => 'Fees or charges',
@@ -183,6 +188,18 @@ abstract final class BalanceText {
   static const fulizaWorkedOut = 'FULIZA, FROM THE BALANCES';
   static const checkThisMessage = 'Check this message';
   static const moveItHere = 'Move it here';
+  static String itWentTo(String account) => 'It went to $account';
+  static String itCameFrom(String account) => 'It came from $account';
+  static String ownMoveSide(
+    String amount,
+    String account,
+    String when,
+    bool out,
+  ) => out
+      ? '$amount went into $account on $when. Did it come from here?'
+      : '$amount left $account on $when. Did it come here?';
+  static const cashWithdrawal = 'Cash withdrawal';
+  static const undoneFix = 'Undone.';
   static const itWentToFuliza = 'It went to Fuliza';
   static const removeTheCopy = 'Remove the copy';
   static String unreadExact(String amount, String direction, String when) =>
@@ -207,8 +224,6 @@ abstract final class BalanceText {
         FulizaAutoKind.repaid =>
           'Fuliza repaid automatically: $amount kept from this money'
               '${fee.isEmpty ? '' : ', $fee of it daily charges'}',
-        FulizaAutoKind.drawn =>
-          'Fuliza covered $amount of this, plus a $fee access fee',
         FulizaAutoKind.cleared =>
           'Fuliza cleared: M-Pesa shows money in the wallet, so the $amount '
               'owed was repaid',
@@ -233,15 +248,21 @@ abstract final class BalanceText {
   static const seeLeakage = 'See leakage in Insights';
   static const fixed = 'Fixed.';
 
-  static String causeTitle(GapCause cause) => switch (cause) {
-    GapCause.countedTwice => 'Counted twice',
-    GapCause.wrongAccount => 'Might be in the wrong account',
-    GapCause.wrongDirection => 'Might be the wrong way round',
-    GapCause.unpairedTransfer => 'A transfer with a side missing',
-    GapCause.fuliza => 'Fuliza',
-    GapCause.missed => 'Unexplained difference',
-    GapCause.doubtfulBalance => "A balance that doesn't follow",
-  };
+  /// A reason a record does not prove reads as a possibility (B10).
+  static String causeTitle(GapCause cause, {bool proven = true}) =>
+      switch (cause) {
+        GapCause.countedTwice when !proven => 'Might be counted twice',
+        GapCause.countedTwice => 'Counted twice',
+        GapCause.wrongAccount => 'Might be in the wrong account',
+        GapCause.wrongDirection => 'Might be the wrong way round',
+        GapCause.unpairedTransfer when !proven =>
+          'Might be a transfer with a side missing',
+        GapCause.unpairedTransfer => 'A transfer with a side missing',
+        GapCause.fuliza => 'Fuliza',
+        GapCause.missed => 'Unexplained difference',
+        GapCause.doubtfulBalance => "A balance that doesn't follow",
+        GapCause.rounding => 'Rounding',
+      };
 
   static String fixLabel(GapFix fix, {required String accountName}) =>
       switch (fix) {
@@ -311,6 +332,9 @@ abstract final class BalanceText {
       'not arrived, or a payment not recorded. Until you add what is missing '
       'or add a correction, it is kept as not yet sorted, so the balance '
       'still matches the message.';
+  static String roundingBetween(String amount, String from, String to) =>
+      'Small differences of under 1 each add up to $amount between $from '
+      'and $to. They are kept as not yet sorted.';
   static const check = 'Check';
   static const seeTheGap = 'See the gap';
   static const belowZeroFuliza = "You're below zero once Fuliza is counted";

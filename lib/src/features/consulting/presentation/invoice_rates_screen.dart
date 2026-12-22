@@ -5,18 +5,24 @@ import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../domain/consulting/billing/billing.dart' show MissingRateError;
 import '../../../domain/consulting/billing/fx_choice.dart';
+import '../../../domain/consulting/billing/invoice_status.dart';
 import '../../../domain/hours/hours.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/figures.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/billing_providers.dart';
+import '../application/invoice_providers.dart';
 import '../application/rate_providers.dart';
 import '../application/timesheet_providers.dart' show daysLabel;
 import 'invoices_screen.dart';
+import 'ledger_parts.dart';
 import 'posting_gaps_cards.dart';
 import 'rate_picker_sheet.dart';
 
@@ -173,7 +179,10 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
     final canIssue = inv.isDraft && (!inv.needsRate || _confirmed) && !_busy;
 
     Widget rateRow(RatePart part, int minor, RateChoice? r) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: ledgerGutter,
+        vertical: 8,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -202,9 +211,9 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
           ),
           if (r != null) ...[
             const SizedBox(height: 4),
-            Text(
+            FigureText(
               '1 $cur = ${formatRateMicros(r.rateMicros)} $ref_',
-              style: theme.textTheme.titleMedium,
+              style: AppTypography.rowAmount(theme.colorScheme.onSurface),
             ),
             const SizedBox(height: 4),
             Tag(_sourceText(r)),
@@ -213,154 +222,183 @@ class _InvoiceRatesScreenState extends ConsumerState<InvoiceRatesScreen> {
       ),
     );
 
+    final row = inv.isDraft
+        ? null
+        : ref.watch(invoiceRowProvider(widget.invoiceId)).value;
+    final partly =
+        row != null &&
+        row.paidMinor > 0 &&
+        row.outstandingMinor > 0 &&
+        row.status != InvoiceStatus.forfeited;
+    final muted = theme.textTheme.bodySmall!.copyWith(color: colors.textMuted);
+
     return Scaffold(
       appBar: AppBar(
         title: Text(inv.isDraft ? 'Draft invoice' : '${inv.number} · Issued'),
       ),
       body: ListView(
-        padding: Layout.screenList(context),
+        padding: ledgerList(context, top: 0),
         children: [
-          InvoiceGapsCard(invoiceId: widget.invoiceId),
-          Text(
-            '${inv.clientName} · $cur',
-            style: theme.textTheme.bodyMedium!.copyWith(
-              color: colors.textMuted,
+          LedgerPadded(InvoiceGapsCard(invoiceId: widget.invoiceId)),
+          LedgerPadded(
+            Text(
+              '${inv.clientName} · $cur'
+              '${row?.dueOn == null ? '' : ' · due ${shortDate(row!.dueOn!)}'}',
+              style: muted,
             ),
+          ),
+          LedgerHero(
+            key: const Key('invoice-hero'),
+            label: partly ? 'Still owed' : 'Amount',
+            currency: cur,
+            minor: partly
+                ? row.outstandingMinor
+                : inv.feesMinor + inv.costsMinor,
+            caption: row == null ? 'Draft · not issued yet' : statusLabel(row),
           ),
           _Lines(inv.id, currency: cur),
-          const SizedBox(height: 16),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(Layout.cardPadding),
-              child: Column(
-                children: [
-                  LabelValueRow(
-                    label: 'Professional fees',
-                    value: money(inv.feesMinor, cur),
-                  ),
-                  LabelValueRow(
-                    label: 'Expense reimbursements',
-                    value: money(inv.costsMinor, cur),
-                  ),
-                  LabelValueRow(
-                    label: 'Total',
-                    strong: true,
-                    value: money(inv.feesMinor + inv.costsMinor, cur),
-                  ),
-                ],
-              ),
+          const SizedBox(height: 8),
+          LedgerFigures([
+            LabelValueRow(
+              label: 'Professional fees',
+              value: money(inv.feesMinor, cur),
             ),
-          ),
+            LabelValueRow(
+              label: 'Expense reimbursements',
+              value: money(inv.costsMinor, cur),
+            ),
+            LabelValueRow(
+              label: 'Total',
+              strong: true,
+              value: money(inv.feesMinor + inv.costsMinor, cur),
+            ),
+          ]),
           if (inv.needsRate) ...[
-            const SizedBox(height: 16),
-            Card(
+            const LedgerSection('Rates'),
+            Column(
               key: const Key('rates-card'),
-              child: Padding(
-                padding: const EdgeInsets.all(Layout.cardPadding),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('RATES', style: theme.textTheme.labelMedium),
-                    rateRow(RatePart.fees, inv.feesMinor, _fees),
-                    if (inv.costsMinor > 0)
-                      rateRow(RatePart.expenses, inv.costsMinor, _expenses),
-                    // The split shows only when there is a reimbursement.
-                    if (ready && inv.costsMinor > 0) ...[
-                      LabelValueRow(
-                        label: 'Fees',
-                        value: money(at(inv.feesMinor, _fees), ref_),
-                      ),
-                      LabelValueRow(
-                        label: 'Reimbursement',
-                        value: money(at(inv.costsMinor, _expenses), ref_),
-                      ),
-                    ],
-                    if (ready)
-                      LabelValueRow(
-                        label: 'Total in $ref_',
-                        detail: 'at the rates above',
-                        strong: true,
-                        value: money(
-                          at(inv.feesMinor, _fees) +
-                              at(inv.costsMinor, _expenses),
-                          ref_,
-                        ),
-                      ),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                rateRow(RatePart.fees, inv.feesMinor, _fees),
+                if (inv.costsMinor > 0) ...[
+                  const LedgerHair(),
+                  rateRow(RatePart.expenses, inv.costsMinor, _expenses),
+                ],
+                LedgerFigures([
+                  // The split shows only when there is a reimbursement.
+                  if (ready && inv.costsMinor > 0) ...[
+                    LabelValueRow(
+                      label: 'Fees',
+                      value: money(at(inv.feesMinor, _fees), ref_),
+                    ),
+                    LabelValueRow(
+                      label: 'Reimbursement',
+                      value: money(at(inv.costsMinor, _expenses), ref_),
+                    ),
                   ],
-                ),
-              ),
+                  if (ready)
+                    LabelValueRow(
+                      label: 'Total in $ref_',
+                      detail: 'at the rates above',
+                      strong: true,
+                      value: money(
+                        at(inv.feesMinor, _fees) +
+                            at(inv.costsMinor, _expenses),
+                        ref_,
+                      ),
+                    ),
+                ]),
+              ],
             ),
             if (inv.isDraft) ...[
-              const SizedBox(height: 16),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  border: Border.all(color: colors.border),
-                  borderRadius: BorderRadius.circular(Layout.panelRadius),
+              const LedgerHair(),
+              CheckboxListTile(
+                key: const Key('rates-confirm'),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: const EdgeInsetsDirectional.only(
+                  start: ledgerGutter - 4,
+                  end: ledgerGutter,
                 ),
-                child: CheckboxListTile(
-                  key: const Key('rates-confirm'),
-                  controlAffinity: ListTileControlAffinity.leading,
-                  value: _confirmed,
-                  onChanged: !ready || _busy
-                      ? null
-                      : (v) => _confirm(inv, v ?? false),
-                  title: const Text('I confirm these rates *'),
-                  subtitle: const Text(
-                    'Required before issuing. The rates are saved on the '
-                    'invoice.',
+                value: _confirmed,
+                onChanged: !ready || _busy
+                    ? null
+                    : (v) => _confirm(inv, v ?? false),
+                title: const Text('I confirm these rates *'),
+                subtitle: const Text(
+                  'Required before issuing. The rates are saved on the '
+                  'invoice.',
+                ),
+              ),
+              const LedgerHair(),
+            ],
+          ],
+          if (_error != null)
+            LedgerPadded(
+              top: 12,
+              ProblemNote(_error!, key: const Key('rates-error')),
+            ),
+          if (inv.isDraft) ...[
+            LedgerPadded(
+              top: 16,
+              Text(
+                'Issuing assigns the next number and locks the rate. Time '
+                'and expenses are marked billed. Until then this stays a '
+                'draft.',
+                style: muted.copyWith(height: 1.5),
+              ),
+            ),
+            LedgerPadded(
+              top: 16,
+              SizedBox(
+                width: double.infinity,
+                height: Layout.minTouch,
+                child: FilledButton(
+                  key: const Key('rates-issue'),
+                  onPressed: canIssue ? () => _issue(inv) : null,
+                  child: Text(
+                    inv.nextNumber == null
+                        ? 'Issue invoice'
+                        : 'Issue ${inv.nextNumber}',
+                    maxLines: 1,
+                    textAlign: TextAlign.center,
                   ),
                 ),
               ),
-            ],
-          ],
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            ProblemNote(_error!, key: const Key('rates-error')),
-          ],
-          if (inv.isDraft) ...[
-            const SizedBox(height: 16),
-            const Notice(
-              'Issuing assigns the next number and locks the rate. Time and '
-              'expenses are marked billed. Until then this stays a draft.',
             ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              height: Layout.minTouch,
-              child: FilledButton(
-                key: const Key('rates-issue'),
-                onPressed: canIssue ? () => _issue(inv) : null,
-                child: Text(
-                  inv.nextNumber == null
-                      ? 'Issue invoice'
-                      : 'Issue ${inv.nextNumber}',
-                  maxLines: 1,
+            if (inv.needsRate && !_confirmed)
+              LedgerPadded(
+                top: 8,
+                Text(
+                  'Tick "I confirm these rates" to issue',
                   textAlign: TextAlign.center,
+                  style: muted,
                 ),
               ),
-            ),
-            if (inv.needsRate && !_confirmed) ...[
-              const SizedBox(height: 8),
-              Text(
-                'Tick "I confirm these rates" to issue',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
           ] else ...[
             InvoicePaymentActions(inv.id),
-            const Padding(
-              padding: EdgeInsets.only(top: 16),
-              child: Notice(
+            LedgerPadded(
+              top: 16,
+              Text(
                 "Issued invoices keep their rate. Changing the client's "
                 "rate later won't change this invoice.",
+                style: muted.copyWith(height: 1.5),
               ),
             ),
           ],
-          const SizedBox(height: 16),
-          const Notice(
-            'Works offline. Online rates are only a suggestion.',
-            icon: Icons.wifi_off,
+          LedgerPadded(
+            top: 12,
+            Row(
+              children: [
+                Icon(Icons.wifi_off, size: 16, color: colors.textMuted),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Works offline. Online rates are only a suggestion.',
+                    style: muted,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -379,7 +417,6 @@ class _Lines extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final data = ref.watch(invoiceLinesProvider(invoiceId)).value;
     if (data == null || data.lines.isEmpty) return const SizedBox.shrink();
-    final theme = Theme.of(context);
     String money(int minor, String code) =>
         formatMoney(Money(minor, currency: code), alwaysShowMinorUnits: true);
     final fees = [
@@ -390,57 +427,53 @@ class _Lines extends ConsumerWidget {
       for (final l in data.lines)
         if (l.kind != 'fees') l,
     ];
-    return Padding(
-      padding: const EdgeInsets.only(top: 16),
-      child: Card(
-        key: const Key('invoice-lines'),
-        child: Padding(
-          padding: const EdgeInsets.all(Layout.cardPadding),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (fees.isNotEmpty)
-                Text('FEES', style: theme.textTheme.labelMedium),
-              for (final l in fees)
-                LabelValueRow(
-                  label: l.name,
-                  detail: l.minutes == null || l.rateMinor == null
-                      ? null
-                      : '${hoursText(l.minutes!)} h · '
-                            '${daysLabel(l.minutes!, perDay: l.minutesPerDay ?? 480)}'
-                            ' × ${money(l.rateMinor!, currency)}',
-                  value: money(l.amountMinor, currency),
-                ),
-              if (costs.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text('REIMBURSABLE', style: theme.textTheme.labelMedium),
-                for (final l in costs)
-                  LabelValueRow(
-                    label: '${l.name} (${data.costs.length})',
-                    detail: 'approved amount',
-                    value: money(l.amountMinor, currency),
-                  ),
-                for (final c in data.costs)
-                  LabelValueRow(
-                    label: '${c.supplier} · ${shortDate(c.spentOn)}',
-                    detail: 'original',
-                    value: money(c.amountMinor, c.currency),
-                  ),
-              ],
-              const SizedBox(height: 8),
-              // Mockup 12 B: the tax line. No tax is added to these
-              // invoices; the treatment (such as export of services) is
-              // the consultant's to confirm.
+    return Column(
+      key: const Key('invoice-lines'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const LedgerSection('Lines'),
+        if (fees.isNotEmpty) const LedgerPadded(top: 8, LedgerCaps('Fees')),
+        LedgerFigures([
+          for (final l in fees)
+            LabelValueRow(
+              label: l.name,
+              detail: l.minutes == null || l.rateMinor == null
+                  ? null
+                  : '${hoursText(l.minutes!)} h · '
+                        '${daysLabel(l.minutes!, perDay: l.minutesPerDay ?? 480)}'
+                        ' × ${money(l.rateMinor!, currency)}',
+              value: money(l.amountMinor, currency),
+            ),
+        ]),
+        if (costs.isNotEmpty) ...[
+          const LedgerPadded(top: 8, LedgerCaps('Reimbursable')),
+          LedgerFigures([
+            for (final l in costs)
               LabelValueRow(
-                key: const Key('invoice-tax'),
-                label: 'Tax · 0%',
-                detail: 'No VAT charged. Verify the treatment with KRA',
-                value: money(0, currency),
+                label: '${l.name} (${data.costs.length})',
+                detail: 'approved amount',
+                value: money(l.amountMinor, currency),
               ),
-            ],
+            for (final c in data.costs)
+              LabelValueRow(
+                label: '${c.supplier} · ${shortDate(c.spentOn)}',
+                detail: 'original',
+                value: money(c.amountMinor, c.currency),
+              ),
+          ]),
+        ],
+        // Mockup 12 B: the tax line. No tax is added to these invoices;
+        // the treatment (such as export of services) is the consultant's
+        // to confirm.
+        LedgerFigures([
+          LabelValueRow(
+            key: const Key('invoice-tax'),
+            label: 'Tax · 0%',
+            detail: 'No VAT charged. Verify the treatment with KRA',
+            value: money(0, currency),
           ),
-        ),
-      ),
+        ]),
+      ],
     );
   }
 }

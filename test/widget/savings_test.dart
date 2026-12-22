@@ -233,8 +233,10 @@ void main() {
     await _settle(tester);
 
     expect(find.text('KES 4,700'), findsOneWidget);
-    expect(find.text('Interest so far'), findsOneWidget);
-    expect(find.text('Includes 85 interest · Sat 21 Nov'), findsOneWidget);
+    // The first balance typed is money there before, never interest (E1).
+    expect(find.text('Was there before'), findsOneWidget);
+    expect(find.text('85 was there before · Sat 21 Nov'), findsOneWidget);
+    expect(find.textContaining('interest ·'), findsNothing);
   });
 
   testAppWidgets('a goal is renamed and locked from its sheet', (tester) async {

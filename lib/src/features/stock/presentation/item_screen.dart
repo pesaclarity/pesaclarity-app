@@ -10,11 +10,10 @@ import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
-import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/app_typography.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../sales/presentation/records_sheets.dart';
 import '../application/stock_providers.dart';
@@ -32,7 +31,6 @@ class ItemScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     final today = CalendarDate.local(ref.watch(clockProvider)());
     final items = ref.watch(itemsProvider);
@@ -51,7 +49,6 @@ class ItemScreen extends ConsumerWidget {
       );
     }
     final measures = ref.watch(measuresProvider).value?[itemId] ?? const [];
-    final amount = AppTypography.rowAmount(theme.colorScheme.onSurface);
     final days = daysLeft(item, soldMilliPerDay: pace);
     final unit = item.unit;
     final per = unit == null ? 'each' : 'per $unit';
@@ -67,170 +64,118 @@ class ItemScreen extends ConsumerWidget {
         ? null
         : costOf(soldWeek, item.priceMinor!);
 
+    final standing = [
+      if (item.isLow) 'Running low',
+      if (days != null)
+        days == 0
+            ? 'Sold out at your usual pace'
+            : days == 1
+            ? 'About 1 day left at your usual pace'
+            : 'About $days days left at your usual pace',
+    ].join(' · ');
+
     return Scaffold(
       appBar: AppBar(
         title: Text(item.name),
         actions: const [AmountsEye(), SizedBox(width: 8)],
       ),
+      // Ledger (mockup KItem): what is in stock as the one figure, Restock
+      // and Count as chips, the item's details as lines, then its history.
       body: ListView(
-        padding: Layout.screenList(context),
+        padding: ledgerList(context, top: 0),
         children: [
-          if (item.isProduct)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(Layout.cardPadding),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          'In stock',
-                          style: theme.textTheme.bodyMedium!.copyWith(
-                            color: colors.textMuted,
-                          ),
-                        ),
-                        if (item.isLow) ...[
-                          const SizedBox(width: 8),
-                          const Tag('Running low', tone: Tone.warning),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      stockInMeasures(
-                            item.stockMilli,
-                            unit: unit,
-                            measures: measures,
-                          ) ??
-                          stockText(item),
-                      style: AppTypography.headlineFigure(
-                        theme.colorScheme.onSurface,
-                      ),
-                    ),
-                    if (days != null) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        days == 0
-                            ? 'Sold out at your usual pace'
-                            : days == 1
-                            ? 'About 1 day left at your usual pace'
-                            : 'About $days days left at your usual pace',
-                        style: theme.textTheme.bodyMedium!.copyWith(
-                          color: colors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
           if (item.isProduct) ...[
-            const SizedBox(height: 12),
-            ButtonPair(
-              primary: FilledButton(
-                key: const Key('item-restock'),
-                onPressed: () => showBoughtSheet(context, itemId: item.id),
-                child: const Text('Restock'),
-              ),
-              secondary: OutlinedButton(
-                key: const Key('item-count'),
-                onPressed: () => context.push(AppRoutes.countStock),
-                child: const Text('Count'),
-              ),
+            LedgerHero(
+              key: const Key('item-in-stock'),
+              label: 'In stock',
+              text:
+                  stockInMeasures(
+                    item.stockMilli,
+                    unit: unit,
+                    measures: measures,
+                  ) ??
+                  stockText(item),
+              caption: standing.isEmpty ? null : standing,
             ),
-          ],
-          const SizedBox(height: 12),
-          Card(
-            child: Column(
+            LedgerChips(
               children: [
-                ListTile(
-                  title: const Text('Sells for'),
-                  subtitle: Text(per),
-                  trailing: Text(
-                    item.priceMinor == null
-                        ? 'Varies'
-                        : _plain(context, item.priceMinor!),
-                    style: amount,
-                  ),
+                LedgerChip(
+                  key: const Key('item-restock'),
+                  label: 'Restock',
+                  primary: true,
+                  onPressed: () => showBoughtSheet(context, itemId: item.id),
                 ),
-                for (final m in measures) ...[
-                  const Divider(height: 1),
-                  ListTile(
-                    key: Key('item-way-${m.id}'),
-                    title: Text(m.name),
-                    subtitle: Text(
-                      m.isPack
-                          ? '${m.bases ~/ m.units} '
-                                '${unitFor(unit!.toLowerCase(), 2 * milli)}'
-                          : '${m.units ~/ m.bases} in a ${unit!.toLowerCase()}',
-                    ),
-                    trailing: Text(
-                      m.priceMinor == null
-                          ? 'Bought only'
-                          : _plain(context, m.priceMinor!),
-                      style: amount,
-                    ),
-                    onTap: () => _way(context, ref, item, existing: m),
-                  ),
-                ],
-                if (item.isProduct && unit != null) ...[
-                  const Divider(height: 1),
-                  SellAnotherWayTile(
-                    key: const Key('item-add-way'),
-                    onTap: () => _way(context, ref, item),
-                  ),
-                ],
-                if (item.isProduct) ...[
-                  const Divider(height: 1),
-                  ListTile(
-                    title: const Text('Costs you'),
-                    subtitle: const Text('Average of what you paid'),
-                    trailing: Text(
-                      _plain(context, item.averageCostMinor),
-                      style: amount,
-                    ),
-                  ),
-                  if (item.profitPerUnitMinor case final profit?) ...[
-                    const Divider(height: 1),
-                    ListTile(
-                      title: Text(
-                        unit == null ? 'Profit each' : 'Profit per $unit',
-                      ),
-                      trailing: Text(
-                        _plain(context, profit),
-                        style: AppTypography.rowAmount(colors.successText),
-                      ),
-                    ),
-                  ],
-                  const Divider(height: 1),
-                  ListTile(
-                    title: const Text('Sold this week'),
-                    subtitle: Text(
-                      unit == null
-                          ? quantityText(soldWeek)
-                          : '${quantityText(soldWeek)} ${unitFor(unit, soldWeek)}',
-                    ),
-                    trailing: weekAmount == null
-                        ? null
-                        : Text(_plain(context, weekAmount), style: amount),
-                  ),
-                ],
+                LedgerChip(
+                  key: const Key('item-count'),
+                  label: 'Count',
+                  onPressed: () => context.push(AppRoutes.countStock),
+                ),
               ],
             ),
+          ],
+          const LedgerSection('Details'),
+          LedgerRow(
+            title: 'Sells for',
+            subtitle: per,
+            value: item.priceMinor == null
+                ? 'Varies'
+                : _plain(context, item.priceMinor!),
           ),
-          if (moves.isNotEmpty) ...[
-            const SectionLabel('History'),
-            Card(
-              child: Column(
-                children: [
-                  for (final (i, m) in moves.take(_historyLength).indexed) ...[
-                    if (i > 0) const Divider(height: 1),
-                    _MoveRow(m, item: item, today: today),
-                  ],
-                ],
-              ),
+          for (final m in measures) ...[
+            const LedgerHair(),
+            LedgerRow(
+              key: Key('item-way-${m.id}'),
+              title: m.name,
+              subtitle: m.isPack
+                  ? '${m.bases ~/ m.units} '
+                        '${unitFor(unit!.toLowerCase(), 2 * milli)}'
+                  : '${m.units ~/ m.bases} in a ${unit!.toLowerCase()}',
+              value: m.priceMinor == null
+                  ? 'Bought only'
+                  : _plain(context, m.priceMinor!),
+              onTap: () => _way(context, ref, item, existing: m),
             ),
+          ],
+          if (item.isProduct && unit != null) ...[
+            const LedgerHair(),
+            LedgerRow(
+              key: const Key('item-add-way'),
+              icon: Icons.add,
+              title: 'Sell it another way',
+              chevron: false,
+              onTap: () => _way(context, ref, item),
+            ),
+          ],
+          if (item.isProduct) ...[
+            const LedgerHair(),
+            LedgerRow(
+              title: 'Costs you',
+              subtitle: 'Average of what you paid',
+              value: _plain(context, item.averageCostMinor),
+            ),
+            if (item.profitPerUnitMinor case final profit?) ...[
+              const LedgerHair(),
+              LedgerRow(
+                title: unit == null ? 'Profit each' : 'Profit per $unit',
+                value: _plain(context, profit),
+                valueColor: colors.successText,
+              ),
+            ],
+            const LedgerHair(),
+            LedgerRow(
+              title: 'Sold this week',
+              subtitle: unit == null
+                  ? quantityText(soldWeek)
+                  : '${quantityText(soldWeek)} ${unitFor(unit, soldWeek)}',
+              value: weekAmount == null ? null : _plain(context, weekAmount),
+            ),
+          ],
+          if (moves.isNotEmpty) ...[
+            const LedgerSection('History'),
+            for (final (i, m) in moves.take(_historyLength).indexed) ...[
+              if (i > 0) const LedgerHair(),
+              _MoveRow(m, item: item, today: today),
+            ],
           ],
         ],
       ),
@@ -298,7 +243,6 @@ class _MoveRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     final unit = item.unit;
     final q = quantityText(m.quantityMilli.abs());
@@ -323,15 +267,11 @@ class _MoveRow extends StatelessWidget {
         }}',
     };
     final up = m.quantityMilli > 0;
-    return ListTile(
-      title: Text(title),
-      subtitle: Text(dayHeading(CalendarDate.local(m.at), today: today)),
-      trailing: Text(
-        '${up ? '+' : '-'}$amount',
-        style: AppTypography.rowAmount(
-          up ? colors.successText : theme.colorScheme.onSurface,
-        ),
-      ),
+    return LedgerRow(
+      title: title,
+      subtitle: dayHeading(CalendarDate.local(m.at), today: today),
+      value: '${up ? '+' : '-'}$amount',
+      valueColor: up ? colors.successText : null,
     );
   }
 }

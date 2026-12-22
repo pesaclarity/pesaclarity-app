@@ -10,12 +10,14 @@ class PocketFlow {
   final int amountMinor;
 }
 
-/// A balance the person typed for a pocket, as the savings app showed it.
+/// A balance for a pocket, as the savings app showed it: typed by the
+/// person, or printed in a message ([fromMessage]).
 class PocketReading {
   const PocketReading({
     required this.at,
     required this.balanceMinor,
     this.gapIsInterest = true,
+    this.fromMessage = false,
   });
 
   final DateTime at;
@@ -24,6 +26,11 @@ class PocketReading {
   /// False once the person says what the balance shows beyond the records
   /// is not interest.
   final bool gapIsInterest;
+
+  /// Read from a message: a balance only, which says nothing about why it
+  /// moved. A missed deposit message looks exactly like interest, so a gap
+  /// it shows is never taken as interest.
+  final bool fromMessage;
 }
 
 /// What one typed balance showed that the money paid in and taken out does
@@ -106,47 +113,18 @@ class PocketSettlement {
   DateTime? get lastSetAt => outcomes.isEmpty ? null : outcomes.last.at;
 }
 
-/// The most a pocket's first typed balance may be above what was paid in
-/// and still be taken as interest: this much of it for each month, or part
-/// of one, since the first payment found.
-const setupInterestPercentPerMonth = 2;
-
-/// Whether the gap between a pocket's first typed balance and what the
-/// records show was paid in is interest, rather than money that was there
-/// before the records start.
-///
-/// The messages read may go back only a few months, so the first balance
-/// can hold money the app never saw paid in. A gap of up to
-/// [setupInterestPercentPerMonth] percent of [netPaidInMinor] for each
-/// month, or part of one, from [firstPaymentAt] to [at] is interest;
-/// anything larger was there before. With nothing paid in, nothing is
-/// interest.
-bool setupGapIsInterest({
-  required int gapMinor,
-  required int netPaidInMinor,
-  required DateTime? firstPaymentAt,
-  required DateTime at,
-}) {
-  if (gapMinor <= 0 || netPaidInMinor <= 0 || firstPaymentAt == null) {
-    return false;
-  }
-  final days = at.difference(firstPaymentAt).inDays;
-  final months = (days < 0 ? 0 : days) ~/ 30 + 1;
-  return gapMinor <=
-      netPaidInMinor * setupInterestPercentPerMonth * months ~/ 100;
-}
-
 /// Works out one pocket from its [flows] and the balances typed for it
 /// ([readings]), in time order.
 ///
-/// A typed balance covers the flows up to and including its own time. What
-/// it shows above the balance before it and the flows since is interest;
-/// what it shows below, and any gap the person said is not interest, is a
-/// correction. The first balance counts as interest only when
-/// [setupGapIsInterest] says so, and is otherwise money that was there
-/// before. Nothing here is fixed when a balance is typed: when an older
-/// payment turns up later, the interest of the balance that already held it
-/// shrinks by that much.
+/// A balance covers the flows up to and including its own time. What a
+/// typed balance shows above the balance before it and the flows since is
+/// interest; what it shows below, any gap the person said is not interest,
+/// and any gap a message balance shows, is a correction. The first balance
+/// is never interest: what it shows beyond the records was there before
+/// they start (the messages read may go back only a few months). Nothing
+/// here is fixed when a balance is typed: when an older payment turns up
+/// later, the interest of the balance that already held it shrinks by that
+/// much.
 PocketSettlement settlePocket({
   required Iterable<PocketFlow> flows,
   required Iterable<PocketReading> readings,
@@ -174,15 +152,7 @@ PocketSettlement settlePocket({
     final isFirst = outcomes.isEmpty;
     final gap = reading.balanceMinor - running;
     final interest =
-        gap > 0 &&
-        reading.gapIsInterest &&
-        (!isFirst ||
-            setupGapIsInterest(
-              gapMinor: gap,
-              netPaidInMinor: running,
-              firstPaymentAt: next == 0 ? null : moves.first.at,
-              at: reading.at,
-            ));
+        gap > 0 && reading.gapIsInterest && !reading.fromMessage && !isFirst;
     outcomes.add(
       ReadingOutcome(
         at: reading.at,
@@ -251,19 +221,56 @@ class AccountSettlement {
 /// Works out each pocket in [flows] and [readings] (both by pocket id) with
 /// [settlePocket], and adds up what the balances typed at one time showed,
 /// which the account records as one interest entry and one correction.
+///
+/// When one update shows some pockets above their records and others below,
+/// money may simply be in the wrong pocket: none of it is interest, and all
+/// of it is left to explain.
 AccountSettlement settleAccount({
   required Map<int, List<PocketFlow>> flows,
   required Map<int, List<PocketReading>> readings,
 }) {
+  final settled = <int, PocketSettlement>{
+    for (final id in {...flows.keys, ...readings.keys})
+      id: settlePocket(
+        flows: flows[id] ?? const [],
+        readings: readings[id] ?? const [],
+      ),
+  };
+  final mixed = <int>{};
+  final signs = <int, Set<int>>{};
+  for (final s in settled.values) {
+    for (final o in s.outcomes) {
+      if (o.gapMinor != 0) {
+        (signs[_second(o.at)] ??= {}).add(o.gapMinor.sign);
+      }
+    }
+  }
+  signs.forEach((time, set) {
+    if (set.length > 1) mixed.add(time);
+  });
   final pockets = <int, PocketSettlement>{};
   final byTime = <int, List<(int, ReadingOutcome)>>{};
-  for (final id in {...flows.keys, ...readings.keys}) {
-    final settled = settlePocket(
-      flows: flows[id] ?? const [],
-      readings: readings[id] ?? const [],
+  for (final MapEntry(key: id, value: s) in settled.entries) {
+    final outcomes = [
+      for (final o in s.outcomes)
+        mixed.contains(_second(o.at)) && o.interestMinor != 0
+            ? ReadingOutcome(
+                at: o.at,
+                balanceMinor: o.balanceMinor,
+                expectedMinor: o.expectedMinor,
+                interestMinor: 0,
+                correctionMinor: o.gapMinor,
+                isFirst: o.isFirst,
+              )
+            : o,
+    ];
+    pockets[id] = PocketSettlement(
+      outcomes: List.unmodifiable(outcomes),
+      balanceMinor: s.balanceMinor,
+      paidInMinor: s.paidInMinor,
+      takenOutMinor: s.takenOutMinor,
     );
-    pockets[id] = settled;
-    for (final outcome in settled.outcomes) {
+    for (final outcome in outcomes) {
       (byTime[_second(outcome.at)] ??= []).add((id, outcome));
     }
   }

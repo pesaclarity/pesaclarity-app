@@ -91,6 +91,10 @@ abstract interface class DebtsRepository {
   /// hand: interest parts (audit PF-02) never came off what was owed.
   Future<int> repaidBetween(DateTime from, DateTime to);
 
+  /// [repaidBetween] by the currency of the debt repaid, so net worth
+  /// never adds one currency's units to another's (audit E12).
+  Future<Map<String, int>> repaidBetweenByCurrency(DateTime from, DateTime to);
+
   /// Every debt with what is owed now: the confirmed balance, or else the
   /// starting balance, less the repayments linked since. Family loans carry
   /// the instalments still to pay as of [today].
@@ -305,6 +309,28 @@ class DriftDebtsRepository implements DebtsRepository {
       }
     }
     return total;
+  }
+
+  @override
+  Future<Map<String, int>> repaidBetweenByCurrency(
+    DateTime from,
+    DateTime to,
+  ) async {
+    final currencyOf = {
+      for (final row in await _db.select(_db.debts).get()) row.id: row.currency,
+    };
+    final out = <String, int>{};
+    for (final MapEntry(key: id, value: repayments)
+        in (await _repaymentsByDebt()).entries) {
+      final currency = currencyOf[id] ?? BaseCurrency.code;
+      for (final r in repayments) {
+        if (!r.at.isBefore(from) && r.at.isBefore(to)) {
+          out[currency] =
+              (out[currency] ?? 0) + r.amountMinor - r.interestMinor;
+        }
+      }
+    }
+    return out;
   }
 
   @override
@@ -535,7 +561,27 @@ class DriftDebtsRepository implements DebtsRepository {
     final manual = await (_db.select(
       _db.loanPayments,
     )..where((p) => p.debtId.isNotNull())).get();
+    // A repayment recorded by hand that its message also brought (same
+    // debt, amount and day) is one repayment (D9): the message's is kept,
+    // each message standing for one hand record at most.
+    final byMessage = {
+      for (final MapEntry(:key, :value) in byDebt.entries) key: [...value],
+    };
+    bool alsoByMessage(LoanPaymentRecord row) {
+      final messages = byMessage[row.debtId!];
+      if (messages == null) return false;
+      final day = CalendarDate.local(row.paidOn);
+      final i = messages.indexWhere(
+        (m) =>
+            m.amountMinor == row.amountMinor && CalendarDate.local(m.at) == day,
+      );
+      if (i < 0) return false;
+      messages.removeAt(i);
+      return true;
+    }
+
     for (final row in manual) {
+      if (alsoByMessage(row)) continue;
       (byDebt[row.debtId!] ??= []).add((
         at: row.paidOn,
         amountMinor: row.amountMinor,
@@ -589,6 +635,8 @@ Debt _toDebt(
       .where((r) => asOf == null || !r.at.isBefore(asOf))
       .fold(0, (sum, r) => sum + r.amountMinor - r.interestMinor);
   final owed = base > repaid ? base - repaid : 0;
+  // Paid beyond what was owed: shown, never lost (D10).
+  final overpaid = repaid > base ? repaid - base : 0;
 
   final remainingInstalments = agreed.isEmpty
       ? const <DebtInstalment>[]
@@ -619,8 +667,13 @@ Debt _toDebt(
             amountMinor: repayments.last.amountMinor,
           ),
     lastPaymentRef: repayments.isEmpty ? null : repayments.last.ref,
+    payments: [
+      for (final r in repayments.reversed)
+        (date: CalendarDate.local(r.at), amountMinor: r.amountMinor),
+    ],
     interestMethod: row.interestMethod ?? InterestMethod.reducing,
     borrowedMinor: row.startingBalanceMinor,
+    overpaidMinor: overpaid,
   );
 }
 

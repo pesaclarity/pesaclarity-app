@@ -11,6 +11,7 @@ import '../../domain/spaces/space_categories.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'correction_trail.dart';
 import 'loan_links_repository.dart';
 import 'quiet_account_sides.dart';
 import 'sacco_links.dart';
@@ -586,6 +587,15 @@ class TransactionEdits {
       await (_db.update(_db.transactions)
             ..where((t) => t.id.equals(partner.id)))
           .write(TransactionsCompanion(transferPairId: Value(was.id)));
+    }
+    // A correction put back is part of its trail (audit B7).
+    if (was.kind == TransactionKind.correction) {
+      await keepInTrail(
+        _db,
+        row: was,
+        action: TrailAction.restored,
+        at: _clock(),
+      );
     }
     for (final tag in deleted.tagIds) {
       if (!await has('tags', tag)) continue;

@@ -5,6 +5,7 @@ import '../insights/leakage.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_totals.dart';
 import '../plan/month_plan.dart';
+import '../plan/plan_payment.dart';
 import '../time/calendar.dart';
 
 /// The month's measures behind the Financial Health Index, in integer minor
@@ -61,6 +62,7 @@ class HealthInputs {
     String? currency,
     JournalBalances? journal,
     Iterable<LeakageAssessment> leakageAssessments = const [],
+    Iterable<MarkedPaidBill> markedPaid = const [],
   }) {
     currency ??= BaseCurrency.code;
     final month = plan.month;
@@ -78,6 +80,7 @@ class HealthInputs {
       inMonth,
       currency: currency,
       journal: journal,
+      markedPaidMinor: markedPaidTotals(markedPaid),
     );
     final judgedTo = asOf ?? month.lastDay;
 
@@ -97,7 +100,14 @@ class HealthInputs {
         ? totals.feesMinor
         : breakdown.feesMinor + breakdown.fulizaMinor;
 
-    final bills = _billsOnTime(plan, inMonth, judgedTo, currency, journal);
+    final bills = _billsOnTime(
+      plan,
+      inMonth,
+      judgedTo,
+      currency,
+      journal,
+      markedPaid,
+    );
 
     final byType = plan.plannedByType;
     var essentials =
@@ -186,6 +196,7 @@ class HealthInputs {
   CalendarDate judgedTo,
   String currency,
   JournalBalances? journal,
+  Iterable<MarkedPaidBill> markedPaid,
 ) {
   final byDueDate = <CalendarDate, List<PlanLine>>{};
   for (final line in plan.outgoingLines) {
@@ -207,6 +218,8 @@ class HealthInputs {
       inMonth.where((e) => !e.date.isAfter(date)),
       currency: currency,
       journal: journal,
+      // A bill marked paid by its due date was paid on time.
+      markedPaidMinor: markedPaidTotals(markedPaid, upTo: date),
     );
     final paid = Set<PlanLine>.identity()
       ..addAll([

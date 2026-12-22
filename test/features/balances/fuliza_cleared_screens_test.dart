@@ -45,6 +45,7 @@ Future<int> seedFuliza(
     int fee = 0,
     int? owed,
     String? name,
+    String? receipt,
   }) => TransactionsCompanion.insert(
     accountId: mpesa,
     occurredAt: at,
@@ -55,13 +56,20 @@ Future<int> seedFuliza(
     counterpartyName: Value(name),
     source: TransactionSource.sms,
     dedupeKey: Value('fuliza-${n++}'),
-    receiptNo: Value('TST000040$n'),
+    receiptNo: Value(receipt ?? 'TST000040$n'),
     balanceAfterMinor: Value(balance),
     owedAfterMinor: Value(owed),
   );
   await DriftTransactionsRepository(db).addNew([
     tx(eat(2026, 11, 13, 18, 40), kes(900), balance: kes(500)),
-    tx(eat(2026, 11, 13, 19), kes(985), name: 'EXAMPLE SHOP', balance: 0),
+    tx(
+      eat(2026, 11, 13, 19),
+      kes(985),
+      name: 'EXAMPLE SHOP',
+      balance: 0,
+      receipt: 'TST0000499',
+    ),
+    // Fuliza's notice prints the payment's code.
     tx(
       eat(2026, 11, 13, 19).add(const Duration(seconds: 20)),
       48522,
@@ -69,6 +77,7 @@ Future<int> seedFuliza(
       kind: TransactionKind.fulizaDraw,
       fee: 485,
       owed: 49007,
+      receipt: 'TST0000499',
     ),
     if (money)
       tx(

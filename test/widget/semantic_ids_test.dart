@@ -6,6 +6,14 @@ import '../helpers/test_app.dart';
 
 // The Maestro flows in .maestro/ select widgets by these identifiers. This
 // test fails first if a refactor drops one.
+// The screen's list: Settings' search field scrolls sideways.
+final _list = find
+    .byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    )
+    .hitTestable()
+    .first;
+
 void main() {
   Future<void> tapId(WidgetTester tester, String id) async {
     // A long screen builds what is below the fold only once scrolled to.
@@ -13,7 +21,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.bySemanticsIdentifier(id),
         300,
-        scrollable: find.byType(Scrollable).hitTestable().first,
+        scrollable: _list,
       );
     }
     await tester.ensureVisible(find.bySemanticsIdentifier(id));
@@ -23,11 +31,7 @@ void main() {
   }
 
   Future<void> scrollTo(WidgetTester tester, Finder finder) async {
-    await tester.scrollUntilVisible(
-      finder,
-      300,
-      scrollable: find.byType(Scrollable).hitTestable().first,
-    );
+    await tester.scrollUntilVisible(finder, 300, scrollable: _list);
     await tester.pumpAndSettle();
   }
 
@@ -98,7 +102,7 @@ void main() {
     await tester.scrollUntilVisible(
       find.bySemanticsIdentifier(SemanticIds.institution('mpesa')),
       -300,
-      scrollable: find.byType(Scrollable).hitTestable().first,
+      scrollable: _list,
     );
     await tester.pumpAndSettle();
     await tapId(tester, SemanticIds.institution('mpesa'));
@@ -146,18 +150,18 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await scrollTo(
-      tester,
-      find.bySemanticsIdentifier(SemanticIds.profileBackup),
-    );
+    await tapId(tester, SemanticIds.settingsData);
     await tester.tap(find.bySemanticsIdentifier(SemanticIds.profileBackup));
     // The backup screen shows a spinner until settings load; don't settle.
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expectId(SemanticIds.titleBackup);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
 
+    await tapId(tester, SemanticIds.settingsApp);
     await scrollTo(
       tester,
       find.bySemanticsIdentifier(SemanticIds.profileFirefly),
@@ -166,13 +170,12 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expectId(SemanticIds.titleFirefly);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
 
-    await scrollTo(
-      tester,
-      find.bySemanticsIdentifier(SemanticIds.profilePrivacy),
-    );
+    await tapId(tester, SemanticIds.settingsSafety);
     await tapId(tester, SemanticIds.profilePrivacy);
     expectId(SemanticIds.titlePrivacy);
 

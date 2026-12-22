@@ -74,3 +74,31 @@ class PastedConfirmation {
 
 /// A photo or PDF kept as a payment's one proof (mockup 22).
 typedef ProofFile = ({String name, String mimeType, Uint8List bytes});
+
+/// A bill marked paid with no transaction matched to it yet: what it adds
+/// to its category, and the day it was paid.
+class MarkedPaidBill {
+  const MarkedPaidBill({
+    required this.categoryId,
+    required this.paidOn,
+    required this.amountMinor,
+  });
+
+  final int? categoryId;
+  final CalendarDate paidOn;
+  final int amountMinor;
+}
+
+/// What [bills] add to each category, counting only those paid on or before
+/// [upTo] when it is given.
+Map<int?, int> markedPaidTotals(
+  Iterable<MarkedPaidBill> bills, {
+  CalendarDate? upTo,
+}) {
+  final out = <int?, int>{};
+  for (final b in bills) {
+    if (upTo != null && b.paidOn.isAfter(upTo)) continue;
+    out[b.categoryId] = (out[b.categoryId] ?? 0) + b.amountMinor;
+  }
+  return out;
+}

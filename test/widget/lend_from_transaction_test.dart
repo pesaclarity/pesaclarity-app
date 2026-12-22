@@ -20,6 +20,7 @@ import 'package:pesaclarity/src/features/categoriser/application/categoriser_pro
 import 'package:pesaclarity/src/features/categoriser/data/model_store.dart';
 import 'package:pesaclarity/src/features/payees/presentation/transaction_sheet.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
+import 'package:pesaclarity/src/shared/widgets/app_sheet.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../helpers/test_app.dart';
@@ -139,7 +140,14 @@ void main() {
       tester.widget<TextField>(fieldLabelled('Amount')).controller!.text,
       '2,500',
     );
-    expect(find.textContaining('26 Oct'), findsOneWidget);
+    // In the sheet; Activity's day heading behind it says the day too.
+    expect(
+      find.descendant(
+        of: find.byType(SheetBody),
+        matching: find.textContaining('26 Oct'),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.text('Save'));
     await _settle(tester);
 

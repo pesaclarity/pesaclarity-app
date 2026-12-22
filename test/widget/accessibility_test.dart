@@ -314,15 +314,19 @@ void main() {
       );
       final figure = tester.renderObject<RenderParagraph>(
         find.descendant(
-          of: find.byType(FigureText),
+          of: find.byKey(const Key('hero-figure')),
           matching: find.byType(RichText),
         ),
       );
       expect(figure.text.toPlainText(), 'KES 1,000');
-      final lines = figure.getBoxesForSelection(
+      // One line: the code is smaller than the number, so their boxes
+      // start at different heights, but they share the line.
+      final boxes = figure.getBoxesForSelection(
         const TextSelection(baseOffset: 0, extentOffset: 9),
       );
-      expect({for (final b in lines) b.top}, hasLength(1));
+      final lowestTop = boxes.map((b) => b.top).reduce(math.max);
+      final highestBottom = boxes.map((b) => b.bottom).reduce(math.min);
+      expect(lowestTop, lessThan(highestBottom));
       // Not shrunk: at least its usual size, and not scrolled out of view.
       expect(figure.textScaler.scale(1), greaterThanOrEqualTo(1));
       expect(find.byType(SingleChildScrollView), findsNothing);

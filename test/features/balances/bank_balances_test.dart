@@ -193,10 +193,11 @@ void main() {
     expect(b.waiting, hasLength(1));
     expect(b.heldMinor, kes(25000));
     expect((await overview()).totalMinor('KES'), kes(4500 + 25000));
-    // Home's On hand counts it on the bank as Balances does.
+    // Home's On hand leaves it out until the bank says it arrived:
+    // pending money is never available (I9, C4).
     expect(
       (await c.read(onHandProvider.future))!.accountsMinor,
-      kes(4500 + 25000),
+      kes(4500 + 20000),
     );
 
     // KCB's message, twenty minutes later: the same money.

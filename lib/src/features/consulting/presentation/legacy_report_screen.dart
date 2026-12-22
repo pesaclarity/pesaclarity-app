@@ -4,11 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../domain/consulting/billing/legacy_report.dart';
-import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
+import '../../../theme/pesa_colors.dart';
 import '../application/legacy_providers.dart';
+import 'more_ledger_parts.dart';
 
 const _status = {
   LegacyStatus.linkedResolved: 'Linked, counted once',
@@ -43,15 +45,17 @@ class LegacyReportScreen extends ConsumerWidget {
                   )
                 : const LoadingView()
           : ListView(
-              padding: Layout.screenList(context),
+              padding: EdgeInsets.only(bottom: Layout.listEnd(context)),
               children: [
-                const Notice(
+                const LedgerNote(
                   'Invoices made before consulting billing. A possible '
                   'duplicate counts in the Books twice until you say what '
                   'it is.',
                 ),
-                if (rows.isEmpty) const EmptyNote('No older invoices.'),
-                for (final r in rows) _Row(r),
+                if (rows.isEmpty)
+                  const LedgerPadded(EmptyNote('No older invoices.'))
+                else
+                  ...ledgerLines([for (final r in rows) _Row(r)]),
               ],
             ),
     );
@@ -71,49 +75,48 @@ class _Row extends ConsumerWidget {
       Money(f.totalMinor, currency: f.currency),
       alwaysShowMinorUnits: true,
     );
-    return Card(
+    final muted = Theme.of(context).textTheme.bodySmall!
+        .copyWith(color: PesaColors.of(context).textMuted);
+    return MoreLine(
       key: Key('legacy-${l.id}'),
-      child: Padding(
-        padding: const EdgeInsets.all(Layout.cardPadding),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${l.number} · ${l.client}',
-              style: Theme.of(context).textTheme.titleMedium,
+      title: '${l.number} · ${l.client}',
+      subtitle: _status[r.status],
+      value: m(l),
+      below: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (c != null) Text('Consulting ${c.number} · ${m(c)}', style: muted),
+          if (r.why.isNotEmpty) Text(r.why, style: muted),
+          Text(switch (r.status) {
+            LegacyStatus.linkedResolved =>
+              l.resolution == 'kept_both'
+                  ? 'Books: both count'
+                  : 'Books: counted once, through the consulting invoice',
+            LegacyStatus.possibleDuplicate =>
+              'Books: both count until you decide',
+            LegacyStatus.legacyOnly => 'Books: counts as it was',
+          }, style: muted),
+          if (r.status == LegacyStatus.possibleDuplicate && c != null) ...[
+            const SizedBox(height: 12),
+            const LedgerCaps('What is it?'),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final MapEntry(key: k, value: label)
+                    in _resolutions.entries)
+                  OutlinedButton(
+                    key: Key('legacy-${l.id}-$k'),
+                    onPressed: () => ref
+                        .read(legacyActionsProvider)
+                        .resolve(l.id, consultingId: c.id, resolution: k),
+                    child: Text(label),
+                  ),
+              ],
             ),
-            Text('${m(l)} · ${_status[r.status]}'),
-            if (c != null) Text('Consulting ${c.number} · ${m(c)}'),
-            if (r.why.isNotEmpty) Text(r.why),
-            Text(switch (r.status) {
-              LegacyStatus.linkedResolved =>
-                l.resolution == 'kept_both'
-                    ? 'Books: both count'
-                    : 'Books: counted once, through the consulting invoice',
-              LegacyStatus.possibleDuplicate =>
-                'Books: both count until you decide',
-              LegacyStatus.legacyOnly => 'Books: counts as it was',
-            }),
-            if (r.status == LegacyStatus.possibleDuplicate && c != null) ...[
-              const SectionTitle('What is it?'),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final MapEntry(key: k, value: label)
-                      in _resolutions.entries)
-                    OutlinedButton(
-                      key: Key('legacy-${l.id}-$k'),
-                      onPressed: () => ref
-                          .read(legacyActionsProvider)
-                          .resolve(l.id, consultingId: c.id, resolution: k),
-                      child: Text(label),
-                    ),
-                ],
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }

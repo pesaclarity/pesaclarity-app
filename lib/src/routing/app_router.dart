@@ -65,6 +65,7 @@ import '../features/income/presentation/income_sources_screen.dart';
 import '../features/income/presentation/week_by_week_screen.dart';
 import '../features/insights/presentation/category_breakdown_screen.dart';
 import '../features/insights/presentation/leakage_review_screen.dart';
+import '../features/invoices/presentation/invoice_look_screen.dart';
 import '../features/invoices/presentation/invoice_payment_screen.dart';
 import '../features/invoices/presentation/invoices_screen.dart';
 import '../features/invoices/presentation/make_invoice_screen.dart';
@@ -347,6 +348,29 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     builder: (context, state) => const ProfileScreen(),
                     routes: [
                       AppRoute(
+                        path: 'space',
+                        builder: (context, state) =>
+                            const SettingsSpaceScreen(),
+                      ),
+                      AppRoute(
+                        path: 'reminders',
+                        builder: (context, state) =>
+                            const SettingsRemindersScreen(),
+                      ),
+                      AppRoute(
+                        path: 'privacy-security',
+                        builder: (context, state) =>
+                            const SettingsSafetyScreen(),
+                      ),
+                      AppRoute(
+                        path: 'data',
+                        builder: (context, state) => const SettingsDataScreen(),
+                      ),
+                      AppRoute(
+                        path: 'app',
+                        builder: (context, state) => const SettingsAppScreen(),
+                      ),
+                      AppRoute(
                         path: 'sorting',
                         builder: (context, state) => const SortingScreen(),
                         routes: [
@@ -549,6 +573,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                         path: 'documents',
                         builder: (context, state) =>
                             const DocumentSettingsScreen(),
+                        routes: [
+                          AppRoute(
+                            path: 'look',
+                            builder: (context, state) =>
+                                const InvoiceLookScreen(),
+                          ),
+                        ],
                       ),
                       AppRoute(
                         path: 'sign-in',
@@ -619,7 +650,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               AppRoute(
                 path: AppRoutes.insights,
                 builder: (context, state) => ForServices(
-                  services: const ConsultingMoreScreen(),
+                  services: const ConsultingMoreScreen(asTab: true),
                   other: InsightsTab(show: state.uri.queryParameters['show']),
                 ),
                 routes: [
@@ -671,7 +702,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               AppRoute(
                 path: AppRoutes.money,
                 builder: (context, state) => const ForServices(
-                  services: ConsultingInvoicesScreen(),
+                  services: ConsultingInvoicesScreen(asTab: true),
                   other: MoneyScreen(),
                 ),
                 routes: [
@@ -688,7 +719,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               AppRoute(
                 path: AppRoutes.people,
                 builder: (context, state) => const ForServices(
-                  services: ClientsListScreen(),
+                  services: ClientsListScreen(asTab: true),
                   other: PeopleScreen(),
                 ),
                 routes: [
@@ -758,7 +789,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               AppRoute(
                 path: AppRoutes.stock,
                 builder: (context, state) => const ForServices(
-                  services: TimeScreen(),
+                  services: TimeScreen(asTab: true),
                   other: StockScreen(),
                 ),
                 routes: [

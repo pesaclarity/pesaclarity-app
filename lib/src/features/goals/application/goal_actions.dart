@@ -30,6 +30,20 @@ class GoalActions {
   /// Saves [goal]'s name, target, savings and date.
   Future<void> update(SavingsGoal goal) => _repo.update(goal);
 
+  /// Puts [savedMinor] as what [goal] has saved, its other details as
+  /// they are: adding money, or undoing that.
+  Future<void> setSaved(SavingsGoal goal, int savedMinor) => _repo.update(
+    SavingsGoal(
+      id: goal.id,
+      name: goal.name,
+      targetMinor: goal.targetMinor,
+      savedMinor: savedMinor,
+      targetDate: goal.targetDate,
+      currency: goal.currency,
+      status: goal.status,
+    ),
+  );
+
   /// Keeps [goalId]'s money in savings pocket [pocketId], or in none.
   Future<void> setPocket(int goalId, int? pocketId) =>
       _repo.setPocket(goalId, pocketId);

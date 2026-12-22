@@ -7,6 +7,7 @@ import '../../../config/build_info.dart';
 import '../../../config/flavor.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/income/income_sources.dart';
+import '../../../domain/look/look_settings.dart';
 import '../../../domain/spaces/business_setup.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../domain/time/business_day.dart';
@@ -18,7 +19,7 @@ import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../app_status/application/automatic_updates.dart';
@@ -36,6 +37,7 @@ import '../../firefly/application/firefly_controller.dart';
 import '../../firefly/presentation/firefly_labels.dart';
 import '../../habits/presentation/habits_settings_card.dart';
 import '../../income/application/income_providers.dart';
+import '../../income/presentation/payday_rule_screen.dart';
 import '../../look/application/look_providers.dart';
 import '../../look/presentation/look_sheet.dart';
 import '../../onboarding/application/about_you_providers.dart';
@@ -53,56 +55,453 @@ import '../../tax/presentation/tax_opt_in_card.dart';
 import '../../timezone/application/timezone_controller.dart';
 import 'model_engine_tile.dart';
 
-/// Profile, one level under Home: accounts, settings, backup and privacy.
-class ProfileScreen extends ConsumerWidget {
+/// Settings (Ledger): the account, a search, and short groups that open
+/// pages for the rest. Every row from before is here, on the hub, on a
+/// page under it, or found by the search.
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
   @override
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final r = SettingsRows(context, ref);
+    final space = r.space;
+    final moreForSpace = ListTile(
+      key: const Key('settings-more-for-space'),
+      leading: const RowIcon(Icons.tune_outlined),
+      title: const Text('More for this space'),
+      subtitle: Text(switch (r.sells) {
+        _ when !r.business && space.kind == SpaceKind.personal =>
+          'Income, payday, about you, priorities, habits, tax',
+        _ when !r.business && r.paid => 'Income, payday, tax',
+        _ when !r.business => 'Tax, subscriptions, sorting',
+        BusinessSells.services => 'Billing, invoices, tax',
+        _ => 'Sales, receipts, business day, tax',
+      }),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.settingsSpace),
+    );
+    final reminders = ListTile(
+      key: const Key('settings-reminders'),
+      leading: const RowIcon(Icons.notifications_none_outlined),
+      title: const Text('Reminders'),
+      subtitle: const Text('Daily amount, budget alerts, bills, payday'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.settingsReminders),
+    );
+    final safety = Semantics(
+      identifier: SemanticIds.settingsSafety,
+      child: ListTile(
+        key: const Key('settings-privacy-security'),
+        leading: const RowIcon(Icons.shield_outlined),
+        title: const Text('Privacy and security'),
+        subtitle: const Text('Your choices, app lock, screenshots'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.push(AppRoutes.settingsSafety),
+      ),
+    );
+    final data = Semantics(
+      identifier: SemanticIds.settingsData,
+      child: ListTile(
+        key: const Key('settings-backup-data'),
+        leading: const RowIcon(Icons.cloud_outlined),
+        title: const Text('Backup and data'),
+        subtitle: Text(r.lastBackup ?? 'Backup, export, import, storage'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.push(AppRoutes.settingsData),
+      ),
+    );
+    final appMore = Semantics(
+      identifier: SemanticIds.settingsApp,
+      child: ListTile(
+        key: const Key('settings-more-app'),
+        leading: const RowIcon(Icons.settings_outlined),
+        title: const Text('More app settings'),
+        subtitle: const Text('Ask, week, time zone, connections'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => context.push(AppRoutes.settingsApp),
+      ),
+    );
+
+    // What the search finds: every row, wherever it lives.
+    final index = <(String, Widget)>[
+      ('Switch space ${space.name}', r.switcher),
+      ('Manage spaces create rename clear delete', r.spacesRow),
+      ('Accounts choose whose messages are read', r.myAccounts),
+      if (r.business) ('Business or personal', r.businessRouting),
+      ('Categories names subcategories', r.categories),
+      ('Payees names categories', r.payees),
+      ('Currency', r.currency),
+      if (r.paid) ...[
+        ('Income sources salary', r.income),
+        ('Payday pay cycle', r.payday),
+      ],
+      if (space.kind == SpaceKind.personal) ...[
+        ('About you', r.aboutYou),
+        ('Spending priorities basic secondary luxury', r.priorities),
+      ],
+      for (final row in r.businessRows) (_label(row), row),
+      ('Appearance look theme accent glass dark', r.look),
+      ('Reminders daily amount budget alerts bills payday', reminders),
+      ('Privacy', r.privacy),
+      ('Security app lock fingerprint screenshots', safety),
+      ('Backup and restore', r.backup),
+      ('Export CSV Excel PDF', r.export),
+      if (r.canImport) ('Import statement PDF', r.importRow),
+      ('Storage', r.storage),
+      ('Ask questions', r.askRow),
+      ('Week starts on', r.weekStarts),
+      ('Time zone', r.timezone),
+      if (r.ios) ('Connect messages Shortcuts', r.connect),
+      ('Firefly III', r.fireflyRow),
+      ('Tax computation habits subscriptions sorting', moreForSpace),
+      for (final row in r.supportRows) (_label(row), row),
+    ];
+    final q = _query.trim().toLowerCase();
+    final found = q.isEmpty
+        ? const <Widget>[]
+        : [
+            for (final (words, row) in index)
+              if (words.toLowerCase().contains(q)) row,
+          ];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Semantics(
+          identifier: SemanticIds.titleProfile,
+          child: const Text('Settings'),
+        ),
+        actions: const [AmountsEye(), SizedBox(width: 8)],
+      ),
+      body: _LedgerList(
+        children: [
+          const _Padded.padsItself(AccountCard()),
+          const _Padded(DeviceWarningCard()),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ledgerGutter,
+              8,
+              ledgerGutter,
+              0,
+            ),
+            child: TextField(
+              key: const Key('settings-search'),
+              controller: _search,
+              onChanged: (v) => setState(() => _query = v),
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                hintText: 'Search settings',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _query.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => setState(() {
+                          _search.clear();
+                          _query = '';
+                        }),
+                      ),
+              ),
+            ),
+          ),
+          if (q.isNotEmpty) ...[
+            if (found.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(ledgerGutter),
+                child: Text('Nothing matches “${_query.trim()}”.'),
+              )
+            else
+              ..._group('Results', found, note: '${found.length}'),
+          ] else ...[
+            ..._group('Space', [r.switcher, r.spacesRow]),
+            ..._group('This space', [
+              r.myAccounts,
+              if (r.business) r.businessRouting,
+              r.categories,
+              r.payees,
+              r.currency,
+              moreForSpace,
+            ]),
+            ..._group('App', [r.look, reminders, safety, data, appMore]),
+            ..._group('Support', [
+              ...r.supportRows,
+              if (ref.watch(codePushActiveProvider))
+                const AutomaticUpdatesTile(),
+            ]),
+            const SizedBox(height: 16),
+            const _Padded(AccountActions()),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// A row's title, for the search.
+String _label(Widget row) {
+  final tile = row is Semantics ? row.child : row;
+  return switch (tile) {
+    ListTile(title: Text(:final data?)) => data,
+    ChoiceTile(title: Text(:final data?)) => data,
+    _ => '',
+  };
+}
+
+/// Settings › More for this space: what belongs to this space alone.
+class SettingsSpaceScreen extends ConsumerWidget {
+  const SettingsSpaceScreen({super.key});
+
+  @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final r = SettingsRows(context, ref);
+    final personal = r.space.kind == SpaceKind.personal;
+    final subscriptions = ListTile(
+      key: const Key('settings-subscriptions'),
+      leading: const RowIcon(Icons.repeat),
+      title: const Text('Subscriptions'),
+      subtitle: const Text('Found in your messages'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.subscriptions),
+    );
+    final sorting = ListTile(
+      key: const Key('settings-sorting'),
+      leading: const RowIcon(Icons.filter_list),
+      title: const Text('Sorting'),
+      subtitle: const Text('Skipped items'),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => context.push(AppRoutes.sorting),
+    );
+    return _Page(
+      title: r.space.name,
+      children: [
+        if (r.paid)
+          ..._group('You', [
+            r.income,
+            r.payday,
+            if (personal) ...[r.aboutYou, r.priorities],
+          ]),
+        // No-spend days and the Sunday check-in are personal habits.
+        if (personal) const _Padded(HabitsSettingsCard()),
+        if (r.business)
+          ..._group(
+            r.sells == BusinessSells.services ? 'Documents' : 'Selling',
+            r.businessRows,
+          ),
+        ..._group('Also', [subscriptions, sorting]),
+        // Tax computation, in every space (D-1).
+        const _Padded(TaxOptInCard()),
+      ],
+    );
+  }
+}
+
+/// Settings › Reminders.
+class SettingsRemindersScreen extends StatelessWidget {
+  const SettingsRemindersScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => const _Page(
+    title: 'Reminders',
+    children: [_Padded(RemindersSettingsCard())],
+  );
+}
+
+/// Settings › Privacy and security.
+class SettingsSafetyScreen extends ConsumerWidget {
+  const SettingsSafetyScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final r = SettingsRows(context, ref);
+    return _Page(
+      title: 'Privacy and security',
+      children: [
+        ..._group('Privacy', [r.privacy]),
+        const _Padded(SecuritySettingsCard()),
+      ],
+    );
+  }
+}
+
+/// Settings › Backup and data.
+class SettingsDataScreen extends ConsumerWidget {
+  const SettingsDataScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final r = SettingsRows(context, ref);
+    return _Page(
+      title: 'Backup and data',
+      children: [
+        ..._group('Backup', [r.backup]),
+        ..._group('Data', [r.export, if (r.canImport) r.importRow, r.storage]),
+      ],
+    );
+  }
+}
+
+/// Settings › More app settings.
+class SettingsAppScreen extends ConsumerWidget {
+  const SettingsAppScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final r = SettingsRows(context, ref);
+    return _Page(
+      title: 'More app settings',
+      children: [
+        ..._group('Ask', [
+          r.askRow,
+          const ShowAskBarTile(),
+          const ModelEngineTile(),
+        ]),
+        ..._group('Date and time', [r.weekStarts, r.timezone]),
+        ..._group('Connections', [if (r.ios) r.connect, r.fireflyRow]),
+      ],
+    );
+  }
+}
+
+/// A page under Settings: a title and Ledger groups.
+class _Page extends StatelessWidget {
+  const _Page({required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(title),
+      actions: const [AmountsEye(), SizedBox(width: 8)],
+    ),
+    body: _LedgerList(children: children),
+  );
+}
+
+/// Ledger lines run to the screen's edges, so the list has no side
+/// padding; rows keep the gutter themselves.
+class _LedgerList extends StatelessWidget {
+  const _LedgerList({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => ListTileTheme(
+    data: const ListTileThemeData(
+      contentPadding: EdgeInsets.symmetric(horizontal: ledgerGutter),
+    ),
+    child: ListView(
+      padding: EdgeInsets.only(top: 8, bottom: Layout.listEnd(context)),
+      children: children,
+    ),
+  );
+}
+
+/// A card, kept in the gutter.
+/// A card from before the Ledger design, lined up with the rows: its tiles
+/// and its section label start at the gutter, as the rows do.
+class _Padded extends StatelessWidget {
+  const _Padded(this.child) : inset = ledgerGutter;
+
+  /// A card that pads its own content: the padding and the gutter together
+  /// make one gutter.
+  const _Padded.padsItself(this.child)
+    : inset = ledgerGutter - Layout.cardPadding;
+
+  final Widget child;
+  final double inset;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.symmetric(horizontal: inset),
+    child: ListTileTheme.merge(contentPadding: EdgeInsets.zero, child: child),
+  );
+}
+
+/// A Ledger group: its title, then its rows with hairlines between.
+List<Widget> _group(String title, List<Widget> rows, {String? note}) => [
+  LedgerSection(title, note: note),
+  for (final (i, row) in rows.indexed) ...[if (i > 0) const LedgerHair(), row],
+];
+
+/// Every Settings row, built once per screen so the hub, its search and
+/// the pages under it show the same rows (keys, wording and actions).
+class SettingsRows {
+  SettingsRows(BuildContext context, WidgetRef ref) {
     final flavor = ref.watch(appFlavorProvider);
-    final canImport = ref.watch(canImportStatementsProvider);
+    canImport = ref.watch(canImportStatementsProvider);
     final backupSettings = ref.watch(backupControllerProvider).value;
-    final lastBackup = backupSettings == null
+    lastBackup = backupSettings == null
         ? null
         : lastBackupSummary(backupSettings, ref.watch(clockProvider)());
     // Only iPhone needs the Shortcuts automation to capture messages.
-    final ios = defaultTargetPlatform == TargetPlatform.iOS;
+    ios = defaultTargetPlatform == TargetPlatform.iOS;
 
-    final myAccounts = Semantics(
+    myAccounts = Semantics(
       identifier: SemanticIds.profileMyAccounts,
       child: ListTile(
         leading: const RowIcon(Icons.account_balance_outlined),
         title: const Text('Accounts'),
         subtitle: const Text('Choose whose messages are read'),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => context.go(AppRoutes.myAccounts),
+        onTap: () => context.push(AppRoutes.myAccounts),
       ),
     );
-    final connect = ListTile(
+    connect = ListTile(
       key: const Key('profile-connect-messages'),
       leading: const RowIcon(Icons.sms_outlined),
       title: const Text('Connect messages'),
       subtitle: const Text('The Shortcuts automation'),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go(AppRoutes.connectMessages),
+      onTap: () => context.push(AppRoutes.connectMessages),
     );
-    final payees = ListTile(
+    payees = ListTile(
       leading: const RowIcon(Icons.people_outline),
       title: const Text('Payees'),
       subtitle: const Text('Names and categories'),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go(AppRoutes.payees),
+      onTap: () => context.push(AppRoutes.payees),
     );
-    final categories = ListTile(
+    categories = ListTile(
       key: const Key('profile-categories'),
       leading: const RowIcon(Icons.category_outlined),
       title: const Text('Categories'),
       subtitle: const Text('Names and subcategories'),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go(AppRoutes.categories),
+      onTap: () => context.push(AppRoutes.categories),
     );
     final sources = ref.watch(incomeSourcesProvider).value;
-    final income = ListTile(
+    payday = ListTile(
+      key: const Key('profile-payday'),
+      leading: const RowIcon(Icons.event_repeat_outlined),
+      title: const Text('Payday'),
+      subtitle: Text(
+        paydaySummary(
+          ref.watch(paydayRuleProvider).value,
+          ref.watch(learntPaydayProvider).value,
+        ),
+      ),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => const PaydayRuleScreen())),
+    );
+    income = ListTile(
       key: const Key('profile-income'),
       leading: const RowIcon(Icons.payments_outlined),
       title: const Text('Income sources'),
@@ -115,10 +514,10 @@ class ProfileScreen extends ConsumerWidget {
               ].join(', '),
       ),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go(AppRoutes.incomeSources),
+      onTap: () => context.push(AppRoutes.incomeSources),
     );
     final answers = ref.watch(aboutYouProvider).value;
-    final aboutYou = ListTile(
+    aboutYou = ListTile(
       key: const Key('profile-about-you'),
       leading: const RowIcon(Icons.person_outline),
       title: const Text('About you'),
@@ -127,25 +526,25 @@ class ProfileScreen extends ConsumerWidget {
             'Three quick questions that start Plan and suggest a goal',
       ),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go(AppRoutes.aboutYou),
+      onTap: () => context.push(AppRoutes.aboutYou),
     );
-    final currency = ListTile(
+    currency = ListTile(
       key: const Key('profile-base-currency'),
       leading: const RowIcon(Icons.currency_exchange_outlined),
       title: const Text('Currency'),
       subtitle: Text(ref.watch(baseCurrencyProvider)),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go(AppRoutes.baseCurrency),
+      onTap: () => context.push(AppRoutes.baseCurrency),
     );
-    final timezone = ListTile(
+    timezone = ListTile(
       key: const Key('profile-timezone'),
       leading: const RowIcon(Icons.schedule_outlined),
       title: const Text('Time zone'),
       subtitle: Text(ref.watch(userTimeZoneProvider).displayName),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => _showTimeZoneSheet(context, ref),
+      onTap: () => showTimeZoneSheet(context, ref),
     );
-    final weekStarts = ChoiceTile<int>(
+    weekStarts = ChoiceTile<int>(
       key: const Key('profile-week-starts'),
       leading: const RowIcon(Icons.date_range_outlined),
       title: const Text('Week starts on'),
@@ -163,31 +562,32 @@ class ProfileScreen extends ConsumerWidget {
       ),
     );
     final lookNow = ref.watch(currentLookProvider);
-    final look = ListTile(
+    look = ListTile(
       key: const Key('profile-look'),
       leading: const RowIcon(Icons.palette_outlined),
       title: const Text('Appearance'),
       subtitle: Text(
+        '${lookNow.surface == SurfaceLook.glass ? 'Glass · ' : ''}'
         '${lookNow.accentLabel} · ${lookNow.theme.label} theme · '
         '${lookNow.fields.label.toLowerCase()} fields',
       ),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => showLookSheet(context),
     );
-    final export = ListTile(
+    export = ListTile(
       leading: const RowIcon(Icons.file_download_outlined),
       title: const Text('Export'),
       subtitle: const Text('CSV · Excel · PDF'),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => showExportSheet(context, const FullWorkbookExport()),
     );
-    final importRow = ListTile(
+    importRow = ListTile(
       leading: const RowIcon(Icons.upload_file_outlined),
       title: const Text('Import statement'),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.importStatement),
     );
-    final backup = Semantics(
+    backup = Semantics(
       identifier: SemanticIds.profileBackup,
       child: ListTile(
         leading: const RowIcon(Icons.cloud_upload_outlined),
@@ -200,19 +600,19 @@ class ProfileScreen extends ConsumerWidget {
               : TextStyle(color: PesaColors.of(context).successText),
         ),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => context.go(AppRoutes.backup),
+        onTap: () => context.push(AppRoutes.backup),
       ),
     );
-    final storage = ListTile(
+    storage = ListTile(
       key: const Key('profile-storage'),
       leading: const RowIcon(Icons.sd_storage_outlined),
       title: const Text('Storage'),
       subtitle: const Text('What the app keeps on this phone'),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go(AppRoutes.storage),
+      onTap: () => context.push(AppRoutes.storage),
     );
     final firefly = ref.watch(fireflySettingsProvider).value;
-    final fireflyRow = Semantics(
+    fireflyRow = Semantics(
       identifier: SemanticIds.profileFirefly,
       child: ListTile(
         leading: const RowIcon(Icons.dns_outlined),
@@ -222,19 +622,19 @@ class ProfileScreen extends ConsumerWidget {
           key: const Key('profile-firefly-summary'),
         ),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => context.go(AppRoutes.firefly),
+        onTap: () => context.push(AppRoutes.firefly),
       ),
     );
-    final privacy = Semantics(
+    privacy = Semantics(
       identifier: SemanticIds.profilePrivacy,
       child: ListTile(
         leading: const RowIcon(Icons.lock_outline),
         title: const Text('Privacy'),
         trailing: const Icon(Icons.chevron_right),
-        onTap: () => context.go(AppRoutes.privacy),
+        onTap: () => context.push(AppRoutes.privacy),
       ),
     );
-    final support = ref.watch(supportConfigProvider) == null
+    support = ref.watch(supportConfigProvider) == null
         ? null
         : ListTile(
             key: const Key('profile-support'),
@@ -242,15 +642,15 @@ class ProfileScreen extends ConsumerWidget {
             title: const Text('Support Pesa Clarity'),
             subtitle: const Text('Buy us a coffee'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () => context.go(AppRoutes.support),
+            onTap: () => context.push(AppRoutes.support),
           );
-    final buildRow = ListTile(
+    buildRow = ListTile(
       leading: const RowIcon(Icons.info_outline),
       title: const Text('About'),
       subtitle: Text(buildLabel(ref.watch(buildVersionProvider), flavor)),
     );
-    final space = ref.watch(activeSpaceProvider);
-    final businessRouting = ListTile(
+    space = ref.watch(activeSpaceProvider);
+    businessRouting = ListTile(
       key: const Key('profile-business-or-personal'),
       leading: const RowIcon(Icons.call_split_outlined),
       title: const Text('Business or personal'),
@@ -258,7 +658,7 @@ class ProfileScreen extends ConsumerWidget {
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.businessOrPersonal),
     );
-    final documents = ListTile(
+    documents = ListTile(
       key: const Key('profile-documents'),
       leading: const RowIcon(Icons.receipt_long_outlined),
       title: const Text('Receipts and invoices'),
@@ -266,7 +666,7 @@ class ProfileScreen extends ConsumerWidget {
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.documentSettings),
     );
-    final invoices = ListTile(
+    invoices = ListTile(
       key: const Key('settings-invoices'),
       leading: const RowIcon(Icons.receipt_long_outlined),
       title: const Text('Invoices'),
@@ -274,7 +674,7 @@ class ProfileScreen extends ConsumerWidget {
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.documentSettings),
     );
-    final receipts = ListTile(
+    receipts = ListTile(
       key: const Key('settings-receipts'),
       leading: const RowIcon(Icons.receipt_outlined),
       title: const Text('Receipts'),
@@ -282,7 +682,7 @@ class ProfileScreen extends ConsumerWidget {
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.documentSettings),
     );
-    final billing = ListTile(
+    billing = ListTile(
       key: const Key('settings-billing'),
       leading: const RowIcon(Icons.request_quote_outlined),
       title: const Text('Billing'),
@@ -290,10 +690,10 @@ class ProfileScreen extends ConsumerWidget {
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.consultingTemplate),
     );
-    final sells = space.kind == SpaceKind.business
+    sells = space.kind == SpaceKind.business
         ? ref.watch(businessSetupProvider).value?.sells
         : null;
-    final sales = ListTile(
+    sales = ListTile(
       key: const Key('settings-sales'),
       leading: const RowIcon(Icons.storefront_outlined),
       title: const Text('Sales'),
@@ -303,7 +703,7 @@ class ProfileScreen extends ConsumerWidget {
     );
     final businessDay =
         ref.watch(businessDayProvider).value ?? BusinessDay.midnight;
-    final dayEnds = ChoiceTile<int>(
+    dayEnds = ChoiceTile<int>(
       key: const Key('profile-day-ends'),
       leading: const RowIcon(Icons.nights_stay_outlined),
       title: const Text('Business day'),
@@ -321,15 +721,15 @@ class ProfileScreen extends ConsumerWidget {
             .save(BusinessDay(endsAtHour: hour)),
       ),
     );
-    final spacesRow = ListTile(
+    spacesRow = ListTile(
       key: const Key('profile-spaces'),
       leading: const RowIcon(Icons.workspaces_outline),
       title: const Text('Manage spaces'),
       subtitle: const Text('Create, rename, clear or delete'),
       trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go(AppRoutes.spaces),
+      onTap: () => context.push(AppRoutes.spaces),
     );
-    final askRow = ListTile(
+    askRow = ListTile(
       key: const Key('profile-ask'),
       leading: const RowIcon(Icons.chat_bubble_outline),
       title: const Text(AskStrings.profileRow),
@@ -339,7 +739,7 @@ class ProfileScreen extends ConsumerWidget {
     );
     // The shared space switcher (D-N): the same sheet as Home's, so
     // Settings never keeps an active space of its own.
-    final switcher = ListTile(
+    switcher = ListTile(
       key: const Key('settings-space-switcher'),
       leading: const RowIcon(Icons.swap_horiz),
       title: Text(space.name),
@@ -347,7 +747,7 @@ class ProfileScreen extends ConsumerWidget {
       trailing: const Icon(Icons.expand_more),
       onTap: () => showSpaces(context),
     );
-    final priorities = ListTile(
+    priorities = ListTile(
       key: const Key('settings-priorities'),
       leading: const RowIcon(Icons.low_priority),
       title: const Text('Spending priorities'),
@@ -359,130 +759,109 @@ class ProfileScreen extends ConsumerWidget {
         ),
       ),
     );
-    // Rows follow the space's kind (settings hierarchy §3, mockup 03):
-    // consulting is a business selling services, retail one selling
-    // products.
-    final business = space.kind == SpaceKind.business;
-    final spaceSettings = [
-      myAccounts,
-      if (business) businessRouting,
-      categories,
-      payees,
-      if (!business &&
-          space.kind != SpaceKind.savingsGroup &&
-          space.kind != SpaceKind.rentalProperty &&
-          space.kind != SpaceKind.farm)
-        income,
-      // About the person, so in every Personal space (D-4).
-      if (space.kind == SpaceKind.personal) ...[aboutYou, priorities],
-      currency,
-      if (business)
-        ...switch (sells) {
+  }
+
+  late final Widget myAccounts;
+  late final Widget connect;
+  late final Widget payees;
+  late final Widget categories;
+  late final Widget payday;
+  late final Widget income;
+  late final Widget aboutYou;
+  late final Widget currency;
+  late final Widget timezone;
+  late final Widget weekStarts;
+  late final Widget look;
+  late final Widget export;
+  late final Widget importRow;
+  late final Widget backup;
+  late final Widget storage;
+  late final Widget fireflyRow;
+  late final Widget privacy;
+  late final Widget? support;
+  late final Widget buildRow;
+  late final Widget businessRouting;
+  late final Widget documents;
+  late final Widget invoices;
+  late final Widget receipts;
+  late final Widget billing;
+  late final Widget sales;
+  late final Widget dayEnds;
+  late final Widget spacesRow;
+  late final Widget askRow;
+  late final Widget switcher;
+  late final Widget priorities;
+  late final Space space;
+  late final BusinessSells? sells;
+  late final bool canImport;
+  late final bool ios;
+  late final String? lastBackup;
+
+  bool get business => space.kind == SpaceKind.business;
+
+  /// Income and payday: spaces where the person is paid.
+  bool get paid =>
+      !business &&
+      space.kind != SpaceKind.savingsGroup &&
+      space.kind != SpaceKind.rentalProperty &&
+      space.kind != SpaceKind.farm;
+
+  /// Billing, invoices, sales and receipts, by what the business sells
+  /// (mockup 03).
+  List<Widget> get businessRows => !business
+      ? const []
+      : switch (sells) {
           BusinessSells.services => [billing, invoices],
           BusinessSells.products => [sales, receipts, dayEnds],
           BusinessSells.both => [billing, sales, documents, dayEnds],
           null => [sales, documents, dayEnds],
-        },
-    ];
-    final appSettings = [
-      look,
-      weekStarts,
-      timezone,
-      privacy,
-      export,
-      if (canImport) importRow,
-      backup,
-      storage,
-      if (ios) connect,
-      fireflyRow,
-      askRow,
-      const ShowAskBarTile(),
-      const ModelEngineTile(),
-    ];
-    final supportRows = [
-      ?support,
-      buildRow,
-      if (ref.watch(codePushActiveProvider)) const AutomaticUpdatesTile(),
-    ];
+        };
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Semantics(
-          identifier: SemanticIds.titleProfile,
-          child: const Text('Settings'),
+  List<Widget> get supportRows => [?support, buildRow];
+}
+
+/// Settings › Time zone.
+void showTimeZoneSheet(BuildContext context, WidgetRef ref) {
+  final current = ref.read(userTimeZoneProvider);
+  final controller = ref.read(timeZoneControllerProvider.notifier);
+  final now = DateTime.now();
+  bool chosen(TimeZoneOption tz) =>
+      !current.isAuto &&
+      current.offsetMinutes == tz.offsetMinutes &&
+      (current.name == null || current.name == tz.name);
+  showAppSheet<void>(
+    context: context,
+    builder: (context) => SheetBody(
+      title: 'Choose a time zone',
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.my_location_outlined),
+          title: const Text('Device location (automatic)'),
+          subtitle: Text(
+            '${now.timeZoneName} (${UserTimeZone.formatOffset(now.timeZoneOffset)})',
+          ),
+          trailing: current.isAuto ? const Icon(Icons.check) : null,
+          onTap: () async {
+            Navigator.pop(context);
+            await controller.useDeviceLocation();
+          },
         ),
-        actions: const [AmountsEye(), SizedBox(width: 8)],
-      ),
-      body: ListView(
-        padding: Layout.screenList(context),
-        children: [
-          const SectionLabel('Profile'),
-          const AccountCard(),
-          const SizedBox(height: 16),
-          const DeviceWarningCard(),
-          const SectionLabel('Space'),
-          GroupedSection(children: [switcher, spacesRow]),
-          const SectionLabel('Space settings'),
-          GroupedSection(children: spaceSettings),
-          const RemindersSettingsCard(),
-          // No-spend days and the Sunday check-in are personal habits.
-          if (space.kind == SpaceKind.personal) const HabitsSettingsCard(),
-          // Space settings › Tax › Tax computation, in every space (D-1).
-          const TaxOptInCard(),
-          const SectionLabel('App settings'),
-          GroupedSection(children: appSettings),
-          const SecuritySettingsCard(),
-          const SectionLabel('Support'),
-          GroupedSection(children: supportRows),
-          const SizedBox(height: 16),
-          const AccountActions(),
-        ],
-      ),
-    );
-  }
-
-  void _showTimeZoneSheet(BuildContext context, WidgetRef ref) {
-    final current = ref.read(userTimeZoneProvider);
-    final controller = ref.read(timeZoneControllerProvider.notifier);
-    final now = DateTime.now();
-    bool chosen(TimeZoneOption tz) =>
-        !current.isAuto &&
-        current.offsetMinutes == tz.offsetMinutes &&
-        (current.name == null || current.name == tz.name);
-    showAppSheet<void>(
-      context: context,
-      builder: (context) => SheetBody(
-        title: 'Choose a time zone',
-        children: [
+        const Divider(height: 1),
+        for (final tz in commonTimeZones)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.my_location_outlined),
-            title: const Text('Device location (automatic)'),
+            title: Text(tz.name),
             subtitle: Text(
-              '${now.timeZoneName} (${UserTimeZone.formatOffset(now.timeZoneOffset)})',
+              '${tz.label} · ${UserTimeZone.formatOffset(tz.offset)}',
             ),
-            trailing: current.isAuto ? const Icon(Icons.check) : null,
+            trailing: chosen(tz) ? const Icon(Icons.check) : null,
             onTap: () async {
               Navigator.pop(context);
-              await controller.useDeviceLocation();
+              await controller.setTimeZone(tz.offset, name: tz.name);
             },
           ),
-          const Divider(height: 1),
-          for (final tz in commonTimeZones)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(tz.name),
-              subtitle: Text(
-                '${tz.label} · ${UserTimeZone.formatOffset(tz.offset)}',
-              ),
-              trailing: chosen(tz) ? const Icon(Icons.check) : null,
-              onTap: () async {
-                Navigator.pop(context);
-                await controller.setTimeZone(tz.offset, name: tz.name);
-              },
-            ),
-        ],
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }

@@ -1,4 +1,6 @@
+import '../../core/money/money.dart';
 import '../debts/debt.dart';
+import '../enums.dart';
 
 /// How far the user has come on one debt.
 class DebtLine {
@@ -43,12 +45,40 @@ class DebtProgress {
 
   int get clearedCount => lines.where((l) => l.isCleared).length;
 
+  /// The debts in the base currency ([BaseCurrency.code]).
+  Iterable<DebtLine> get _inBase =>
+      lines.where((l) => l.debt.currency == BaseCurrency.code);
+
+  /// What is owed on the debts in the base currency. Debts in another
+  /// currency are in [remainingElsewhere], never added as base units
+  /// (audit E12).
   int get remainingMinor =>
-      lines.fold(0, (sum, l) => sum + l.debt.balanceMinor);
+      _inBase.fold(0, (sum, l) => sum + l.debt.balanceMinor);
 
-  int get originalMinor => lines.fold(0, (sum, l) => sum + l.originalMinor);
+  /// What is owed on debts in other currencies than the base, by currency.
+  Map<String, int> get remainingElsewhere {
+    final out = <String, int>{};
+    for (final l in lines) {
+      final currency = l.debt.currency;
+      if (currency == BaseCurrency.code || l.debt.balanceMinor == 0) continue;
+      out[currency] = (out[currency] ?? 0) + l.debt.balanceMinor;
+    }
+    return out;
+  }
 
-  /// Paid over original across every debt, from 0 to 1.
+  /// Whether every debt, in any currency, is cleared.
+  bool get allCleared => lines.every((l) => l.isCleared);
+
+  /// What the debts registered as Fuliza say is owed: the same debt M-Pesa
+  /// holds when its messages are read, so net worth counts it once (D11).
+  int get fulizaMinor => _inBase
+      .where((l) => l.debt.type == DebtType.fuliza)
+      .fold(0, (sum, l) => sum + l.debt.balanceMinor);
+
+  /// What was first owed on the debts in the base currency.
+  int get originalMinor => _inBase.fold(0, (sum, l) => sum + l.originalMinor);
+
+  /// Paid over original across the debts in the base currency, from 0 to 1.
   double get paidFraction {
     final original = originalMinor;
     return original == 0 ? 1 : (original - remainingMinor) / original;

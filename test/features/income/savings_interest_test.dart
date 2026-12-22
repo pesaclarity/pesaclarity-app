@@ -14,7 +14,7 @@ import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/income/application/income_providers.dart';
 
 // Made-up money: a salary into M-Pesa, payments to the Chumz paybill and a
-// balance typed for Chumz that shows interest.
+// first balance typed for Chumz, then one that shows interest.
 
 void main() {
   late AppDatabase db;
@@ -79,6 +79,13 @@ void main() {
     final savings = DriftSavingsRepository(db);
     chumzId = (await savings.add(chumz, at: now)).accountId;
     final pocket = (await savings.account(chumzId))!.pockets.single.id;
+    // Typed on 1 November: what was paid in. A first balance is money
+    // that was there before, never interest (E1).
+    await savings.updateBalances(
+      chumzId,
+      balanceByPocket: {pocket: 3000000},
+      at: DateTime.utc(2026, 11, 1, 6),
+    );
     // Typed this morning: 300 shillings more than was paid in.
     await savings.updateBalances(
       chumzId,

@@ -2,16 +2,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/money/balance_visibility.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
-import '../../../shared/widgets/figures.dart';
+import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
+import '../../../theme/pesa_colors.dart';
 import '../application/client_providers.dart';
 import 'retainer_link.dart';
 
@@ -40,140 +43,174 @@ class EngagementScreen extends ConsumerWidget {
       );
     }
     final e = v.engagement;
+    final colors = PesaColors.of(context);
+    final hidden = AmountsHidden.of(context);
     String m(int minor) => moneyText(minor, e.currency);
     final budget = v.budgetMinor <= 0 ? 1 : v.budgetMinor;
     final collected = (v.collectedMinor / budget).clamp(0.0, 1.0);
     final billed = (v.billedMinor / budget).clamp(0.0, 1.0);
+    final noReceipt = v.toRecharge
+        .where((x) => x.receiptDocumentId == null)
+        .length;
+    // Ledger lines run to the screen's edges, so the list has no side
+    // padding; the rows keep the gutter themselves.
     return Scaffold(
       appBar: AppBar(title: Text(e.name)),
-      body: ListView(
-        padding: Layout.screenList(context),
-        children: [
-          Text('${v.clientName} · ${e.currency} · fixed budget'),
-          const SizedBox(height: 8),
-          Card(
-            key: const Key('engagement-money'),
-            child: Padding(
-              padding: const EdgeInsets.all(Layout.cardPadding),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Budget'),
-                  Text(m(v.budgetMinor), style: theme.textTheme.headlineSmall),
-                  const SizedBox(height: 8),
+      body: ListTileTheme(
+        data: const ListTileThemeData(
+          contentPadding: EdgeInsets.symmetric(horizontal: ledgerGutter),
+        ),
+        child: ListView(
+          padding: EdgeInsets.only(bottom: Layout.listEnd(context)),
+          children: [
+            LedgerPadded(
+              top: 8,
+              Text(
+                '${v.clientName} · ${e.currency} · fixed budget',
+                style: theme.textTheme.bodyMedium!.copyWith(
+                  color: colors.textMuted,
+                ),
+              ),
+            ),
+            Column(
+              key: const Key('engagement-money'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                LedgerHero(
+                  label: 'Budget',
+                  minor: v.budgetMinor,
+                  currency: e.currency,
+                ),
+                LedgerPadded(
+                  top: 12,
                   Semantics(
                     label:
                         'Collected ${m(v.collectedMinor)}, billed '
                         '${m(v.billedMinor)} of ${m(v.budgetMinor)}',
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(4),
+                      borderRadius: BorderRadius.circular(3),
                       child: Stack(
                         children: [
-                          LinearProgressIndicator(value: billed, minHeight: 8),
+                          LinearProgressIndicator(
+                            value: billed,
+                            minHeight: 6,
+                            color: colors.textMuted,
+                            backgroundColor: colors.selected,
+                          ),
                           LinearProgressIndicator(
                             value: collected,
-                            minHeight: 8,
+                            minHeight: 6,
                             backgroundColor: Colors.transparent,
-                            color: theme.colorScheme.tertiary,
+                            color: colors.success,
                           ),
                         ],
                       ),
                     ),
                   ),
-                  const SizedBox(height: 8),
+                ),
+                LedgerPadded(
+                  top: 10,
                   Text(
-                    'Collected ${m(v.collectedMinor)} · Billed, not paid '
-                    '${m(v.billedMinor - v.collectedMinor)} · Left to bill '
-                    '${m(v.leftToBillMinor)}',
+                    maskAmountsIf(
+                      hidden,
+                      'Collected ${m(v.collectedMinor)} · Billed, not paid '
+                      '${m(v.billedMinor - v.collectedMinor)} · Left to bill '
+                      '${m(v.leftToBillMinor)}',
+                    ),
+                    style: theme.textTheme.bodyMedium!.copyWith(
+                      color: colors.textMuted,
+                    ),
                   ),
-                ],
+                ),
+              ],
+            ),
+            const LedgerSection('Hours'),
+            ...ledgerLines([
+              LedgerRow(
+                title: 'Logged',
+                value: '${hoursOf(v.loggedMinutes)} h',
               ),
-            ),
-          ),
-          const SectionTitle('Hours'),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(Layout.cardPadding),
-              child: Column(
-                children: [
-                  LabelValueRow(
-                    label: 'Logged',
-                    value: '${hoursOf(v.loggedMinutes)} h',
-                  ),
-                  LabelValueRow(
-                    label: 'Unbilled',
-                    value: '${hoursOf(v.unbilledMinutes)} h',
-                  ),
-                  LabelValueRow(
-                    key: const Key('engagement-pace'),
-                    label: 'At current pace',
-                    value: switch (v.runsOutOn) {
-                      null => 'Too early to tell',
-                      _ when v.billedMinor >= v.budgetMinor => 'Budget used',
-                      final d => '~ ${shortDate(d)}',
-                    },
-                    detail: v.runsOutOn == null
-                        ? 'Nothing billed yet'
-                        : 'when the budget runs out',
-                  ),
-                ],
+              LedgerRow(
+                title: 'Unbilled',
+                value: '${hoursOf(v.unbilledMinutes)} h',
               ),
-            ),
-          ),
-          if (v.unbilledMinutes > 0 && e.clientId != null)
-            TextButton(
-              key: const Key('engagement-bill'),
-              onPressed: () =>
-                  context.push(AppRoutes.consultingToInvoice(e.clientId!)),
-              child: const Text('Bill unbilled time'),
-            ),
-          const SectionTitle('Expenses to recharge'),
-          if (v.toRecharge.isEmpty)
-            const EmptyNote('Nothing waiting to recharge.'),
-          for (final x in v.toRecharge)
-            ListTile(
-              key: Key('engagement-expense-${x.id}'),
-              title: Text(x.supplier),
-              subtitle: Text(
-                [
-                  if (x.transactionId != null) 'linked to a transaction',
-                  x.receiptDocumentId == null ? 'no receipt' : 'receipt ✓',
-                ].join(' · '),
+              LedgerRow(
+                key: const Key('engagement-pace'),
+                title: 'At current pace',
+                subtitle: v.runsOutOn == null
+                    ? 'Nothing billed yet'
+                    : 'when the budget runs out',
+                value: switch (v.runsOutOn) {
+                  null => 'Too early to tell',
+                  _ when v.billedMinor >= v.budgetMinor => 'Budget used',
+                  final d => '~ ${shortDate(d)}',
+                },
               ),
-              trailing: Text(moneyText(x.amountMinor, x.currency)),
+              if (v.unbilledMinutes > 0 && e.clientId != null)
+                LedgerRow(
+                  key: const Key('engagement-bill'),
+                  icon: Icons.receipt_long_outlined,
+                  tone: colors.link,
+                  title: 'Bill unbilled time',
+                  onTap: () =>
+                      context.push(AppRoutes.consultingToInvoice(e.clientId!)),
+                ),
+            ]),
+            const LedgerSection('Expenses to recharge'),
+            if (v.toRecharge.isEmpty)
+              const LedgerNote('Nothing waiting to recharge.'),
+            ...ledgerLines([
+              for (final x in v.toRecharge)
+                LedgerRow(
+                  key: Key('engagement-expense-${x.id}'),
+                  title: x.supplier,
+                  subtitle: [
+                    if (x.transactionId != null) 'linked to a transaction',
+                    x.receiptDocumentId == null ? 'no receipt' : 'receipt ✓',
+                  ].join(' · '),
+                  value: moneyText(x.amountMinor, x.currency),
+                ),
+            ]),
+            if (noReceipt > 0)
+              LedgerNote('$noReceipt receipt missing. Add it from Expenses.'),
+            if (v.recharged.isNotEmpty) const LedgerSection('Invoiced'),
+            ...ledgerLines([
+              for (final x in v.recharged)
+                LedgerRow(
+                  title: x.supplier,
+                  value: moneyText(x.amountMinor, x.currency),
+                ),
+            ]),
+            const LedgerSection('Retainer schedule'),
+            if (v.retainer.isEmpty)
+              const LedgerNote('No monthly retainer planned.'),
+            ...ledgerLines([
+              for (final r in v.retainer)
+                RetainerMonthRow(engagementId: e.id, month: r),
+            ]),
+            if (v.retainer.any((r) => r.linkedDraft))
+              const LedgerPadded(
+                top: 8,
+                Notice(
+                  RetainerLinkText.linked,
+                  tone: Tone.success,
+                  key: Key('retainer-linked'),
+                ),
+              ),
+            if (v.retainer.isNotEmpty) const LedgerHair(),
+            LedgerRow(
+              key: const Key('retainer-plan'),
+              icon: Icons.add,
+              title: 'Plan a monthly retainer',
+              chevron: false,
+              onTap: () => _planRetainer(context, ref, v),
             ),
-          if (v.toRecharge.any((x) => x.receiptDocumentId == null))
-            Notice(
-              '${v.toRecharge.where((x) => x.receiptDocumentId == null).length}'
-              ' receipt missing. Add it from Expenses.',
+            const LedgerNote(
+              'Each month is drafted from New invoice; you still press Issue. '
+              'A planned month never changes once kept.',
             ),
-          if (v.recharged.isNotEmpty) const SectionTitle('Invoiced'),
-          for (final x in v.recharged)
-            ListTile(
-              title: Text(x.supplier),
-              trailing: Text(moneyText(x.amountMinor, x.currency)),
-            ),
-          const SectionTitle('Retainer schedule'),
-          if (v.retainer.isEmpty)
-            const EmptyNote('No monthly retainer planned.'),
-          for (final r in v.retainer)
-            RetainerMonthRow(engagementId: e.id, month: r),
-          if (v.retainer.any((r) => r.linkedDraft))
-            const Notice(
-              RetainerLinkText.linked,
-              tone: Tone.success,
-              key: Key('retainer-linked'),
-            ),
-          TextButton(
-            key: const Key('retainer-plan'),
-            onPressed: () => _planRetainer(context, ref, v),
-            child: const Text('Plan a monthly retainer'),
-          ),
-          const Notice(
-            'Each month is drafted from New invoice; you still press Issue. '
-            'A planned month never changes once kept.',
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

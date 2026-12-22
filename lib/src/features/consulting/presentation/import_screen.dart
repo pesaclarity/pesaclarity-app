@@ -2,10 +2,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
-import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
+import '../../../theme/pesa_colors.dart';
 import '../application/import_providers.dart';
 
 /// Import (doc 07 V2): clients or vendors from a CSV or Excel file.
@@ -99,59 +100,72 @@ class _ImportState extends ConsumerState<ImportScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Import')),
       body: ListView(
-        padding: Layout.screenList(context),
+        padding: EdgeInsets.only(top: 12, bottom: Layout.listEnd(context)),
         children: [
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final t in ImportTarget.values)
-                ChoiceChip(
-                  key: Key('import-target-${t.name}'),
-                  label: Text(t.label),
-                  selected: _target == t,
-                  onSelected: file != null
-                      ? null
-                      : (_) => setState(() => _target = t),
-                ),
-            ],
+          LedgerPadded(
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final t in ImportTarget.values)
+                  ChoiceChip(
+                    key: Key('import-target-${t.name}'),
+                    label: Text(t.label),
+                    selected: _target == t,
+                    onSelected: file != null
+                        ? null
+                        : (_) => setState(() => _target = t),
+                  ),
+              ],
+            ),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: Layout.minTouch),
-                  child: FilledButton(
-                    key: const Key('import-pick'),
-                    onPressed: _busy ? null : _pick,
-                    child: const Text('Choose file'),
+          LedgerPadded(
+            Row(
+              children: [
+                Expanded(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: Layout.minTouch,
+                    ),
+                    child: FilledButton(
+                      key: const Key('import-pick'),
+                      onPressed: _busy ? null : _pick,
+                      child: const Text('Choose file'),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: Layout.minTouch),
-                  child: OutlinedButton(
-                    key: const Key('import-template'),
-                    onPressed: () async {
-                      final messenger = ScaffoldMessenger.of(context);
-                      await Clipboard.setData(
-                        ClipboardData(text: importTemplateCsv(_target)),
-                      );
-                      messenger.showSnackBar(
-                        const SnackBar(content: Text('Template copied')),
-                      );
-                    },
-                    child: const Text('Template'),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: Layout.minTouch,
+                    ),
+                    child: OutlinedButton(
+                      key: const Key('import-template'),
+                      onPressed: () async {
+                        final messenger = ScaffoldMessenger.of(context);
+                        await Clipboard.setData(
+                          ClipboardData(text: importTemplateCsv(_target)),
+                        );
+                        messenger.showSnackBar(
+                          const SnackBar(content: Text('Template copied')),
+                        );
+                      },
+                      child: const Text('Template'),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           if (_error != null)
             Padding(
-              padding: const EdgeInsets.only(top: 12),
+              padding: const EdgeInsets.fromLTRB(
+                ledgerGutter,
+                12,
+                ledgerGutter,
+                0,
+              ),
               child: Text(
                 _error!,
                 key: const Key('import-error'),
@@ -159,94 +173,99 @@ class _ImportState extends ConsumerState<ImportScreen> {
               ),
             ),
           if (_done != null)
-            const Padding(
-              padding: EdgeInsets.only(top: 12),
-              child: Notice(
+            const LedgerPadded(
+              Notice(
                 'Import saved. Undo it below under Imports.',
                 key: Key('import-done'),
               ),
+              top: 12,
             ),
           if (file != null) ...[
-            const SizedBox(height: 16),
-            SectionLabel('${file.name} · ${file.rows.length - 1} rows'),
+            LedgerSection(file.name, note: '${file.rows.length - 1} rows'),
             if (file.sameAs != null)
-              const Notice('This file was imported before.'),
-            Card(
+              const LedgerNote('This file was imported before.'),
+            Column(
               key: const Key('import-mapping'),
-              child: Column(
-                children: [
-                  for (final f in _target.fields)
-                    // The column choice drops below the label when large
-                    // text leaves no room beside it.
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 12,
-                          children: [
-                            Text(f.label),
-                            DropdownButton<int?>(
-                              key: Key('import-map-${f.name}'),
-                              value: _mapping[f],
-                              items: [
-                                const DropdownMenuItem(child: Text('Not used')),
-                                for (final (i, h) in file.rows.first.indexed)
-                                  DropdownMenuItem(
-                                    value: i,
-                                    child: Text(
-                                      h.isEmpty ? 'Column ${i + 1}' : h,
-                                    ),
+              children: ledgerLines([
+                for (final f in _target.fields)
+                  // The column choice drops below the label when large
+                  // text leaves no room beside it.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: ledgerGutter,
+                      vertical: 4,
+                    ),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 12,
+                        children: [
+                          Text(f.label),
+                          DropdownButton<int?>(
+                            key: Key('import-map-${f.name}'),
+                            value: _mapping[f],
+                            underline: const SizedBox.shrink(),
+                            items: [
+                              const DropdownMenuItem(child: Text('Not used')),
+                              for (final (i, h) in file.rows.first.indexed)
+                                DropdownMenuItem(
+                                  value: i,
+                                  child: Text(
+                                    h.isEmpty ? 'Column ${i + 1}' : h,
                                   ),
-                              ],
-                              onChanged: (v) => setState(() {
-                                _mapping = {..._mapping}..remove(f);
-                                if (v != null) _mapping[f] = v;
-                              }),
-                            ),
-                          ],
-                        ),
+                                ),
+                            ],
+                            onChanged: (v) => setState(() {
+                              _mapping = {..._mapping}..remove(f);
+                              if (v != null) _mapping[f] = v;
+                            }),
+                          ),
+                        ],
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ]),
             ),
-            const SizedBox(height: 12),
             if (!_mapping.containsKey(ImportField.name))
-              const Notice('Choose the column with the name.')
+              const LedgerNote('Choose the column with the name.')
             else ...[
-              Text(
-                [
-                  '${count[RowAction.add]} new',
-                  '${count[RowAction.merge]} to merge',
-                  '${count[RowAction.skip]} skipped',
-                  '${count[RowAction.error]} with errors',
-                ].join(' · '),
-                key: const Key('import-counts'),
-              ),
-              const SizedBox(height: 8),
-              Card(
-                key: const Key('import-preview'),
-                child: Column(children: [for (final r in rows) _rowTile(r)]),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: Layout.minTouch,
-                child: FilledButton(
-                  key: const Key('import-commit'),
-                  onPressed: _busy || writes == 0 ? null : () => _commit(rows),
-                  child: Text('Import $writes rows'),
+              const LedgerSection('Preview'),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+                child: Text(
+                  [
+                    '${count[RowAction.add]} new',
+                    '${count[RowAction.merge]} to merge',
+                    '${count[RowAction.skip]} skipped',
+                    '${count[RowAction.error]} with errors',
+                  ].join(' · '),
+                  key: const Key('import-counts'),
+                  style: Theme.of(context).textTheme.bodySmall!
+                      .copyWith(color: PesaColors.of(context).textMuted),
                 ),
+              ),
+              Column(
+                key: const Key('import-preview'),
+                children: ledgerLines([for (final r in rows) _rowTile(r)]),
+              ),
+              LedgerPadded(
+                SizedBox(
+                  height: Layout.minTouch,
+                  child: FilledButton(
+                    key: const Key('import-commit'),
+                    onPressed: _busy || writes == 0
+                        ? null
+                        : () => _commit(rows),
+                    child: Text('Import $writes rows'),
+                  ),
+                ),
+                top: 12,
               ),
             ],
           ],
-          const SizedBox(height: 16),
-          const SectionLabel('Imports'),
+          const LedgerSection('Imports'),
           const _History(),
         ],
       ),
@@ -266,10 +285,10 @@ class _ImportState extends ConsumerState<ImportScreen> {
       if (r.matchName != null) 'matches ${r.matchName}',
       ?r.error,
     ].join(' · ');
-    return ListTile(
+    return LedgerRow(
       key: Key('import-row-${r.rowNumber}'),
-      title: Text(name.isEmpty ? 'No name' : name),
-      subtitle: Text(detail),
+      title: name.isEmpty ? 'No name' : name,
+      subtitle: detail,
       trailing: r.isDuplicate
           ? TextButton(
               key: Key('import-toggle-${r.rowNumber}'),
@@ -289,28 +308,26 @@ class _History extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final batches = ref.watch(importBatchesProvider).value ?? const [];
-    if (batches.isEmpty) return const EmptyNote('No imports yet.');
-    return Card(
-      child: Column(
-        children: [
-          for (final b in batches)
-            ListTile(
-              key: Key('import-batch-${b.id}'),
-              title: Text(b.fileName),
-              subtitle: Text(
+    if (batches.isEmpty) return const LedgerNote('No imports yet.');
+    return Column(
+      children: ledgerLines([
+        for (final b in batches)
+          LedgerRow(
+            key: Key('import-batch-${b.id}'),
+            icon: Icons.upload_file_outlined,
+            title: b.fileName,
+            subtitle:
                 '${b.added} new · ${b.merged} merged · ${b.skipped} skipped'
                 '${b.undoneAt != null ? ' · undone' : ''}',
-              ),
-              trailing: b.undoneAt != null
-                  ? null
-                  : TextButton(
-                      key: Key('import-undo-${b.id}'),
-                      onPressed: () => undoImport(ref, b.id),
-                      child: const Text('Undo'),
-                    ),
-            ),
-        ],
-      ),
+            trailing: b.undoneAt != null
+                ? null
+                : TextButton(
+                    key: Key('import-undo-${b.id}'),
+                    onPressed: () => undoImport(ref, b.id),
+                    child: const Text('Undo'),
+                  ),
+          ),
+      ], indent: true),
     );
   }
 }

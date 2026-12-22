@@ -66,6 +66,7 @@ class ActivityFilter {
     this.to,
     this.categoryId,
     this.uncategorised = false,
+    this.payee,
   });
 
   /// Reads a filter from route query parameters, as written by [toQuery].
@@ -81,6 +82,10 @@ class ActivityFilter {
       to: parseCalendarDate(params['to']),
       categoryId: int.tryParse(params['category'] ?? ''),
       uncategorised: params['category'] == _none,
+      payee: switch (params['payee']?.trim()) {
+        final p? when p.isNotEmpty => p,
+        _ => null,
+      },
     );
   }
 
@@ -100,6 +105,10 @@ class ActivityFilter {
 
   bool get hasCategory => categoryId != null || uncategorised;
 
+  /// Only rows to or from this payee: its saved name, else the name the
+  /// message printed, as Insights groups them (On repeat).
+  final String? payee;
+
   bool get hasDateRange => from != null || to != null;
 
   /// Route query parameters for this filter; the search is left out.
@@ -112,6 +121,7 @@ class ActivityFilter {
       'category': '$categoryId'
     else if (uncategorised)
       'category': _none,
+    'payee': ?payee,
   };
 
   ActivityFilter copyWith({
@@ -122,6 +132,7 @@ class ActivityFilter {
     CalendarDate? Function()? to,
     int? Function()? categoryId,
     bool? uncategorised,
+    String? Function()? payee,
   }) => ActivityFilter(
     accountId: accountId == null ? this.accountId : accountId(),
     type: type ?? this.type,
@@ -130,6 +141,7 @@ class ActivityFilter {
     to: to == null ? this.to : to(),
     categoryId: categoryId == null ? this.categoryId : categoryId(),
     uncategorised: uncategorised ?? this.uncategorised,
+    payee: payee == null ? this.payee : payee(),
   );
 
   /// The same filter without its category.
@@ -151,6 +163,10 @@ class ActivityFilter {
     if (categoryId == null &&
         uncategorised &&
         (entry.categoryId != null || roleOf(entry) != LedgerRole.spending)) {
+      return false;
+    }
+    if (payee != null &&
+        (entry.payeeName ?? entry.counterpartyName)?.trim() != payee!.trim()) {
       return false;
     }
     final date = entry.date;
@@ -293,6 +309,25 @@ WeekInOut weekInOut(
     outMinor: totals.spendingMinor + totals.feesMinor,
   );
 }
+
+/// What each day of [shown] added or took: money in less spending and
+/// fees, by the same rule as [weekInOut]. Own transfers, borrowing and
+/// other currencies don't count. Days that counted nothing are left out.
+Map<CalendarDate, int> dayNets(
+  Iterable<LedgerEntry> shown, {
+  Iterable<LedgerEntry> history = const [],
+  String? currency,
+  JournalBalances? journal,
+}) => {
+  for (final MapEntry(key: day, value: t) in LedgerTotals.byDay(
+    shown,
+    history: history,
+    currency: currency ?? BaseCurrency.code,
+    journal: journal,
+  ).entries)
+    if (t.moneyInMinor != 0 || t.spendingMinor + t.feesMinor != 0)
+      day: t.moneyInMinor - (t.spendingMinor + t.feesMinor),
+};
 
 /// The first day of the week on or before [date] (see [weekStartOn]).
 CalendarDate startOfWeek(CalendarDate date, [int? weekStartsOn]) =>

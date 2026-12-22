@@ -26,6 +26,7 @@ LedgerEntry pay(
   TransactionSource source = TransactionSource.sms,
   TransactionDirection direction = TransactionDirection.outflow,
   int? claimed,
+  String? receipt,
 }) => LedgerEntry(
   id: id,
   accountId: accountId,
@@ -36,6 +37,7 @@ LedgerEntry pay(
   source: source,
   balanceAfterMinor: balance,
   claimedBalanceMinor: claimed,
+  receiptNo: receipt,
 );
 
 void main() {
@@ -53,14 +55,16 @@ void main() {
   });
 
   test('a statement copy of a message is counted twice and safe to remove', () {
+    // One code on both: a record proves the copy (B10).
     final check = checkAccount(mp, [
       pay(1, kes(100), at: eat(2026, 11, 10, 9), balance: kes(5800)),
-      pay(2, kes(1200), at: eat(2026, 11, 11, 9)),
+      pay(2, kes(1200), at: eat(2026, 11, 11, 9), receipt: 'TKA0000002'),
       pay(
         3,
         kes(1200),
         at: eat(2026, 11, 11, 9),
         source: TransactionSource.statement,
+        receipt: 'tka0000002 ',
       ),
       pay(4, kes(1180), at: eat(2026, 11, 12, 18), balance: kes(3420)),
     ]);
@@ -71,6 +75,25 @@ void main() {
     expect(gap.hints.first.cause, GapCause.countedTwice);
     final fix = gap.hints.first.fix! as RemoveCopy;
     expect((fix.entryId, fix.keptId), (3, 2));
+  });
+
+  test('a statement line no code ties to a message: named, not removed', () {
+    final check = checkAccount(mp, [
+      pay(1, kes(100), at: eat(2026, 11, 10, 9), balance: kes(5800)),
+      pay(2, kes(1200), at: eat(2026, 11, 11, 9), receipt: 'TKA0000002'),
+      pay(
+        3,
+        kes(1200),
+        at: eat(2026, 11, 11, 9),
+        source: TransactionSource.statement,
+        receipt: 'TKA0000003',
+      ),
+      pay(4, kes(1180), at: eat(2026, 11, 12, 18), balance: kes(3420)),
+    ]);
+    final hint = check.latestGap!.hints.first;
+    expect(hint.cause, GapCause.countedTwice);
+    expect(hint.proven, isFalse);
+    expect(hint.fix, isNull);
   });
 
   test('two messages with the same amount on one day: named, not removed', () {

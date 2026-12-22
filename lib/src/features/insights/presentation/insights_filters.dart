@@ -7,6 +7,7 @@ import '../../../domain/time/calendar.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../theme/pesa_colors.dart';
+import '../../income/application/income_providers.dart';
 import '../application/insights_providers.dart';
 import '../application/month_labels.dart';
 
@@ -168,6 +169,11 @@ class _InsightsTimeSheetState extends ConsumerState<InsightsTimeSheet> {
       return '${longDate(w.start)} – $to';
     }
 
+    // The pay cycle in force, offered only while a payday is known.
+    final cycle = InsightsTime.payCycleIn(
+      ref.watch(payCyclesProvider).value ?? const [],
+      0,
+    );
     final presets = [
       for (final (kind, title) in const [
         // A single month is the arrows' job on Insights.
@@ -177,14 +183,18 @@ class _InsightsTimeSheetState extends ConsumerState<InsightsTimeSheet> {
       ])
         (InsightsTime.preset(kind), title, range(InsightsTime.preset(kind))),
     ];
+    if (cycle != null) presets.insert(1, (cycle, 'Pay cycle', range(cycle)));
     final custom = _time.kind == InsightsTimeKind.custom;
+    final payCycle = _time.kind == InsightsTimeKind.payCycle;
     return SheetBody(
       title: 'Time',
       subtitle: 'Insights and the Report follow this.',
       children: [
         _Choices<InsightsTime>(
           items: presets,
-          isOn: (t) => t == _time,
+          // Any pay cycle stepped to keeps Pay cycle checked.
+          isOn: (t) =>
+              t == _time || (payCycle && t.kind == InsightsTimeKind.payCycle),
           onTap: (t) => setState(() => _time = t),
         ),
         const SizedBox(height: 12),
@@ -205,7 +215,12 @@ class _InsightsTimeSheetState extends ConsumerState<InsightsTimeSheet> {
           ),
         ),
         const SizedBox(height: 8),
-        _muted(context, 'The arrows on Insights step a month at a time.'),
+        _muted(
+          context,
+          payCycle
+              ? 'The arrows on Insights step a pay cycle at a time.'
+              : 'The arrows on Insights step a month at a time.',
+        ),
         const SizedBox(height: 16),
         FilledButton(
           key: const Key('insights-time-show'),

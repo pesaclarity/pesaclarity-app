@@ -11,10 +11,14 @@ import '../../../domain/time/date_formats.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
+import '../../../theme/pesa_colors.dart';
 import '../application/billing_providers.dart';
 import '../application/timesheet_providers.dart';
+import 'ledger_parts.dart';
 import 'time_entry_sheet.dart' show ClientPicker;
 
 /// A new invoice (mockup 12 A): a client and a period, what was found to
@@ -55,7 +59,8 @@ class _NewInvoiceScreenState extends ConsumerState<NewInvoiceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final muted = Theme.of(context).textTheme.bodySmall!
+        .copyWith(color: PesaColors.of(context).textMuted);
     final today = CalendarDate.local(ref.watch(clockProvider)());
     final clients = ref.watch(consultingClientsProvider).value;
     final client = _client ?? clients?.firstOrNull?.id;
@@ -85,125 +90,142 @@ class _NewInvoiceScreenState extends ConsumerState<NewInvoiceScreen> {
               child: EmptyNote('Add a client first.'),
             )
           : ListView(
-              padding: Layout.screenList(context),
+              padding: ledgerList(context, top: 0),
               children: [
-                ClientPicker(
-                  key: const Key('new-invoice-client'),
-                  clients: clients,
-                  value: client,
-                  onChanged: (v) => setState(() => _client = v),
+                const LedgerSection('Client'),
+                LedgerPadded(
+                  top: 8,
+                  ClientPicker(
+                    key: const Key('new-invoice-client'),
+                    clients: clients,
+                    value: client,
+                    onChanged: (v) => setState(() => _client = v),
+                  ),
                 ),
-                const SizedBox(height: 12),
-                Text('Period', style: theme.textTheme.labelLarge),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final (p, label) in [
-                      (_Period.thisMonth, '${monthName(m)} ${m.year}'),
-                      (_Period.lastMonth, '${monthName(last)} ${last.year}'),
-                      (_Period.custom, 'Custom'),
-                    ])
-                      ChoiceChip(
-                        key: Key('new-invoice-${p.name}'),
-                        label: Text(label),
-                        selected: _period == p,
-                        onSelected: (_) => setState(() => _period = p),
-                      ),
-                  ],
+                const LedgerSection('Period'),
+                LedgerPadded(
+                  top: 8,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final (p, label) in [
+                        (_Period.thisMonth, '${monthName(m)} ${m.year}'),
+                        (_Period.lastMonth, '${monthName(last)} ${last.year}'),
+                        (_Period.custom, 'Custom'),
+                      ])
+                        ChoiceChip(
+                          key: Key('new-invoice-${p.name}'),
+                          label: Text(label),
+                          selected: _period == p,
+                          onSelected: (_) => setState(() => _period = p),
+                        ),
+                    ],
+                  ),
                 ),
                 if (_period == _Period.custom) ...[
-                  const SizedBox(height: 12),
-                  DateField(
-                    label: 'From',
-                    value: range.from,
-                    firstDate: CalendarDate(today.year - 3, 1, 1),
-                    lastDate: today,
-                    onChanged: (d) => setState(() => _from = d),
-                  ),
-                  const SizedBox(height: 12),
-                  DateField(
-                    label: 'To',
-                    value: range.to,
-                    firstDate: range.from,
-                    lastDate: today,
-                    onChanged: (d) => setState(() => _to = d),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                Text(
-                  '${shortDate(range.from)} – ${shortDate(range.to)} '
-                  '${range.to.year}',
-                ),
-                const SizedBox(height: 16),
-                if (found != null)
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(Layout.cardPadding),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text('FOUND', style: theme.textTheme.labelMedium),
-                          LabelValueRow(
-                            label: 'Billable time',
-                            detail: '${found.entries} entries',
-                            value: '${hoursText(found.billableMinutes)} h',
-                          ),
-                          LabelValueRow(
-                            label: 'Reimbursable expenses',
-                            detail: '${found.expenses} approved',
-                            value: found.expensesByCurrency.isEmpty
-                                ? '0'
-                                : [
-                                    for (final MapEntry(key: c, value: v)
-                                        in found.expensesByCurrency.entries)
-                                      formatMoney(
-                                        Money(v, currency: c),
-                                        alwaysShowMinorUnits: true,
-                                      ),
-                                  ].join(' + '),
-                          ),
-                          LabelValueRow(
-                            label: 'Already billed',
-                            detail: 'skipped',
-                            value: '${found.alreadyBilled}',
-                          ),
-                        ],
-                      ),
+                  LedgerPadded(
+                    top: 12,
+                    DateField(
+                      label: 'From',
+                      value: range.from,
+                      firstDate: CalendarDate(today.year - 3, 1, 1),
+                      lastDate: today,
+                      onChanged: (d) => setState(() => _from = d),
                     ),
                   ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  height: Layout.minTouch,
-                  child: FilledButton(
-                    key: const Key('new-invoice-build'),
-                    onPressed: nothing || _busy || client == null
-                        ? null
-                        : () async {
-                            setState(() => _busy = true);
-                            final id = await ref
-                                .read(billingActionsProvider)
-                                .buildDraft((
-                                  client: client,
-                                  from: range.from,
-                                  to: range.to,
-                                ));
-                            if (!context.mounted) return;
-                            setState(() => _busy = false);
-                            await context.push(AppRoutes.consultingInvoice(id));
-                          },
-                    child: const Text('Build draft', maxLines: 1),
-                  ),
-                ),
-                if (found != null && nothing) ...[
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Nothing to bill in this period.',
-                    textAlign: TextAlign.center,
+                  LedgerPadded(
+                    top: 12,
+                    DateField(
+                      label: 'To',
+                      value: range.to,
+                      firstDate: range.from,
+                      lastDate: today,
+                      onChanged: (d) => setState(() => _to = d),
+                    ),
                   ),
                 ],
+                LedgerPadded(
+                  top: 10,
+                  Text(
+                    '${shortDate(range.from)} – ${shortDate(range.to)} '
+                    '${range.to.year}',
+                    style: muted,
+                  ),
+                ),
+                if (found != null) ...[
+                  const LedgerSection('Found'),
+                  LedgerFigures([
+                    LabelValueRow(
+                      label: 'Billable time',
+                      detail: '${found.entries} entries',
+                      value: '${hoursText(found.billableMinutes)} h',
+                    ),
+                    LabelValueRow(
+                      label: 'Reimbursable expenses',
+                      detail: '${found.expenses} approved',
+                      value: found.expensesByCurrency.isEmpty
+                          ? '0'
+                          : [
+                              for (final MapEntry(key: c, value: v)
+                                  in found.expensesByCurrency.entries)
+                                formatMoney(
+                                  Money(v, currency: c),
+                                  alwaysShowMinorUnits: true,
+                                ),
+                            ].join(' + '),
+                    ),
+                    LabelValueRow(
+                      label: 'Already billed',
+                      detail: 'skipped',
+                      value: '${found.alreadyBilled}',
+                    ),
+                  ]),
+                ],
+                LedgerPadded(
+                  top: 8,
+                  Text(
+                    'Saved as a draft. Outstanding changes only when you issue it.',
+                    style: muted.copyWith(height: 1.5),
+                  ),
+                ),
+                LedgerPadded(
+                  top: 16,
+                  SizedBox(
+                    width: double.infinity,
+                    height: Layout.minTouch,
+                    child: FilledButton(
+                      key: const Key('new-invoice-build'),
+                      onPressed: nothing || _busy || client == null
+                          ? null
+                          : () async {
+                              setState(() => _busy = true);
+                              final id = await ref
+                                  .read(billingActionsProvider)
+                                  .buildDraft((
+                                    client: client,
+                                    from: range.from,
+                                    to: range.to,
+                                  ));
+                              if (!context.mounted) return;
+                              setState(() => _busy = false);
+                              await context.push(
+                                AppRoutes.consultingInvoice(id),
+                              );
+                            },
+                      child: const Text('Build draft', maxLines: 1),
+                    ),
+                  ),
+                ),
+                if (found != null && nothing)
+                  LedgerPadded(
+                    top: 8,
+                    Text(
+                      'Nothing to bill in this period.',
+                      textAlign: TextAlign.center,
+                      style: muted,
+                    ),
+                  ),
               ],
             ),
     );

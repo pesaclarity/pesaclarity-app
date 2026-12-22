@@ -2,8 +2,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/time/clock.dart';
-import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/pressable.dart';
@@ -11,11 +9,11 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../insights/application/patterns_providers.dart';
 import '../application/goal_mini_bar_providers.dart';
-import 'goal_sheet.dart';
+import 'goal_add_sheet.dart';
 
 /// A slim bar just above the tabs with the goal furthest along and how far
 /// it has come, as a player shows what is playing. Opens Goals; "Add"
-/// opens the goal to put more in. Hidden when no goal is active, and when
+/// puts money on top of what is saved. Hidden when no goal is active, and when
 /// the person closed it (the x, or a swipe) for the goal that leads now.
 class GoalMiniBar extends ConsumerWidget {
   const GoalMiniBar({super.key});
@@ -34,11 +32,7 @@ class GoalMiniBar extends ConsumerWidget {
     final colors = PesaColors.of(context);
     final percent = (goal.progress * 100).floor();
     final large = MediaQuery.textScalerOf(context).scale(10) > 15;
-    void add() => showGoalSheet(
-      context,
-      today: CalendarDate.local(ref.read(clockProvider)()),
-      goal: goal,
-    );
+    void add() => showGoalAddSheet(context, goal);
     return Dismissible(
       key: ValueKey('goal-mini-bar-${goal.id}'),
       onDismissed: (_) => close(),

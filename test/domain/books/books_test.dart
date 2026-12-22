@@ -208,8 +208,9 @@ void main() {
     // Fuliza drawn and repaid on M-Pesa; the family loan still owed.
     expect(bal(const BookAccount.fulizaOwed(1)), 0);
     expect(bal(BookAccount.borrowed), kes(4000));
-    // Someone not named yet: not yet sorted, never income.
-    expect(bal(BookAccount.notYetSorted), kes(700));
+    // Someone not named yet: not yet sorted, never income; less the 5 the
+    // Fuliza repayment paid beyond the draw (below).
+    expect(bal(BookAccount.notYetSorted), kes(695));
     expect(bal(BookAccount.awaitingPayee), 0);
     expect(bal(BookAccount.savings), kes(1000));
     expect(bal(BookAccount.tax), kes(450));
@@ -217,10 +218,12 @@ void main() {
     expect(bal(BookAccount.uncategorisedSpending), kes(250));
     expect(bal(const BookAccount.category(2, income: false)), kes(11000 - 300));
     expect(bal(const BookAccount.category(1, income: true)), kes(15000 - 200));
-    // 30 + 29 transaction costs and a 15 charge; the 5 the repayment took
-    // beyond the draw is what Fuliza charged.
+    // 30 + 29 transaction costs and a 15 charge. The repayment's message
+    // does not say what is left, so nothing shows the 5 it paid beyond the
+    // draw was Fuliza's charge: it is unexplained, not a charge (audit D1;
+    // this expected a 5 charge, the defect).
     expect(bal(BookAccount.fees), kes(74));
-    expect(bal(BookAccount.fulizaCharges), kes(5));
+    expect(bal(BookAccount.fulizaCharges), 0);
     expect(bal(BookAccount.openingBalances), kes(5000));
     // No plug: nothing posts to balance differences.
     expect(bal(BookAccount.balanceDifferences), 0);

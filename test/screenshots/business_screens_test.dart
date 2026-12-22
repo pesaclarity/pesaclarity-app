@@ -16,15 +16,22 @@ import 'package:pesaclarity/src/domain/spaces/space_categories.dart';
 import 'package:pesaclarity/src/domain/stock/stock.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/books/presentation/money_screen.dart';
+import 'package:pesaclarity/src/features/business_insights/presentation/business_insights_screen.dart';
+import 'package:pesaclarity/src/features/business_insights/presentation/full_records_screen.dart';
 import 'package:pesaclarity/src/features/close/application/close_day_providers.dart';
 import 'package:pesaclarity/src/features/close/presentation/close_day_screen.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
 import 'package:pesaclarity/src/features/documents/presentation/receipt_sheet.dart';
 import 'package:pesaclarity/src/features/home/presentation/home_screen.dart';
+import 'package:pesaclarity/src/features/people/application/people_providers.dart';
 import 'package:pesaclarity/src/features/people/presentation/people_screen.dart';
+import 'package:pesaclarity/src/features/people/presentation/statement_screen.dart';
 import 'package:pesaclarity/src/features/sales/application/sales_providers.dart';
 import 'package:pesaclarity/src/features/sales/presentation/sell_screen.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
+import 'package:pesaclarity/src/features/stock/application/stock_providers.dart';
+import 'package:pesaclarity/src/features/stock/presentation/count_stock_screen.dart';
+import 'package:pesaclarity/src/features/stock/presentation/item_screen.dart';
 import 'package:pesaclarity/src/features/stock/presentation/stock_screen.dart';
 import 'package:pesaclarity/src/features/tax/presentation/tax_screen.dart';
 import 'package:pesaclarity/src/routing/app_shell.dart';
@@ -549,6 +556,12 @@ void main() {
     await snap(tester);
   });
 
+  screenshot('insights', (tester) async {
+    final shop = await _open(tester);
+    await _pump(tester, shop, _tab(const BusinessInsightsScreen(), 4));
+    await snap(tester);
+  });
+
   // Sell with items picked, then the pay sheet with its way-to-pay menu.
   screenshot('sell', (tester) async {
     final shop = await _open(tester);
@@ -609,6 +622,72 @@ void main() {
       '${day!.expectedMinor ~/ 100}',
     );
     FocusManager.instance.primaryFocus?.unfocus();
+    await snap(tester);
+  });
+
+  screenshot('customer', (tester) async {
+    final shop = await _open(tester);
+    await _push(
+      tester,
+      shop,
+      const CustomerStatementScreen(name: 'Peter Kamau'),
+    );
+    await snap(tester);
+  });
+
+  screenshot('supplier', (tester) async {
+    final shop = await _open(tester);
+    final suppliers = await tester.runAsync(
+      () => shop.c.read(suppliersProvider.future),
+    );
+    await _push(
+      tester,
+      shop,
+      SupplierStatementScreen(debtId: suppliers!.first.debt.id),
+    );
+    await snap(tester);
+  });
+
+  screenshot('item', (tester) async {
+    final shop = await _open(tester);
+    final items = await tester.runAsync(
+      () => shop.c.read(itemsProvider.future),
+    );
+    final tomatoes = items!.firstWhere((i) => i.name == 'Tomatoes');
+    await _push(tester, shop, ItemScreen(itemId: tomatoes.id));
+    await snap(tester);
+  });
+
+  // A count with one item short, so its reason shows.
+  screenshot('count-stock', (tester) async {
+    final shop = await _open(tester);
+    final items = await tester.runAsync(
+      () => shop.c.read(itemsProvider.future),
+    );
+    final tomatoes = items!.firstWhere((i) => i.name == 'Tomatoes');
+    await _push(tester, shop, const CountStockScreen());
+    await tester.scrollUntilVisible(
+      find.byKey(Key('count-${tomatoes.id}')),
+      300,
+      scrollable: find
+          .descendant(
+            of: find.byType(CountStockScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.enterText(
+      find.byKey(Key('count-${tomatoes.id}')),
+      quantityText(tomatoes.stockMilli - 2 * milli),
+    );
+    FocusManager.instance.primaryFocus?.unfocus();
+    await settleFrames(tester);
+    await snap(tester);
+  });
+
+  screenshot('records', (tester) async {
+    final shop = await _open(tester);
+    await _push(tester, shop, const FullRecordsScreen());
     await snap(tester);
   });
 

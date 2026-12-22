@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/money/currency_data.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/beside_or_under.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../theme/pesa_colors.dart';
 
@@ -21,6 +22,7 @@ class CurrencyPicker extends StatefulWidget {
     this.header = const [],
     this.withNone = false,
     this.leaveOut = const {},
+    this.ledger = false,
     super.key,
   });
 
@@ -38,6 +40,11 @@ class CurrencyPicker extends StatefulWidget {
 
   /// Shown above the search field, scrolling with the list.
   final List<Widget> header;
+
+  /// In the Ledger design: lines run to the screen's edges under section
+  /// titles, with hairlines between and no boxes; [header] sets its own
+  /// gutter.
+  final bool ledger;
 
   @override
   State<CurrencyPicker> createState() => _CurrencyPickerState();
@@ -77,6 +84,9 @@ class _CurrencyPickerState extends State<CurrencyPicker> {
           child: RadioListTile<String>(
             key: Key('currency-$code'),
             value: code,
+            contentPadding: widget.ledger
+                ? const EdgeInsets.symmetric(horizontal: ledgerGutter)
+                : null,
             // The code at the end, or under the name at larger text, so no
             // word of either is broken over two lines.
             title: BesideOrUnder(
@@ -96,22 +106,43 @@ class _CurrencyPickerState extends State<CurrencyPicker> {
       );
     }
 
+    final ledger = widget.ledger;
+    List<Widget> group(String title, List<String> codes) => ledger
+        ? [
+            LedgerSection(title),
+            for (final (i, c) in codes.indexed) ...[
+              if (i > 0) const LedgerHair(),
+              tile(c),
+            ],
+          ]
+        : [
+            SectionLabel(title),
+            Card(child: Column(children: [for (final c in codes) tile(c)])),
+          ];
+
     return RadioGroup<String>(
       groupValue: widget.selected,
       onChanged: (code) {
         if (code != null) widget.onSelected(code);
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        padding: ledger
+            ? const EdgeInsets.only(bottom: 24)
+            : const EdgeInsets.fromLTRB(20, 8, 20, 24),
         children: [
           ...widget.header,
-          TextField(
-            key: const Key('currency-search'),
-            decoration: const InputDecoration(
-              prefixIcon: Icon(Icons.search),
-              hintText: 'Search by name or code',
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: ledger ? ledgerGutter : 0,
             ),
-            onChanged: (v) => setState(() => _query = v),
+            child: TextField(
+              key: const Key('currency-search'),
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.search),
+                hintText: 'Search by name or code',
+              ),
+              onChanged: (v) => setState(() => _query = v),
+            ),
           ),
           if (widget.withNone && _query.trim().isEmpty)
             const Padding(
@@ -126,18 +157,14 @@ class _CurrencyPickerState extends State<CurrencyPicker> {
                 ),
               ),
             ),
-          if (top.isNotEmpty) ...[
-            SectionLabel(
+          if (top.isNotEmpty)
+            ...group(
               suggested != null && top.contains(suggested)
                   ? "From your phone's region"
                   : 'Your currency',
+              top,
             ),
-            Card(child: Column(children: [for (final c in top) tile(c)])),
-          ],
-          if (rest.isNotEmpty) ...[
-            const SectionLabel('All currencies'),
-            Card(child: Column(children: [for (final c in rest) tile(c)])),
-          ],
+          if (rest.isNotEmpty) ...group('All currencies', rest),
         ],
       ),
     );

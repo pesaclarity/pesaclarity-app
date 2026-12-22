@@ -5,6 +5,7 @@ import '../../theme/layout.dart';
 import '../../theme/pesa_colors.dart';
 import '../accessibility.dart';
 import '../adaptive/adaptive.dart';
+import 'glass.dart';
 
 /// Opens a sheet from the bottom the same way everywhere: as tall as it
 /// needs, with a handle to drag it away and a close button, clear of the
@@ -15,16 +16,31 @@ Future<T?> showAppSheet<T>({
 }) {
   // A note that would cover the sheet's buttons goes ([ClearOfSheets]).
   _sheetsOpened.value++;
+  // Glass: the sheet blurs the page behind it instead of covering it.
+  final glass = GlassScope.of(context);
+  final solid = Theme.of(context).bottomSheetTheme.modalBackgroundColor;
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
+    backgroundColor: glass ? Colors.transparent : null,
+    elevation: glass ? 0 : null,
     // Shows in place, without sliding up, when the phone asks for less
     // motion.
     sheetAnimationStyle: reduceMotion(context)
         ? AnimationStyle.noAnimation
         : null,
-    builder: (context) => SheetFrame(child: builder(context)),
+    builder: (context) => glass && solid != null
+        ? GlassBlur(
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            child: ColoredBox(
+              color: glassTint(context, solid),
+              child: SheetFrame(child: builder(context)),
+            ),
+          )
+        : SheetFrame(child: builder(context)),
   );
 }
 

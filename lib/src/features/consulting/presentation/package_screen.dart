@@ -1,17 +1,20 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/money/balance_visibility.dart';
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/consulting/billing/invoice_package.dart';
 import '../../../domain/time/calendar.dart';
+import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
+import '../../../theme/pesa_colors.dart';
 import '../../documents/application/document_providers.dart';
 import '../application/package_providers.dart';
 import 'invoices_screen.dart' show SaveButton;
@@ -42,6 +45,8 @@ class _PackageScreenState extends ConsumerState<PackageScreen> {
     final v = loaded.value;
     if (v != null && !_changed) _rows = v.rows;
     final rows = _rows;
+    final muted = Theme.of(context).textTheme.bodySmall!
+        .copyWith(color: PesaColors.of(context).textMuted);
     return Scaffold(
       appBar: AppBar(title: const Text('Package')),
       body: v == null || rows == null
@@ -53,48 +58,53 @@ class _PackageScreenState extends ConsumerState<PackageScreen> {
                   )
                 : const LoadingView()
           : ListView(
-              padding: Layout.screenList(context),
+              padding: ledgerList(context),
               children: [
-                Text('${v.number} · ${v.client}'),
-                const SectionTitle('Documents, in order'),
-                Card(
-                  child: Column(
-                    children: [
-                      for (final (i, r) in rows.indexed)
-                        _DocRow(
-                          key: Key('package-row-$i'),
-                          row: r,
-                          index: i,
-                          last: i == rows.length - 1,
-                          onMove: (to) => setState(() {
-                            _changed = true;
-                            _rows = [...rows]
-                              ..[i] = rows[to]
-                              ..[to] = rows[i];
-                          }),
-                          onIncluded: (on) => setState(() {
-                            _changed = true;
-                            _rows = [
-                              for (final (j, x) in rows.indexed)
-                                j == i
-                                    ? PackageRow(
-                                        PackageItem(
-                                          x.item.kind,
-                                          documentId: x.item.documentId,
-                                          included: on,
-                                        ),
-                                        x.name,
-                                        x.detail,
-                                      )
-                                    : x,
-                            ];
-                          }),
-                        ),
-                    ],
-                  ),
+                LedgerPadded(Text('${v.number} · ${v.client}', style: muted)),
+                LedgerSection(
+                  'In the package',
+                  note:
+                      '${rows.where((r) => r.item.included).length} of '
+                      '${rows.length}',
                 ),
+                for (final (i, r) in rows.indexed) ...[
+                  if (i > 0) const LedgerHair(),
+                  _DocRow(
+                    key: Key('package-row-$i'),
+                    row: r,
+                    index: i,
+                    last: i == rows.length - 1,
+                    onMove: (to) => setState(() {
+                      _changed = true;
+                      _rows = [...rows]
+                        ..[i] = rows[to]
+                        ..[to] = rows[i];
+                    }),
+                    onIncluded: (on) => setState(() {
+                      _changed = true;
+                      _rows = [
+                        for (final (j, x) in rows.indexed)
+                          j == i
+                              ? PackageRow(
+                                  PackageItem(
+                                    x.item.kind,
+                                    documentId: x.item.documentId,
+                                    included: on,
+                                  ),
+                                  x.name,
+                                  x.detail,
+                                )
+                              : x,
+                      ];
+                    }),
+                  ),
+                ],
+                const LedgerHair(),
                 SwitchListTile(
                   key: const Key('package-for-client'),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: ledgerGutter,
+                  ),
                   value: _forClient,
                   onChanged: (on) => setState(() => _forClient = on),
                   title: const Text(
@@ -102,59 +112,69 @@ class _PackageScreenState extends ConsumerState<PackageScreen> {
                     'invoices',
                   ),
                 ),
-                SaveButton(
-                  buttonKey: const Key('package-save'),
-                  busy: false,
-                  label: 'Save order',
-                  onPressed: !_changed && !_forClient
-                      ? null
-                      : () async {
-                          await ref.read(packageActionsProvider).save(
-                            widget.invoiceId,
-                            [for (final r in rows) r.item],
-                            forClient: _forClient,
-                          );
-                          setState(() => _changed = false);
-                        },
-                ),
                 const SizedBox(height: 8),
-                OutlinedButton(
-                  key: const Key('package-add'),
-                  onPressed: () => showAppSheet<void>(
-                    context: context,
-                    builder: (_) => _AddDocumentSheet(widget.invoiceId),
+                LedgerPadded(
+                  SaveButton(
+                    buttonKey: const Key('package-save'),
+                    busy: false,
+                    label: 'Save order',
+                    onPressed: !_changed && !_forClient
+                        ? null
+                        : () async {
+                            await ref.read(packageActionsProvider).save(
+                              widget.invoiceId,
+                              [for (final r in rows) r.item],
+                              forClient: _forClient,
+                            );
+                            setState(() => _changed = false);
+                          },
                   ),
-                  child: const Text('Add files, photos or receipts'),
                 ),
-                const SectionTitle('eTIMS check'),
-                _Etims(v),
-                OutlinedButton(
-                  key: const Key('package-add-etims'),
-                  onPressed: () => showAppSheet<void>(
-                    context: context,
-                    builder: (_) => _EtimsSheet(
-                      invoiceId: widget.invoiceId,
-                      currency: v.referenceCurrency ?? 'KES',
+                LedgerPadded(
+                  top: 8,
+                  OutlinedButton(
+                    key: const Key('package-add'),
+                    onPressed: () => showAppSheet<void>(
+                      context: context,
+                      builder: (_) => _AddDocumentSheet(widget.invoiceId),
                     ),
+                    child: const Text('Add files, photos or receipts'),
                   ),
-                  child: const Text('Add an eTIMS invoice'),
                 ),
-                const SizedBox(height: 16),
-                FilledButton(
-                  key: const Key('package-share'),
-                  onPressed: () async {
-                    final messenger = ScaffoldMessenger.of(context);
-                    try {
-                      await ref
-                          .read(packageActionsProvider)
-                          .share(widget.invoiceId);
-                    } on Object catch (e) {
-                      messenger.showSnackBar(
-                        SnackBar(content: Text('Could not share: $e')),
-                      );
-                    }
-                  },
-                  child: const Text('Export and share PDF'),
+                const LedgerSection('eTIMS check'),
+                _Etims(v),
+                LedgerPadded(
+                  top: 8,
+                  OutlinedButton(
+                    key: const Key('package-add-etims'),
+                    onPressed: () => showAppSheet<void>(
+                      context: context,
+                      builder: (_) => _EtimsSheet(
+                        invoiceId: widget.invoiceId,
+                        currency: v.referenceCurrency ?? 'KES',
+                      ),
+                    ),
+                    child: const Text('Add an eTIMS invoice'),
+                  ),
+                ),
+                LedgerPadded(
+                  top: 18,
+                  FilledButton(
+                    key: const Key('package-share'),
+                    onPressed: () async {
+                      final messenger = ScaffoldMessenger.of(context);
+                      try {
+                        await ref
+                            .read(packageActionsProvider)
+                            .share(widget.invoiceId);
+                      } on Object catch (e) {
+                        messenger.showSnackBar(
+                          SnackBar(content: Text('Could not share: $e')),
+                        );
+                      }
+                    },
+                    child: const Text('Export and share PDF'),
+                  ),
                 ),
               ],
             ),
@@ -179,31 +199,42 @@ class _DocRow extends StatelessWidget {
   final ValueChanged<bool> onIncluded;
 
   @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => Row(
     children: [
-      SwitchListTile(
-        key: Key('package-include-$index'),
-        value: row.item.included,
-        onChanged: onIncluded,
-        title: Text(row.name),
-        subtitle: Text(row.item.included ? row.detail : 'left out'),
-      ),
-      Row(
+      const SizedBox(width: 4),
+      Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
             key: Key('package-up-$index'),
             tooltip: 'Move ${row.name} up',
             onPressed: index == 0 ? null : () => onMove(index - 1),
-            icon: const Icon(Icons.arrow_upward),
+            icon: const Icon(Icons.keyboard_arrow_up),
           ),
           IconButton(
             key: Key('package-down-$index'),
             tooltip: 'Move ${row.name} down',
             onPressed: last ? null : () => onMove(index + 1),
-            icon: const Icon(Icons.arrow_downward),
+            icon: const Icon(Icons.keyboard_arrow_down),
           ),
         ],
+      ),
+      Expanded(
+        child: SwitchListTile(
+          key: Key('package-include-$index'),
+          contentPadding: const EdgeInsetsDirectional.only(
+            start: 4,
+            end: ledgerGutter,
+          ),
+          value: row.item.included,
+          onChanged: onIncluded,
+          title: Text(
+            row.name,
+            style: Theme.of(context).textTheme.bodyLarge!
+                .copyWith(fontWeight: FontWeight.w600),
+          ),
+          subtitle: Text(row.item.included ? row.detail : 'left out'),
+        ),
       ),
     ],
   );
@@ -218,41 +249,47 @@ class _Etims extends StatelessWidget {
   Widget build(BuildContext context) {
     final code = v.referenceCurrency ?? 'KES';
     final fees = v.feesReferenceMinor;
-    return Card(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (fees != null)
-            ListTile(
-              title: Text('Invoice fees in $code'),
-              subtitle: Text(_money(fees, code)),
-            ),
-          if (v.etims.isEmpty)
-            const ListTile(title: Text('No eTIMS invoice attached yet.')),
-          for (final e in v.etims)
-            ListTile(
-              key: Key('package-etims-${e.reference}'),
-              title: Text('eTIMS ${e.reference}'),
-              subtitle: Text(
-                '${_money(e.amountMinor, e.currency)} · ${switch (e.matched) {
-                  'professionalFees' => 'Matches fees. Same revenue, not '
-                      'counted twice.',
-                  'reimbursements' => 'Matches the reimbursements.',
-                  'total' => 'Matches the invoice total.',
-                  _ => 'Does not match the fees. Check the amount.',
-                }}',
-              ),
-            ),
-          if ((v.reimbursedReferenceMinor ?? 0) > 0)
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (fees != null)
+          LedgerRow(title: 'Invoice fees in $code', value: _money(fees, code)),
+        if (v.etims.isEmpty) ...[
+          if (fees != null) const LedgerHair(),
+          const LedgerRow(title: 'No eTIMS invoice attached yet.'),
+        ],
+        for (final e in v.etims) ...[
+          const LedgerHair(),
+          LedgerRow(
+            key: Key('package-etims-${e.reference}'),
+            title: 'eTIMS ${e.reference}',
+            subtitle: switch (e.matched) {
+              'professionalFees' =>
+                'Matches fees. Same revenue, not counted twice.',
+              'reimbursements' => 'Matches the reimbursements.',
+              'total' => 'Matches the invoice total.',
+              _ => 'Does not match the fees. Check the amount.',
+            },
+            value: _money(e.amountMinor, e.currency),
+            valueColor: e.matched == 'none'
+                ? Theme.of(context).colorScheme.error
+                : null,
+          ),
+        ],
+        if ((v.reimbursedReferenceMinor ?? 0) > 0)
+          LedgerPadded(
+            top: 8,
+            Text(
+              maskAmountsIf(
+                AmountsHidden.of(context),
                 'Reimbursement ${_money(v.reimbursedReferenceMinor!, code)} '
                 'is outside the eTIMS amount.',
               ),
+              style: Theme.of(context).textTheme.bodySmall!
+                  .copyWith(color: PesaColors.of(context).textMuted),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
 }

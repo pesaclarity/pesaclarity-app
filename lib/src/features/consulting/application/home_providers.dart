@@ -22,6 +22,7 @@ class ConsultingHomeView {
     required this.unmatched,
     required this.reported,
     this.received = const {},
+    this.owedInvoices = const [],
   });
 
   /// Outstanding by currency, then by age.
@@ -44,9 +45,14 @@ class ConsultingHomeView {
 
   /// Received from clients this month, per currency.
   final Map<String, int> received;
+
+  /// The issued invoices behind [owed], each with something still to pay.
+  final List<InvoiceRowView> owedInvoices;
 }
 
-OwedAge _age(InvoiceRowView r) {
+/// The age bucket an invoice's unpaid part falls in: the one source for
+/// Home's Outstanding and the Invoices list's aging bar.
+OwedAge owedAgeOf(InvoiceRowView r) {
   final d = r.daysLate;
   if (d == null || d <= 0) return OwedAge.notDue;
   if (d <= 30) return OwedAge.upTo30;
@@ -61,11 +67,13 @@ final consultingHomeProvider = FutureProvider<ConsultingHomeView>((ref) async {
   final rows = await ref.watch(invoiceRowsProvider(null).future);
   final recon = await ref.watch(reconciliationProvider.future);
   final owed = <String, Map<OwedAge, int>>{};
+  final owedInvoices = <InvoiceRowView>[];
   for (final r in rows) {
     if (r.number == null || r.outstandingMinor <= 0) continue;
     if (r.status == InvoiceStatus.forfeited) continue;
+    owedInvoices.add(r);
     final m = owed.putIfAbsent(r.currency, () => {});
-    m[_age(r)] = (m[_age(r)] ?? 0) + r.outstandingMinor;
+    m[owedAgeOf(r)] = (m[owedAgeOf(r)] ?? 0) + r.outstandingMinor;
   }
   final entries = await repo.entries(from: CalendarDate(2000, 1, 1), to: today);
   final recharge = <String, int>{};
@@ -90,6 +98,7 @@ final consultingHomeProvider = FutureProvider<ConsultingHomeView>((ref) async {
     unmatched: recon.unmatched.length,
     reported: recon.reported.length,
     received: await repo.receivedBetween(today.yearMonth.firstDay, today),
+    owedInvoices: owedInvoices,
   );
 });
 

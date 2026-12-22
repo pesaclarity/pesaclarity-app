@@ -7,6 +7,7 @@ import 'package:pesaclarity/src/domain/insights/leakage.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/plan/month_plan.dart';
 import 'package:pesaclarity/src/domain/plan/plan_inputs.dart';
+import 'package:pesaclarity/src/domain/plan/plan_payment.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
 import '../books/journal_test.dart' as messy;
@@ -117,7 +118,10 @@ void main() {
       );
       expect(inputs.month, october);
       expect(inputs.incomeMinor, kes(100000));
-      expect(inputs.spendingMinor, kes(25000 + 2000 + 18000 + 3000 + 30 + 10));
+      // The Fuliza repayment's message does not say what is left, so the
+      // 10 it paid beyond the draws is unexplained, not a fee (audit D1;
+      // this counted + 10, the defect).
+      expect(inputs.spendingMinor, kes(25000 + 2000 + 18000 + 3000 + 30));
       expect(inputs.billsDue, 3);
       expect(inputs.billsPaidOnTime, 2);
       expect(inputs.essentialsMinor, kes(25000 + 15000 + 2000 + 10000));
@@ -174,6 +178,41 @@ void main() {
       expect(inputs.billsPaidOnTime, 0);
     });
 
+    test('a bill marked paid by its due date is paid on time', () {
+      // Rent (due 5 Oct) marked paid on 4 Oct with no message yet.
+      final inputs = HealthInputs.forMonth(
+        plan: plan,
+        history: const [],
+        asOf: CalendarDate(2026, 10, 8),
+        markedPaid: [
+          MarkedPaidBill(
+            categoryId: rent,
+            paidOn: CalendarDate(2026, 10, 4),
+            amountMinor: kes(25000),
+          ),
+        ],
+      );
+      expect(inputs.billsDue, 1);
+      expect(inputs.billsPaidOnTime, 1);
+    });
+
+    test('a bill marked paid after its due date is late', () {
+      final inputs = HealthInputs.forMonth(
+        plan: plan,
+        history: const [],
+        asOf: CalendarDate(2026, 10, 8),
+        markedPaid: [
+          MarkedPaidBill(
+            categoryId: rent,
+            paidOn: CalendarDate(2026, 10, 7),
+            amountMinor: kes(25000),
+          ),
+        ],
+      );
+      expect(inputs.billsDue, 1);
+      expect(inputs.billsPaidOnTime, 0);
+    });
+
     test('with no plan, essentials come from what was spent', () {
       final empty = MonthPlan.build(
         month: october,
@@ -184,7 +223,9 @@ void main() {
       final inputs = HealthInputs.forMonth(plan: empty, history: history);
       expect(
         inputs.essentialsMinor,
-        kes(25000 + 2000 + 18000 + 3000 + 40 + 11000),
+        // + 30 of fees; not the 10 the Fuliza repayment paid beyond the
+        // draws (audit D1; this counted 40).
+        kes(25000 + 2000 + 18000 + 3000 + 30 + 11000),
       );
       expect(inputs.billsDue, 0);
       expect(inputs.plannedCategories, 0);
@@ -239,8 +280,10 @@ void main() {
     );
     final messagesOnly = HealthInputs.forMonth(plan: plan, history: history);
     expect(withJournal.leakageMinor, insights.totalMinor);
-    // The Fuliza charges only the balances show (5 and 15) now count, in
-    // financial costs and in spending, never in leakage (D-L).
+    // Fuliza charges count in financial costs and in spending, never in
+    // leakage (D-L). Only evidenced charges count, so the journal and the
+    // messages agree: the 5 and 15 the balances alone suggested are gaps
+    // (audit D2, D8; this expected them to count).
     expect(withJournal.leakageMinor, messagesOnly.leakageMinor);
     expect(
       insights.costsMinor -
@@ -249,8 +292,8 @@ void main() {
             from: november.startInstant,
             to: november.endInstant,
           ).costsMinor,
-      kes(5 + 15),
+      0,
     );
-    expect(withJournal.spendingMinor - messagesOnly.spendingMinor, kes(5 + 15));
+    expect(withJournal.spendingMinor - messagesOnly.spendingMinor, 0);
   });
 }

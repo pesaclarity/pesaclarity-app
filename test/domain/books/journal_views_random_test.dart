@@ -293,7 +293,8 @@ void main() {
   test('random histories: every view over the journal agrees with the '
       'books, the balances and the reported balances, in both spaces', () {
     final random = Random(18);
-    // How many runs had Fuliza, a transfer fee and a missing message.
+    // How many runs had Fuliza, a transfer losing money on the way and a
+    // missing message.
     var withFuliza = 0;
     var withFees = 0;
     var withGaps = 0;
@@ -304,8 +305,9 @@ void main() {
       var kcb = kes(40000);
       var owed = 0;
       // What the journal changes against the transactions alone: what
-      // transfers lost on the way, and Fuliza's fee, which the
-      // transactions count on the draw and again on its repayment.
+      // transfers lost on the way, which no message printed, so it waits
+      // in Not yet sorted (C2), and Fuliza's fee, which the transactions
+      // count on the draw and again on its repayment.
       var lost = 0;
       var twice = 0;
       // Money out of M-Pesa whose message never came, and whether M-Pesa
@@ -648,16 +650,17 @@ void main() {
         reason: what,
       );
       // What no record explains waits in Not yet sorted, never as income
-      // or spending.
+      // or spending: messages that never came, and what transfers lost on
+      // the way without a printed fee (C2).
       expect(
         p.balanceOf(BookAccount.notYetSorted, currency: 'KES'),
-        -missing,
+        -(missing + lost),
         reason: what,
       );
       expect(p.balanceOf(BookAccount.moneyInTransit, currency: 'KES'), 0);
 
-      // Fees: the journal counts what a transfer lost on the way, and
-      // Fuliza's fee once, as the transactions alone now count it too.
+      // Fees: the journal counts Fuliza's fee once, as the transactions
+      // alone now count it too; what a transfer lost is not a fee (C2).
       final transactions = [
         for (final e in personal)
           if (!e.isBalanceRecord) e,
@@ -671,7 +674,7 @@ void main() {
       );
       expect(
         posted.feesMinor,
-        plain.feesMinor + lost,
+        plain.feesMinor,
         reason: '$what: ${FulizaLedger.of(transactions)}',
       );
     }

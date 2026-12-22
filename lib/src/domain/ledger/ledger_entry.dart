@@ -55,7 +55,10 @@ class LedgerEntry {
     this.placeId,
     this.lentLoanId,
     this.repaysFamilyLoan = false,
+    this.repaysDebt = false,
+    this.borrowedForDebt = false,
     this.reversedPair = false,
+    this.unpairedReversal = false,
     this.customerPaidMinor,
     this.loanPartMinor,
     this.interestPartMinor,
@@ -65,6 +68,7 @@ class LedgerEntry {
     this.splitIndex,
     this.awayHeldForAccountId,
     this.splitParts,
+    this.receiptNo,
   }) : currency = currency ?? BaseCurrency.code,
        amountMinor = notNegative(amountMinor, 'amountMinor'),
        feeMinor = notNegative(feeMinor, 'feeMinor');
@@ -79,6 +83,10 @@ class LedgerEntry {
   /// A balance the reader found or the person typed while checking the
   /// message: used only when it agrees with the checkpoint before it.
   final int? claimedBalanceMinor;
+
+  /// The code the institution printed for it, such as M-Pesa's receipt.
+  /// A Fuliza draw prints the code of the payment it funded.
+  final String? receiptNo;
 
   /// An available balance the message printed: shown and compared with
   /// the running balance ([availableGap]), never a checkpoint.
@@ -206,11 +214,24 @@ class LedgerEntry {
   /// loan, so Plan leaves it out of debt payments.
   final bool repaysFamilyLoan;
 
+  /// Whether this is linked to a debt in Debts as a repayment: the debt
+  /// comes down by it, so it is never spending as well.
+  final bool repaysDebt;
+
+  /// Whether this is money in that made a debt in Debts, such as a loan
+  /// from a relative filed as borrowed: the debt holds what is owed on it.
+  final bool borrowedForDebt;
+
   /// Whether this is a payment and the reversal that took it back, tied by
   /// the code the reversal names, or that reversal: together they changed
   /// nothing, so neither is income, spending, money in or waiting to be
   /// named ([LedgerRole.correction]).
   final bool reversedPair;
+
+  /// Whether this is a reversal that names a payment the ledger does not
+  /// hold (A10): money back for something never counted, so it waits to be
+  /// named rather than taking spending below what was spent.
+  final bool unpairedReversal;
 
   /// For a customer's payment in a business's books, what of it took off
   /// what that customer owed; anything beyond it is income, as People shows
@@ -447,6 +468,7 @@ class LedgerEntry {
       note: keep(note, this.note),
       balanceAfterMinor: keep(balanceAfterMinor, this.balanceAfterMinor),
       claimedBalanceMinor: keep(claimedBalanceMinor, this.claimedBalanceMinor),
+      receiptNo: receiptNo,
       availableBalanceMinor: availableBalanceMinor,
       owedAfterMinor: keep(owedAfterMinor, this.owedAfterMinor),
       owedDueAt: owedDueAt,
@@ -460,7 +482,10 @@ class LedgerEntry {
       placeId: placeId,
       lentLoanId: lentLoanId,
       repaysFamilyLoan: repaysFamilyLoan,
+      repaysDebt: repaysDebt,
+      borrowedForDebt: borrowedForDebt,
       reversedPair: reversedPair,
+      unpairedReversal: unpairedReversal,
       customerPaidMinor: customerPaidMinor,
       loanPartMinor: loanPartMinor,
       interestPartMinor: keep(interestPartMinor, this.interestPartMinor),

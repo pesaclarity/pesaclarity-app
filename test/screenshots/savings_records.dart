@@ -147,7 +147,8 @@ class SavingsRecords {
   /// Adds Chumz as its sheet would, from the question under today's
   /// payment: Christmas locked until 15 Dec, School fees open. With
   /// [balances], the money back goes to School fees and the balances Chumz
-  /// shows are typed, which shows 85 interest on Christmas; a goal of the
+  /// shows are typed, on 25 Oct and today, which shows 85 interest on
+  /// Christmas; a goal of the
   /// person's is then saved in each.
   Future<int> addChumz(SavingsSeeded seeded, {bool balances = true}) async {
     final savings = DriftSavingsRepository(db);
@@ -171,6 +172,13 @@ class SavingsRecords {
       for (final e in account.unassigned) {
         await savings.assignEntry(e.transactionId, school.id);
       }
+      // What was paid in by 25 Oct, typed then: a first balance is money
+      // there before, never interest (E1).
+      await savings.updateBalances(
+        added.accountId,
+        balanceByPocket: {christmas.id: kes(2000), school.id: kes(2500)},
+        at: eat(2026, 10, 25, 9),
+      );
       await savings.updateBalances(
         added.accountId,
         balanceByPocket: {christmas.id: kes(3200), school.id: kes(1500)},

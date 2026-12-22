@@ -148,7 +148,7 @@ abstract final class SavingsText {
   static const chooseGoal = 'Choose a goal';
   static const chooseEach = 'Choose a goal for each withdrawal.';
   static const interestRule =
-      'Anything above what you put in shows as interest.';
+      'After the first balance, a rise shows as interest.';
   static const save = 'Save';
   static const balanceSaved = 'Balance updated.';
 

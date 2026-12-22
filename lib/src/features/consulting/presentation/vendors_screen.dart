@@ -5,6 +5,8 @@ import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/form_sheet_parts.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../application/vendor_providers.dart';
@@ -30,49 +32,47 @@ class _VendorsState extends ConsumerState<VendorsScreen> {
     return Scaffold(
       appBar: AppBar(title: Text(_archived ? 'Archived vendors' : 'Vendors')),
       body: ListView(
-        padding: Layout.screenList(context),
+        padding: EdgeInsets.only(bottom: Layout.listEnd(context)),
         children: [
           if (loaded.hasError && !loaded.hasValue)
-            ErrorView(
-              'Vendors could not load.',
-              onRetry: () => ref.invalidate(vendorListProvider),
+            LedgerPadded(
+              ErrorView(
+                'Vendors could not load.',
+                onRetry: () => ref.invalidate(vendorListProvider),
+              ),
             )
           else if (!loaded.hasValue)
-            const LoadingView()
+            const LoadingView(inList: true)
           else if (items.isEmpty)
-            EmptyNote(_archived ? 'No archived vendors.' : 'No vendors yet.')
+            LedgerPadded(
+              EmptyNote(_archived ? 'No archived vendors.' : 'No vendors yet.'),
+            )
           else
-            Card(
-              child: Column(
-                children: [
-                  for (final (n, i) in items.indexed) ...[
-                    if (n > 0) const Divider(height: 1),
-                    _VendorTile(i, archived: _archived),
-                  ],
-                ],
-              ),
-            ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              key: const Key('vendors-show-archived'),
-              onPressed: () => setState(() => _archived = !_archived),
-              child: Text(
-                _archived
-                    ? 'Vendors in use'
-                    : 'Archived vendors ($archivedCount)',
-              ),
-            ),
+            ...ledgerLines([
+              for (final i in items) _VendorTile(i, archived: _archived),
+            ], indent: true),
+          const SizedBox(height: 12),
+          LedgerRow(
+            key: const Key('vendors-show-archived'),
+            icon: _archived
+                ? Icons.storefront_outlined
+                : Icons.inventory_2_outlined,
+            title: _archived
+                ? 'Vendors in use'
+                : 'Archived vendors ($archivedCount)',
+            onTap: () => setState(() => _archived = !_archived),
           ),
-          const SizedBox(height: 8),
           if (!_archived)
-            SizedBox(
-              height: Layout.minTouch,
-              child: FilledButton(
-                key: const Key('vendors-new'),
-                onPressed: () => showVendorForm(context),
-                child: const Text('New vendor'),
+            LedgerPadded(
+              SizedBox(
+                height: Layout.minTouch,
+                child: FilledButton(
+                  key: const Key('vendors-new'),
+                  onPressed: () => showVendorForm(context),
+                  child: const Text('New vendor'),
+                ),
               ),
+              top: 16,
             ),
         ],
       ),
@@ -100,14 +100,16 @@ class _VendorTile extends ConsumerWidget {
       if (VendorKind.byName(v.kind) case final k?) k.label,
       if (spent.isNotEmpty) spent else 'No expenses linked',
     ].join(' · ');
-    return ListTile(
+    return LedgerRow(
       key: Key('vendor-row-${v.id}'),
-      title: Text(v.name),
-      subtitle: Text(detail),
+      icon: Icons.storefront_outlined,
+      title: v.name,
+      subtitle: detail,
       trailing: archived
           ? TextButton(
               key: Key('vendor-restore-${v.id}'),
               onPressed: () => archiveVendor(ref, v.id, restore: true),
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
               child: const Text('Restore'),
             )
           : null,

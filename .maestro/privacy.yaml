@@ -10,7 +10,9 @@ tags:
     id: title-profile
 - scrollUntilVisible:
     element:
-      id: profile-privacy
+      id: settings-privacy-security
+- tapOn:
+    id: settings-privacy-security
 - tapOn:
     id: profile-privacy
 - assertVisible:

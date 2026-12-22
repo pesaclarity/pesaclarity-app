@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,9 +7,12 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/domain/documents/document_settings.dart';
-import 'package:pesaclarity/src/features/consulting/application/package_providers.dart';
+import 'package:pesaclarity/src/domain/documents/invoice.dart';
+import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/consulting/presentation/invoice_template_screen.dart';
 import 'package:pesaclarity/src/features/documents/application/document_providers.dart';
+import 'package:pesaclarity/src/features/invoices/application/invoice_look.dart';
+import 'package:pesaclarity/src/features/invoices/presentation/invoice_look_screen.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../../helpers/test_app.dart';
@@ -79,22 +84,55 @@ void main() {
     expect(s.timesheetSummary, isTrue);
   });
 
-  testAppWidgets('A4 preview waits for an issued invoice', (tester) async {
+  // Mockup 26: before the first invoice, the preview is a sample with the
+  // business's own details; after it, the latest issued invoice.
+  test('the sample invoice adds up and says it is made up', () {
+    final doc = sampleInvoiceDoc(
+      settings: const DocumentSettings(business: 'Amina Consulting'),
+      business: 'Amina Consulting',
+      today: CalendarDate(2026, 11, 27),
+    );
+    final i = doc.invoice;
+    final fees = i.lines.where((l) => l.kind == InvoiceLineKind.fees);
+    final costs = i.lines.where((l) => l.kind == InvoiceLineKind.cost);
+    expect(fees.fold(0, (n, l) => n + l.amountMinor), i.totals.feesMinor);
+    expect(doc.hours.fold(0, (n, h) => n + h.amountMinor), i.totals.feesMinor);
+    expect(costs.fold(0, (n, l) => n + l.amountMinor), i.totals.costsMinor);
+    expect(i.client, sampleClient);
+    expect(i.number, 'AC-INV-0001');
+    expect(i.dueOn, CalendarDate(2026, 11, 27).addDays(15));
+  });
+
+  testAppWidgets('A4 preview is a sample before the first invoice', (
+    tester,
+  ) async {
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => now),
+      ],
+    );
+    addTearDown(container.dispose);
+    final sub = container.listen(invoicePreviewProvider, (_, _) {});
+    addTearDown(sub.close);
+    final p = (await tester.runAsync(
+      () => container.read(invoicePreviewProvider.future),
+    ))!;
+    expect(p.sample, isTrue);
+    expect(String.fromCharCodes(p.pdf.take(4)), '%PDF');
+
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          clockProvider.overrideWithValue(() => now),
-        ],
+        overrides: [invoicePreviewProvider.overrideWith((ref) async => p)],
         child: MaterialApp(
           theme: AppTheme.light,
-          home: const TemplatePreviewScreen(),
+          home: const InvoicePreviewScreen(),
         ),
       ),
     );
     await settleFrames(tester);
-    await settleFrames(tester);
-    expect(find.text('Issue an invoice to preview it on A4.'), findsOneWidget);
+    expect(find.text('Sample'), findsOneWidget);
+    expect(find.text('Client and amounts are made up.'), findsOneWidget);
   });
 
   testAppWidgets('A4 preview draws the latest issued invoice', (tester) async {
@@ -106,11 +144,60 @@ void main() {
       ],
     );
     addTearDown(container.dispose);
-    final sub = container.listen(templatePreviewProvider, (_, _) {});
+    final sub = container.listen(invoicePreviewProvider, (_, _) {});
     addTearDown(sub.close);
-    final pdf = await tester.runAsync(
-      () => container.read(templatePreviewProvider.future),
+    final p = (await tester.runAsync(
+      () => container.read(invoicePreviewProvider.future),
+    ))!;
+    expect(p.sample, isFalse);
+    expect(String.fromCharCodes(p.pdf.take(4)), '%PDF');
+  });
+
+  testAppWidgets('choose a layout and a colour for every invoice', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final semantics = tester.ensureSemantics();
+    late ProviderContainer container;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          clockProvider.overrideWithValue(() => now),
+          // The card's PDF is drawn elsewhere; here it stays loading.
+          invoicePreviewProvider.overrideWith(
+            (ref) => Completer<InvoicePreview>().future,
+          ),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return MaterialApp(
+              theme: AppTheme.light,
+              home: const InvoiceLookScreen(),
+            );
+          },
+        ),
+      ),
     );
-    expect(String.fromCharCodes(pdf!.take(4)), '%PDF');
+    await settleFrames(tester);
+    expect(
+      tester.getSemantics(find.byKey(const Key('look-layout-classic'))),
+      isSemantics(label: 'Classic', isButton: true, isSelected: true),
+    );
+    await tester.tap(find.byKey(const Key('look-layout-minimal')));
+    await settleFrames(tester);
+    await tester.tap(find.byKey(const Key('look-colour-navy')));
+    await settleFrames(tester);
+    final s = (await tester.runAsync(
+      () => container.read(documentSettingsProvider.future),
+    ))!;
+    expect(s.invoiceLayout, InvoiceLayout.minimal);
+    expect(s.invoiceColour, InvoiceColour.navy);
+    expect(find.bySemanticsLabel('Minimal'), findsOneWidget);
+    expect(find.bySemanticsLabel('Navy'), findsOneWidget);
+    semantics.dispose();
   });
 }

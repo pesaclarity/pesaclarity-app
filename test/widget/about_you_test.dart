@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/features/profile/presentation/profile_screen.dart';
 import 'package:pesaclarity/src/features/sms/data/sms_source.dart';
 import 'package:pesaclarity/src/routing/app_shell.dart';
 
@@ -139,7 +140,7 @@ void main() {
 
   testAppWidgets(
     'skipped at setup, it is offered once more in Things to sort, then '
-    'only in Profile',
+    'only in Settings',
     (tester) async {
       await toYourMoney(tester);
       await tester.scrollUntilVisible(find.text('Go to Home'), 200);
@@ -159,13 +160,15 @@ void main() {
       await pump(tester);
       expect(find.byKey(const Key('home-about-you')), findsNothing);
 
+      // Settings › More for this space › About you.
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
+      await tapText(tester, 'More for this space');
       await tapText(tester, 'About you');
       expect(find.text('Which best describes you now?'), findsOneWidget);
       await tester.tap(find.byKey(const Key('about-skip-all')));
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(AppBar, 'Settings'), findsOneWidget);
+      expect(find.byType(SettingsSpaceScreen), findsOneWidget);
     },
   );
 }

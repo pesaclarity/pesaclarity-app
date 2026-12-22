@@ -5,7 +5,9 @@ import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/wrapping_title.dart';
+import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../sms/presentation/explain_text.dart';
@@ -14,7 +16,7 @@ import '../application/statement_importer.dart';
 import '../application/statement_password_hints.dart';
 
 /// The screen's title.
-const _title = 'Import a statement';
+const _title = 'Import statement';
 
 /// Imports an M-Pesa statement PDF to fill gaps and check the balance.
 class StatementImportScreen extends ConsumerStatefulWidget {
@@ -67,9 +69,10 @@ class _StatementImportScreenState extends ConsumerState<StatementImportScreen> {
             StatementImportStage.intro => [
               const _Explanation(),
               const SizedBox(height: 24),
-              FilledButton(
+              FilledButton.icon(
                 onPressed: controller.pickAndImport,
-                child: const Text('Choose a PDF'),
+                icon: const Icon(Icons.upload_file_outlined, size: 20),
+                label: const Text('Choose a PDF'),
               ),
             ],
             StatementImportStage.reading => [
@@ -274,6 +277,8 @@ class _Explanation extends StatelessWidget {
   );
 }
 
+/// What an import found, as lines: the statement and its dates, its
+/// counts, and whether it matches the closing balance.
 class _SummaryCard extends StatelessWidget {
   const _SummaryCard(this.summary);
 
@@ -285,75 +290,72 @@ class _SummaryCard extends StatelessWidget {
     final colors = PesaColors.of(context);
     final closing = summary.closingBalanceMinor;
     final gap = summary.gapMinor;
+    final hair = Divider(height: 1, thickness: 1, color: colors.border);
 
-    Widget row(String label, String value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: theme.textTheme.bodyLarge)),
-          Text(
-            value,
-            style: theme.textTheme.bodyLarge!.copyWith(color: colors.textMuted),
-          ),
-        ],
+    // Counts, not amounts: never masked.
+    Widget count(String label, int value) => LedgerRow(
+      gutter: 0,
+      title: label,
+      trailing: Text(
+        '$value',
+        style: AppTypography.rowAmount(theme.colorScheme.onSurface),
       ),
     );
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            row(
-              summary.institutionName,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        LedgerRow(
+          gutter: 0,
+          icon: Icons.description_outlined,
+          title: summary.institutionName,
+          subtitle:
               '${dayLabel(summary.firstDay)} to ${dayLabel(summary.lastDay)}',
-            ),
-            const Divider(height: 1),
-            row('Transactions on the statement', '${summary.transactionCount}'),
-            row('Added', '${summary.addedCount}'),
-            row('Already captured from SMS', '${summary.duplicateCount}'),
-            const Divider(height: 1),
-            if (summary.reconciles)
-              Text(
-                closing == null
-                    ? 'Matches the closing balance'
-                    : 'Matches the closing balance of '
-                          '${formatMoney(Money(closing))}',
-                style: theme.textTheme.titleMedium!.copyWith(
-                  color: colors.successText,
-                ),
-              )
-            else ...[
-              Text(
-                '${formatMoney(Money(gap.abs()))} gap against the closing '
-                'balance${closing == null ? '' : ' of ${formatMoney(Money(closing))}'}',
-                style: theme.textTheme.titleMedium!.copyWith(
-                  color: colors.warning,
-                ),
-              ),
-              const SizedBox(height: 4),
-              ExplainBody(
-                gap > 0
-                    ? 'Your ledger shows less than the statement. Some money '
-                          'in may be missing from this period.'
-                    : 'Your ledger shows more than the statement. Some money '
-                          'out may be missing, or a transaction may be '
-                          'counted twice.',
-              ),
-            ],
-            if (summary.unreadCount > 0) ...[
-              const SizedBox(height: 8),
-              ExplainBody(
-                summary.unreadCount == 1
-                    ? '1 line of the statement could not be read.'
-                    : '${summary.unreadCount} lines of the statement could '
-                          'not be read.',
-              ),
-            ],
-          ],
         ),
-      ),
+        hair,
+        count('Transactions on the statement', summary.transactionCount),
+        hair,
+        count('Added', summary.addedCount),
+        hair,
+        count('Already captured from SMS', summary.duplicateCount),
+        hair,
+        const SizedBox(height: 12),
+        if (summary.reconciles)
+          Text(
+            closing == null
+                ? 'Matches the closing balance'
+                : 'Matches the closing balance of '
+                      '${formatMoney(Money(closing))}',
+            style: theme.textTheme.titleMedium!.copyWith(
+              color: colors.successText,
+            ),
+          )
+        else ...[
+          Text(
+            '${formatMoney(Money(gap.abs()))} gap against the closing '
+            'balance${closing == null ? '' : ' of ${formatMoney(Money(closing))}'}',
+            style: theme.textTheme.titleMedium!.copyWith(color: colors.warning),
+          ),
+          const SizedBox(height: 4),
+          ExplainBody(
+            gap > 0
+                ? 'Your ledger shows less than the statement. Some money '
+                      'in may be missing from this period.'
+                : 'Your ledger shows more than the statement. Some money '
+                      'out may be missing, or a transaction may be '
+                      'counted twice.',
+          ),
+        ],
+        if (summary.unreadCount > 0) ...[
+          const SizedBox(height: 8),
+          ExplainBody(
+            summary.unreadCount == 1
+                ? '1 line of the statement could not be read.'
+                : '${summary.unreadCount} lines of the statement could '
+                      'not be read.',
+          ),
+        ],
+      ],
     );
   }
 }

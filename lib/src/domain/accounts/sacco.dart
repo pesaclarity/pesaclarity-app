@@ -77,3 +77,13 @@ class SaccoActivity {
   final String? from;
   final bool ownTransfer;
 }
+
+/// How much of a rise of [changeMinor] in a SACCO's shares the money that
+/// moved into it since they were last set, [movedMinor] (less what left
+/// it), already explains: up to what came in. The rest is new to the
+/// account's balance. Shares cannot be withdrawn, so a fall explains
+/// nothing and moves the balance in full, as before.
+int sharesChangeExplained(int changeMinor, int movedMinor) {
+  if (changeMinor <= 0 || movedMinor <= 0) return 0;
+  return movedMinor < changeMinor ? movedMinor : changeMinor;
+}

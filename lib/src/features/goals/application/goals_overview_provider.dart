@@ -1,10 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/money/money.dart';
 import '../../../core/time/clock.dart';
+import '../../../data/currency/currency_service.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/goals_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
+import '../../../data/repositories/ledger_history.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/debts/payoff_plan.dart';
 import '../../../domain/goals/debt_progress.dart';
@@ -25,6 +28,7 @@ class GoalsOverview {
     required this.goals,
     required this.netWorth,
     required this.lending,
+    this.netWorthLeftOut = const [],
     this.fulizaShown = true,
   });
 
@@ -35,6 +39,10 @@ class GoalsOverview {
   final PayoffComparison? plan;
   final List<SavingsGoal> goals;
   final NetWorth netWorth;
+
+  /// What [netWorth] leaves out, by name: accounts with no rate or no
+  /// anchored balance, and debts in a currency with no rate.
+  final List<String> netWorthLeftOut;
   final LendingOverview lending;
 
   /// Whether the space shows Fuliza (see `FulizaTracking`): until then it
@@ -65,20 +73,36 @@ final goalsOverviewProvider = FutureProvider<GoalsOverview>((ref) async {
   ];
   final journal = await readJournal(ref);
 
+  final transactions = ref.watch(transactionsRepositoryProvider);
+  // Every entry since the oldest account opened: whether a bank's balance
+  // is anchored at all (E4).
+  var from = month.startInstant;
+  for (final a in accounts) {
+    if (a.openingDate.isBefore(from)) from = a.openingDate;
+  }
+  final history = await readLedgerHistory(ref, from: from, to: now);
+  final repaid = await debtsRepository.repaidBetweenByCurrency(
+    month.startInstant,
+    now,
+  );
+  final base = BaseCurrency.code;
   final netWorth = NetWorth.at(
     now: now,
     accounts: accounts,
     balances: journal,
+    entries: history,
+    converter: ref.watch(currencyConverterProvider),
     debtsOwedMinor: progress.remainingMinor,
-    debtsRepaidThisMonthMinor: await debtsRepository.repaidBetween(
-      month.startInstant,
-      now,
-    ),
+    debtsOwedElsewhere: progress.remainingElsewhere,
+    fulizaInDebtsMinor: progress.fulizaMinor,
+    debtsRepaidThisMonthMinor: repaid[base] ?? 0,
+    debtsRepaidThisMonthElsewhere: {
+      for (final MapEntry(:key, :value) in repaid.entries)
+        if (key != base) key: value,
+    },
     debtsTakenThisMonthMinor: borrowedInto(
       accounts,
-      await ref
-          .watch(transactionsRepositoryProvider)
-          .ledgerEntries(from: month.startInstant, to: now),
+      await transactions.ledgerEntries(from: month.startInstant, to: now),
     ),
     lentOutstandingMinor: lending.owedToYouMinor,
     lentOutstandingAtMonthStartMinor: lending.lent.fold(
@@ -86,6 +110,10 @@ final goalsOverviewProvider = FutureProvider<GoalsOverview>((ref) async {
       (sum, l) => sum + l.outstandingAt(month.firstDay),
     ),
   );
+  final names = {
+    for (final a in await ref.watch(accountsRepositoryProvider).all())
+      a.id: a.name,
+  };
 
   return GoalsOverview(
     today: today,
@@ -93,6 +121,10 @@ final goalsOverviewProvider = FutureProvider<GoalsOverview>((ref) async {
     plan: plan,
     goals: await ref.watch(goalsRepositoryProvider).goals(),
     netWorth: netWorth,
+    netWorthLeftOut: [
+      for (final id in netWorth.leftOutAccountIds) ?names[id],
+      for (final c in netWorth.leftOutDebtCurrencies) '$c debts',
+    ],
     lending: lending,
     fulizaShown: journal.fulizaShown,
   );

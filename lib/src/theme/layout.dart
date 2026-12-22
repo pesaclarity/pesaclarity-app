@@ -15,6 +15,9 @@ abstract final class Layout {
   /// never shrinking below it (8 dp grid).
   static const heroMinHeight = 128.0;
   static const heroPadding = 20.0;
+
+  /// The lead figure's number (Ledger: one big figure per screen).
+  static const ledgerHeroSize = 64.0;
   static const tileMinHeight = 96.0;
   static const rowMinHeight = 64.0;
 
@@ -37,6 +40,15 @@ abstract final class Layout {
 
   /// Space below a tab's title row.
   static const titleGap = 16.0;
+
+  /// Above a tab's top bar (Ledger: the bar sits just under the status
+  /// bar).
+  static const tabTop = 4.0;
+
+  /// The Ledger top bar's height: the logo and space, the eye, Ask and
+  /// Settings. It stays at the top of a tab as the list scrolls under it,
+  /// so a tab's list starts with this much room for it.
+  static const topBar = 48.0;
 
   /// Space at the end of a tab's list, clear of the round button.
   static const tabBottom = 96.0;
@@ -65,6 +77,11 @@ abstract final class Layout {
   /// and [listEnd] below.
   static EdgeInsets screenList(BuildContext context, {double top = 8}) =>
       EdgeInsets.fromLTRB(gutter, top, gutter, listEnd(context));
+
+  /// A tab's own list padding: [gutter] at the sides, [tabTop] above and
+  /// [tabEnd] below.
+  static EdgeInsets tabList(BuildContext context) =>
+      EdgeInsets.fromLTRB(gutter, tabTop, gutter, tabEnd(context));
 
   /// [listEnd] for a tab's own list: never less than [tabBottom].
   static double tabEnd(BuildContext context) =>

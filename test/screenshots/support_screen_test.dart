@@ -17,6 +17,7 @@ import 'package:pesaclarity/src/features/home/application/upcoming_bills_provide
 import 'package:pesaclarity/src/features/review/application/review_providers.dart';
 import 'package:pesaclarity/src/features/support/application/support_providers.dart';
 import 'package:pesaclarity/src/features/support/domain/support.dart';
+import 'package:pesaclarity/src/features/support/presentation/gifts_screen.dart';
 import 'package:pesaclarity/src/features/support/presentation/support_screen.dart';
 
 import '../helpers/test_app.dart';
@@ -64,6 +65,36 @@ void main() {
       ProviderScope(
         overrides: _overrides(db),
         child: shotApp(const SupportScreen()),
+      ),
+    );
+    await settleFrames(tester);
+    await snap(tester);
+  });
+
+  screenshot('support-gifts', statusBar: false, (tester) async {
+    final db = openTestDatabase();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ..._overrides(db),
+          giftsProvider.overrideWith(
+            (ref) => Stream.value([
+              Gift(
+                id: 1,
+                at: _now.subtract(const Duration(days: 2)),
+                amountMinor: 30000,
+                code: 'TK10000001',
+              ),
+              Gift(
+                id: 2,
+                at: _now.subtract(const Duration(days: 40)),
+                amountMinor: 20000,
+                code: 'TJ10000002',
+              ),
+            ]),
+          ),
+        ],
+        child: shotApp(const GiftsScreen()),
       ),
     );
     await settleFrames(tester);

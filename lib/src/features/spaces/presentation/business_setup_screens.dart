@@ -6,6 +6,8 @@ import '../../../domain/enums.dart';
 import '../../../domain/spaces/business_setup.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -48,30 +50,26 @@ class _WhatYouSellScreenState extends ConsumerState<WhatYouSellScreen> {
             if (s != null) setState(() => _picked = s);
           },
           child: Column(
-            children: [
-              for (final (i, s) in BusinessSells.values.indexed) ...[
-                if (i > 0) const SizedBox(height: Layout.cardGap),
-                Card(
-                  child: RadioListTile<BusinessSells>(
-                    key: Key('sells-${s.name}'),
-                    value: s,
-                    title: Text(s.label),
-                    subtitle: Text(s.hint),
-                  ),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: ledgerGroup([
+              for (final s in BusinessSells.values)
+                RadioListTile<BusinessSells>(
+                  key: Key('sells-${s.name}'),
+                  value: s,
+                  title: Text(s.label),
+                  subtitle: Text(s.hint),
                 ),
-              ],
-            ],
+            ]),
           ),
         ),
-        const SizedBox(height: Layout.cardGap),
-        Card(
-          child: ListTile(
-            title: Text(switch (picked) {
-              BusinessSells.products => 'With Products you get',
-              BusinessSells.services => 'With Services you get',
-              BusinessSells.both => 'With Both you get',
-            }),
-            subtitle: Text(switch (picked) {
+        ...ledgerGroup(
+          title: switch (picked) {
+            BusinessSells.products => 'With Products you get',
+            BusinessSells.services => 'With Services you get',
+            BusinessSells.both => 'With Both you get',
+          },
+          [
+            LedgerNote(switch (picked) {
               BusinessSells.products =>
                 'Selling by item, stock and restocking, customers and '
                     'suppliers, and profit',
@@ -82,13 +80,14 @@ class _WhatYouSellScreenState extends ConsumerState<WhatYouSellScreen> {
                 'Everything for products and services, with their profit '
                     'shown apart',
             }),
-          ),
+          ],
         ),
-        const SizedBox(height: 16),
-        FilledButton(
-          key: const Key('sells-continue'),
-          onPressed: () => _continue(picked),
-          child: const Text('Continue'),
+        _Action(
+          FilledButton(
+            key: const Key('sells-continue'),
+            onPressed: () => _continue(picked),
+            child: const Text('Continue'),
+          ),
         ),
       ],
     );
@@ -111,19 +110,21 @@ class _SetupPage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(title)),
     body: SafeArea(
-      child: ListView(
-        padding: Layout.screenList(context),
-        children: [
-          Text(
-            intro,
-            style: Theme.of(context).textTheme.bodyLarge!
-                .copyWith(color: PesaColors.of(context).textMuted),
-          ),
-          const SizedBox(height: 16),
-          ...children,
-        ],
-      ),
+      child: LedgerPageList(children: [LedgerNote(intro), ...children]),
     ),
+  );
+}
+
+/// A setup page's main button, in the gutter.
+class _Action extends StatelessWidget {
+  const _Action(this.button);
+
+  final Widget button;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(ledgerGutter, 16, ledgerGutter, 0),
+    child: button,
   );
 }
 
@@ -169,29 +170,26 @@ class _HowYouChargeState extends ConsumerState<HowYouChargeScreen> {
       title: 'How do you charge?',
       intro: 'Pick all that apply. Each client can use a different one.',
       children: [
-        Card(
-          child: Column(
-            children: [
-              for (final c in ChargeBy.values)
-                CheckboxListTile(
-                  key: Key('charge-${c.name}'),
-                  value: picked.contains(c),
-                  onChanged: (on) => setState(
-                    () => _picked = on ?? false
-                        ? {...picked, c}
-                        : ({...picked}..remove(c)),
-                  ),
-                  title: Text(c.label),
-                  subtitle: Text(c.hint),
-                ),
-            ],
+        ...ledgerGroup([
+          for (final c in ChargeBy.values)
+            CheckboxListTile(
+              key: Key('charge-${c.name}'),
+              value: picked.contains(c),
+              onChanged: (on) => setState(
+                () => _picked = on ?? false
+                    ? {...picked, c}
+                    : ({...picked}..remove(c)),
+              ),
+              title: Text(c.label),
+              subtitle: Text(c.hint),
+            ),
+        ]),
+        _Action(
+          FilledButton(
+            key: const Key('charge-continue'),
+            onPressed: picked.isEmpty ? null : () => _continue(picked),
+            child: const Text('Continue'),
           ),
-        ),
-        const SizedBox(height: 16),
-        FilledButton(
-          key: const Key('charge-continue'),
-          onPressed: picked.isEmpty ? null : () => _continue(picked),
-          child: const Text('Continue'),
         ),
       ],
     );

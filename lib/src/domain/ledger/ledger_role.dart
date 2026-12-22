@@ -92,15 +92,19 @@ int moneyInOf(LedgerEntry entry) =>
 
 /// Whether [entry] leaves the ledger-level totals: a move between the
 /// person's own accounts (both sides are theirs, so it cancels out), a
-/// balance record or correction, or a payment and the reversal that took
-/// it back. Reads only how the entry was matched, never a label.
+/// balance record or correction, a payment and the reversal that took it
+/// back, or a row the person hid from totals. Reads only how the entry was
+/// matched or hidden, never a label.
 bool cancelsOut(LedgerEntry entry) =>
     entry.isBalanceRecord ||
     entry.transferPairId != null ||
     entry.transferAccountId != null ||
     entry.kind == TransactionKind.roundUp ||
     entry.kind == TransactionKind.correction ||
-    entry.reversedPair;
+    entry.reversedPair ||
+    // Hidden from totals by the person, unless it is matched as a move or
+    // a loan, which win (E10).
+    roleOf(entry) == LedgerRole.leftOut;
 
 /// What [entry] adds to money in at the ledger level: every inflow, with
 /// any category or none, less money given back by a reversal going out.
@@ -115,9 +119,18 @@ int ledgerInOf(LedgerEntry entry) {
 
 /// What [entry] adds to money out at the ledger level: every outflow and
 /// its charge, less a reversal coming back. Only [cancelsOut] entries stay
-/// out.
+/// out, except the charge on a move between own accounts or on a payment
+/// that was reversed: that money left and did not come back (A9, A11).
 int ledgerOutOf(LedgerEntry entry) {
-  if (cancelsOut(entry)) return 0;
+  if (cancelsOut(entry)) {
+    final moved =
+        entry.transferPairId != null ||
+        entry.transferAccountId != null ||
+        entry.reversedPair;
+    return moved && entry.isOutflow && !entry.isBalanceRecord
+        ? entry.feeMinor
+        : 0;
+  }
   if (entry.kind == TransactionKind.reversal) {
     return entry.isInflow ? -entry.amountMinor : 0;
   }
@@ -145,6 +158,9 @@ LedgerRole roleOf(LedgerEntry entry) {
       entry.categoryType == CategoryType.transfer) {
     return LedgerRole.ownTransfer;
   }
+  // Linked to a debt in Debts: the register takes it off what is owed, so
+  // it is repaying, never spending too.
+  if (entry.repaysDebt && entry.isOutflow) return LedgerRole.debtRepayment;
   // Hidden from totals, unless it has since been matched as an own
   // transfer or linked to a loan, which win as they always do.
   if (entry.hiddenFromTotals) return LedgerRole.leftOut;
@@ -158,6 +174,8 @@ LedgerRole roleOf(LedgerEntry entry) {
       return LedgerRole.debtRepayment;
     case TransactionKind.charge:
       return entry.isInflow ? LedgerRole.reversal : LedgerRole.fee;
+    case TransactionKind.reversal when entry.unpairedReversal:
+      return entry.isInflow ? LedgerRole.awaitingPayee : LedgerRole.reversal;
     case TransactionKind.reversal:
       return LedgerRole.reversal;
     case TransactionKind.correction:
@@ -198,12 +216,12 @@ LedgerRole roleOf(LedgerEntry entry) {
     }
     return switch (entry.categoryType) {
       CategoryType.debt => LedgerRole.borrowing,
-      CategoryType.savings => LedgerRole.ownTransfer,
+      // Money back from savings comes out of them (E6), and a refund filed
+      // under Tax takes off tax paid (E7): neither is income.
+      CategoryType.savings => LedgerRole.saving,
+      CategoryType.tax => LedgerRole.tax,
       CategoryType.expense => LedgerRole.reversal,
-      CategoryType.income ||
-      CategoryType.tax ||
-      CategoryType.transfer ||
-      null => LedgerRole.income,
+      CategoryType.income || CategoryType.transfer || null => LedgerRole.income,
     };
   }
 

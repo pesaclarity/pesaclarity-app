@@ -27,14 +27,18 @@ import '../helpers/test_app.dart';
 ProviderContainer _container(WidgetTester tester) =>
     ProviderScope.containerOf(tester.element(find.byType(PesaClarityApp)));
 
+/// The screen's list, not a field that scrolls sideways, such as Settings'
+/// search.
+final _list = find
+    .byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    )
+    .last;
+
 Future<void> _tap(WidgetTester tester, OfflinePhone phone, Finder f) async {
   phone.log.add('tap ${f.describeMatch(Plurality.one)}');
   if (f.evaluate().isEmpty) {
-    await tester.scrollUntilVisible(
-      f,
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
+    await tester.scrollUntilVisible(f, 200, scrollable: _list);
   }
   await tester.ensureVisible(f.first);
   await tester.pump();
@@ -183,7 +187,7 @@ Future<void> _usualDay(
   await tester.scrollUntilVisible(
     find.text(signedIn ? 'Sign out' : 'Sign in'),
     200,
-    scrollable: find.byType(Scrollable).last,
+    scrollable: _list,
   );
   await settleOffline(tester, phone);
   _expectCalm(phone, 'profile, account section');

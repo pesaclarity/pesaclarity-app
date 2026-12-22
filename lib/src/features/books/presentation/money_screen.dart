@@ -4,10 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/time/clock.dart';
 import '../../../domain/accounts/account_info.dart';
-import '../../../domain/books/cash_book.dart' show CashColumn;
+import '../../../domain/books/business_report.dart';
+import '../../../domain/books/cash_book.dart' show CashBookDay, CashColumn;
 import '../../../domain/categories/category_info.dart';
 import '../../../domain/enums.dart';
+import '../../../domain/ledger/activity_feed.dart';
 import '../../../domain/ledger/activity_lines.dart';
+import '../../../domain/sales/payment_labels.dart';
+import '../../../domain/spaces/business_setup.dart';
 import '../../../domain/spaces/money_between_spaces.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
@@ -17,6 +21,7 @@ import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/figures.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
@@ -26,7 +31,11 @@ import '../../../theme/pesa_colors.dart';
 import '../../accounts/application/mpesa_lines_providers.dart';
 import '../../accounts/application/my_accounts_providers.dart';
 import '../../activity/application/activity_providers.dart';
+import '../../business_insights/application/business_report_providers.dart';
+import '../../currency/application/currency_controller.dart';
 import '../../payees/presentation/transaction_sheet.dart';
+import '../../sales/application/sales_providers.dart';
+import '../../spaces/application/business_setup_providers.dart';
 import '../../spaces/application/money_between_spaces_providers.dart';
 import '../application/cash_book_providers.dart';
 
@@ -44,8 +53,6 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
     final today = CalendarDate.local(ref.watch(clockProvider)());
     final from = today.addDays(1 - cashBookPageDays * _pages);
     final loaded = ref.watch(cashBookProvider(from));
@@ -67,97 +74,111 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
     String plain(int minor) =>
         moneyOrHidden(minor, hidden: hidden, withCurrency: false);
 
+    Widget pad(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+      child: child,
+    );
+    final between = ref.watch(moneyBetweenSpacesProvider).value;
+    final owners = between != null && between.onOwnersAccounts.isNotEmpty
+        ? between
+        : null;
+
+    // Ledger (mockup KMoney): the month's profit, the month and today as
+    // lines, closing the day, what each column holds, then the book day
+    // by day.
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
+      body: TabBody(
         child: ListView(
-          padding: EdgeInsets.fromLTRB(20, 16, 20, Layout.tabEnd(context)),
+          padding: EdgeInsets.fromLTRB(
+            0,
+            Layout.tabTop,
+            0,
+            Layout.tabEnd(context),
+          ),
           children: [
-            TabHeader(
-              'Money',
-              semanticsId: SemanticIds.titleMoney,
-              actions: [
-                PillButton(
-                  key: const Key('money-close-day'),
-                  label: 'Close the day',
-                  onPressed: () => context.push(AppRoutes.closeDay),
-                ),
-                IconButton(
-                  key: const Key('money-search'),
-                  tooltip: 'Search all records',
-                  icon: const Icon(Icons.search),
-                  onPressed: () => context.go(AppRoutes.activity),
-                ),
-                const AmountsEye(),
-              ],
+            pad(
+              TabHeader(
+                'Money',
+                semanticsId: SemanticIds.titleMoney,
+                actions: [
+                  IconButton(
+                    key: const Key('money-search'),
+                    tooltip: 'Search all records',
+                    icon: const Icon(Icons.search),
+                    onPressed: () => context.go(AppRoutes.activity),
+                  ),
+                  const AmountsEye(),
+                ],
+              ),
             ),
+            _MonthLines(today: today),
+            const _SalesTodayLines(),
+            const SizedBox(height: 10),
+            const LedgerHair(),
+            LedgerRow(
+              key: const Key('money-close-day'),
+              icon: Icons.check,
+              title: 'Close the day',
+              subtitle: 'Count your cash',
+              onTap: () => context.push(AppRoutes.closeDay),
+            ),
+            const LedgerHair(),
             if (book == null && loaded.hasError)
-              ErrorView(
-                'Money in and out could not load.',
-                onRetry: () => ref.invalidate(cashBookProvider(from)),
+              pad(
+                ErrorView(
+                  'Money in and out could not load.',
+                  onRetry: () => ref.invalidate(cashBookProvider(from)),
+                ),
               )
             else if (book == null)
               const LoadingView(inList: true)
             else ...[
-              if (book.balances.isNotEmpty)
-                FigureRow(
-                  children: [
-                    for (final MapEntry(:key, :value) in book.balances.entries)
-                      FigureTile(
-                        key: Key('money-balance-${key.name}'),
-                        label: key == CashColumn.mpesa && line != null
-                            ? '${key.label} · ${line.label}'
-                            : key.label,
-                        value: plain(value),
-                      ),
-                  ],
-                ),
-              if (ref.watch(moneyBetweenSpacesProvider).value
-                  case final between? when between.onOwnersAccounts.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: OwnersAccountTile(
-                    between,
+              if (book.balances.isNotEmpty || owners != null) ...[
+                const LedgerSection('Balances'),
+                for (final (i, MapEntry(:key, :value))
+                    in book.balances.entries.indexed) ...[
+                  if (i > 0) const LedgerHair(indent: true),
+                  LedgerRow(
+                    key: Key('money-balance-${key.name}'),
+                    icon: switch (key) {
+                      CashColumn.cash => Icons.payments_outlined,
+                      CashColumn.mpesa => Icons.phone_android_outlined,
+                      CashColumn.bank => Icons.account_balance_outlined,
+                    },
+                    title: key == CashColumn.mpesa && line != null
+                        ? '${key.label} · ${line.label}'
+                        : key.label,
+                    value: plain(value),
+                  ),
+                ],
+                if (owners != null) ...[
+                  if (book.balances.isNotEmpty) const LedgerHair(indent: true),
+                  OwnersAccountTile(
+                    owners,
                     plain: plain,
                     names: {
                       for (final MapEntry(:key, :value) in accounts.entries)
                         key: value.name,
                     },
                   ),
-                ),
+                ],
+              ],
               if (book.days.isEmpty)
-                const EmptyNote(
-                  'Sales and costs show here once your messages are read, '
-                  'or when you add one with +.',
+                pad(
+                  const EmptyNote(
+                    'Sales and costs show here once your messages are read, '
+                    'or when you add one with +.',
+                  ),
                 )
               else
-                for (final day in book.days) ...[
-                  SectionLabel(
-                    dayHeading(day.date, today: today),
-                    trailing: Text(
-                      'In ${plain(day.inMinor)} · '
-                      'Out ${plain(day.outMinor)}',
-                      style: theme.textTheme.bodyMedium!.copyWith(
-                        color: colors.textMuted,
-                      ),
-                    ),
+                for (final day in book.days)
+                  ...cashBookDayLines(
+                    day,
+                    today: today,
+                    accounts: accounts,
+                    categories: categories,
+                    plain: plain,
                   ),
-                  Card(
-                    child: Column(
-                      children: [
-                        for (final (i, line) in day.lines.indexed) ...[
-                          if (i > 0) const Divider(height: 1),
-                          CashBookRow(
-                            line: line,
-                            accounts: accounts,
-                            categories: categories,
-                            plain: plain,
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
               const SizedBox(height: 16),
               Center(
                 child: TextButton(
@@ -173,6 +194,158 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
   }
 }
 
+/// This month's profit as the lead figure, then the month's sales and
+/// costs as lines, each opening its records in Activity.
+class _MonthLines extends ConsumerWidget {
+  const _MonthLines({required this.today});
+
+  final CalendarDate today;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pnl = ref
+        .watch(businessProfitProvider(ReportPeriod.thisMonth(today)))
+        .value;
+    if (pnl == null) return const SizedBox.shrink();
+    final sales = pnl.incomeMinor;
+    final profit = pnl.profitMinor;
+    final month = ActivityFilter(from: today.yearMonth.firstDay, to: today);
+    void open(ActivityType type) => context.go(
+      AppRoutes.activityWith(
+        ActivityFilter(type: type, from: month.from, to: month.to),
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LedgerHero(
+          key: const Key('money-profit'),
+          label: 'Profit this month',
+          minor: profit,
+          currency: ref.watch(baseCurrencyProvider),
+          caption: profit < 0
+              ? 'Costs are more than sales'
+              : sales > 0
+              ? '${(profit * 100 / sales).round()}% of sales'
+              : null,
+          belowZero: profit < 0,
+        ),
+        LedgerSection(monthName(today.yearMonth)),
+        LedgerRow(
+          key: const Key('money-month-sales'),
+          icon: Icons.south_west,
+          title: 'Sales',
+          value: shownMoney(context, sales),
+          onTap: () => open(ActivityType.moneyIn),
+        ),
+        const LedgerHair(indent: true),
+        LedgerRow(
+          key: const Key('money-month-costs'),
+          icon: Icons.north_east,
+          title: 'Costs',
+          value: shownMoney(context, pnl.costsMinor),
+          onTap: () => open(ActivityType.spending),
+        ),
+      ],
+    );
+  }
+}
+
+/// A shop's sales today by how people paid, then their total.
+class _SalesTodayLines extends ConsumerWidget {
+  const _SalesTodayLines();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sells = ref.watch(businessSetupProvider).value?.sells;
+    final day = ref.watch(salesTodayProvider).value?.day;
+    if (sells == BusinessSells.services || day == null || day.byWay.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      key: const Key('money-sales-today'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const LedgerSection('Sales today'),
+        for (final MapEntry(:key, :value) in day.byWay.entries)
+          _AmountLine(methodLabel(key), shownMoney(context, value)),
+        // The total's rule ends at the gutter, as in a sum.
+        const Padding(
+          padding: EdgeInsetsDirectional.only(
+            end: ledgerGutter,
+            top: 4,
+            bottom: 4,
+          ),
+          child: LedgerHair(),
+        ),
+        _AmountLine('Total', shownMoney(context, day.totalMinor), strong: true),
+      ],
+    );
+  }
+}
+
+/// A name and its amount on one quiet line; [strong] for a total.
+class _AmountLine extends StatelessWidget {
+  const _AmountLine(this.name, this.amount, {this.strong = false});
+
+  final String name;
+  final String amount;
+  final bool strong;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ink = theme.colorScheme.onSurface;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: ledgerGutter,
+        vertical: 6,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              name,
+              style: theme.textTheme.bodyLarge!.copyWith(
+                color: strong ? ink : PesaColors.of(context).textMuted,
+                fontWeight: strong ? FontWeight.w600 : null,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          FigureText(amount, style: AppTypography.rowAmount(ink)),
+        ],
+      ),
+    );
+  }
+}
+
+/// One day of the cash book in Ledger lines: the day as a section, with
+/// its money in and out, then each line. Separate children, so a long book
+/// stays lazy in a list.
+List<Widget> cashBookDayLines(
+  CashBookDay day, {
+  required CalendarDate today,
+  required Map<int, AccountInfo> accounts,
+  required Map<int, CategoryInfo> categories,
+  required String Function(int minor) plain,
+}) => [
+  LedgerSection(
+    dayHeading(day.date, today: today),
+    note: 'In ${plain(day.inMinor)} · Out ${plain(day.outMinor)}',
+  ),
+  for (final (i, line) in day.lines.indexed) ...[
+    if (i > 0) const LedgerHair(),
+    CashBookRow(
+      line: line,
+      accounts: accounts,
+      categories: categories,
+      plain: plain,
+      gutter: ledgerGutter,
+    ),
+  ],
+];
+
 /// One cash book line: what it was, the account it moved through and when,
 /// and the amount in or out.
 class CashBookRow extends StatelessWidget {
@@ -181,10 +354,14 @@ class CashBookRow extends StatelessWidget {
     required this.accounts,
     required this.categories,
     required this.plain,
+    this.gutter = 16,
     super.key,
   });
 
   final ActivityLine line;
+
+  /// Side padding: the Ledger gutter on Money, less inside a group.
+  final double gutter;
   final Map<int, AccountInfo> accounts;
   final Map<int, CategoryInfo> categories;
   final String Function(int minor) plain;
@@ -259,7 +436,7 @@ class CashBookRow extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 12),
         // The amount moves under the name at larger text, where the name
         // would otherwise break a word.
         child: BesideOrUnder(
@@ -334,19 +511,21 @@ class OwnersAccountTile extends StatelessWidget {
     final owners = between.onOwnersAccounts;
     final total = owners.values.fold(0, (sum, v) => sum + v);
     if (total < 0) {
-      return FigureTile(
+      return LedgerRow(
         key: const Key('money-owners-account'),
-        label: 'You have put in',
+        icon: Icons.person_outline,
+        title: 'You have put in',
+        subtitle: 'Not counted as money the business has',
         value: plain(-total),
-        note: 'Not counted as money the business has',
       );
     }
     final label = owners.length == 1
         ? ownersAccountLabel(names[owners.keys.single.id])
         : 'On your own accounts';
-    return FigureTile(
+    return LedgerRow(
       key: const Key('money-owners-account'),
-      label: label,
+      icon: Icons.person_outline,
+      title: label,
       value: plain(total),
     );
   }

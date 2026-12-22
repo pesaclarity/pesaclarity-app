@@ -21,19 +21,29 @@ bool isFulizaKind(TransactionKind? kind) =>
     kind == TransactionKind.fulizaDraw ||
     kind == TransactionKind.fulizaRepayment;
 
-/// Whether [db] holds a Fuliza message: a draw or a repayment, read from a
-/// message or a statement, or typed in.
-Future<bool> fulizaSeenIn(AppDatabase db) async =>
-    (await _fulizaQuery(db).get()).isNotEmpty;
+/// Whether [db] holds a Fuliza message from the last [fulizaRecentMonths]
+/// of its records, counted back from the newest: a draw or a repayment,
+/// read from a message or a statement, or typed in.
+Future<bool> fulizaSeenIn(AppDatabase db) async {
+  final newest = db.transactions.occurredAt.max();
+  final last = await (db.selectOnly(
+    db.transactions,
+  )..addColumns([newest])).map((r) => r.read(newest)).getSingleOrNull();
+  if (last == null) return false;
+  return (await _fulizaQuery(db, fulizaRecentSince(last)).get()).isNotEmpty;
+}
 
-Selectable<QueryRow> _fulizaQuery(AppDatabase db) => db.customSelect(
-  'SELECT 1 FROM transactions WHERE kind IN (?, ?) LIMIT 1',
-  variables: [
-    Variable<String>(TransactionKind.fulizaDraw.name),
-    Variable<String>(TransactionKind.fulizaRepayment.name),
-  ],
-  readsFrom: {db.transactions},
-);
+Selectable<QueryRow> _fulizaQuery(AppDatabase db, DateTime since) =>
+    db.customSelect(
+      'SELECT 1 FROM transactions WHERE kind IN (?, ?) AND occurred_at >= ? '
+      'LIMIT 1',
+      variables: [
+        Variable<String>(TransactionKind.fulizaDraw.name),
+        Variable<String>(TransactionKind.fulizaRepayment.name),
+        Variable<DateTime>(since),
+      ],
+      readsFrom: {db.transactions},
+    );
 
 /// The "Track Fuliza" switch as saved in [settings]: on unless switched off.
 Future<bool> fulizaTrackedIn(AppSettingsRepository settings) async =>

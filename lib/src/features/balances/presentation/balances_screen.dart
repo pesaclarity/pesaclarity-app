@@ -25,13 +25,12 @@ import '../../currency/application/currency_controller.dart';
 import '../../income/application/income_providers.dart';
 import '../../savings/presentation/savings_account_screen.dart';
 import '../../spaces/application/money_between_spaces_providers.dart';
-import '../application/balance_actions.dart';
 import '../application/balances_providers.dart';
 import '../application/bank_balance_actions.dart';
+import 'account_detail.dart';
 import 'add_account_sheet.dart';
 import 'balance_text.dart';
 import 'banks_today.dart';
-import 'fuliza_paid.dart';
 import 'set_balance_sheet.dart';
 
 /// Every account in the space with what it holds now and whether its
@@ -86,6 +85,21 @@ class _Body extends ConsumerWidget {
     final stillRight = overview.stillRight;
     final waiting = overview.waiting;
     String plain(int minor) => shownMoney(context, minor);
+
+    if (overview.accounts.isEmpty) {
+      return ListView(
+        children: [
+          EmptyAction(
+            icon: Icons.account_balance_wallet_outlined,
+            title: 'No accounts yet',
+            line: 'M-Pesa, bank or cash.',
+            action: BalanceText.addAccount,
+            actionKey: const Key('balances-empty-add'),
+            onAction: () => showAddAccountSheet(context),
+          ),
+        ],
+      );
+    }
 
     return ListView(
       padding: EdgeInsets.fromLTRB(
@@ -242,13 +256,22 @@ class BalanceBadge extends StatelessWidget {
   }
 }
 
-class _AccountRow extends ConsumerWidget {
+class _AccountRow extends ConsumerStatefulWidget {
   const _AccountRow(this.balance);
 
   final AccountBalance balance;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_AccountRow> createState() => _AccountRowState();
+}
+
+/// Opens in place (v12): tapping the row shows [AccountDetail] under it.
+class _AccountRowState extends ConsumerState<_AccountRow> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final balance = widget.balance;
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     final today = CalendarDate.local(ref.watch(clockProvider)());
@@ -280,12 +303,13 @@ class _AccountRow extends ConsumerWidget {
       if (balance.fulizaOwedMinor > 0)
         BalanceText.fulizaOwed(shownMoney(context, balance.fulizaOwedMinor)),
     ].join(' · ');
-    return InkWell(
+    // A savings app, such as Chumz, has a page of its own.
+    final opens = account.product == null;
+    final row = InkWell(
       key: Key('balance-account-${account.id}'),
-      // A savings app, such as Chumz, has a page of its own.
-      onTap: () => account.product == null
-          ? showAccountBalanceSheet(context, balance)
-          : showSavingsAccount(context, account.id),
+      onTap: opens
+          ? () => setState(() => _open = !_open)
+          : () => showSavingsAccount(context, account.id),
       child: Padding(
         padding: const EdgeInsets.all(Layout.cardPadding),
         child: Row(
@@ -408,9 +432,42 @@ class _AccountRow extends ConsumerWidget {
                       ),
               ),
             ),
+            if (opens) ...[
+              const SizedBox(width: 4),
+              AnimatedRotation(
+                turns: _open ? 0.5 : 0,
+                duration: const Duration(milliseconds: 200),
+                child: Icon(
+                  Icons.expand_more,
+                  size: 20,
+                  color: colors.textMuted,
+                ),
+              ),
+            ],
           ],
         ),
       ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(expanded: opens ? _open : null, child: row),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          alignment: Alignment.topCenter,
+          child: _open
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    Layout.cardPadding,
+                    0,
+                    Layout.cardPadding,
+                    Layout.cardPadding,
+                  ),
+                  child: AccountDetail(balance),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
     );
   }
 }
@@ -430,116 +487,24 @@ Future<void> showAccountBalanceSheet(
   builder: (context) => AmountsHiddenScope(child: _AccountSheet(balance)),
 );
 
-class _AccountSheet extends ConsumerWidget {
+class _AccountSheet extends StatelessWidget {
   const _AccountSheet(this.balance);
 
   final AccountBalance balance;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final currency = balance.opening.currency;
-    String money(int minor) =>
-        shownMoney(context, minor, currency: currency, withCurrency: true);
-    final last = balance.lastCorrection;
-    final entries =
-        ref.watch(balancesOverviewProvider).value?.entries ?? const [];
-    final toSort = toSortCount(entries, balance.account.id);
-    return SheetBody(
-      title: balance.account.name,
-      subtitle: balance.unknown
-          ? BalanceText.unknown
-          : money(balance.shownMinor),
-      children: [
-        if (balance.fulizaOwedMinor > 0)
-          Card(
-            child: Column(
-              children: [
-                LabelValueRow(
-                  label: BalanceText.inTheWallet,
-                  value: money(balance.walletMinor),
-                ),
-                LabelValueRow(
-                  label: BalanceText.fulizaOwedLabel,
-                  value: money(-balance.fulizaOwedMinor),
-                ),
-                LabelValueRow(
-                  label: BalanceText.worth,
-                  value: money(balance.heldMinor),
-                  strong: true,
-                ),
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
-                    child: FulizaPaidButton(
-                      accountId: balance.account.id,
-                      walletMinor: balance.walletMinor,
-                      owedMinor: balance.fulizaOwedMinor,
-                      currency: currency,
-                      onDone: () => Navigator.pop(context),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+  Widget build(BuildContext context) => SheetBody(
+    title: balance.account.name,
+    subtitle: balance.unknown
+        ? BalanceText.unknown
+        : shownMoney(
+            context,
+            balance.shownMinor,
+            currency: balance.opening.currency,
+            withCurrency: true,
           ),
-        const SizedBox(height: Layout.cardGap),
-        FilledButton(
-          key: const Key('account-set-balance'),
-          onPressed: () {
-            Navigator.pop(context);
-            showSetBalanceSheet(context, balance);
-          },
-          child: const Text(BalanceText.setBalance),
-        ),
-        if (balance.check.needsALook) ...[
-          const SizedBox(height: 8),
-          OutlinedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              context.push(AppRoutes.balanceCheck);
-            },
-            child: const Text(BalanceText.seeTheGap),
-          ),
-        ],
-        if (toSort > 0) ...[
-          const SizedBox(height: 8),
-          OutlinedButton(
-            key: const Key('account-to-sort'),
-            onPressed: () {
-              Navigator.pop(context);
-              context.go(
-                AppRoutes.activityWith(
-                  ActivityFilter(
-                    accountId: balance.account.id,
-                    uncategorised: true,
-                  ),
-                ),
-              );
-            },
-            child: Text('Sort $toSort with no category'),
-          ),
-        ],
-        if (last != null) ...[
-          const SizedBox(height: 8),
-          TextButton(
-            key: const Key('account-undo-correction'),
-            onPressed: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              Navigator.pop(context);
-              await ref.read(balanceEditsProvider).undoCorrection(last.id);
-              messenger
-                ..hideCurrentSnackBar()
-                ..showSnackBar(
-                  const SnackBar(content: Text(BalanceText.correctionUndone)),
-                );
-            },
-            child: const Text(BalanceText.undoCorrection),
-          ),
-        ],
-      ],
-    );
-  }
+    children: [AccountDetail(balance, inSheet: true)],
+  );
 }
 
 /// "What's in KCB today?" on Balances, for a bank of unknown balance that

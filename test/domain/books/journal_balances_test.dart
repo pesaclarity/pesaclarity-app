@@ -81,8 +81,9 @@ void main() {
       );
     });
 
-    test('where the old balance code lost the draw', () {
-      expect(oracle.balanceAt(mpesa, history, at: after), -kes(1100));
+    test('the walk agrees: a draw never pairs with a payment whose balance '
+        'did not reach 0 (D3)', () {
+      expect(oracle.balanceAt(mpesa, history, at: after), -kes(100));
     });
   });
 
@@ -157,11 +158,13 @@ void main() {
       to: to,
       journal: journal,
     );
-    // Access fees 10 and 6 from the draw messages, 5 on the draw no message
-    // showed, and 15 of daily charges M-Pesa kept from the salary.
-    expect(withJournal.fulizaMinor, kes(10 + 6 + 5 + 15));
+    // Access fees 10 and 6 from the draw messages only. The 5 access fee
+    // of a draw no message showed and the 15 M-Pesa kept beyond the known
+    // debt are gaps, not charges (audit D2, D8; this expected 10 + 6 + 5 +
+    // 15, the defect).
+    expect(withJournal.fulizaMinor, kes(10 + 6));
     final messagesOnly = LeakageBreakdown.of(history, from: from, to: to);
-    // Without the journal the 5 and the 15 were missed.
-    expect(withJournal.costsMinor - messagesOnly.costsMinor, kes(5 + 15));
+    // Both ways read the same charges.
+    expect(withJournal.costsMinor - messagesOnly.costsMinor, 0);
   });
 }

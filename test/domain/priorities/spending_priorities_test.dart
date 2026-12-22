@@ -100,6 +100,8 @@ void main() {
         at: eat(2026, 10, 2),
         amount: kes(2300),
         kind: TransactionKind.fulizaRepayment,
+        // A full repayment's message says nothing is left.
+        owedAfter: 0,
       ),
       inflow(
         at: eat(2026, 10, 20),
@@ -122,8 +124,10 @@ void main() {
     expect(b.byPriority[SpendingPriority.luxury], kes(4500));
     // 1,800 unclassified, less the 1,000 refund.
     expect(b.unclassifiedMinor, kes(800));
-    // 70 + 30 fees, the 400 charge and 300 of Fuliza fees.
-    expect(b.financialCostsMinor, kes(800));
+    // 70 + 30 fees, the 400 charge and 40 of Fuliza fees: only 40 of the
+    // 300 the repayment paid beyond the draw fits Fuliza's 1% a day over
+    // two days (audit D2; this counted 300).
+    expect(b.financialCostsMinor, kes(540));
     expect(b.financialCostsMinor, insights.leakage.costsMinor);
   });
 }

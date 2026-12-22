@@ -10,7 +10,9 @@ tags:
     id: title-profile
 - scrollUntilVisible:
     element:
-      id: profile-backup
+      id: settings-backup-data
+- tapOn:
+    id: settings-backup-data
 - tapOn:
     id: profile-backup
 - assertVisible:

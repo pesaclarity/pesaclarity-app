@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/domain/budget/safe_to_spend.dart';
 import 'package:pesaclarity/src/domain/budget/until_next_money.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/home/home_period.dart';
@@ -122,7 +123,7 @@ void main() {
     // transfer is in no total.
     expect(find.text('7,047'), findsOneWidget);
     expect(find.text('-547'), findsOneWidget);
-    expect(find.text('of which fees KES 87'), findsOneWidget);
+    expect(find.text('87 fees'), findsOneWidget);
     expect(find.byKey(const Key('home-figure-moneyIn')), findsOneWidget);
     // Periods, days, charts and the month's forecast are elsewhere.
     expect(find.text('This week'), findsNothing);
@@ -154,6 +155,24 @@ void main() {
     );
   });
 
+  testAppWidgets('in a pay cycle, safe to spend says when payday is', (
+    tester,
+  ) async {
+    final cycle = SafeToSpend.calculate(
+      budgetMinor: 3000000,
+      entries: const [],
+      today: _today,
+      periodFirst: CalendarDate(2026, 10, 29),
+      periodLast: CalendarDate(2026, 12, 4),
+    );
+    await _pump(
+      tester,
+      entries: _history,
+      safe: HomeSafe(monthly: cycle),
+    );
+    expect(find.textContaining('to payday by 5 Dec'), findsOneWidget);
+  });
+
   testAppWidgets('safe to spend is the red lead card', (tester) async {
     final until = UntilNextMoney.calculate(
       today: _today,
@@ -171,7 +190,7 @@ void main() {
       entries: _history,
       safe: HomeSafe(untilNext: until),
     );
-    expect(find.text('Safe to spend today'), findsOneWidget);
+    expect(find.text('SAFE TO SPEND TODAY'), findsOneWidget);
     expect(find.textContaining('a day for'), findsOneWidget);
     expect(
       tester.widget(find.byKey(const Key('home-safe'))),
@@ -183,33 +202,29 @@ void main() {
     );
   });
 
-  testAppWidgets('a new person sees zeros and how to start', (tester) async {
+  testAppWidgets('a new person sees how to start, not zeros', (tester) async {
     await _pump(tester);
-    expect(find.text('0'), findsNWidgets(3));
+    expect(find.text('No transactions yet'), findsOneWidget);
+    expect(find.text('0'), findsNothing);
+    expect(find.text('This month'), findsNothing);
     expect(find.text('Read my messages'), findsOneWidget);
     expect(find.text('Add by hand'), findsOneWidget);
     expect(find.text('Charts'), findsNothing);
   });
 
-  testAppWidgets('the eye on the lead card hides this month too', (
-    tester,
-  ) async {
+  testAppWidgets('the eye in the top bar hides this month too', (tester) async {
     await _pump(tester, entries: _history);
     expect(find.text('7,047'), findsOneWidget);
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const Key('home-safe')),
-        matching: find.byKey(const Key('amounts-eye')),
-      ),
-    );
+    // Ledger: the eye is in the top bar.
+    await tester.tap(find.byKey(const Key('amounts-eye')).first);
     await tester.pumpAndSettle();
     expect(find.text('7,047'), findsNothing);
-    expect(find.textContaining('of which fees KES 87'), findsNothing);
+    expect(find.textContaining('87 fees'), findsNothing);
   });
 
   testAppWidgets('without a regular income it is this month', (tester) async {
     await _pump(tester, entries: _history);
-    expect(find.text('THIS MONTH'), findsOneWidget);
+    expect(find.text('This month'), findsOneWidget);
     expect(find.text('1 – 22 Nov'), findsOneWidget);
   });
 
@@ -227,18 +242,15 @@ void main() {
       entries: [..._history, salary],
       payday: CalendarDate(2026, 10, 31),
     );
-    expect(find.text('SINCE PAYDAY'), findsOneWidget);
-    expect(find.text('THIS MONTH'), findsNothing);
+    expect(find.text('Since payday'), findsOneWidget);
+    expect(find.text('This month'), findsNothing);
     expect(find.text('31 Oct – 22 Nov'), findsOneWidget);
     expect(find.text('116,500'), findsOneWidget);
-    expect(find.text('109,453'), findsOneWidget);
+    // The difference carries its sign (Ledger).
+    expect(find.text('+109,453'), findsOneWidget);
     // The eye hides these figures too.
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const Key('home-safe')),
-        matching: find.byKey(const Key('amounts-eye')),
-      ),
-    );
+    // Ledger: the eye is in the top bar.
+    await tester.tap(find.byKey(const Key('amounts-eye')).first);
     await tester.pumpAndSettle();
     expect(find.text('116,500'), findsNothing);
     expect(find.text('109,453'), findsNothing);

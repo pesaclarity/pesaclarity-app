@@ -4,8 +4,9 @@ import 'brand_tokens.dart';
 
 /// Text styles: Space Grotesk with tabular figures for numbers and titles,
 /// Inter for body text and labels. Both ship as bundled variable fonts.
-/// The same on Android and iPhone. Body, secondary and caption text follow
-/// the iPhone sizes (17, 15 and 13), and nothing is under 11.
+/// The same on Android and iPhone. Ledger sizes: body and row names 15,
+/// links and chips 14, secondary text 13, nothing under 11; no letter
+/// spacing except on the large figures, titles and capitals.
 abstract final class AppTypography {
   /// On an [iPhone], a tab's large title is 34 bold, as iOS draws it.
   static TextTheme textTheme(Color text, Color muted, {bool iPhone = false}) =>
@@ -13,18 +14,22 @@ abstract final class AppTypography {
         displayLarge: _display(57, FontWeight.w600, text, height: 1.1),
         displayMedium: _display(45, FontWeight.w600, text, height: 1.1),
         displaySmall: _display(36, FontWeight.w600, text, height: 1.15),
-        headlineLarge: iPhone
-            ? _display(34, FontWeight.w700, text)
-            : _display(32, FontWeight.w600, text),
+        // A tab's large title, the same on both platforms (Ledger).
+        headlineLarge: _display(
+          32,
+          FontWeight.w700,
+          text,
+          height: 1.1,
+        ).copyWith(letterSpacing: -0.64),
         headlineMedium: _display(28, FontWeight.w600, text),
         headlineSmall: _display(24, FontWeight.w600, text),
         titleLarge: _display(22, FontWeight.w600, text),
         titleMedium: _body(17, FontWeight.w600, text),
         titleSmall: _body(15, FontWeight.w600, text),
-        bodyLarge: _body(17, FontWeight.w400, text),
+        bodyLarge: _body(15, FontWeight.w400, text),
         bodyMedium: _body(15, FontWeight.w400, text),
         bodySmall: _body(13, FontWeight.w400, muted),
-        labelLarge: _body(15, FontWeight.w600, text),
+        labelLarge: _body(14, FontWeight.w600, text),
         labelMedium: _body(13, FontWeight.w500, text),
         labelSmall: _body(11, FontWeight.w500, muted),
       );
@@ -38,8 +43,18 @@ abstract final class AppTypography {
   /// A number in a small tile, such as "Stock value".
   static const tileFigureSize = 24.0;
 
-  /// An amount at the end of a row in a list.
-  static const rowAmountSize = 18.0;
+  /// An amount at the end of a row in a list (Ledger: the row's size).
+  static const rowAmountSize = 15.0;
+
+  /// A section's title under a tab's lead figure, such as "Budgets"
+  /// (Ledger: Space Grotesk 18).
+  static TextStyle sectionTitle(Color color) =>
+      _display(18, FontWeight.w600, color).copyWith(letterSpacing: -0.18);
+
+  /// A caption in capitals over a lead figure, such as "SAFE TO SPEND
+  /// TODAY" (Ledger: 12, spaced).
+  static TextStyle capitals(Color color) =>
+      _body(12, FontWeight.w600, color).copyWith(letterSpacing: 0.72);
 
   /// [amount] at [leadFigureSize].
   static TextStyle leadFigure(Color color) =>
@@ -77,6 +92,7 @@ abstract final class AppTypography {
     fontVariations: [FontVariation.weight(weight.value.toDouble())],
     fontFeatures: const [FontFeature.tabularFigures()],
     height: height,
+    letterSpacing: 0,
     color: color,
   );
 
@@ -87,6 +103,7 @@ abstract final class AppTypography {
         fontWeight: weight,
         fontVariations: [FontVariation.weight(weight.value.toDouble())],
         height: 1.4,
+        letterSpacing: 0,
         color: color,
       );
 }

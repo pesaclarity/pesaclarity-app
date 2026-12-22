@@ -151,7 +151,9 @@ Future<ScenarioAccounts> seedScenario(AppDatabase db) async {
       kind: TransactionKind.paybill,
       name: 'Example Landlord',
       balance: 0,
+      receipt: 'TJA0000914',
     ),
+    // Fuliza's notice prints the payment's code.
     tx(
       mpesa,
       eat(2026, 11, 13, 18, 40).add(const Duration(seconds: 20)),
@@ -160,6 +162,7 @@ Future<ScenarioAccounts> seedScenario(AppDatabase db) async {
       kind: TransactionKind.fulizaDraw,
       fee: 1287,
       owed: kes(1300),
+      receipt: 'TJA0000914',
     ),
   ]);
 
@@ -321,4 +324,17 @@ Future<void> settle(WidgetTester tester) async {
     );
     await tester.pumpAndSettle();
   }
+}
+
+/// Gives the statement line in [seedScenario] the code its message prints,
+/// as a statement read before codes were matched kept it: a copy a record
+/// proves, which the balance check offers to remove (audit B10).
+Future<void> proveStatementCopy(AppDatabase db) async {
+  final rows = await (db.select(
+    db.transactions,
+  )..where((t) => t.amountMinor.equals(kes(1200)))).get();
+  final message = rows.singleWhere((r) => r.source == TransactionSource.sms);
+  await (db.update(db.transactions)
+        ..where((t) => t.source.equalsValue(TransactionSource.statement)))
+      .write(TransactionsCompanion(receiptNo: Value(message.receiptNo)));
 }

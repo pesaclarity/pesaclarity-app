@@ -81,7 +81,7 @@ void main() {
     expect(find.textContaining('Synced'), findsNothing);
     expect(find.text('Joined 3 Nov'), findsOneWidget);
     await scrollTo(tester, find.text('Still works, for anyone not syncing'));
-    expect(find.text('UPDATE FILES'), findsOneWidget);
+    expect(find.text('Update files'), findsOneWidget);
     await scrollTo(tester, find.text(syncPrivacyNote));
     expect(find.text(syncPrivacyNote), findsOneWidget);
   });
@@ -171,7 +171,9 @@ void main() {
     final reason = (rich.textSpan! as TextSpan).children!.first as TextSpan;
     expect(
       reason.style!.color,
-      Theme.of(tester.element(find.byType(ListView))).colorScheme.error,
+      Theme.of(tester.element(find.byType(SingleChildScrollView)))
+          .colorScheme
+          .error,
     );
     await tester.tap(find.text('Try again'));
     expect(sync.syncs, 1);
@@ -210,7 +212,11 @@ void main() {
       ),
     );
     await _pump(tester, me, overrides: groupSyncOverrides(sync));
-    await tester.fling(find.byType(ListView), const Offset(0, 400), 1000);
+    await tester.fling(
+      find.byType(SingleChildScrollView),
+      const Offset(0, 400),
+      1000,
+    );
     await tester.pumpAndSettle();
     expect(sync.syncs, 1);
   });

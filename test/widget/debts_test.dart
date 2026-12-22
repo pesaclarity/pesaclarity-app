@@ -72,10 +72,11 @@ void main() {
 
   testWidgets('starts with a way to add the first debt', (tester) async {
     await pump(tester);
-    expect(find.text('Debt-free by'), findsOneWidget);
-    expect(find.text('Remaining'), findsNothing);
+    expect(find.text('No debts recorded'), findsOneWidget);
+    expect(find.text('REMAINING'), findsNothing);
 
-    await tester.tap(find.byTooltip('Add a debt'));
+    // The empty state's one action.
+    await tester.tap(find.byKey(const Key('debts-empty-add')));
     await settle(tester);
     await tester.enterText(
       fieldLabelled('Lender', type: TextFormField),
@@ -96,7 +97,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await settle(tester);
 
-    expect(find.text('Remaining'), findsOneWidget);
+    expect(find.text('REMAINING'), findsOneWidget);
     expect(find.text('KES 12,000'), findsOneWidget);
     expect(find.text('Test Bank'), findsOneWidget);
     expect(find.textContaining('12.5% p.a.'), findsOneWidget);
@@ -152,7 +153,10 @@ void main() {
     await pump(tester);
     expect(find.textContaining('Interest-free'), findsOneWidget);
 
+    // The row opens the loan; Edit holds the form.
     await tester.tap(find.text('Mama'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Edit this loan'));
     await settle(tester);
     await tester.enterText(
       fieldLabelled('Payment', type: TextFormField),
@@ -170,13 +174,18 @@ void main() {
 
     await tester.tap(find.text('Test Bank'));
     await settle(tester);
+    await tester.tap(find.byTooltip('Edit this loan'));
+    await settle(tester);
     await tester.ensureVisible(find.text('Delete debt'));
     await tester.tap(find.text('Delete debt'));
     await settle(tester);
     await tester.tap(find.widgetWithText(TextButton, 'Delete'));
     await settle(tester);
+    // Back from the loan, which says nothing is owed now.
+    await tester.pageBack();
+    await settle(tester);
 
     expect(find.text('Test Bank'), findsNothing);
-    expect(find.text('Debt-free by'), findsOneWidget);
+    expect(find.text('No debts recorded'), findsOneWidget);
   });
 }

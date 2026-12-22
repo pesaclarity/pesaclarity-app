@@ -255,7 +255,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Safe to spend today'), findsNothing);
+    expect(find.text('SAFE TO SPEND TODAY'), findsNothing);
     expect(find.text('Soon'), findsNWidgets(2));
     expect(
       find.text('Shows once Plan has a day-to-day budget'),

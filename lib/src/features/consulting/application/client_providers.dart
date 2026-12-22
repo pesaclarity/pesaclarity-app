@@ -642,6 +642,7 @@ class ClientListItem {
     required this.engagements,
     required this.due,
     required this.overdue,
+    this.unbilledMinutes = 0,
   });
 
   final ClientRow client;
@@ -650,6 +651,9 @@ class ClientListItem {
   /// What the client owes, per currency; never summed across currencies.
   final Map<String, int> due;
   final bool overdue;
+
+  /// Billable time logged and not yet on an invoice, as on the workspace.
+  final int unbilledMinutes;
 }
 
 /// The Clients tab's rows: clients in use, or archived ones when the
@@ -660,6 +664,17 @@ final clientListProvider = FutureProvider.family<List<ClientListItem>, bool>((
 ) async {
   ref.watch(ledgerChangesProvider);
   final clients = ref.watch(consultingClientsRepositoryProvider);
+  final today = CalendarDate.local(ref.watch(clockProvider)());
+  final unbilled = <int, int>{};
+  for (final h
+      in await ref
+          .watch(consultingBillingRepositoryProvider)
+          .entries(from: CalendarDate(2000, 1, 1), to: today)) {
+    final client = h.clientId;
+    if (client == null || h.timerStartedAt != null) continue;
+    if (!h.billable || h.invoiceId != null) continue;
+    unbilled[client] = (unbilled[client] ?? 0) + h.minutes;
+  }
   final items = <ClientListItem>[];
   for (final c in await clients.allClients(archived: archived)) {
     final rows = await ref.watch(invoiceRowsProvider(c.id).future);
@@ -677,6 +692,7 @@ final clientListProvider = FutureProvider.family<List<ClientListItem>, bool>((
         engagements: (await clients.engagementsOf(c.id)).length,
         due: due,
         overdue: overdue,
+        unbilledMinutes: unbilled[c.id] ?? 0,
       ),
     );
   }

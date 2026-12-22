@@ -17,6 +17,7 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../accounts/application/institution_catalogue.dart';
 import '../application/debts_overview_provider.dart';
+import 'debt_payment_sheet.dart';
 import 'debt_sheet.dart';
 import 'debts_screen.dart' show debtRateLabel;
 import 'due_line.dart';
@@ -82,8 +83,23 @@ class LoanDetailScreen extends ConsumerWidget {
                   paidFraction: overview.paidFraction(debt),
                   cleared: overview.plan.debt(debt.id).paidOffIn,
                 ),
+                if (debt.balanceMinor > 0) ...[
+                  const SizedBox(height: Layout.cardGap),
+                  FilledButton(
+                    key: const Key('loan-record-repayment'),
+                    onPressed: () => showDebtPaymentSheet(
+                      context,
+                      debt: debt,
+                      today: overview.today,
+                    ),
+                    child: const Text('Record repayment'),
+                  ),
+                ],
                 const SizedBox(height: Layout.cardGap),
                 _ScheduleCard(debt: debt, today: overview.today),
+                // The latest is Last payment above; these are the rest.
+                if (debt.payments.length > 1)
+                  _Repayments(debt: debt, today: overview.today),
               ],
             ),
     );
@@ -143,6 +159,16 @@ class _BalanceCard extends StatelessWidget {
               shownMoney(context, debt.balanceMinor, withCurrency: true),
               style: AppTypography.headlineFigure(theme.colorScheme.onSurface),
             ),
+            if (debt.overpaidMinor > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Overpaid ${shownMoney(context, debt.overpaidMinor, withCurrency: true)}',
+                key: const Key('loan-overpaid'),
+                style: theme.textTheme.bodyMedium!.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             LinearProgressIndicator(
               value: paidFraction,
@@ -229,6 +255,70 @@ class _ScheduleCard extends ConsumerWidget {
           ? 'paid since'
           : relativeDays(due.date, today: today),
       noteColor: color,
+    );
+  }
+}
+
+/// The repayments before the last one, newest first: the latest few, and
+/// the rest on asking.
+class _Repayments extends StatefulWidget {
+  const _Repayments({required this.debt, required this.today});
+
+  final Debt debt;
+  final CalendarDate today;
+
+  @override
+  State<_Repayments> createState() => _RepaymentsState();
+}
+
+class _RepaymentsState extends State<_Repayments> {
+  static const _first = 6;
+  var _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final payments = widget.debt.payments.skip(1).toList();
+    final shown = _all ? payments : payments.take(_first).toList();
+    return Column(
+      key: const Key('loan-repayments'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+          child: Text(
+            'Earlier repayments · ${payments.length}',
+            style: theme.textTheme.titleSmall,
+          ),
+        ),
+        Card(
+          child: Column(
+            children: [
+              for (final (i, p) in shown.indexed) ...[
+                if (i > 0) const Divider(height: 1),
+                _Fact(
+                  label:
+                      '${_weekday(p.date)}, '
+                      '${dayLabel(p.date, thisYear: widget.today.year)}',
+                  value: shownMoney(
+                    context,
+                    p.amountMinor,
+                    currency: widget.debt.currency,
+                    withCurrency: false,
+                  ),
+                  amount: true,
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (!_all && payments.length > _first)
+          TextButton(
+            key: const Key('loan-repayments-all'),
+            onPressed: () => setState(() => _all = true),
+            child: Text('Show all ${payments.length}'),
+          ),
+      ],
     );
   }
 }

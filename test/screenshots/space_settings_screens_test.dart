@@ -1,5 +1,6 @@
-// Mockup 03 (Space settings by kind), approved, with synthetic spaces, for
-// the accessibility check and docs/audit/screenshots.
+// Settings in the Ledger design (approved in the Ledger artifact): the hub
+// and the pages under it, with synthetic spaces, for the accessibility check
+// and docs/audit/screenshots.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,6 +31,7 @@ Future<void> _settings(
   WidgetTester tester,
   Space space, {
   BusinessSells? sells,
+  Widget screen = const ProfileScreen(),
 }) async {
   final db = openTestDatabase();
   if (sells != null) {
@@ -48,43 +50,68 @@ Future<void> _settings(
         deviceIntegrityCheckerProvider.overrideWithValue(const _CleanPhone()),
         activeSpaceProvider.overrideWithValue(space),
       ],
-      child: shotApp(const ProfileScreen()),
+      child: shotApp(screen),
     ),
   );
-  await settleFrames(tester);
-  // From the space's own section down, as the mockup shows it.
-  await tester.scrollUntilVisible(
-    find.byKey(const Key('profile-categories')),
-    300,
-    scrollable: find.byType(Scrollable).first,
-  );
-  await tester.drag(find.byType(Scrollable).first, const Offset(0, 160));
   await settleFrames(tester);
   await snap(tester);
 }
 
+const _personal = Space(
+  id: 'w1',
+  name: 'Wanjiku personal',
+  kind: SpaceKind.personal,
+);
+const _consulting = Space(
+  id: 'k1',
+  name: 'Kamau Advisory',
+  kind: SpaceKind.business,
+);
+const _retail = Space(
+  id: 'm1',
+  name: 'Mama Mboga stall',
+  kind: SpaceKind.business,
+);
+
 void main() {
-  screenshot(
-    'settings-personal',
-    (tester) => _settings(
-      tester,
-      const Space(id: 'w1', name: 'Wanjiku personal', kind: SpaceKind.personal),
-    ),
-  );
+  screenshot('settings-personal', (tester) => _settings(tester, _personal));
   screenshot(
     'settings-consulting',
-    (tester) => _settings(
-      tester,
-      const Space(id: 'k1', name: 'Kamau Advisory', kind: SpaceKind.business),
-      sells: BusinessSells.services,
-    ),
+    (tester) => _settings(tester, _consulting, sells: BusinessSells.services),
   );
   screenshot(
     'settings-retail',
+    (tester) => _settings(tester, _retail, sells: BusinessSells.products),
+  );
+  screenshot(
+    'settings-personal-space',
+    (tester) =>
+        _settings(tester, _personal, screen: const SettingsSpaceScreen()),
+  );
+  screenshot(
+    'settings-consulting-space',
     (tester) => _settings(
       tester,
-      const Space(id: 'm1', name: 'Mama Mboga stall', kind: SpaceKind.business),
-      sells: BusinessSells.products,
+      _consulting,
+      sells: BusinessSells.services,
+      screen: const SettingsSpaceScreen(),
     ),
   );
+  screenshot(
+    'settings-retail-space',
+    (tester) => _settings(
+      tester,
+      _retail,
+      sells: BusinessSells.products,
+      screen: const SettingsSpaceScreen(),
+    ),
+  );
+  for (final (name, screen) in [
+    ('settings-reminders', const SettingsRemindersScreen()),
+    ('settings-privacy-security', const SettingsSafetyScreen()),
+    ('settings-data', const SettingsDataScreen()),
+    ('settings-app', const SettingsAppScreen()),
+  ]) {
+    screenshot(name, (tester) => _settings(tester, _personal, screen: screen));
+  }
 }

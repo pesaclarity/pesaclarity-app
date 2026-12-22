@@ -21,12 +21,25 @@ enum FieldStyle {
   final String label;
 }
 
+/// Classic: solid surfaces. Glass: the tab bar, sheets and the Ask bar
+/// are translucent, blurring what is behind; pages stay solid so figures
+/// read clearly (Ledger design).
+enum SurfaceLook {
+  classic('Classic'),
+  glass('Glass');
+
+  const SurfaceLook(this.label);
+
+  final String label;
+}
+
 /// How the app looks, the same in every space.
 class LookSettings {
   const LookSettings({
     this.theme = ThemeChoice.system,
     this.fields = FieldStyle.underlined,
     this.accent = Accent.red,
+    this.surface = SurfaceLook.classic,
   });
 
   final ThemeChoice theme;
@@ -36,6 +49,8 @@ class LookSettings {
   /// of it ([AccentShades]).
   final int accent;
 
+  final SurfaceLook surface;
+
   /// The accent's name: a preset's, or its colour code.
   String get accentLabel =>
       AccentPreset.of(accent)?.label ?? Accent.toHex(accent);
@@ -44,16 +59,19 @@ class LookSettings {
     ThemeChoice? theme,
     FieldStyle? fields,
     int? accent,
+    SurfaceLook? surface,
   }) => LookSettings(
     theme: theme ?? this.theme,
     fields: fields ?? this.fields,
     accent: accent ?? this.accent,
+    surface: surface ?? this.surface,
   );
 
   Map<String, Object?> toJson() => {
     'theme': theme.name,
     'fields': fields.name,
     'accent': Accent.toHex(accent),
+    'surface': surface.name,
   };
 
   static LookSettings fromJson(Map<String, Object?>? json) => LookSettings(
@@ -68,5 +86,11 @@ class LookSettings {
       final String hex => Accent.parseHex(hex) ?? Accent.red,
       _ => Accent.red,
     },
+    // Saved before Glass: Classic.
+    surface:
+        SurfaceLook.values
+            .where((s) => s.name == json?['surface'])
+            .firstOrNull ??
+        SurfaceLook.classic,
   );
 }

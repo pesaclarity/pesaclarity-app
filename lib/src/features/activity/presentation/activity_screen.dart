@@ -23,6 +23,7 @@ import '../../../domain/lending/loan_link.dart';
 import '../../../domain/payees/payee_identifier.dart';
 import '../../../domain/savings/savings_prompt.dart';
 import '../../../domain/time/calendar.dart';
+import '../../../domain/time/week_start.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/format/ledger_labels.dart';
@@ -32,6 +33,7 @@ import '../../../shared/widgets/beside_or_under.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/marks.dart';
+import '../../../shared/widgets/search_decoration.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../shared/widgets/swipe_to_sort.dart';
@@ -52,6 +54,7 @@ import '../../categoriser/application/categoriser_providers.dart';
 import '../../categoriser/presentation/category_suggestion_sheet.dart';
 import '../../currency/application/currency_controller.dart';
 import '../../export/presentation/export_sheet.dart';
+import '../../income/application/income_providers.dart';
 import '../../lending/application/lending_providers.dart';
 import '../../payees/application/payee_actions.dart';
 import '../../payees/application/tag_filter.dart';
@@ -67,6 +70,7 @@ import '../../split/application/split_providers.dart';
 import '../../split/presentation/split_row.dart';
 import '../../split/presentation/split_screen.dart';
 import '../application/activity_providers.dart';
+import 'add_transaction_sheet.dart';
 import 'move_chosen.dart';
 import 'search_suggestions.dart';
 
@@ -253,12 +257,14 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
           ),
     );
     final days = buildActivityFeed(shown, all: entries);
+    final journal = ref.watch(activityJournalProvider).value;
+    final nets = dayNets(shown, history: entries, journal: journal);
     final week = weekInOut(
       entries.where(
         (e) => _filter.accountId == null || e.accountId == _filter.accountId,
       ),
       today: today,
-      journal: ref.watch(activityJournalProvider).value,
+      journal: journal,
       weekStartsOn: ref.watch(weekStartsOnProvider),
     );
 
@@ -277,9 +283,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
         focusNode: _searchFocus,
         onChanged: (q) => _update((f) => f.copyWith(query: q)),
         textInputAction: TextInputAction.search,
-        decoration: InputDecoration(
-          hintText: 'Search payee, amount, note',
-          prefixIcon: const Icon(Icons.search),
+        decoration: searchDecoration(
+          context,
+          hint: 'Search payee, amount, note',
           suffixIcon: _filter.query.isEmpty
               ? null
               : IconButton(
@@ -303,6 +309,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
         filter: _filter,
         accounts: menuAccounts,
         categories: categories,
+        today: today,
+        weekStartsOn: ref.watch(weekStartsOnProvider),
+        payday: ref.watch(paydayProvider).value?.last,
         onChanged: _update,
       ),
       _FixedNote(
@@ -314,13 +323,17 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
       const SizedBox(height: 8),
       if (loaded.isLoading && !loaded.hasValue)
         const LoadingView(inList: true)
+      else if (days.isEmpty && entries.isEmpty)
+        EmptyAction(
+          icon: Icons.list_alt_outlined,
+          title: 'No transactions yet',
+          line: 'From messages and statements.',
+          action: 'Add transaction',
+          actionKey: const Key('activity-empty-add'),
+          onAction: () => showAddTransactionSheet(context),
+        )
       else if (days.isEmpty)
-        EmptyNote(
-          entries.isEmpty
-              ? 'Transactions show here once your messages are read, '
-                    'or when you add one with +.'
-              : 'Nothing matches these filters.',
-        ),
+        const EmptyNote('Nothing matches these filters.'),
     ];
     // A savings app's question under the payment it is about, and the
     // line that confirms it was added, under the same payment.
@@ -367,8 +380,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
         ],
     ];
     Widget feedItem(Object item) => switch (item) {
-      (final ActivityDay day, null) => SectionLabel(
+      (final ActivityDay day, null) => _DayLabel(
         dayHeading(day.date, today: today),
+        net: nets[day.date],
       ),
       (_, final ActivityLine line) => _Choosable(
         id: line is EntryLine ? line.entry.id : null,
@@ -412,8 +426,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
       ],
     ];
     return Scaffold(
-      body: SafeArea(
-        bottom: false,
+      body: TabBody(
         child: AmountsHiddenScope(
           child: AskBarScope(
             enabled: askFilter != null,
@@ -421,7 +434,12 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
             route: askFilter?.$2 ?? AppRoutes.ask,
             builder: (context, bottomPadding) => GroupSyncRefresh(
               child: ListView.builder(
-                padding: EdgeInsets.fromLTRB(20, 16, 20, bottomPadding),
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  Layout.tabTop,
+                  20,
+                  bottomPadding,
+                ),
                 itemCount: head.length + feed.length + tail.length,
                 itemBuilder: (context, i) {
                   if (i < head.length) return head[i];
@@ -438,23 +456,94 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
   }
 }
 
+/// Activity's date choices (Ledger): a few stretches people ask for, and
+/// any days they pick.
+enum _Dates { any, today, yesterday, week, month, payCycle, chosen }
+
 class _Filters extends StatelessWidget {
   const _Filters({
     required this.filter,
     required this.accounts,
     required this.categories,
+    required this.today,
     required this.onChanged,
+    this.weekStartsOn,
+    this.payday,
   });
 
   final ActivityFilter filter;
   final Map<int, AccountInfo> accounts;
   final Map<int, CategoryInfo> categories;
+  final CalendarDate today;
+  final int? weekStartsOn;
+
+  /// The last payday, when there is a regular one.
+  final CalendarDate? payday;
   final void Function(ActivityFilter Function(ActivityFilter)) onChanged;
+
+  /// The days each choice covers, both ends included; null for any time
+  /// and for days the person picks.
+  (CalendarDate, CalendarDate)? _span(_Dates d) {
+    final cycleFrom = payday;
+    return switch (d) {
+      _Dates.today => (today, today),
+      _Dates.yesterday => (today.addDays(-1), today.addDays(-1)),
+      _Dates.week => (weekStartOn(today, weekStartsOn), today),
+      _Dates.month => (today.yearMonth.firstDay, today),
+      _Dates.payCycle =>
+        cycleFrom == null || cycleFrom.isAfter(today)
+            ? null
+            : (cycleFrom, today),
+      _Dates.any || _Dates.chosen => null,
+    };
+  }
+
+  Future<void> _choose(BuildContext context) async {
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: DateTime(2000),
+      lastDate: today.addDays(365).startInstant,
+      currentDate: today.startInstant,
+      initialDateRange: filter.from != null && filter.to != null
+          ? DateTimeRange(
+              start: filter.from!.startInstant,
+              end: filter.to!.startInstant,
+            )
+          : null,
+    );
+    if (picked == null) return;
+    onChanged(
+      (f) => f.copyWith(
+        from: () => CalendarDate.local(picked.start),
+        to: () => CalendarDate.local(picked.end),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final from = filter.from;
     final to = filter.to;
+    final choices = [
+      _Dates.any,
+      _Dates.today,
+      _Dates.yesterday,
+      _Dates.week,
+      _Dates.month,
+      if (_span(_Dates.payCycle) != null) _Dates.payCycle,
+      _Dates.chosen,
+    ];
+    final current = !filter.hasDateRange
+        ? _Dates.any
+        : choices.firstWhere((d) {
+            final span = _span(d);
+            return span != null && span.$1 == from && span.$2 == to;
+          }, orElse: () => _Dates.chosen);
+    final chosenLabel = current == _Dates.chosen
+        ? from == null
+              ? 'Up to ${shortDate(to!)}'
+              : '${shortDate(from)} – ${to == null ? 'today' : shortDate(to)}'
+        : 'Choose dates…';
     final mixed = accounts.values.map((a) => a.currency).toSet().length > 1;
     final sorted = accounts.values.toList()
       ..sort((a, b) => a.name.compareTo(b.name));
@@ -462,6 +551,18 @@ class _Filters extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
+        ChoiceMenu<ActivityType>(
+          key: const Key('activity-types'),
+          name: 'Show',
+          options: [
+            for (final t in ActivityType.values)
+              (t, t == ActivityType.all ? 'All' : t.label),
+          ],
+          value: filter.type,
+          highlight: filter.type != ActivityType.all,
+          itemKey: (t) => Key('activity-type-${t.name}'),
+          onChanged: (t) => onChanged((f) => f.copyWith(type: t)),
+        ),
         if (accounts.length > 1)
           ChoiceMenu<int?>(
             key: const Key('activity-accounts'),
@@ -479,15 +580,6 @@ class _Filters extends StatelessWidget {
             onChanged: (id) =>
                 onChanged((f) => f.copyWith(accountId: () => id)),
           ),
-        ChoiceMenu<ActivityType>(
-          key: const Key('activity-types'),
-          name: 'Show',
-          options: [for (final t in ActivityType.values) (t, t.label)],
-          value: filter.type,
-          highlight: filter.type != ActivityType.all,
-          itemKey: (t) => Key('activity-type-${t.name}'),
-          onChanged: (t) => onChanged((f) => f.copyWith(type: t)),
-        ),
         if (filter.hasCategory)
           InputChip(
             key: const Key('activity-category'),
@@ -499,18 +591,85 @@ class _Filters extends StatelessWidget {
             deleteButtonTooltipMessage: 'Show all categories',
             onDeleted: () => onChanged((f) => f.withoutCategory()),
           ),
-        if (filter.hasDateRange)
+        if (filter.payee case final payee?)
           InputChip(
-            label: Text(
-              from == null
-                  ? 'Up to ${shortDate(to!)}'
-                  : '${shortDate(from)} – ${to == null ? 'today' : shortDate(to)}',
-            ),
-            deleteButtonTooltipMessage: 'Show all dates',
-            onDeleted: () =>
-                onChanged((f) => f.copyWith(from: () => null, to: () => null)),
+            key: const Key('activity-payee'),
+            label: Text(payee),
+            deleteButtonTooltipMessage: 'Show everyone',
+            onDeleted: () => onChanged((f) => f.copyWith(payee: () => null)),
           ),
+        ChoiceMenu<_Dates>(
+          key: const Key('activity-dates'),
+          name: 'Dates',
+          options: [
+            for (final d in choices)
+              (
+                d,
+                switch (d) {
+                  _Dates.any => 'Any time',
+                  _Dates.today => 'Today',
+                  _Dates.yesterday => 'Yesterday',
+                  _Dates.week => 'This week',
+                  _Dates.month => 'This month',
+                  _Dates.payCycle => 'Since payday',
+                  _Dates.chosen => chosenLabel,
+                },
+              ),
+          ],
+          value: current,
+          highlight: filter.hasDateRange,
+          itemKey: (d) => Key('activity-dates-${d.name}'),
+          onChanged: (d) {
+            if (d == _Dates.chosen) {
+              unawaited(_choose(context));
+              return;
+            }
+            final span = _span(d);
+            onChanged(
+              (f) => f.copyWith(from: () => span?.$1, to: () => span?.$2),
+            );
+          },
+        ),
       ],
+    );
+  }
+}
+
+/// A day's heading in the list, as people say it, with what the day added
+/// or took on the right (Ledger).
+class _DayLabel extends StatelessWidget {
+  const _DayLabel(this.text, {this.net});
+
+  final String text;
+
+  /// Money in less spending and fees among the day's rows; null when the
+  /// day counted nothing.
+  final int? net;
+
+  @override
+  Widget build(BuildContext context) {
+    // Ledger: 13, semibold, muted.
+    final style = Theme.of(context).textTheme.labelMedium!.copyWith(
+      color: PesaColors.of(context).textMuted,
+      fontWeight: FontWeight.w600,
+    );
+    final amount = switch (net) {
+      final n? => _orHidden(context, _signed(n)),
+      null => null,
+    };
+    return Padding(
+      padding: const EdgeInsets.only(top: 18, bottom: 4),
+      child: Semantics(
+        header: true,
+        label: amount == null ? text : '$text, net $amount',
+        excludeSemantics: true,
+        child: Row(
+          children: [
+            Expanded(child: Text(text, style: style)),
+            if (amount != null) Text(amount, style: style),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1171,28 +1330,32 @@ class _Avatar extends StatelessWidget {
         : isTransfer
         ? colors.successText
         : Theme.of(context).colorScheme.onSurface;
+    // Ledger: a 38 circle in the soft grey.
     return Container(
-      width: 44,
-      height: 44,
+      width: 38,
+      height: 38,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         color: warning
             ? colors.warningSoft
             : isTransfer
             ? colors.successSoft
-            : colors.border,
-        borderRadius: BorderRadius.circular(12),
+            : colors.selected,
+        shape: BoxShape.circle,
       ),
       child: icon != null
-          ? Icon(icon, color: foreground, size: 22)
+          ? Icon(icon, color: foreground, size: 18)
           // Initials shrink to fit at larger text rather than wrap.
           : FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(
                 text!,
                 softWrap: false,
-                style: Theme.of(context).textTheme.labelLarge!
-                    .copyWith(color: foreground),
+                style: Theme.of(context).textTheme.labelMedium!.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: warning || isTransfer ? foreground : colors.textMuted,
+                ),
               ),
             ),
     );

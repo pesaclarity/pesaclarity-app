@@ -20,12 +20,29 @@ enum ReceiptColour {
   final String label;
 }
 
-/// The top of an invoice: a thin strip of colour, or a full band.
-enum InvoiceHeader {
-  strip('Thin strip'),
-  band('Full band');
+/// How an invoice looks (mockup 26): a thin strip of colour, a full band,
+/// or lines and type only. The same sections and amounts in each.
+enum InvoiceLayout {
+  classic('Classic'),
+  bold('Bold'),
+  minimal('Minimal');
 
-  const InvoiceHeader(this.label);
+  const InvoiceLayout(this.label);
+
+  final String label;
+}
+
+/// The colour on an invoice's strip or band, logo initials and totals
+/// (mockup 26). Its values live with the PDF palette.
+enum InvoiceColour {
+  red('Red'),
+  black('Black'),
+  navy('Navy'),
+  green('Green'),
+  teal('Teal'),
+  purple('Purple');
+
+  const InvoiceColour(this.label);
 
   final String label;
 }
@@ -48,7 +65,8 @@ class DocumentSettings {
     this.offerReceipt = true,
     this.sendAs = ReceiptFormat.picture,
     this.receiptColour = ReceiptColour.colour,
-    this.invoiceHeader = InvoiceHeader.strip,
+    this.invoiceLayout = InvoiceLayout.classic,
+    this.invoiceColour = InvoiceColour.red,
     this.branding = true,
     this.signature = false,
     this.dueDays = 15,
@@ -79,7 +97,8 @@ class DocumentSettings {
   final bool offerReceipt;
   final ReceiptFormat sendAs;
   final ReceiptColour receiptColour;
-  final InvoiceHeader invoiceHeader;
+  final InvoiceLayout invoiceLayout;
+  final InvoiceColour invoiceColour;
 
   /// "Made with Pesa Clarity" on invoices and statements.
   final bool branding;
@@ -149,7 +168,8 @@ class DocumentSettings {
     bool? offerReceipt,
     ReceiptFormat? sendAs,
     ReceiptColour? receiptColour,
-    InvoiceHeader? invoiceHeader,
+    InvoiceLayout? invoiceLayout,
+    InvoiceColour? invoiceColour,
     bool? branding,
     bool? signature,
     int? dueDays,
@@ -172,7 +192,8 @@ class DocumentSettings {
     offerReceipt: offerReceipt ?? this.offerReceipt,
     sendAs: sendAs ?? this.sendAs,
     receiptColour: receiptColour ?? this.receiptColour,
-    invoiceHeader: invoiceHeader ?? this.invoiceHeader,
+    invoiceLayout: invoiceLayout ?? this.invoiceLayout,
+    invoiceColour: invoiceColour ?? this.invoiceColour,
     branding: branding ?? this.branding,
     signature: signature ?? this.signature,
     dueDays: dueDays ?? this.dueDays,
@@ -197,7 +218,10 @@ class DocumentSettings {
     'offerReceipt': offerReceipt,
     'sendAs': sendAs.name,
     'receiptColour': receiptColour.name,
-    'invoiceHeader': invoiceHeader.name,
+    'invoiceLayout': invoiceLayout.name,
+    'invoiceColour': invoiceColour.name,
+    // Read by versions before the layouts, so a downgrade keeps the band.
+    'invoiceHeader': invoiceLayout == InvoiceLayout.bold ? 'band' : 'strip',
     'branding': branding,
     'signature': signature,
     'dueDays': dueDays,
@@ -243,11 +267,18 @@ class DocumentSettings {
               .where((c) => c.name == json['receiptColour'])
               .firstOrNull ??
           ReceiptColour.colour,
-      invoiceHeader:
-          InvoiceHeader.values
-              .where((h) => h.name == json['invoiceHeader'])
+      invoiceLayout:
+          InvoiceLayout.values
+              .where((l) => l.name == json['invoiceLayout'])
               .firstOrNull ??
-          InvoiceHeader.strip,
+          (json['invoiceHeader'] == 'band'
+              ? InvoiceLayout.bold
+              : InvoiceLayout.classic),
+      invoiceColour:
+          InvoiceColour.values
+              .where((c) => c.name == json['invoiceColour'])
+              .firstOrNull ??
+          InvoiceColour.red,
       branding: json['branding'] != false,
       signature: json['signature'] == true,
       dueDays: whole('dueDays', 15),

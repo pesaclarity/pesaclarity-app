@@ -4,15 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/firefly/firefly_server.dart';
 import '../../../domain/time/calendar.dart';
-import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/app_typography.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/firefly_controller.dart';
 import '../application/firefly_service.dart';
@@ -194,16 +195,21 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
         : settings.problem == FireflyProblem.tokenRefused
         ? _tokenRefused(context, view)
         : _sending(context, view);
-    return ListView(
-      key: const Key('firefly-list'),
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-      children: [
-        ...children,
-        if (_busy) ...[
-          const SizedBox(height: 12),
-          const LinearProgressIndicator(),
+    // The list keeps the Ledger gutter, so its rows, titles and hairlines
+    // start where the fields and buttons do.
+    return ListTileTheme.merge(
+      contentPadding: EdgeInsets.zero,
+      child: ListView(
+        key: const Key('firefly-list'),
+        padding: const EdgeInsets.fromLTRB(ledgerGutter, 8, ledgerGutter, 24),
+        children: [
+          ...children,
+          if (_busy) ...[
+            const SizedBox(height: 12),
+            const LinearProgressIndicator(),
+          ],
         ],
-      ],
+      ),
     );
   }
 
@@ -219,7 +225,8 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
           color: PesaColors.of(context).textMuted,
         ),
       ),
-      const SectionLabel('Your server'),
+      const LedgerGroupTitle('Your server', gutter: 0),
+      const SizedBox(height: 8),
       ..._serverFields(context),
       OutlinedButton(
         key: const Key('firefly-check'),
@@ -328,67 +335,71 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
   }) {
     final today = CalendarDate.local(ref.watch(clockProvider)());
     return [
-      const SectionLabel('What to send'),
-      GroupedSection(
-        footer:
-            'Accounts, payees and categories are made in Firefly III as they '
-            'are needed.',
-        children: [
-          for (final choice in view.spaces)
-            SwitchListTile.adaptive(
-              key: Key('firefly-space-${choice.space.id}'),
-              value: setUp ? _chosen.contains(choice.space.id) : choice.sending,
-              onChanged: _busy
-                  ? null
-                  : (on) {
-                      if (setUp) {
-                        setState(() {
-                          on
-                              ? _chosen.add(choice.space.id)
-                              : _chosen.remove(choice.space.id);
-                        });
-                        _countToSend(view.spaces);
-                      } else {
-                        _run(() => _controller.setSpace(choice, on));
-                      }
-                    },
-              title: Text(choice.space.name),
-              subtitle: Text('Tagged "${choice.space.name}"'),
-            ),
-          ChoiceTile<FireflySendFrom>(
-            key: const Key('firefly-from'),
-            title: const Text('Send from'),
-            trailing: ChoiceMenu<FireflySendFrom>(
-              name: 'Send from',
-              options: [
-                for (final f in FireflySendFrom.values)
-                  (f, fireflyFromLabel(f, today)),
-              ],
-              value: _from,
-              itemKey: (f) => Key('firefly-from-${f.name}'),
-              onChanged: (f) {
-                setState(() => _from = f);
-                if (setUp) {
-                  _countToSend(view.spaces);
-                } else {
-                  _run(() => _controller.setFrom(f));
-                }
-              },
-            ),
+      ...ledgerGroup(title: 'What to send', [
+        for (final choice in view.spaces)
+          SwitchListTile.adaptive(
+            key: Key('firefly-space-${choice.space.id}'),
+            value: setUp ? _chosen.contains(choice.space.id) : choice.sending,
+            onChanged: _busy
+                ? null
+                : (on) {
+                    if (setUp) {
+                      setState(() {
+                        on
+                            ? _chosen.add(choice.space.id)
+                            : _chosen.remove(choice.space.id);
+                      });
+                      _countToSend(view.spaces);
+                    } else {
+                      _run(() => _controller.setSpace(choice, on));
+                    }
+                  },
+            title: Text(choice.space.name),
+            subtitle: Text('Tagged "${choice.space.name}"'),
           ),
-        ],
+        ChoiceTile<FireflySendFrom>(
+          key: const Key('firefly-from'),
+          title: const Text('Send from'),
+          trailing: ChoiceMenu<FireflySendFrom>(
+            name: 'Send from',
+            options: [
+              for (final f in FireflySendFrom.values)
+                (f, fireflyFromLabel(f, today)),
+            ],
+            value: _from,
+            itemKey: (f) => Key('firefly-from-${f.name}'),
+            onChanged: (f) {
+              setState(() => _from = f);
+              if (setUp) {
+                _countToSend(view.spaces);
+              } else {
+                _run(() => _controller.setFrom(f));
+              }
+            },
+          ),
+        ),
+      ]),
+      const LedgerNote.atTiles(
+        'Accounts, payees and categories are made in Firefly III as they '
+        'are needed.',
       ),
     ];
   }
 
-  Widget _waitingCard(String detail, int waiting) => Card(
-    child: LabelValueRow(
+  /// The changes waiting, a line between hairlines.
+  List<Widget> _waiting(String detail, int waiting) => [
+    const LedgerGroupHair(),
+    ListTile(
       key: const Key('firefly-waiting'),
-      label: 'Changes waiting',
-      detail: detail,
-      value: _count(waiting),
+      title: const Text('Changes waiting'),
+      subtitle: Text(detail),
+      trailing: FigureText(
+        _count(waiting),
+        style: AppTypography.rowAmount(Theme.of(context).colorScheme.onSurface),
+      ),
     ),
-  );
+    const LedgerGroupHair(),
+  ];
 
   // On (mockup 3) and can't reach the server (mockup 4a).
   List<Widget> _sending(BuildContext context, FireflyView view) {
@@ -435,24 +446,20 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
     return [
       KeyedSubtree(key: const Key('firefly-status'), child: notice),
       const SizedBox(height: 12),
-      _waitingCard(
+      ..._waiting(
         stuck
             ? 'Kept on this phone until it answers'
             : 'Sent when the phone is online',
         view.waiting,
       ),
-      if (view.refused.isNotEmpty) ...[
-        const SectionLabel('Firefly III refused'),
-        GroupedSection(
-          children: [
-            for (final r in view.refused)
-              ListTile(
-                title: Text(r.reason),
-                subtitle: Text('${r.space} · transaction ${r.transactionId}'),
-              ),
-          ],
-        ),
-      ],
+      if (view.refused.isNotEmpty)
+        ...ledgerGroup(title: 'Firefly III refused', [
+          for (final r in view.refused)
+            ListTile(
+              title: Text(r.reason),
+              subtitle: Text('${r.space} · transaction ${r.transactionId}'),
+            ),
+        ]),
       const SizedBox(height: 12),
       _PairOrStack(
         labels: [stuck ? 'Try again' : 'Send now', 'Check connection'],
@@ -472,27 +479,22 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
         _checkNotice(),
       ],
       ..._whatToSend(context, view, setUp: false),
-      const SectionLabel('Your server'),
-      GroupedSection(
-        children: [
-          ListTile(
-            key: const Key('firefly-server-address'),
-            title: const Text('Server address'),
-            subtitle: Text(settings.address ?? ''),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _busy ? null : () => _editServer(view, token: false),
-          ),
-          ListTile(
-            key: const Key('firefly-server-token'),
-            title: const Text('Personal access token'),
-            subtitle: Text(
-              view.tokenSaved ? 'Saved on this phone' : 'Not saved',
-            ),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: _busy ? null : () => _editServer(view, token: true),
-          ),
-        ],
-      ),
+      ...ledgerGroup(title: 'Your server', [
+        ListTile(
+          key: const Key('firefly-server-address'),
+          title: const Text('Server address'),
+          subtitle: Text(settings.address ?? ''),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _busy ? null : () => _editServer(view, token: false),
+        ),
+        ListTile(
+          key: const Key('firefly-server-token'),
+          title: const Text('Personal access token'),
+          subtitle: Text(view.tokenSaved ? 'Saved on this phone' : 'Not saved'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: _busy ? null : () => _editServer(view, token: true),
+        ),
+      ]),
       const SizedBox(height: 8),
       Align(
         alignment: AlignmentDirectional.centerStart,
@@ -516,7 +518,8 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
         problem: true,
       ),
     ),
-    const SectionLabel('Your server'),
+    const LedgerGroupTitle('Your server', gutter: 0),
+    const SizedBox(height: 8),
     ..._serverFields(context, tokenRefused: _check is! FireflyConnected),
     OutlinedButton(
       key: const Key('firefly-check'),

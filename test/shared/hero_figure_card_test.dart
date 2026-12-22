@@ -29,24 +29,25 @@ void main() {
       Color? figureColour(WidgetTester tester, String text) =>
           tester.widget<Text>(find.text(text)).style?.color;
 
-      testWidgets('is the brand-red card with a white figure', (tester) async {
+      testWidgets('sits on the screen, no card, figure in the text colour', (
+        tester,
+      ) async {
         await pump(tester);
-        final card = tester.widget<Card>(find.byType(Card));
-        // The same red in light and dark, never a pink.
-        expect(card.color, const Color(0xFFC8102E));
-        expect(card.color, theme.colorScheme.primary);
-        expect(figureColour(tester, 'KES 2,400'), theme.colorScheme.onPrimary);
+        expect(
+          find.descendant(
+            of: find.byType(HeroFigureCard),
+            matching: find.byType(Card),
+          ),
+          findsNothing,
+        );
+        expect(figureColour(tester, 'KES 2,400'), theme.colorScheme.onSurface);
       });
 
-      testWidgets('below zero, stays red with its minus sign in white', (
+      testWidgets('below zero, the figure is red with its minus sign', (
         tester,
       ) async {
         await pump(tester, belowZero: true);
-        expect(
-          tester.widget<Card>(find.byType(Card)).color,
-          theme.colorScheme.primary,
-        );
-        expect(figureColour(tester, '-KES 1,150'), theme.colorScheme.onPrimary);
+        expect(figureColour(tester, '-KES 1,150'), theme.colorScheme.error);
       });
     });
   }

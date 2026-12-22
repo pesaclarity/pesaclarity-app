@@ -128,8 +128,8 @@ void main() {
     // Decision 3: a services business's Home tab is Consulting Home.
     await pumpBusiness(tester, BusinessSells.services, settle: false);
     expect(find.byType(ConsultingHomeScreen), findsOneWidget);
-    expect(find.text('Safe to spend today'), findsNothing);
-    expect(find.text('Sales today'), findsNothing);
+    expect(find.text('SAFE TO SPEND TODAY'), findsNothing);
+    expect(find.text('SALES TODAY'), findsNothing);
   });
 
   testWidgets('a business that sells products leads with sales today', (
@@ -137,30 +137,25 @@ void main() {
   ) async {
     await pumpBusiness(tester, BusinessSells.products);
 
-    expect(find.text('Sales today'), findsOneWidget);
+    expect(find.text('SALES TODAY'), findsOneWidget);
     expect(find.text('KES 4,850'), findsOneWidget);
+    expect(find.text('Up 12% on a usual Friday'), findsOneWidget);
+    // How people paid, in a line under the bar (Ledger).
     expect(
-      find.text(
-        'Cash 800 · M-Pesa 2,900 · On credit 1,150 · Up 12% on a usual '
-        'Friday',
-      ),
+      find.text('Cash 800 · M-Pesa 2,900 · On credit 1,150'),
       findsOneWidget,
     );
-    // Profit stays below, as a plain card.
-    expect(find.text('Profit this month'), findsOneWidget);
-    expect(find.text('8,300'), findsOneWidget);
-    for (final quick in ['Bought', 'Got paid', 'Paid', 'Close the day']) {
+    // Profit stays below, as a line of This month.
+    expect(find.text('This month'), findsOneWidget);
+    expect(find.text('November'), findsOneWidget);
+    expect(find.text('Costs 16,200 · profit 8,300'), findsOneWidget);
+    for (final quick in ['Bought', 'Got paid', 'Paid', 'Close day']) {
       expect(find.text(quick), findsOneWidget);
     }
     expect(find.byKey(const Key('quick-money')), findsNothing);
-    // More ways to record is a card of its own, not a red link.
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('quick-more')),
-        matching: find.text('More ways to record'),
-      ),
-      findsOneWidget,
-    );
+    // More ways to record is a round action of its own, not a red link.
+    expect(find.byKey(const Key('quick-more')), findsOneWidget);
+    expect(find.bySemanticsLabel('More ways to record'), findsOneWidget);
     expect(find.textContaining('More:'), findsNothing);
   });
 
@@ -169,7 +164,7 @@ void main() {
   ) async {
     await pumpBusiness(tester, BusinessSells.products, sold: const {});
 
-    expect(find.text('Sales today'), findsOneWidget);
+    expect(find.text('SALES TODAY'), findsOneWidget);
     expect(find.text('Sales show here as you sell.'), findsOneWidget);
     expect(find.textContaining('—'), findsNothing);
     expect(find.text('KES 0'), findsNothing);

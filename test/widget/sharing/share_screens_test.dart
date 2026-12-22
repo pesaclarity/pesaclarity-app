@@ -257,7 +257,7 @@ void main() {
       );
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      expect(find.text('ASK THEM FOR THEIR JOIN REQUEST'), findsOneWidget);
+      expect(find.text('Ask them for their join request'), findsOneWidget);
       await tester.tap(find.byKey(const Key('share-request-scan')));
       await tester.pumpAndSettle();
     }

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/privacy/consent.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../app_status/application/update_check_choice.dart';
 import '../../app_status/application/update_links.dart';
 import '../../counting/application/counting.dart';
@@ -26,7 +27,7 @@ abstract final class PrivacyRowLabels {
 
 /// Privacy's choices once policy 2.4 is agreed (ADR 0024): the two consent
 /// switches, the F-Droid build's daily update check, counting, and crash
-/// reports, which open their own sheet.
+/// reports, which open their own sheet. Ledger rows with hairlines.
 class PrivacyChoicesCard extends ConsumerWidget {
   const PrivacyChoicesCard({super.key});
 
@@ -50,48 +51,42 @@ class PrivacyChoicesCard extends ConsumerWidget {
       controlAffinity: ListTileControlAffinity.trailing,
     );
 
-    return Card(
-      child: Column(
-        children: [
-          consent(ConsentKind.improveApp),
-          const Divider(height: 1),
-          consent(ConsentKind.licensedModels),
-          if (fdroid) ...[
-            const Divider(height: 1),
-            CheckboxListTile(
-              title: Text(PrivacyRowLabels.updateCheck.$1),
-              subtitle: Text(PrivacyRowLabels.updateCheck.$2),
-              value: updateCheck.value ?? false,
-              onChanged: updateCheck.isLoading
-                  ? null
-                  : (value) => ref
-                        .read(updateCheckChoiceProvider.notifier)
-                        .answer(value ?? false),
-              controlAffinity: ListTileControlAffinity.trailing,
-            ),
-          ],
-          const Divider(height: 1),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: ledgerGroup([
+        consent(ConsentKind.improveApp),
+        consent(ConsentKind.licensedModels),
+        if (fdroid)
           CheckboxListTile(
-            title: Text(PrivacyRowLabels.counting.$1),
-            subtitle: Text(PrivacyRowLabels.counting.$2),
-            value: counting.value ?? false,
-            onChanged: counting.isLoading
+            title: Text(PrivacyRowLabels.updateCheck.$1),
+            subtitle: Text(PrivacyRowLabels.updateCheck.$2),
+            value: updateCheck.value ?? false,
+            onChanged: updateCheck.isLoading
                 ? null
                 : (value) => ref
-                      .read(countingControllerProvider.notifier)
-                      .setEnabled(value ?? false),
+                      .read(updateCheckChoiceProvider.notifier)
+                      .answer(value ?? false),
             controlAffinity: ListTileControlAffinity.trailing,
           ),
-          const Divider(height: 1),
-          ListTile(
-            title: const Text(PrivacyRowLabels.crashReports),
-            subtitle: Text(crash == null ? '' : crashChoiceLabels[crash]!.$1),
-            trailing: const Icon(Icons.chevron_right),
-            enabled: crash != null,
-            onTap: () => showCrashChoiceSheet(context),
-          ),
-        ],
-      ),
+        CheckboxListTile(
+          title: Text(PrivacyRowLabels.counting.$1),
+          subtitle: Text(PrivacyRowLabels.counting.$2),
+          value: counting.value ?? false,
+          onChanged: counting.isLoading
+              ? null
+              : (value) => ref
+                    .read(countingControllerProvider.notifier)
+                    .setEnabled(value ?? false),
+          controlAffinity: ListTileControlAffinity.trailing,
+        ),
+        ListTile(
+          title: const Text(PrivacyRowLabels.crashReports),
+          subtitle: Text(crash == null ? '' : crashChoiceLabels[crash]!.$1),
+          trailing: const Icon(Icons.chevron_right),
+          enabled: crash != null,
+          onTap: () => showCrashChoiceSheet(context),
+        ),
+      ]),
     );
   }
 }

@@ -257,9 +257,10 @@ void main() {
         expect(tester.getRect(value).right, closeTo(card.right - 16, 1));
       }
 
-      // At twice the text size the amounts and the date stay on one line,
-      // the date under its label, still at the end.
-      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      // At large text the amounts and the date stay on one line, the date
+      // under its label, still at the end. (With Ledger's 15 body text the
+      // date still fits beside its label at twice the size.)
+      tester.platformDispatcher.textScaleFactorTestValue = 2.5;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await settle(tester);
       final date = tester.getRect(find.text('Sat, 5 Dec 2026'));

@@ -4,10 +4,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/categories/category_info.dart';
 import '../../../domain/enums.dart';
 import '../../../domain/export/export_tables.dart';
-import '../../../shared/adaptive/adaptive.dart' show GroupedSection;
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
@@ -304,56 +304,61 @@ class _CategoryMergeScreenState extends ConsumerState<CategoryMergeScreen> {
         n == 1 ? '1 $one' : '$n $many';
     return Scaffold(
       appBar: AppBar(title: Text('Merge ${from.name}')),
-      body: ListView(
-        padding: Layout.screenList(context, top: 0),
+      // Ledger: the category it goes into as a line, then what moves.
+      body: LedgerPageList(
+        top: 0,
         children: [
-          const SectionLabel('Into'),
-          Card(
-            child: ListTile(
-              key: const Key('merge-into'),
-              title: Text(
-                into == null ? 'Choose a category' : _path(into, byId),
-              ),
-              trailing: Icon(into == null ? Icons.chevron_right : Icons.check),
-              onTap: () => _pick(all),
+          const LedgerSection('Into'),
+          LedgerRow(
+            key: const Key('merge-into'),
+            title: into == null ? 'Choose a category' : _path(into, byId),
+            chevron: false,
+            trailing: Icon(
+              into == null ? Icons.chevron_right : Icons.check,
+              color: colors.textMuted,
             ),
+            onTap: () => _pick(all),
           ),
-          const SectionLabel('Preview'),
+          const LedgerSection('Preview'),
           if (preview == null)
             const LoadingView()
-          else
-            GroupedSection(
-              children: [
-                ListTile(
-                  title: const Text('Transactions moved'),
-                  subtitle: Text('${preview.transactions}'),
-                ),
-                ListTile(
-                  title: const Text('Payee defaults moved'),
-                  subtitle: Text('${preview.payees}'),
-                ),
-                ListTile(
-                  title: const Text('Budget lines moved'),
-                  subtitle: Text(
-                    preview.budgetLines == 0
-                        ? '0'
-                        : '${count(preview.budgetLines, 'line', 'lines')} · '
-                              '${shownMoney(context, preview.budgetedMinor, withCurrency: true)}',
-                  ),
-                ),
-              ],
+          else ...[
+            LedgerRow(
+              title: 'Transactions moved',
+              value: '${preview.transactions}',
             ),
-          const SizedBox(height: 8),
-          Text(
+            const LedgerHair(),
+            LedgerRow(
+              title: 'Payee defaults moved',
+              value: '${preview.payees}',
+            ),
+            const LedgerHair(),
+            LedgerRow(
+              title: 'Budget lines moved',
+              value: preview.budgetLines == 0
+                  ? '0'
+                  : count(preview.budgetLines, 'line', 'lines'),
+              subtitle: preview.budgetLines == 0
+                  ? null
+                  : shownMoney(
+                      context,
+                      preview.budgetedMinor,
+                      withCurrency: true,
+                    ),
+            ),
+          ],
+          LedgerNote(
             '${from.name} is archived, not deleted, and its subcategories '
             'follow. Every total stays the same. Undo right after merging.',
-            style: TextStyle(color: colors.textMuted),
+            top: 16,
           ),
-          const SizedBox(height: 16),
-          FilledButton(
-            key: const Key('merge-confirm'),
-            onPressed: into == null || _busy ? null : _merge,
-            child: const Text('Merge'),
+          LedgerPadded.tiles(
+            FilledButton(
+              key: const Key('merge-confirm'),
+              onPressed: into == null || _busy ? null : _merge,
+              child: const Text('Merge'),
+            ),
+            top: 8,
           ),
         ],
       ),
@@ -425,7 +430,10 @@ class _CategoryReorganiseScreenState
     type: MaterialType.transparency,
     child: ListTile(
       key: Key('reorganise-row-${c.id}'),
-      contentPadding: EdgeInsetsDirectional.only(start: sub ? 40 : 16, end: 4),
+      contentPadding: EdgeInsetsDirectional.only(
+        start: sub ? ledgerGutter + 24 : ledgerGutter,
+        end: 8,
+      ),
       leading: sub ? const Icon(Icons.subdirectory_arrow_right) : null,
       title: Text(c.name),
       onTap: () => moveCategoryFlow(context, ref, c.id),
@@ -445,7 +453,6 @@ class _CategoryReorganiseScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = PesaColors.of(context);
     final async = ref.watch(categoryInfosProvider);
     final all = async.value;
     final appBar = AppBar(title: const Text('Reorganise'));
@@ -470,48 +477,43 @@ class _CategoryReorganiseScreenState
     );
     return Scaffold(
       appBar: appBar,
+      // Ledger: each type's categories as lines under its title. A plain
+      // list: a dragged row leaves it, so its rows set their own gutter.
       body: ListView(
-        padding: Layout.screenList(context, top: 0),
+        padding: ledgerList(context, top: 0),
         children: [
-          Text(
-            'Drag to reorder · tap to move',
-            style: Theme.of(context).textTheme.bodyLarge!
-                .copyWith(color: colors.textMuted),
-          ),
+          const LedgerNote('Drag to reorder · tap to move', top: 0),
           for (final type in CategoryType.values)
             if (live.any((c) => c.type == type && c.parentId == null)) ...[
-              SectionLabel(categoryTypeLabel(type)),
-              Card(
-                clipBehavior: Clip.antiAlias,
-                child: _group(
-                  'top-${type.name}',
-                  _ordered('top-${type.name}', [
-                    for (final c in live)
-                      if (c.type == type && c.parentId == null) c,
-                  ]),
-                  (c, i) {
-                    final subs = childrenOf(c.id);
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _tile(c, i, sub: false),
-                        if (subs.isNotEmpty)
-                          _group(
-                            'sub-${c.id}',
-                            subs,
-                            (s, j) => _tile(s, j, sub: true),
-                          ),
-                      ],
-                    );
-                  },
-                ),
+              LedgerSection(categoryTypeLabel(type)),
+              _group(
+                'top-${type.name}',
+                _ordered('top-${type.name}', [
+                  for (final c in live)
+                    if (c.type == type && c.parentId == null) c,
+                ]),
+                (c, i) {
+                  final subs = childrenOf(c.id);
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (i > 0) const LedgerHair(),
+                      _tile(c, i, sub: false),
+                      if (subs.isNotEmpty)
+                        _group(
+                          'sub-${c.id}',
+                          subs,
+                          (s, j) => _tile(s, j, sub: true),
+                        ),
+                    ],
+                  );
+                },
               ),
             ],
-          const SizedBox(height: 8),
-          Text(
+          const LedgerNote(
             'Subcategories stay under their category. System categories '
             'keep their place.',
-            style: TextStyle(color: colors.textMuted),
+            top: 16,
           ),
         ],
       ),

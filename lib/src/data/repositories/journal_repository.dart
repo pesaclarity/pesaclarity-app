@@ -52,6 +52,18 @@ class JournalSync {
   String toString() => 'JournalSync(posted: $posted, reversed: $reversed)';
 }
 
+/// A gap a reported balance left unexplained (see
+/// [JournalRepository.openItems]): the account, the transaction whose
+/// balance it is in, when, in which currency, and how much (positive when
+/// the account held more than the records explain).
+typedef OpenGapItem = ({
+  int accountId,
+  int checkpointId,
+  DateTime at,
+  String currency,
+  int gapMinor,
+});
+
 /// The open space's double-entry journal (decision 0018), kept in the
 /// space's own database. Balances, On hand and everything that shows money
 /// held read it through [read].
@@ -227,6 +239,7 @@ class JournalRepository {
       await (_db.delete(
         _db.journalDirty,
       )..where((d) => d.accountId.isIn(dirty))).go();
+      done = done + await _postBorrowedBefore();
     }
     if (consulting) done = done + await _postConsulting();
     if (await _adjustmentsChanged()) done = done + await _postAdjustments();
@@ -240,7 +253,10 @@ class JournalRepository {
     final done = await _repost(null);
     await _db.delete(_db.journalDirty).go();
     await _adjustmentsChanged();
-    return done + await _postConsulting() + await _postAdjustments();
+    return done +
+        await _postBorrowedBefore() +
+        await _postConsulting() +
+        await _postAdjustments();
   });
 
   /// The fingerprint of what the adjustment entries are read from, as last
@@ -263,6 +279,41 @@ class JournalRepository {
         for (final e in await BooksAdjustmentsJournal(_db).wanted())
           (e, List<int?>.filled(e.lines.length, null)),
       ]);
+
+  /// Posts the Borrowed owed from before the records (audit D16), one
+  /// entry per currency ([borrowedBeforeRecords]), from the live entries
+  /// that open an account or touch Borrowed, across every account: posting
+  /// one account at a time cannot see a loan that came into another.
+  Future<JournalSync> _postBorrowedBefore() async {
+    final read = [
+      for (final (row, lines) in await _withPostings(
+        "$_liveOnly AND (j.source_kind = 'opening' OR j.id IN "
+        '(SELECT entry_id FROM postings WHERE account = ?))',
+        [Variable(BookAccount.borrowed.key)],
+      ))
+        if (lines.isNotEmpty)
+          JournalEntry(
+            source: row.sourceKind,
+            sourceId: row.sourceId,
+            at: _logicalAt(row),
+            currency: lines.first.currency,
+            accountId: row.accountId,
+            memo: row.memo,
+            lines: [
+              for (final p in lines)
+                if (BookAccount.parse(p.account) case final account?)
+                  JournalLine(account, p.amountMinor),
+            ],
+          ),
+    ];
+    return _postKeyed(
+      {JournalSource.borrowedBefore},
+      [
+        for (final e in borrowedBeforeRecords(read))
+          (e, List<int?>.filled(e.lines.length, null)),
+      ],
+    );
+  }
 
   /// The consulting rows' fingerprint as last posted, in this repository.
   String? _seenConsulting;
@@ -495,6 +546,7 @@ class JournalRepository {
           partners: r.partners,
           moved: r.moved,
           rateOn: acrossCurrencies ? dayRatesOf(converter) : null,
+          borrowedBefore: false,
         ).map((e) {
           // A receipt linked to a consulting invoice settles the receivable;
           // its own income is replaced, never counted again (doc 18 §7.3).
@@ -518,14 +570,25 @@ class JournalRepository {
         ? rates[e.sourceId]
         : null;
 
-    final byKey = <(JournalSource, int), List<_Stored>>{};
+    // A transaction's daily Fuliza charges are one entry a day: the day
+    // (its memo) tells them apart.
+    (JournalSource, int, String?) keyOf(
+      JournalSource source,
+      int id,
+      String? memo,
+    ) => (source, id, source == JournalSource.fulizaCharge ? memo : null);
+    final byKey = <(JournalSource, int, String?), List<_Stored>>{};
     for (final s in await _live(accountIds)) {
-      // Consulting and adjustment entries are posted apart ([_postKeyed]).
+      // Consulting, adjustment and Borrowed-before entries are posted
+      // apart ([_postKeyed]).
       if (s.row.sourceKind == JournalSource.consulting ||
+          s.row.sourceKind == JournalSource.borrowedBefore ||
           adjustmentSources.contains(s.row.sourceKind)) {
         continue;
       }
-      (byKey[(s.row.sourceKind, s.row.sourceId)] ??= []).add(s);
+      (byKey[keyOf(s.row.sourceKind, s.row.sourceId, s.row.memo)] ??= []).add(
+        s,
+      );
     }
     var posted = 0;
     var reversed = 0;
@@ -537,7 +600,8 @@ class JournalRepository {
       final shape = _shape(e.at, e.memo, e.accountId, [
         for (final l in e.lines) (l.account.key, l.amountMinor, e.currency),
       ], rateOf(e));
-      final stored = byKey.remove((e.source, e.sourceId)) ?? const [];
+      final stored =
+          byKey.remove(keyOf(e.source, e.sourceId, e.memo)) ?? const [];
       var kept = false;
       for (final s in stored) {
         if (!kept && s.shape == shape) {
@@ -906,22 +970,48 @@ class JournalRepository {
     }.toList()..sort();
   }
 
-  /// What each account's reported balances do not explain: the gaps their
-  /// assertions left in Not yet sorted, by account id. Accounts whose
-  /// balances all reconcile are left out.
-  Future<Map<int, int>> openGaps() async {
-    final out = <int, int>{};
-    for (final e in await entries()) {
+  /// Each gap a reported balance left in Not yet sorted, as its own item
+  /// (audit B1): never netted with another, and none for a gap the person
+  /// confirmed as a correction (Balance corrections takes it) or chose to
+  /// ignore (an answer kept for the item as written off, B13). In date
+  /// order.
+  Future<List<OpenGapItem>> openItems() async {
+    final ignored = {
+      for (final e in await _db.select(_db.reconciliationExceptions).get())
+        if (e.status == 'written_off' && e.checkpointId != null)
+          e.checkpointId!,
+    };
+    final out = <OpenGapItem>[];
+    for (final e in await entries(live: true)) {
       if (e.source != JournalSource.balanceDifference) continue;
       final id = e.accountId;
-      if (id == null) continue;
-      for (final l in e.lines) {
-        if (l.account == BookAccount.money(id)) {
-          out[id] = (out[id] ?? 0) + l.amountMinor;
-        }
-      }
+      if (id == null || ignored.contains(e.sourceId)) continue;
+      if (!e.lines.any((l) => l.account == BookAccount.notYetSorted)) continue;
+      final gap = e.lines
+          .where((l) => l.account == BookAccount.money(id))
+          .fold(0, (sum, l) => sum + l.amountMinor);
+      if (gap == 0) continue;
+      out.add((
+        accountId: id,
+        checkpointId: e.sourceId,
+        at: e.at,
+        currency: e.currency,
+        gapMinor: gap,
+      ));
     }
-    out.removeWhere((_, gap) => gap == 0);
+    return out..sort((a, b) => a.at.compareTo(b.at));
+  }
+
+  /// The accounts with open gaps ([openItems]), each with what its gaps
+  /// come to. An account stays listed while it has an open gap, even when
+  /// two of them come to zero together: +5,000 and -5,000 are two things
+  /// to sort, not a reconciled account. Accounts whose balances all
+  /// reconcile are left out.
+  Future<Map<int, int>> openGaps() async {
+    final out = <int, int>{};
+    for (final item in await openItems()) {
+      out[item.accountId] = (out[item.accountId] ?? 0) + item.gapMinor;
+    }
     return out;
   }
 
@@ -1436,8 +1526,11 @@ final _latestJournalProvider = Provider<_LatestJournal>(
 /// ledger and shared by every provider that calls this. Providers that call
 /// it watch `ledgerChangesProvider` themselves, so they follow every change.
 ///
-/// Fuliza owed reads as nothing while the space does not show Fuliza (see
-/// [FulizaTracking]); the postings are the same either way.
+/// Fuliza owed reads as nothing on the screens and in On hand while the
+/// space does not show Fuliza (see [FulizaTracking]). Net worth counts it
+/// while a recent Fuliza message is stored, even with "Track Fuliza" off
+/// (D12); with none, Fuliza is not tracked in any way. The postings are
+/// the same either way.
 Future<JournalBalances> readJournal(Ref ref) async {
   final journal = ref.watch(journalRepositoryProvider);
   final converter = ref.watch(currencyConverterProvider);
@@ -1449,5 +1542,6 @@ Future<JournalBalances> readJournal(Ref ref) async {
   );
   // Looked for at each read, as the journal is read again after each
   // change to the ledger: the first Fuliza message shows Fuliza.
-  return balances.withFuliza(shown: await tracked && await fulizaSeenIn(db));
+  final seen = await fulizaSeenIn(db);
+  return balances.withFuliza(shown: await tracked && seen, counted: seen);
 }

@@ -1,5 +1,6 @@
 import '../enums.dart';
 import '../time/calendar.dart';
+import 'fuliza_terms.dart';
 import 'ledger_entry.dart';
 
 /// Fuliza draws, repayments and the fees hidden in the repayments.
@@ -12,10 +13,12 @@ import 'ledger_entry.dart';
 /// equal repayments minus draws, and a draw on the 30th repaid on the 2nd
 /// never shows a negative fee in either month.
 ///
-/// A repayment for a draw older than the ledger looks like a fee; the 90-day
-/// first scan keeps this to the very start of the history. A repayment the
-/// person added by hand, for a draw whose message never came, is never a
-/// fee.
+/// Only evidence makes a fee, by the same rule as the journal
+/// ([FulizaTerms.repaymentCharges]): a repayment before any Fuliza was
+/// seen repaid debt from before the records, one added by hand is never a
+/// fee, and the excess is daily charges only when the repayment's message
+/// says what is left, up to what the terms allow. The rest of an excess is
+/// unexplained, not a fee (audit D1, D7).
 class FulizaLedger {
   FulizaLedger._(
     this._feeByRepaymentId,
@@ -25,13 +28,23 @@ class FulizaLedger {
 
   /// Works through [entries] in time order. Entries other than Fuliza draws
   /// and repayments are ignored.
-  factory FulizaLedger.of(Iterable<LedgerEntry> entries) {
+  ///
+  /// [repaid] is what each entry repaid of Fuliza, by entry id, when that
+  /// is known better than the messages say: the journal's postings, or
+  /// M-Pesa keeping incoming money with no repayment message ([FulizaAuto]).
+  /// Given, those are the repayments, and a repayment message it leaves out
+  /// repaid nothing (its money in did).
+  factory FulizaLedger.of(
+    Iterable<LedgerEntry> entries, {
+    Map<int, int>? repaid,
+  }) {
     final fuliza =
         entries
             .where(
               (e) =>
                   e.kind == TransactionKind.fulizaDraw ||
-                  e.kind == TransactionKind.fulizaRepayment,
+                  e.kind == TransactionKind.fulizaRepayment ||
+                  (repaid?.containsKey(e.id) ?? false),
             )
             .toList()
           ..sort(compareFulizaEntries);
@@ -40,14 +53,22 @@ class FulizaLedger {
     final principals = <int, int>{};
     var outstanding = 0;
     var accessFees = 0;
+    var seen = false;
+    // The day the debt was last known exactly, and the day it started.
+    CalendarDate? known;
+    CalendarDate? since;
     for (final entry in fuliza) {
       if (entry.kind == TransactionKind.fulizaDraw) {
+        if (outstanding + accessFees == 0) since = entry.date;
         outstanding += entry.amountMinor;
         // The access fee is owed with the draw and counted as a fee on it
         // (its transaction cost), so paying it back is no second fee.
         accessFees += entry.feeMinor;
+        if (entry.owedAfterMinor != null) known = entry.date;
+        seen = true;
       } else {
-        var left = entry.amountMinor;
+        final owed = outstanding + accessFees;
+        var left = repaid == null ? entry.amountMinor : repaid[entry.id] ?? 0;
         final principal = left < outstanding ? left : outstanding;
         outstanding -= principal;
         left -= principal;
@@ -55,7 +76,20 @@ class FulizaLedger {
         accessFees -= access;
         left -= access;
         principals[entry.id] = principal;
-        fees[entry.id] = entry.source == TransactionSource.manual ? 0 : left;
+        final from = known ?? since;
+        fees[entry.id] = fulizaTerms.repaymentCharges(
+          excessMinor: left,
+          owedMinor: owed,
+          days: from?.daysUntil(entry.date),
+          seen: seen,
+          stated: entry.owedAfterMinor != null,
+          manual: entry.source == TransactionSource.manual,
+        );
+        seen = true;
+        if (entry.owedAfterMinor != null || outstanding + accessFees == 0) {
+          known = entry.date;
+          if (outstanding + accessFees == 0) since = null;
+        }
       }
     }
     return FulizaLedger._(fees, principals, outstanding + accessFees);
@@ -75,6 +109,14 @@ class FulizaLedger {
   /// whole amount for anything else.
   int principalOf(LedgerEntry entry) =>
       _principalByRepaymentId[entry.id] ?? entry.amountMinor - feeOf(entry);
+
+  /// What [entry] paid off the amounts drawn when it is not a Fuliza
+  /// message: M-Pesa keeping its money for Fuliza (see [FulizaLedger.of]'s
+  /// `repaid`); zero otherwise.
+  int repaidFrom(LedgerEntry entry) =>
+      entry.kind == TransactionKind.fulizaRepayment
+      ? 0
+      : _principalByRepaymentId[entry.id] ?? 0;
 
   /// Draws, repayments and fees whose Nairobi date falls in [month].
   FulizaMonth month(Iterable<LedgerEntry> entries, YearMonth month) {

@@ -20,6 +20,8 @@ import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/selector_field.dart';
@@ -202,8 +204,6 @@ class _ShareBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final muted = _muted(context);
     final owner = overview.myRole == ShareRole.owner;
     final lastSent = _latest(overview, sent: true);
     final lastFrom = _latest(overview, sent: false);
@@ -211,64 +211,54 @@ class _ShareBody extends ConsumerWidget {
     final sync = ref.watch(groupSyncProvider).value;
     final syncShown = sync != null && sync.phase != GroupSyncPhase.hidden;
     final syncOn = syncShown && sync.on;
-    final files = GroupedSection(
-      children: [
-        _IconRow(
-          Icons.upload_file_outlined,
-          'Share an update file',
-          viewer
-              ? 'Viewers receive updates only'
-              : syncOn
-              ? 'Still works, for anyone not syncing'
-              : lastSent == null
-              ? null
-              : 'Last sent to ${overview.nameOf(lastSent.$1)} · '
-                    '${_day(lastSent.$2)}',
-          key: const Key('share-send'),
-          onTap: viewer ? null : () => _send(context, ref, overview),
-        ),
-        _IconRow(
-          Icons.file_download_outlined,
-          'Add an update from someone',
-          lastFrom == null
-              ? null
-              : 'Last from ${overview.nameOf(lastFrom.$1)} · '
-                    '${_day(lastFrom.$2)}',
-          key: const Key('share-receive'),
-          onTap: () => receiveShareFile(context, ref),
-        ),
-      ],
+    final files = [
+      _IconRow(
+        Icons.upload_file_outlined,
+        'Share an update file',
+        viewer
+            ? 'Viewers receive updates only'
+            : syncOn
+            ? 'Still works, for anyone not syncing'
+            : lastSent == null
+            ? null
+            : 'Last sent to ${overview.nameOf(lastSent.$1)} · '
+                  '${_day(lastSent.$2)}',
+        key: const Key('share-send'),
+        onTap: viewer ? null : () => _send(context, ref, overview),
+      ),
+      _IconRow(
+        Icons.file_download_outlined,
+        'Add an update from someone',
+        lastFrom == null
+            ? null
+            : 'Last from ${overview.nameOf(lastFrom.$1)} · '
+                  '${_day(lastFrom.$2)}',
+        key: const Key('share-receive'),
+        onTap: () => receiveShareFile(context, ref),
+      ),
+    ];
+    Widget gutter(Widget child) => Padding(
+      padding: const EdgeInsets.fromLTRB(ledgerGutter, 0, ledgerGutter, 12),
+      child: child,
     );
-    return ListView(
+    return LedgerPageList(
+      lazy: false,
+      top: 0,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: _pad(context),
       children: [
-        Text(
+        LedgerNote(
           syncShown
               ? 'Everyone keeps their own copy. With sync on, changes reach '
                     'the others by themselves.'
               : 'Everyone keeps their own copy. Send an update file when you '
                     'add things; open the ones others send.',
-          style: muted,
         ),
-        const SizedBox(height: 12),
-        if (syncShown) ...[
-          GroupSyncCard(space: space),
-          const SizedBox(height: 12),
-        ],
-        if (overview.shared) ApprovalsCard(spaceId: spaceId),
-        if (!syncShown) files,
-        SectionLabel(
-          'Members',
-          trailing: Text(
-            '${overview.count} of ${overview.limit}',
-            style: theme.textTheme.labelLarge!.copyWith(
-              color: PesaColors.of(context).textMuted,
-            ),
-          ),
-        ),
-        GroupedSection(
-          children: [
+        if (syncShown) gutter(GroupSyncCard(space: space)),
+        if (overview.shared) gutter(ApprovalsCard(spaceId: spaceId)),
+        if (!syncShown) ...ledgerGroup(files),
+        ...ledgerGroup(
+          title: 'Members',
+          [
             if (!overview.shared)
               const _MemberRow(
                 letter: 'Y',
@@ -290,15 +280,6 @@ class _ShareBody extends ConsumerWidget {
                       ? () => showRoleSheet(context, m)
                       : null,
                 ),
-          ],
-        ),
-        if (overview.shared) ...[
-          const SizedBox(height: 12),
-          RulesRow(spaceId: spaceId),
-        ],
-        const SizedBox(height: 12),
-        GroupedSection(
-          children: [
             _IconRow(
               Icons.qr_code_scanner,
               'Add a member',
@@ -307,19 +288,18 @@ class _ShareBody extends ConsumerWidget {
               onTap: owner ? () => _addMember(context, ref, overview) : null,
             ),
           ],
+          note: '${overview.count} of ${overview.limit}',
+          footer: 'A Household holds up to 6 people, a Savings group up to 30.',
         ),
-        const SizedBox(height: 8),
-        Text(
-          'A Household holds up to 6 people, a Savings group up to 30.',
-          style: theme.textTheme.bodySmall!.copyWith(
-            color: PesaColors.of(context).textMuted,
-          ),
+        if (overview.shared)
+          ...ledgerGroup(title: 'More', [RulesRow(spaceId: spaceId)]),
+        if (syncShown) ...ledgerGroup(title: 'Update files', files),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+          child: syncOn
+              ? const SharePrivacyNote(text: syncPrivacyNote)
+              : const SharePrivacyNote(),
         ),
-        if (syncShown) ...[const SectionLabel('Update files'), files],
-        if (syncOn)
-          const SharePrivacyNote(text: syncPrivacyNote)
-        else
-          const SharePrivacyNote(),
       ],
     );
   }
@@ -845,17 +825,25 @@ class _AddMemberSheetState extends ConsumerState<AddMemberSheet> {
             'Let their phone scan the code, or send the invite file. '
             'Only their phone can open it.',
         children: [
-          _card(context, [
-            Text(
-              'Read these out once they open it. They should see the same.',
-              style: _muted(context),
+          const LedgerSteps(count: 3, at: 2, gutter: 0),
+          const SizedBox(height: 16),
+          LedgerKeyBox(
+            child: Column(
+              children: [
+                Text(
+                  'Read these out once they open it. They should see the '
+                  'same.',
+                  textAlign: TextAlign.center,
+                  style: _muted(context),
+                ),
+                const SizedBox(height: 6),
+                SafetyWordsText(words),
+                const SizedBox(height: 12),
+                ShareQrCode(text, size: 220),
+              ],
             ),
-            const SizedBox(height: 6),
-            SafetyWordsText(words),
-            const SizedBox(height: 12),
-            ShareQrCode(text, size: 220),
-          ]),
-          const SizedBox(height: 12),
+          ),
+          const SizedBox(height: 16),
           FilledButton(
             key: const Key('share-invite-send'),
             onPressed: () => _sendInvite(text, member.name),
@@ -872,14 +860,14 @@ class _AddMemberSheetState extends ConsumerState<AddMemberSheet> {
         title: 'Add $name',
         subtitle: '${_role.label} · ${widget.spaceName}',
         children: [
-          _card(context, [
-            Text(
-              'Check these words match their screen',
-              style: _muted(context),
-            ),
-            const SizedBox(height: 6),
-            SafetyWordsText(words),
-          ]),
+          const LedgerSteps(count: 3, at: 1, gutter: 0),
+          const LedgerStepTitle(
+            'Check the key, once per person',
+            detail: 'Check these words match their screen',
+            gutter: 0,
+          ),
+          const SizedBox(height: 8),
+          LedgerKeyBox(child: SafetyWordsText(words)),
           if (_problem != null) ...[
             const SizedBox(height: 8),
             Notice(_problem!, problem: true),
@@ -901,28 +889,38 @@ class _AddMemberSheetState extends ConsumerState<AddMemberSheet> {
         ],
       );
     }
+    final roles = [
+      for (final r in ShareRole.offeredIn(widget.kind))
+        if (r != ShareRole.owner) r,
+    ];
     return SheetBody(
       title: 'Add a member',
       children: [
-        const SectionLabel('Role', padding: EdgeInsets.only(bottom: 8)),
-        GroupedSection(
-          children: [
-            for (final r in ShareRole.offeredIn(widget.kind))
-              if (r != ShareRole.owner)
-                LinePick(
-                  key: Key('share-invite-${r.name}'),
-                  title: r.label,
-                  hint: r.hint,
-                  chosen: _role == r,
-                  onTap: () => setState(() => _role = r),
-                ),
-          ],
-        ),
-        const SectionLabel('Ask them for their join request'),
-        Text(
-          'On their phone: Profile, Spaces, Join a shared space, then Send '
-          'this to the owner. Their key stays on their phone.',
-          style: _muted(context),
+        const LedgerSteps(count: 3, at: 0, gutter: 0),
+        const SizedBox(height: 18),
+        const LedgerCaps('Role'),
+        const SizedBox(height: 4),
+        for (final (i, r) in roles.indexed) ...[
+          if (i > 0)
+            Divider(
+              height: 1,
+              thickness: 1,
+              color: PesaColors.of(context).border,
+            ),
+          LinePick(
+            key: Key('share-invite-${r.name}'),
+            title: r.label,
+            hint: r.hint,
+            chosen: _role == r,
+            onTap: () => setState(() => _role = r),
+          ),
+        ],
+        const LedgerStepTitle(
+          'Ask them for their join request',
+          detail:
+              'On their phone: Profile, Spaces, Join a shared space, then Send '
+              'this to the owner. Their key stays on their phone.',
+          gutter: 0,
         ),
         if (_problem != null) ...[
           const SizedBox(height: 8),
@@ -1311,35 +1309,41 @@ class _JoinRequestScreenState extends ConsumerState<JoinRequestScreen> {
     );
   }
 
-  Widget _ask() => ListView(
-    padding: _pad(context),
+  Widget _ask() => LedgerPageList(
+    lazy: false,
+    top: 0,
     children: [
-      Text(
+      const LedgerSteps(count: 3, at: 0),
+      const LedgerNote(
         'You make a join request here, with a key that stays on this phone. '
         'The owner adds it and sends back an invite only this phone can '
         "open. You don't need an account.",
-        style: _muted(context),
       ),
-      const SizedBox(height: 16),
-      LabeledField(
-        label: 'Your name in this space',
-        child: TextField(
-          key: const Key('join-request-name'),
-          controller: _name,
-          textCapitalization: TextCapitalization.words,
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+        child: LabeledField(
+          label: 'Your name in this space',
+          child: TextField(
+            key: const Key('join-request-name'),
+            controller: _name,
+            textCapitalization: TextCapitalization.words,
+          ),
         ),
       ),
-      const SizedBox(height: 16),
-      FilledButton(
-        key: const Key('join-request-make'),
-        onPressed: () async {
-          final name = _name.text.trim();
-          if (name.isEmpty) return;
-          await makeJoinRequest(ref, name);
-        },
-        child: const Text('Make my join request'),
+      LedgerActions(
+        children: [
+          FilledButton(
+            key: const Key('join-request-make'),
+            onPressed: () async {
+              final name = _name.text.trim();
+              if (name.isEmpty) return;
+              await makeJoinRequest(ref, name);
+            },
+            child: const Text('Make my join request'),
+          ),
+        ],
       ),
-      const SharePrivacyNote(),
+      const _Privacy(),
     ],
   );
 
@@ -1349,61 +1353,82 @@ class _JoinRequestScreenState extends ConsumerState<JoinRequestScreen> {
       name: name,
       publicKey: pair.publicKey,
     );
-    return ListView(
-      padding: _pad(context),
+    return LedgerPageList(
+      lazy: false,
+      top: 0,
       children: [
-        Text(
+        const LedgerSteps(count: 3, at: 1),
+        const LedgerNote(
           'Send this to the owner, or let their phone scan the code. When '
           'the invite comes back, open it here.',
-          style: _muted(context),
         ),
-        const SizedBox(height: 16),
-        _card(context, [
-          Text(
-            "Read these out. They should see the same on the owner's phone.",
-            style: _muted(context),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(ledgerGutter, 10, ledgerGutter, 0),
+          child: LedgerKeyBox(
+            child: Column(
+              children: [
+                Text(
+                  "Read these out. They should see the same on the owner's "
+                  'phone.',
+                  textAlign: TextAlign.center,
+                  style: _muted(context),
+                ),
+                const SizedBox(height: 6),
+                SafetyWordsText(joinWords(pair.publicKey)),
+                const SizedBox(height: 12),
+                ShareQrCode(text),
+              ],
+            ),
           ),
-          const SizedBox(height: 6),
-          SafetyWordsText(joinWords(pair.publicKey)),
-          const SizedBox(height: 12),
-          ShareQrCode(text),
-        ]),
-        const SizedBox(height: 12),
-        FilledButton(
-          key: const Key('join-request-send'),
-          onPressed: () async {
-            final dir = await getTemporaryDirectory();
-            final file = File('${dir.path}/join-${_slug(name)}.pcshare');
-            await file.writeAsString(text, flush: true);
-            await ref
-                .read(fileSharerProvider)
-                .shareFile(file, subject: 'Join request from $name');
-          },
-          child: const Text('Send this to the owner'),
         ),
-        const SizedBox(height: 8),
-        OutlinedButton(
-          key: const Key('join-request-scan'),
-          onPressed: () async {
-            final text = await ref
-                .read(shareCodeScannerProvider)
-                .scan(context, ShareCodeKind.invite);
-            if (text != null && mounted) {
-              await context.push(AppRoutes.joinSpace, extra: text);
-            }
-          },
-          child: const Text('Scan the invite'),
+        LedgerActions(
+          children: [
+            FilledButton(
+              key: const Key('join-request-send'),
+              onPressed: () async {
+                final dir = await getTemporaryDirectory();
+                final file = File('${dir.path}/join-${_slug(name)}.pcshare');
+                await file.writeAsString(text, flush: true);
+                await ref
+                    .read(fileSharerProvider)
+                    .shareFile(file, subject: 'Join request from $name');
+              },
+              child: const Text('Send this to the owner'),
+            ),
+            OutlinedButton(
+              key: const Key('join-request-scan'),
+              onPressed: () async {
+                final text = await ref
+                    .read(shareCodeScannerProvider)
+                    .scan(context, ShareCodeKind.invite);
+                if (text != null && mounted) {
+                  await context.push(AppRoutes.joinSpace, extra: text);
+                }
+              },
+              child: const Text('Scan the invite'),
+            ),
+            OutlinedButton(
+              key: const Key('join-request-open'),
+              onPressed: () => receiveShareFile(context, ref),
+              child: const Text('Open the invite file'),
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
-        OutlinedButton(
-          key: const Key('join-request-open'),
-          onPressed: () => receiveShareFile(context, ref),
-          child: const Text('Open the invite file'),
-        ),
-        const SharePrivacyNote(),
+        const _Privacy(),
       ],
     );
   }
+}
+
+/// The privacy note at the foot of a joining screen, in the gutter.
+class _Privacy extends StatelessWidget {
+  const _Privacy();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.symmetric(horizontal: ledgerGutter),
+    child: SharePrivacyNote(),
+  );
 }
 
 /// Joining, step 3: opened from the invite file. No sign-in: check the
@@ -1459,7 +1484,6 @@ class _JoinSpaceScreenState extends ConsumerState<JoinSpaceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final d = _details;
     if (_bad != null) {
       return Scaffold(appBar: AppBar(), body: EmptyNote(_bad!));
@@ -1471,34 +1495,40 @@ class _JoinSpaceScreenState extends ConsumerState<JoinSpaceScreen> {
     final role = ShareRole.byName((d['you'] as Map?)?['role'])?.label ?? '';
     return Scaffold(
       appBar: AppBar(),
-      body: ListView(
-        padding: _pad(context),
+      body: LedgerPageList(
+        lazy: false,
+        top: 0,
         children: [
-          Semantics(
-            header: true,
-            child: Text(
-              'Join ${d['name']}',
-              style: theme.textTheme.headlineMedium,
+          const LedgerSteps(count: 3, at: 2),
+          LedgerStepTitle(
+            'Join ${d['name']}',
+            detail:
+                "$owner invited you as a $role. You don't need an account; "
+                'the space lives only on this phone and theirs.',
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ledgerGutter,
+              10,
+              ledgerGutter,
+              8,
+            ),
+            child: LedgerKeyBox(
+              child: Column(
+                children: [
+                  Text(
+                    "Check these words match $owner's screen",
+                    textAlign: TextAlign.center,
+                    style: _muted(context),
+                  ),
+                  const SizedBox(height: 6),
+                  SafetyWordsText(inviteWords(widget.invite, _pair!)),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            "$owner invited you as a $role. You don't need an account; the "
-            'space lives only on this phone and theirs.',
-            style: _muted(context),
-          ),
-          const SizedBox(height: 16),
-          _card(context, [
-            Text(
-              "Check these words match $owner's screen",
-              style: _muted(context),
-            ),
-            const SizedBox(height: 6),
-            SafetyWordsText(inviteWords(widget.invite, _pair!)),
-          ]),
-          const SizedBox(height: 12),
-          GroupedSection(
-            children: [
+          ...ledgerGroup(
+            [
               ListTile(
                 key: const Key('join-name'),
                 title: const Text('Your name in this space'),
@@ -1514,49 +1544,46 @@ class _JoinSpaceScreenState extends ConsumerState<JoinSpaceScreen> {
                 },
               ),
             ],
+            footer:
+                'They see what you add here and who added it. Your Personal '
+                'space stays apart.',
           ),
-          const SizedBox(height: 8),
-          Text(
-            'They see what you add here and who added it. Your Personal '
-            'space stays apart.',
-            style: theme.textTheme.bodySmall!.copyWith(
-              color: PesaColors.of(context).textMuted,
-            ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton(
-            key: const Key('join-yes'),
-            onPressed: _joining ? null : _join,
-            child: const Text('The words match, join'),
-          ),
-          const SizedBox(height: 8),
-          TextButton(
-            key: const Key('join-no'),
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (context) => AlertDialog(
-                scrollable: true,
-                title: const Text("Don't join"),
-                content: Text(
-                  'The words differ, so this invite may not be from $owner. '
-                  'Ask them to show the code again, face to face or on a '
-                  'call.',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      this.context.pop();
-                    },
-                    child: const Text('OK'),
-                  ),
-                ],
+          LedgerActions(
+            top: 4,
+            children: [
+              FilledButton(
+                key: const Key('join-yes'),
+                onPressed: _joining ? null : _join,
+                child: const Text('The words match, join'),
               ),
-            ),
-            child: const Text("They don't match"),
+              TextButton(
+                key: const Key('join-no'),
+                onPressed: () => showDialog<void>(
+                  context: context,
+                  builder: (context) => AlertDialog(
+                    scrollable: true,
+                    title: const Text("Don't join"),
+                    content: Text(
+                      'The words differ, so this invite may not be from '
+                      '$owner. Ask them to show the code again, face to face '
+                      'or on a call.',
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          this.context.pop();
+                        },
+                        child: const Text('OK'),
+                      ),
+                    ],
+                  ),
+                ),
+                child: const Text("They don't match"),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          const SharePrivacyNote(),
+          const _Privacy(),
         ],
       ),
     );

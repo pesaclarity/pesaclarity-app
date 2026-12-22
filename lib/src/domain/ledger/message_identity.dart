@@ -60,6 +60,10 @@ bool sameMoneyKind(
 /// The dedupe key of a transaction whose code, amount and minute ([key])
 /// another transaction on its account has, but which is other money (see
 /// [sameMoneyKind]): its own way and kind keep the two apart.
+/// Whether dedupe [key] prints a code. One without is only an amount and a
+/// minute, which two different payments can share: never an identity.
+bool keyPrintsCode(String key) => !key.startsWith('|');
+
 String keyOfItsOwn(
   String key,
   TransactionDirection direction,

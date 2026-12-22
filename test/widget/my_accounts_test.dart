@@ -95,7 +95,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Accounts'), 200);
+    await scrollTo(tester, find.text('Accounts'));
     await tapText(tester, 'Accounts');
     await tapText(tester, 'Add or remove accounts');
 

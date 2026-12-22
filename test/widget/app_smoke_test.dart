@@ -15,7 +15,7 @@ void main() {
 
     await finishOnboarding(tester);
 
-    expect(find.text('Safe to spend today'), findsOneWidget);
+    expect(find.text('SAFE TO SPEND TODAY'), findsOneWidget);
     expect(find.byType(PillNavigationBar), findsOneWidget);
     // Content fades out above the bar rather than being cut off; on
     // Android the bar stays solid and the title stays in the page.
@@ -27,7 +27,6 @@ void main() {
       ),
       findsNothing,
     );
-    expect(find.byType(CollapsingTabTitle), findsNothing);
     // With no accounts or transactions yet, Home has no index or forecast.
     expect(find.text('Financial health'), findsNothing);
     expect(find.textContaining('By month-end'), findsNothing);
@@ -51,10 +50,10 @@ void main() {
 
     const tabs = {
       'Activity': 'Search payee, amount, note',
-      'Plan': 'By category',
-      'Goals': 'Saving for',
-      'Insights': 'Your insights show here',
-      'Home': 'Safe to spend today',
+      'Plan': 'Budgets',
+      'Goals': 'Borrowing and lending',
+      'Insights': 'No insights yet',
+      'Home': 'SAFE TO SPEND TODAY',
     };
     for (final MapEntry(key: label, value: question) in tabs.entries) {
       await tester.tap(
@@ -85,7 +84,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('See debts'));
+    await tester.tap(find.byKey(const Key('goals-debts')));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(AppBar, 'Debts'), findsOneWidget);
   });

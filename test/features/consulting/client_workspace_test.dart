@@ -83,7 +83,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const Key('client-balance-EUR')),
-        matching: find.text('EUR 2,760.00'),
+        matching: find.text('2,760'),
       ),
       findsOneWidget,
     );
@@ -207,7 +207,7 @@ void main() {
     });
     await pump(tester, '/stock/consulting/engagement/1');
     expect(find.text('Supply review'), findsOneWidget);
-    expect(find.text('EUR 5,000.00'), findsOneWidget);
+    expect(find.text('5,000'), findsOneWidget);
     expect(
       find.text(
         'Collected EUR 0.00 · Billed, not paid EUR 1,440.00 · Left to bill '

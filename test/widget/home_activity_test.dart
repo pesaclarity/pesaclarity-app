@@ -144,11 +144,15 @@ void main() {
     await tester.runAsync(() => _seed(db));
     await _pumpActivity(tester, db);
 
-    expect(find.text('TODAY'), findsOneWidget);
-    expect(find.text('YESTERDAY'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('Yesterday'), findsOneWidget);
     expect(find.text('Naivas Juja City'), findsOneWidget);
     expect(findDetailLine('Groceries and household · M-Pesa'), findsOneWidget);
-    expect(find.text('-1,440'), findsOneWidget);
+    // The row, and today's net in its heading: groceries is all it counted.
+    expect(find.text('-1,440'), findsNWidgets(2));
+    expect(find.bySemanticsLabel('Today, net -1,440'), findsOneWidget);
+    // Salary in, less the unnamed send.
+    expect(find.bySemanticsLabel('Yesterday, net +2,150'), findsOneWidget);
 
     // The transfer shows once, as not spending. Paired by amount and time
     // alone, it asks whether it was a move between the person's accounts
@@ -300,9 +304,9 @@ void main() {
     );
     await finishOnboarding(tester);
 
-    await tester.tap(find.byTooltip('Add or import'));
+    await tester.tap(find.byTooltip('Add or record'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add a transaction'));
+    await tester.tap(find.byKey(const Key('plus-expense')));
     await tester.pumpAndSettle();
     await tester.enterText(fieldLabelled('Amount'), '250');
     await tester.enterText(fieldLabelled('Paid to'), 'John');
@@ -317,24 +321,29 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('John'), findsOneWidget);
-    expect(find.text('-250'), findsOneWidget);
+    // The row, and its day's net.
+    expect(find.text('-250'), findsNWidgets(2));
   });
 
   testAppWidgets('+ routes statement import to its screen', (tester) async {
     await pumpApp(tester, db: openTestDatabase(), overrides: [_withPdfEngine]);
     await finishOnboarding(tester);
 
-    await tester.tap(find.byTooltip('Add or import'));
+    await tester.tap(find.byTooltip('Add or record'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Import a statement'));
+    await tester.ensureVisible(find.byKey(const Key('plus-group-Records')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('plus-group-Records')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('plus-more-import')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('plus-more-import')));
     await tester.pumpAndSettle();
     await scrollTo(tester, find.text('Choose a PDF'));
     expect(find.text('Choose a PDF'), findsOneWidget);
   });
 
-  testAppWidgets('without a PDF engine, + adds a transaction straight away', (
-    tester,
-  ) async {
+  testAppWidgets('without a PDF engine, + offers no import', (tester) async {
     await pumpApp(
       tester,
       db: openTestDatabase(),
@@ -342,10 +351,13 @@ void main() {
     );
     await finishOnboarding(tester);
 
-    expect(find.byTooltip('Add or import'), findsNothing);
-    await tester.tap(find.byTooltip('Add a transaction'));
+    await tester.tap(find.byTooltip('Add or record'));
     await tester.pumpAndSettle();
-    expect(find.text('Import a statement'), findsNothing);
+    // Records holds only import here, so it is left out.
+    expect(find.byKey(const Key('plus-group-Records')), findsNothing);
+    expect(find.text('Import statement'), findsNothing);
+    await tester.tap(find.byKey(const Key('plus-expense')));
+    await tester.pumpAndSettle();
     expect(fieldLabelled('Amount'), findsOneWidget);
   });
 

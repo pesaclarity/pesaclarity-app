@@ -24,6 +24,7 @@ Future<void> showPlanItemSheet(
   BuildContext context, {
   required YearMonth month,
   PlanLine? line,
+  PlanItemDraft? draft,
 }) async {
   final container = ProviderScope.containerOf(context);
   plan.RecurringBill? bill;
@@ -36,11 +37,38 @@ Future<void> showPlanItemSheet(
   if (!context.mounted) return;
   await showAppSheet<void>(
     context: context,
-    builder: (context) => PlanItemForm(month: month, line: line, bill: bill),
+    builder: (context) =>
+        PlanItemForm(month: month, line: line, bill: bill, draft: draft),
   );
 }
 
 enum _Kind { repeats, oneOff }
+
+/// What a new item starts with, such as a one-off in a budget's category,
+/// or a monthly budget for spending that has none.
+/// What a new item is for: a line in the plan (repeating or one-off), a
+/// day-to-day budget (an amount each month for a category), or a bill
+/// (repeating, with a due date).
+enum PlanItemPurpose { line, budget, bill }
+
+class PlanItemDraft {
+  const PlanItemDraft({
+    this.categoryId,
+    this.name,
+    this.amountMinor,
+    this.oneOff = false,
+    this.purpose = PlanItemPurpose.line,
+  });
+
+  final PlanItemPurpose purpose;
+
+  final int? categoryId;
+  final String? name;
+  final int? amountMinor;
+
+  /// Starts as a one-off for this month, not a repeating item.
+  final bool oneOff;
+}
 
 const _frequencyLabels = {
   RecurrenceFrequency.weekly: 'Every week',
@@ -52,7 +80,13 @@ const _frequencyLabels = {
 /// Add or edit one plan item: a recurring bill or income, a one-off, or a
 /// carried-forward arrear.
 class PlanItemForm extends ConsumerStatefulWidget {
-  const PlanItemForm({required this.month, this.line, this.bill, super.key});
+  const PlanItemForm({
+    required this.month,
+    this.line,
+    this.bill,
+    this.draft,
+    super.key,
+  });
 
   final YearMonth month;
 
@@ -61,6 +95,9 @@ class PlanItemForm extends ConsumerStatefulWidget {
 
   /// The recurring bill behind [line], when it is one.
   final plan.RecurringBill? bill;
+
+  /// What a new item starts with; ignored when editing.
+  final PlanItemDraft? draft;
 
   @override
   ConsumerState<PlanItemForm> createState() => _PlanItemFormState();
@@ -79,22 +116,36 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
 
   bool get _isEditing => widget.line != null;
 
+  /// New budget or new bill: always repeating, so no Repeats / One-off.
+  PlanItemPurpose get _purpose => widget.line == null
+      ? widget.draft?.purpose ?? PlanItemPurpose.line
+      : PlanItemPurpose.line;
+
+  String? _categoryError;
+
   @override
   void initState() {
     super.initState();
     final line = widget.line;
     final bill = widget.bill;
-    _name = TextEditingController(text: bill?.name ?? line?.name ?? '');
-    final amount = bill?.amountMinor ?? line?.amountMinor;
+    final draft = line == null ? widget.draft : null;
+    _name = TextEditingController(
+      text: bill?.name ?? line?.name ?? draft?.name ?? '',
+    );
+    final amount = bill?.amountMinor ?? line?.amountMinor ?? draft?.amountMinor;
     _amount = TextEditingController(
       text: amount == null
           ? ''
           : formatMoney(Money(amount), withCurrency: false),
     );
-    _kind = line == null || line.source == PlanLineSource.recurring
+    _kind = line == null
+        ? (draft?.oneOff ?? false) && draft?.purpose == PlanItemPurpose.line
+              ? _Kind.oneOff
+              : _Kind.repeats
+        : line.source == PlanLineSource.recurring
         ? _Kind.repeats
         : _Kind.oneOff;
-    _categoryId = bill?.categoryId ?? line?.categoryId;
+    _categoryId = bill?.categoryId ?? line?.categoryId ?? draft?.categoryId;
     _frequency = bill?.frequency ?? RecurrenceFrequency.monthly;
     _paid = line?.isMarkedPaid ?? false;
     final today = CalendarDate.local(ref.read(clockProvider)());
@@ -116,7 +167,11 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
     final categories = ref.watch(planCategoriesProvider).value ?? const [];
     final line = widget.line;
     final title = switch (line?.source) {
-      null => 'Add to ${monthLabel(widget.month)}',
+      null => switch (_purpose) {
+        PlanItemPurpose.budget => 'New budget',
+        PlanItemPurpose.bill => 'New bill',
+        PlanItemPurpose.line => 'Add to ${monthLabel(widget.month)}',
+      },
       PlanLineSource.recurring => 'Edit repeating item',
       PlanLineSource.oneOff => 'Edit one-off',
       PlanLineSource.arrears => 'Edit carried-forward bill',
@@ -127,7 +182,7 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
       child: SheetBody(
         title: title,
         children: [
-          if (!_isEditing) ...[
+          if (!_isEditing && _purpose == PlanItemPurpose.line) ...[
             AdaptiveSegmented<_Kind>(
               segments: const [
                 (_Kind.repeats, 'Repeats'),
@@ -150,7 +205,10 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
             ),
           ),
           const SizedBox(height: 8),
-          AmountField(controller: _amount, label: 'Amount'),
+          AmountField(
+            controller: _amount,
+            label: _purpose == PlanItemPurpose.budget ? 'Each month' : 'Amount',
+          ),
           const SizedBox(height: 16),
           CategorySelectorField(
             key: const Key('plan-item-category'),
@@ -160,10 +218,25 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
             // Budgets stay on top-level categories, which take in their
             // subcategories' spending.
             topLevelOnly: true,
-            onChanged: (v) => setState(() => _categoryId = v),
+            onChanged: (v) => setState(() {
+              _categoryId = v;
+              _categoryError = null;
+            }),
           ),
+          if (_categoryError case final error?)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                error,
+                key: const Key('plan-item-category-error'),
+                style: theme.textTheme.bodySmall!.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
           const SizedBox(height: 16),
-          if (_kind == _Kind.repeats) ...[
+          // A budget is an amount each month from this month: no due date.
+          if (_kind == _Kind.repeats && _purpose != PlanItemPurpose.budget) ...[
             Text(
               'How often',
               style: theme.textTheme.bodyMedium!.copyWith(
@@ -241,7 +314,12 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
   }
 
   Future<void> _save() async {
-    if (!_formKey.currentState!.validate()) return;
+    final budget = _purpose == PlanItemPurpose.budget;
+    // A budget watches one category's spending.
+    if (budget && _categoryId == null) {
+      setState(() => _categoryError = 'Pick a category.');
+    }
+    if (!_formKey.currentState!.validate() || _categoryError != null) return;
     setState(() => _saving = true);
     final actions = ref.read(planActionsProvider);
     final name = _name.text.trim();
@@ -254,8 +332,10 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
         name: name,
         categoryId: _categoryId,
         amountMinor: amount,
-        frequency: _frequency,
-        startDate: _startDate,
+        frequency: budget ? RecurrenceFrequency.monthly : _frequency,
+        startDate: budget && widget.bill == null
+            ? widget.month.firstDay
+            : _startDate,
         endDate: widget.bill?.endDate,
       );
     } else {

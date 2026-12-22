@@ -214,7 +214,7 @@ void main() {
       findsOneWidget,
     );
     await finishOnboarding(tester);
-    expect(find.text('Safe to spend today'), findsOneWidget);
+    expect(find.text('SAFE TO SPEND TODAY'), findsOneWidget);
   });
 
   testAppWidgets('Profile offers sign-in when using without an account', (

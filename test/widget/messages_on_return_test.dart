@@ -109,7 +109,8 @@ void main() {
     );
 
     expect(find.text(_payee), findsOneWidget);
-    expect(find.text('-350'), findsOneWidget);
+    // The row, and its day's net.
+    expect(find.text('-350'), findsNWidgets(2));
     expect(sms.listenedSenders, hasLength(1), reason: 'never restarted');
   });
 

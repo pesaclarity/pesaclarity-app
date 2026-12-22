@@ -1,3 +1,5 @@
+import '../../core/money/exchange_rates.dart';
+import '../../core/money/money.dart';
 import '../books/journal_balances.dart';
 import '../time/calendar.dart';
 import 'balances.dart';
@@ -14,6 +16,8 @@ class OnHand {
     required this.fulizaOwedMinor,
     this.goalsWantedMinor = 0,
     this.unknownAccountIds = const {},
+    this.leftOutAccountIds = const {},
+    this.notOwnMinor = 0,
   });
 
   /// What day-to-day [accounts] held at the start of [today], from the
@@ -24,6 +28,13 @@ class OnHand {
   /// waiting for a bank's message counts on the bank, as on Balances.
   /// [goalsKeptMinor] is what the goals kept aside
   /// hold (see `GoalsAside`).
+  ///
+  /// Every figure is in [currency] (the base currency without it): an
+  /// account in another currency counts at the [converter]'s rate for the
+  /// day, and with no rate it is left out ([leftOutAccountIds]), never
+  /// added as if its units were the base's (E3). [notOwnMinor] is what
+  /// the accounts hold for another space: in them, but not the person's
+  /// to spend ([spendableMinor]).
   factory OnHand.at(
     Iterable<AccountOpening> accounts,
     Iterable<LedgerEntry> entries, {
@@ -31,14 +42,27 @@ class OnHand {
     required CalendarDate today,
     required int rainyDayMinor,
     int goalsKeptMinor = 0,
+    String? currency,
+    CurrencyConverter? converter,
+    int notOwnMinor = 0,
   }) {
+    final base = currency ?? BaseCurrency.code;
     final list = entries.toList();
     final start = today.startInstant;
     final byAccount = <int, int>{};
     var owed = 0;
     final unknown = <int>{};
+    final leftOut = <int>{};
+    // [minor] of [from] in [base] on [today]; null with no rate.
+    int? inBase(int minor, String from) => from == base
+        ? minor
+        : converter?.convertTo(minor, from, base, start)?.minor;
     for (final account in accounts) {
       if (account.isSavings) continue;
+      if (inBase(0, account.currency) == null) {
+        leftOut.add(account.id);
+        continue;
+      }
       if (isUnanchored(account, list)) {
         unknown.add(account.id);
         continue;
@@ -52,14 +76,16 @@ class OnHand {
                 e.date == today,
           )
           .fold(0, (sum, e) => sum + e.signedMinor);
-      // Money sent from M-Pesa that the bank's message has not shown yet
-      // counts on the bank, as Balances counts it ([waitingForBank]).
-      final waiting = waitingForBank(account, list)
-          .where((e) => e.occurredAt.isBefore(start))
-          .fold(0, (sum, e) => sum + e.amountMinor);
-      byAccount[account.id] =
-          balances.heldAt(account, at: start) + setToday + waiting;
-      owed += balances.fulizaOwedAt(account, at: today.addDays(1).startInstant);
+      // Money on its way to a bank is the person's (net worth counts it in
+      // transit) but not spendable until the bank shows it (C4).
+      byAccount[account.id] = inBase(
+        balances.heldAt(account, at: start) + setToday,
+        account.currency,
+      )!;
+      owed += inBase(
+        balances.fulizaOwedAt(account, at: today.addDays(1).startInstant),
+        account.currency,
+      )!;
     }
     return OnHand(
       byAccount: byAccount,
@@ -67,8 +93,21 @@ class OnHand {
       fulizaOwedMinor: owed,
       goalsWantedMinor: goalsKeptMinor,
       unknownAccountIds: unknown,
+      leftOutAccountIds: leftOut,
+      notOwnMinor: notOwnMinor,
     );
   }
+
+  /// Day-to-day accounts in a currency with no rate for the day: left out
+  /// of [byAccount], and of every total.
+  final Set<int> leftOutAccountIds;
+
+  /// What the accounts hold for another space (decision 0027).
+  final int notOwnMinor;
+
+  /// What Safe to spend and Until next money start from: On hand less
+  /// what the accounts hold for another space. One figure for both (E13).
+  int get spendableMinor => totalMinor - notOwnMinor;
 
   /// Day-to-day accounts whose balance nobody knows (see
   /// [isUnanchored]); left out of [byAccount].

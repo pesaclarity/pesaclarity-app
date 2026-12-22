@@ -36,7 +36,9 @@ class UpcomingBill {
 /// Bills are the outgoing lines of [thisMonth] that are not day-to-day
 /// budgets, less what [entries] show was paid (see [MonthReview]). Undated
 /// one-offs and arrears this month are included; [nextMonth]'s dated lines
-/// count when they fall inside the horizon.
+/// count when they fall inside the horizon. [markedPaidMinor] holds, by
+/// month, what bills marked paid with no transaction yet add to each
+/// category, so a bill marked paid is not due.
 List<UpcomingBill> upcomingBills({
   required MonthPlan thisMonth,
   required Iterable<LedgerEntry> entries,
@@ -44,13 +46,19 @@ List<UpcomingBill> upcomingBills({
   MonthPlan? nextMonth,
   int horizonDays = upcomingBillsHorizonDays,
   String? currency,
+  Map<YearMonth, Map<int?, int>> markedPaidMinor = const {},
 }) {
   currency ??= BaseCurrency.code;
   final until = today.addDays(horizonDays);
   final bills = <UpcomingBill>[];
 
   void addFrom(MonthPlan plan, {required bool undated}) {
-    final review = MonthReview.of(plan, entries, currency: currency);
+    final review = MonthReview.of(
+      plan,
+      entries,
+      currency: currency,
+      markedPaidMinor: markedPaidMinor[plan.month] ?? const {},
+    );
     for (final category in review.categories) {
       for (final progress in category.lines) {
         final line = progress.line;

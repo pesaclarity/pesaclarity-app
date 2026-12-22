@@ -197,7 +197,7 @@ class SafeToSpend {
   required CalendarDate today,
 }) {
   if (payday == null || payday.last.isAfter(today)) return null;
-  final end = payday.last.addDays(payday.gapDays - 1);
+  final end = (payday.next ?? payday.last.addDays(payday.gapDays)).addDays(-1);
   return (first: payday.last, last: end.isBefore(today) ? today : end);
 }
 

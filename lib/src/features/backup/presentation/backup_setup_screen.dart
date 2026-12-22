@@ -11,10 +11,11 @@ import '../../../core/time/clock.dart';
 import '../../../domain/backup/backup_entry.dart';
 import '../../../domain/backup/backup_settings.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/brand_tokens.dart';
-import '../../../theme/layout.dart';
-import '../../../theme/pesa_colors.dart';
 import '../application/backup_actions.dart';
 import '../application/backup_providers.dart';
 
@@ -84,21 +85,20 @@ class _BackupSetupScreenState extends ConsumerState<BackupSetupScreen> {
     );
   }
 
-  Widget _passphraseStep(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
-    return Form(
-      key: _formKey,
-      child: ListView(
-        padding: Layout.screenList(context),
-        children: [
-          Text(
-            'Every backup is locked with this passphrase on your phone before '
-            'it goes anywhere. Choose one you will remember; you need it to '
-            'restore.',
-            style: theme.textTheme.bodyLarge!.copyWith(color: colors.textMuted),
-          ),
-          const SizedBox(height: 20),
+  Widget _passphraseStep(BuildContext context) => Form(
+    key: _formKey,
+    child: LedgerPageList(
+      lazy: false,
+      top: 0,
+      children: [
+        const LedgerSteps(count: 2, at: 0),
+        const LedgerNote(
+          'Every backup is locked with this passphrase on your phone before '
+          'it goes anywhere. Choose one you will remember; you need it to '
+          'restore.',
+          lead: true,
+        ),
+        _Gutter(
           LabeledField(
             label: 'Passphrase',
             child: TextFormField(
@@ -125,7 +125,9 @@ class _BackupSetupScreenState extends ConsumerState<BackupSetupScreen> {
                   : null,
             ),
           ),
-          const SizedBox(height: 12),
+        ),
+        const SizedBox(height: 12),
+        _Gutter(
           LabeledField(
             label: 'Type it again',
             child: TextFormField(
@@ -139,29 +141,32 @@ class _BackupSetupScreenState extends ConsumerState<BackupSetupScreen> {
               onFieldSubmitted: (_) => _continue(),
             ),
           ),
-          const SizedBox(height: 24),
-          FilledButton(onPressed: _continue, child: const Text('Continue')),
-        ],
-      ),
-    );
-  }
+        ),
+        LedgerActions(
+          top: 24,
+          children: [
+            FilledButton(onPressed: _continue, child: const Text('Continue')),
+          ],
+        ),
+      ],
+    ),
+  );
 
   Widget _keyStep(BuildContext context, RecoveryKey key) {
     final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
     final groups = key.toDisplayString().split('-');
-    return ListView(
-      padding: Layout.screenList(context),
+    return LedgerPageList(
+      lazy: false,
+      top: 0,
       children: [
-        Text(
+        const LedgerSteps(count: 2, at: 1),
+        const LedgerNote(
           'This key opens your backups if you forget your passphrase. It is '
           'shown only now, so save or print it before you finish.',
-          style: theme.textTheme.bodyLarge!.copyWith(color: colors.textMuted),
+          lead: true,
         ),
-        const SizedBox(height: 16),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(Layout.cardPadding),
+        _Gutter(
+          LedgerKeyBox(
             child: SelectableText(
               [
                 for (var i = 0; i < groups.length; i += 2)
@@ -172,46 +177,47 @@ class _BackupSetupScreenState extends ConsumerState<BackupSetupScreen> {
               style: theme.textTheme.titleMedium!.copyWith(
                 fontFamily: 'monospace',
                 fontFamilyFallback: const ['Courier', BrandTokens.bodyFont],
+                fontWeight: FontWeight.w600,
                 letterSpacing: 1.5,
                 height: 1.7,
               ),
             ),
           ),
         ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
+        LedgerChips(
           children: [
-            OutlinedButton.icon(
+            LedgerChip(
+              icon: Icons.file_download_outlined,
+              label: 'Save as PDF',
               onPressed: () => _savePdf(key),
-              icon: const Icon(Icons.file_download_outlined, size: 20),
-              label: const Text('Save as PDF'),
             ),
-            OutlinedButton.icon(
+            LedgerChip(
+              icon: Icons.print_outlined,
+              label: 'Print',
               onPressed: () => _print(key),
-              icon: const Icon(Icons.print_outlined),
-              label: const Text('Print'),
             ),
-            OutlinedButton.icon(
+            LedgerChip(
+              icon: Icons.ios_share,
+              label: 'Share as text',
               onPressed: () => _shareText(key),
-              icon: const Icon(Icons.ios_share),
-              label: const Text('Share as text'),
             ),
           ],
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
         CheckboxListTile(
           value: _kept,
           onChanged: (value) => setState(() => _kept = value ?? false),
-          contentPadding: EdgeInsets.zero,
           controlAffinity: ListTileControlAffinity.leading,
           title: const Text('I have saved my recovery key somewhere safe'),
         ),
-        const SizedBox(height: 12),
-        FilledButton(
-          onPressed: _kept && !_saving ? _finish : null,
-          child: const Text('Finish'),
+        LedgerActions(
+          top: 8,
+          children: [
+            FilledButton(
+              onPressed: _kept && !_saving ? _finish : null,
+              child: const Text('Finish'),
+            ),
+          ],
         ),
       ],
     );
@@ -271,4 +277,17 @@ class _BackupSetupScreenState extends ConsumerState<BackupSetupScreen> {
   void _tell(String message, {bool problem = false}) {
     if (mounted) showNote(context, message, problem: problem);
   }
+}
+
+/// A field in the gutter.
+class _Gutter extends StatelessWidget {
+  const _Gutter(this.child);
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+    child: child,
+  );
 }

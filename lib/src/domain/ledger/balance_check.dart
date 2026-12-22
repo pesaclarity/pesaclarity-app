@@ -1,7 +1,9 @@
 import '../enums.dart';
+import '../time/calendar.dart';
 import 'balances.dart';
 import 'bank_balances.dart';
 import 'ledger_entry.dart';
+import 'message_identity.dart' show printsCode;
 
 /// Why two reported balances might not add up.
 enum GapCause {
@@ -29,6 +31,10 @@ enum GapCause {
   /// The balance was read or typed while checking a message and does not
   /// follow from the one before, so it is left out.
   doubtfulBalance,
+
+  /// Small differences, each within rounding, that add up to more than
+  /// rounding in one month (B3).
+  rounding,
 }
 
 /// What one tap can safely do about a gap.
@@ -52,11 +58,23 @@ class MoveHere extends GapFix {
   final int toAccountId;
 }
 
-/// One likely reason for a gap, with the entries behind it.
+/// One likely reason for a gap, with the entries behind it. A hint is a
+/// candidate: arithmetic alone (an amount that happens to fit) never
+/// proves it (audit B10). It is [proven] only when a record says so.
 class GapHint {
-  const GapHint(this.cause, {this.entries = const [], this.fix});
+  const GapHint(
+    this.cause, {
+    this.entries = const [],
+    this.fix,
+    this.proven = false,
+  });
 
   final GapCause cause;
+
+  /// Whether a record proves the reason, beyond the amount fitting: the
+  /// same receipt code or message twice, a Fuliza message printing the
+  /// amount, a move that names this account, or rounding (B3).
+  final bool proven;
 
   /// The entries the reason is about; empty for [GapCause.missed].
   final List<LedgerEntry> entries;
@@ -185,6 +203,11 @@ class AccountCheck {
 /// checkpoints, so a later one that does not follow from the one before,
 /// less its own correction, is a gap like any other. Once a bank has such
 /// a balance it matches or not as an account with messages does.
+///
+/// A difference of at most one unit is rounding and matches. Those small
+/// differences are added up per account and calendar month: once they come
+/// to more than one unit, they are a [GapCause.rounding] gap (B3), as the
+/// books keep every one of them in Not yet sorted.
 AccountCheck checkAccount(
   AccountOpening account,
   Iterable<LedgerEntry> entries,
@@ -201,6 +224,10 @@ AccountCheck checkAccount(
   LedgerEntry? lastReported;
   DateTime? lastCounted = account.openingDate;
   var running = account.openingBalanceMinor;
+  // Rounding differences let through this month, and where they started.
+  var drift = 0;
+  LedgerEntry? driftFrom;
+  int? driftMonth;
 
   List<LedgerEntry> since(LedgerEntry? from, LedgerEntry to) => [
     for (final x in own)
@@ -229,18 +256,29 @@ AccountCheck checkAccount(
       // What the entries say, without the person's own correction when it
       // is a bank's only kind of checkpoint.
       final expected = bySet ? running - walk.change(e) : running;
-      // The first reported balance starts the account; a correction is
-      // the person's own figure.
+      // The first reported balance starts the account, unless the person
+      // or the bank gave its opening: then it is checked against that
+      // (B2). A correction is the person's own figure.
       // A gap of at most one unit is rounding in fees and charges.
-      if (previous != null &&
-          (!e.isCorrection || bySet) &&
-          (reported - expected).abs() > tolerance &&
-          !confirmedByCorrection(e, own, account)) {
+      final checked =
+          (previous != null || (account.openingFixed && !e.isCorrection)) &&
+          (!e.isCorrection || bySet);
+      final day = CalendarDate.local(e.occurredAt);
+      final month = day.year * 12 + day.month;
+      if (month != driftMonth || (e.isCorrection && !bySet)) {
+        drift = 0;
+        driftFrom = null;
+        driftMonth = month;
+      }
+      final off = (reported - expected).abs() > tolerance;
+      if (checked && off && !confirmedByCorrection(e, own, account)) {
         final between = since(previous, e);
+        // Checked against the opening, it runs from the first entry.
+        final from = previous ?? between.first;
         gaps.add(
           BalanceGap(
             accountId: account.id,
-            from: previous,
+            from: from,
             to: e,
             expectedMinor: expected,
             reportedMinor: reported,
@@ -250,12 +288,31 @@ AccountCheck checkAccount(
               walk,
               between,
               all,
-              previous,
+              from,
               e,
               reported - expected,
             ),
           ),
         );
+      } else if (checked && !off && reported != expected) {
+        driftFrom ??= previous;
+        drift += reported - expected;
+        if (drift.abs() > tolerance) {
+          final between = since(driftFrom, e);
+          gaps.add(
+            BalanceGap(
+              accountId: account.id,
+              from: driftFrom ?? between.first,
+              to: e,
+              expectedMinor: reported - drift,
+              reportedMinor: reported,
+              between: between,
+              hints: const [GapHint(GapCause.rounding, proven: true)],
+            ),
+          );
+          drift = 0;
+          driftFrom = null;
+        }
       }
       previous = e;
       running = reported;
@@ -332,19 +389,26 @@ List<GapHint> _hints(
       final copy = _copyOf(a, b);
       if (walk.change(copy) != -gap) continue;
       final kept = identical(copy, a) ? b : a;
-      final clear =
-          a.source != b.source ||
-          (a.source == TransactionSource.sms &&
-              b.source == TransactionSource.sms &&
-              a.occurredAt == b.occurredAt &&
-              a.kind == b.kind);
+      final sameMessage =
+          a.source == TransactionSource.sms &&
+          b.source == TransactionSource.sms &&
+          a.occurredAt == b.occurredAt &&
+          a.kind == b.kind;
+      final sameCode =
+          printsCode(a.receiptNo) &&
+          a.receiptNo!.trim().toUpperCase() ==
+              b.receiptNo?.trim().toUpperCase();
+      final proven = sameCode || sameMessage;
       hints.add(
         GapHint(
           GapCause.countedTwice,
           entries: [kept, copy],
-          fix: clear && copy.balanceAfterMinor == null
+          // One tap removes a row only when a record proves it a copy: a
+          // matching amount and day is not enough (B10).
+          fix: proven && copy.balanceAfterMinor == null
               ? RemoveCopy(copy.id, kept.id)
               : null,
+          proven: proven,
         ),
       );
     }
@@ -396,7 +460,13 @@ List<GapHint> _hints(
         e.categoryType == CategoryType.transfer ||
         e.kind == TransactionKind.bank;
     if (transferish && -e.signedMinor == gap) {
-      hints.add(GapHint(GapCause.unpairedTransfer, entries: [e]));
+      hints.add(
+        GapHint(
+          GapCause.unpairedTransfer,
+          entries: [e],
+          proven: e.transferAccountId == account.id,
+        ),
+      );
     }
   }
 
@@ -410,7 +480,8 @@ List<GapHint> _hints(
     if (size == e.amountMinor ||
         size == e.feeMinor ||
         size == e.amountMinor + e.feeMinor) {
-      hints.add(GapHint(GapCause.fuliza, entries: [e]));
+      // The Fuliza message prints the amount and fee: a record.
+      hints.add(GapHint(GapCause.fuliza, entries: [e], proven: true));
     }
   }
 

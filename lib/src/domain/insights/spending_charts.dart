@@ -163,6 +163,18 @@ class SpendingChart {
       }
     }
 
+    for (final (date, minor)
+        in moneyIn
+            ? const <(CalendarDate, int)>[]
+            : fulizaChargesByDay(journal, currency)) {
+      if (window.contains(date)) {
+        byKey[const FeesSlice()] = (byKey[const FeesSlice()] ?? 0) + minor;
+        daily[window.start.daysUntil(date)] += minor;
+      } else if (before.contains(date)) {
+        previousDaily[before.start.daysUntil(date)] += minor;
+      }
+    }
+
     final ranked = [
       for (final MapEntry(:key, :value) in byKey.entries)
         if (value > 0) (key: key, amountMinor: value),
@@ -229,6 +241,18 @@ class SpendingChart {
   bool get hasData =>
       slices.isNotEmpty || previousCumulative.any((total) => total != 0);
 }
+
+/// Daily Fuliza charges the [journal] posted on their own days, by day:
+/// fees no single entry's [spendingPartsOf] holds (audit D6). None
+/// without a journal, as each entry then reads alone.
+Iterable<(CalendarDate, int)> fulizaChargesByDay(
+  JournalBalances? journal,
+  String currency,
+) => [
+  for (final (at, minor)
+      in journal?.fulizaChargesApart(currency) ?? const <(DateTime, int)>[])
+    (CalendarDate.of(at), minor),
+];
 
 /// The spending in [entry], split into fees and the rest, as Insights counts
 /// it: spending net of refunds, plus every fee. With the space's [journal]

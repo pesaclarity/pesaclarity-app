@@ -8,6 +8,7 @@ import '../../domain/ledger/own_transfers.dart' show statementDateOffset;
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import 'app_settings_repository.dart';
+import 'correction_trail.dart';
 import 'fuliza_split_repair.dart';
 import 'journal_repository.dart';
 import 'message_links.dart';
@@ -281,7 +282,7 @@ Future<int> mergeStoredWalletCredits(AppDatabase db) async {
           );
     }
     await mergeTwin(db, wallet, notice.toCompanion(true), match: best.match);
-    await _removeInto(db, notice, wallet);
+    await _removeInto(db, notice, wallet, why: RepairWhy.twin);
     taken
       ..add(notice.id)
       ..add(wallet.id);
@@ -317,7 +318,7 @@ Future<int> removeMessageCopies(AppDatabase db) async {
       kept.add(r);
       continue;
     }
-    await _removeInto(db, r, first);
+    await _removeInto(db, r, first, why: RepairWhy.sameMessage);
     gone.add(r.id);
     removed++;
   }
@@ -337,7 +338,7 @@ Future<int> removeMessageCopies(AppDatabase db) async {
               sameArrivalWindow) {
         continue;
       }
-      await _removeInto(db, copy, r);
+      await _removeInto(db, copy, r, why: RepairWhy.twin);
       gone.add(copy.id);
       removed++;
       break;
@@ -467,10 +468,17 @@ Future<int?> mergeStatementCopiesAbroad(AppDatabase db) async {
             .setRateGot(payment.id, currency: currency, rate: rate);
       }
     }
-    await _removeInto(db, line, payment);
+    await _removeInto(db, line, payment, why: RepairWhy.statementCopy);
     merged++;
   }
   return merged;
+}
+
+/// Why a repair removed a stored row, as Recently deleted shows it.
+abstract final class RepairWhy {
+  static const sameMessage = 'Same message saved twice';
+  static const twin = 'Another message for the same payment';
+  static const statementCopy = 'Statement copy of a payment';
 }
 
 /// Removes [copy], the same money as [kept]: what the person set on the
@@ -478,8 +486,9 @@ Future<int?> mergeStatementCopiesAbroad(AppDatabase db) async {
 Future<void> _removeInto(
   AppDatabase db,
   TransactionRecord copy,
-  TransactionRecord kept,
-) async {
+  TransactionRecord kept, {
+  required String why,
+}) async {
   final now = await (db.select(
     db.transactions,
   )..where((t) => t.id.equals(kept.id))).getSingle();
@@ -510,5 +519,17 @@ Future<void> _removeInto(
   await (db.update(db.transactions)
         ..where((t) => t.transferPairId.equals(copy.id)))
       .write(const TransactionsCompanion(transferPairId: Value(null)));
+  // Never a silent removal (audit B11): the copy goes to Recently deleted,
+  // where it can be put back, and the correction trail keeps it for good
+  // with the row kept and this repair's version.
+  await keepRemoved(
+    db,
+    copy: copy,
+    kept: kept,
+    why: why,
+    action: TrailAction.repairRemoved,
+    at: DateTime.now(),
+    repairVersion: balancesRepairVersion,
+  );
   await (db.delete(db.transactions)..where((t) => t.id.equals(copy.id))).go();
 }

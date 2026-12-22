@@ -9,11 +9,8 @@ import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
-import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
-import '../../../shared/widgets/value_tile.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../theme/app_typography.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../income/application/income_providers.dart';
 import '../../income/presentation/make_it_last_sheet.dart';
@@ -171,48 +168,53 @@ class HomeComingUp extends StatelessWidget {
     final colors = PesaColors.of(context);
     final shown = bills.take(homeBillsShown).toList();
 
+    // Ledger: a section title with Calendar, then one line a bill, its
+    // day and month in a column on the left.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SectionTitle(
+        LedgerSection(
           'Coming up',
-          action: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              PillButton(
-                key: const Key('home-bills-calendar'),
-                label: 'Calendar',
-                onPressed: () => openBillsCalendar(context),
-              ),
-              PillButton(
-                label: 'See all',
-                onPressed: () => context.go(AppRoutes.plan),
-              ),
-            ],
-          ),
+          action: 'Calendar',
+          actionKey: const Key('home-bills-calendar'),
+          onAction: () => openBillsCalendar(context),
         ),
-        Card(
+        Column(
           key: const Key('home-coming-up'),
-          child: shown.isEmpty
-              ? Padding(
-                  padding: const EdgeInsets.all(Layout.cardPadding),
-                  child: Text(
-                    'Bills due in the next two weeks show here. '
-                    'Add them in Plan.',
-                    style: theme.textTheme.bodyMedium!.copyWith(
-                      color: colors.textMuted,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: shown.isEmpty
+              ? [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      ledgerGutter,
+                      8,
+                      ledgerGutter,
+                      12,
+                    ),
+                    child: Text(
+                      'No bills due soon. Add them in Plan.',
+                      style: theme.textTheme.bodyMedium!.copyWith(
+                        color: colors.textMuted,
+                      ),
                     ),
                   ),
-                )
-              : Column(
-                  children: [
-                    for (final (i, bill) in shown.indexed) ...[
-                      if (i > 0) const Divider(height: 1),
-                      _BillRow(bill: bill, today: today),
-                    ],
-                  ],
-                ),
+                ]
+              : [
+                  for (final bill in shown) _BillRow(bill: bill, today: today),
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 8),
+                      child: TextButton(
+                        onPressed: () => context.go(AppRoutes.plan),
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.link,
+                        ),
+                        child: const Text('See all'),
+                      ),
+                    ),
+                  ),
+                ],
         ),
       ],
     );
@@ -235,20 +237,44 @@ class _BillRow extends StatelessWidget {
         ? 'Due this month'
         : 'Due ${shortDate(due)} · ${relativeDays(due, today: today)}';
 
-    return ValueTile(
+    final ink = theme.colorScheme.onSurface;
+    return LedgerRow(
       onTap: () => openPlanBill(context, name: bill.name, due: due),
-      leading: const IconBadge(Icons.receipt_long_outlined),
-      title: Text(bill.name, style: theme.textTheme.titleMedium),
-      subtitle: Text(
-        when,
-        style: theme.textTheme.bodyMedium!.copyWith(
-          color: overdue ? colors.warning : colors.textMuted,
+      chevron: false,
+      leading: Container(
+        // At least 42 wide; wider at large text so the day stays whole.
+        constraints: const BoxConstraints(minWidth: 42),
+        padding: const EdgeInsetsDirectional.only(start: 8),
+        decoration: BoxDecoration(
+          border: BorderDirectional(
+            start: BorderSide(
+              color: overdue ? colors.warning : colors.border,
+              width: 3,
+            ),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              due == null ? '–' : '${due.day}',
+              style: AppTypography.amount(
+                size: 18,
+                color: ink,
+              ).copyWith(height: 1.05),
+            ),
+            Text(
+              due == null ? '' : shortDate(due).split(' ').last,
+              style: theme.textTheme.labelSmall!.copyWith(
+                color: colors.textMuted,
+              ),
+            ),
+          ],
         ),
       ),
-      trailing: Text(
-        _plain(context, bill.amountMinor),
-        style: AppTypography.rowAmount(theme.colorScheme.onSurface),
-      ),
+      title: bill.name,
+      subtitle: when,
+      value: _plain(context, bill.amountMinor),
     );
   }
 }

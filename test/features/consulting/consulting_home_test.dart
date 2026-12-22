@@ -12,7 +12,8 @@ import 'package:pesaclarity/src/theme/app_theme.dart';
 import '../../helpers/test_app.dart';
 import 'invoices_test.dart' show sampleInvoices;
 
-// Mockup 04: do next and owed by age, per currency. Synthetic data.
+// Consulting Home (Ledger): Outstanding with its ages, do next, owed by,
+// per currency. Synthetic data.
 void main() {
   late AppDatabase db;
   final now = DateTime.utc(2026, 11, 27, 9);
@@ -49,10 +50,20 @@ void main() {
   testAppWidgets('owed by age in its own currency', (tester) async {
     await sampleInvoices(tester, db, now);
     await pump(tester);
+    // The lead figure in whole euros, with the client's line in full.
+    expect(find.byKey(const Key('home-owed-EUR')), findsOneWidget);
+    expect(find.text('2,760'), findsOneWidget);
     expect(find.text('EUR 2,760.00'), findsOneWidget);
-    expect(find.text('1 to 30 days late: EUR 1,320.00'), findsOneWidget);
-    expect(find.text('31 to 60 days late: EUR 1,440.00'), findsOneWidget);
+    expect(find.byKey(const Key('home-aging-bar')), findsOneWidget);
     expect(find.text('2 late · oldest 43 days'), findsOneWidget);
+    // Tapping Outstanding opens each age with its amount.
+    expect(find.text('1 to 30 days late'), findsNothing);
+    await tester.tap(find.byKey(const Key('home-outstanding')));
+    await settleFrames(tester);
+    expect(find.text('1 to 30 days late'), findsOneWidget);
+    expect(find.text('EUR 1,320.00'), findsOneWidget);
+    expect(find.text('31 to 60 days late'), findsOneWidget);
+    expect(find.text('EUR 1,440.00'), findsOneWidget);
   });
 
   testAppWidgets('WHT certificates missing, then added', (tester) async {

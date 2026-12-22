@@ -5,11 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/time/clock.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
-import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
-import '../../../shared/widgets/figures.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../payees/presentation/transaction_sheet.dart';
 import '../application/skip_providers.dart';
@@ -25,21 +24,16 @@ class SortingScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Sorting')),
       body: ListView(
-        padding: Layout.screenList(context),
+        padding: ledgerList(context, top: 0).copyWith(top: 8),
         children: [
           const SortFromSettings(),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              child: LabelValueRow(
-                key: const Key('sorting-skipped'),
-                label: 'Skipped',
-                detail: 'In your totals and Activity, not asked about',
-                value: '${skipped.length}',
-                onTap: () => context.push(AppRoutes.skipped),
-              ),
-            ),
+          const LedgerHair(),
+          LedgerRow(
+            key: const Key('sorting-skipped'),
+            title: 'Skipped',
+            subtitle: 'In your totals and Activity, not asked about',
+            value: '${skipped.length}',
+            onTap: () => context.push(AppRoutes.skipped),
           ),
         ],
       ),
@@ -55,7 +49,6 @@ class SkippedScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final skipped = ref.watch(skippedItemsProvider).value ?? const [];
-    final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     final today = CalendarDate.local(ref.watch(clockProvider)());
     final todays = [
@@ -98,26 +91,23 @@ class SkippedScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: Text('Skipped (${skipped.length})')),
-      body: ListView(
-        padding: Layout.screenList(context),
+      body: LedgerPageList(
         children: [
-          Text(
+          const LedgerNote(
             'In your totals and in Activity. Tap one to sort it; it leaves '
             'this list.',
-            style: theme.textTheme.bodyLarge!.copyWith(color: colors.textMuted),
           ),
-          const SizedBox(height: 12),
-          if (skipped.isEmpty) const EmptyNote('Nothing skipped.'),
+          if (skipped.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: ledgerGutter),
+              child: EmptyNote('Nothing skipped.'),
+            ),
           if (todays.isNotEmpty)
-            GroupedSection(
-              header: 'Skipped today',
-              children: [for (final s in todays) row(s)],
-            ),
+            ...ledgerGroup(title: 'Skipped today', [
+              for (final s in todays) row(s),
+            ]),
           if (earlier.isNotEmpty)
-            GroupedSection(
-              header: 'Earlier',
-              children: [for (final s in earlier) row(s)],
-            ),
+            ...ledgerGroup(title: 'Earlier', [for (final s in earlier) row(s)]),
         ],
       ),
     );

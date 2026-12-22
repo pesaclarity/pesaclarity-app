@@ -392,6 +392,6 @@ void main() {
     await tester.tap(find.text('Try again'));
     await settleFrames(tester);
     expect(find.text('Backup settings could not load.'), findsNothing);
-    expect(find.text('BACK UP TO'), findsOneWidget);
+    expect(find.text('Back up to'), findsOneWidget);
   });
 }

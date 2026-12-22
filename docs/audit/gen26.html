@@ -1,0 +1,161 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#E9E9E7;font-family:Inter,system-ui,sans-serif;color:#171717}
+.sheet{padding:40px 48px 48px;width:2000px}
+h1{font:700 40px 'Space Grotesk';margin:0 0 6px}
+.lead{font-size:17px;color:#5E5E5E;margin:0 0 28px;max-width:1500px;line-height:1.5}
+.lbl{font:600 15px Inter;letter-spacing:.06em;text-transform:uppercase;color:#5E5E5E;margin:0 0 10px}
+.row{display:flex;gap:36px;align-items:flex-start}
+.new{outline:2px dashed #047857;outline-offset:3px}
+/* A4 pages */
+.a4{width:560px;height:792px;background:#fff;position:relative;box-shadow:0 1px 2px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.08);font-family:Helvetica,Arial,sans-serif;color:#1a1a1a;font-size:10px;overflow:hidden}
+.a4 .in{padding:34px 38px}
+.ini{width:34px;height:34px;border-radius:7px;color:#fff;font:700 13px Helvetica,Arial;display:flex;align-items:center;justify-content:center}
+.biz{font-weight:700;font-size:13px}
+.mu{color:#666}
+.tbl{width:100%;border-collapse:collapse;margin-top:16px}
+.tbl th{font-weight:400;color:#666;font-size:8.5px;text-align:left;padding:5px 6px}
+.tbl td{padding:6px;vertical-align:top}
+.r,.tbl th.r{text-align:right}
+.tot td.r{white-space:nowrap}
+.tot{width:250px;margin-left:auto;margin-top:14px;border-collapse:collapse}
+.tot td{padding:4px 0}
+.pay{margin-top:18px;border:1px solid #ddd;border-radius:6px;padding:9px 11px;line-height:1.5}
+.foot{position:absolute;left:38px;right:38px;bottom:20px;border-top:1px solid #ddd;padding-top:6px;font-size:7.5px;color:#666;display:flex;justify-content:space-between}
+.cap{font-size:7.5px;letter-spacing:.08em;color:#666;text-transform:uppercase}
+/* phones */
+.phone{width:390px;height:780px;background:#F5F5F5;border:10px solid #1d1d1d;border-radius:44px;overflow:hidden;position:relative;font-family:Inter}
+.st{display:flex;justify-content:space-between;font-weight:600;font-size:14px;padding:12px 22px 4px}
+.ab{display:flex;align-items:center;gap:14px;height:52px;padding:0 12px;font:600 19px 'Space Grotesk'}
+.ab .bk{font-size:22px;width:28px;text-align:center}
+.pl{padding:4px 16px 16px}
+.sec{font-size:12px;font-weight:600;letter-spacing:.06em;color:#5E5E5E;text-transform:uppercase;margin:18px 4px 8px}
+.card{background:#fff;border:1px solid #E3E3E3;border-radius:14px;overflow:hidden}
+.li{display:flex;justify-content:space-between;align-items:center;min-height:52px;padding:10px 14px;border-top:1px solid #E3E3E3;font-size:15px}
+.li:first-child{border-top:none}
+.li .s{font-size:13px;color:#5E5E5E;margin-top:2px}
+.chev{color:#9a9a9a;font-size:18px}
+.tiles{display:flex;gap:10px}
+.tile{flex:1;background:#fff;border:1px solid #E3E3E3;border-radius:12px;padding:8px 8px 10px;text-align:center;font-size:13px;font-weight:500}
+.tile.on{border:2px solid #171717;padding:7px 7px 9px}
+.mini{height:96px;background:#fff;border:1px solid #E3E3E3;border-radius:4px;margin-bottom:7px;position:relative;overflow:hidden}
+.sw{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.swi{background:#fff;border:1px solid #E3E3E3;border-radius:12px;display:flex;align-items:center;gap:10px;padding:9px 10px;font-size:14px;min-height:48px}
+.swi.on{border:2px solid #171717;padding:8px 9px}
+.dot{width:22px;height:22px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px}
+.btn{display:flex;align-items:center;justify-content:center;height:48px;border-radius:999px;border:1.5px solid #171717;font-weight:600;font-size:15px;margin-top:18px}
+.pv{background:#fff;border:1px solid #E3E3E3;border-radius:14px;padding:14px;display:flex;justify-content:center}
+.chip{display:inline-block;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:#EBEBEB}
+.note{font-size:13px;color:#5E5E5E;line-height:1.45;margin:10px 4px 0}
+.ft{font-size:16px;color:#3a3a3a;line-height:1.6;margin-top:28px;max-width:1900px}
+.ft b{color:#171717}
+</style></head><body><div class="sheet">
+<h1>Invoice look</h1>
+<p class="lead">Three layouts and six colours for every invoice, picked in one place, with a sample preview before the first invoice. Same amounts, same sections, same footer and page numbers in every layout; only the look changes. Dashed outline = new.</p>
+
+<div class="lbl">1 · Layouts on A4 (each shown in a different colour)</div>
+<div class="row" id="pages"></div>
+
+<div class="lbl" style="margin-top:40px">2 · Where you choose it</div>
+<div class="row">
+
+<!-- A: Invoice look screen -->
+<div>
+<div class="phone"><div class="st"><span>9:41</span><span>●●●</span></div>
+<div class="ab"><span class="bk">←</span>Invoice look</div>
+<div class="pl">
+<div class="pv" id="pvA"></div>
+<div class="sec">Layout</div>
+<div class="tiles new" id="tilesA"></div>
+<div class="sec">Colour</div>
+<div class="sw new" id="swA"></div>
+<div class="btn">Preview on A4</div>
+</div></div>
+<p class="note" style="width:390px">A · The preview card updates as you tap. Colour sits on the strip, band, logo initials and totals; text stays black.</p>
+</div>
+
+<!-- B: sample preview -->
+<div>
+<div class="phone"><div class="st"><span>9:41</span><span>●●●</span></div>
+<div class="ab"><span class="bk">←</span>A4 preview</div>
+<div class="pl">
+<div class="card new" style="padding:10px 14px;display:flex;align-items:center;gap:10px"><span class="chip">Sample</span><span style="font-size:14px">Client and amounts are made up.</span></div>
+<div style="margin-top:12px;display:flex;justify-content:center" id="pvB"></div>
+</div></div>
+<p class="note" style="width:390px">B · Before your first invoice, Preview shows a sample with your name, logo and payment details. After that, your latest invoice, as today.</p>
+</div>
+
+<!-- C: entry points -->
+<div>
+<div class="phone"><div class="st"><span>9:41</span><span>●●●</span></div>
+<div class="ab"><span class="bk">←</span>Invoice template</div>
+<div class="pl">
+<div class="sec">Look</div>
+<div class="card new"><div class="li"><div><div>Invoice look</div><div class="s">Classic · Red</div></div><span class="chev">›</span></div></div>
+<div class="sec">Supplier</div>
+<div class="card"><div class="li"><div><div>Business name</div><div class="s">Amina Consulting</div></div></div>
+<div class="li"><div><div>KRA PIN</div><div class="s">P000000000X · not shown</div></div></div>
+<div class="li"><div><div>Logo and details</div><div class="s">Edit in Receipts and invoices</div></div><span class="chev">›</span></div></div>
+<div class="sec">Terms</div>
+<div class="card"><div class="li"><div><div>Days to pay</div><div class="s">14</div></div><span class="chev">›</span></div>
+<div class="li"><div><div>Invoice note</div><div class="s">Export of service</div></div><span class="chev">›</span></div></div>
+<div class="note">Receipts and invoices: the same “Invoice look” row replaces “Header: Thin strip / Full band”, for shops too.</div>
+</div></div>
+<p class="note" style="width:390px">C · One screen, reached from the Invoice template (consulting) and from Receipts and invoices (every business).</p>
+</div>
+
+</div>
+
+<div class="ft"><b>Nothing you set today changes.</b> Thin strip opens as Classic, Full band as Bold, both in Red. The look is kept on the phone with your other invoice choices (no new tables). Issued invoices re-draw in the chosen look when shared again; amounts, numbers and dates never change. Colours all pass 4.5:1 contrast on white and under white text. No gradients. Not an eTIMS invoice wording stays on every layout.</div>
+</div>
+
+<script>
+const C={Red:'#C8102E',Black:'#262626',Navy:'#1E3A8A',Green:'#047857',Teal:'#0F766E',Purple:'#6B21A8'};
+const items=`<tr><td>Website revamp<div class="mu" style="font-size:8px">21 h</div></td><td class="r">52,500.00</td></tr>
+<tr><td>Data migration<div class="mu" style="font-size:8px">17 h</div></td><td class="r">42,500.00</td></tr>`;
+const cost=`<tr><td>Design software</td><td class="r">3,900.00</td></tr>`;
+function totals(ac,style){
+  const last = style==='bold'
+    ? `<tr><td colspan=2 style="padding-top:10px"><div style="background:${ac};color:#fff;display:flex;justify-content:space-between;padding:8px 10px;border-radius:4px;font-weight:700"><span>To pay</span><span>KES 94,150.00</span></div></td></tr>`
+    : style==='minimal'
+    ? `<tr><td style="padding-top:10px;border-top:1.5px solid #1a1a1a;font-weight:700">To pay</td><td class="r" style="padding-top:10px;border-top:1.5px solid #1a1a1a;font-weight:700;font-size:15px;color:${ac}">KES 94,150.00</td></tr>`
+    : `<tr><td style="padding-top:10px;border-top:1px solid #1a1a1a;font-weight:700">To pay</td><td class="r" style="padding-top:10px;border-top:1px solid #1a1a1a;font-weight:700">KES 94,150.00</td></tr>`;
+  return `<table class="tot"><tr><td>Fees</td><td class="r">95,000.00</td></tr><tr><td>Costs</td><td class="r">3,900.00</td></tr>
+<tr><td style="font-weight:700">Total</td><td class="r" style="font-weight:700">98,900.00</td></tr>
+<tr><td>Withholding tax (5%), the client pays to KRA</td><td class="r">- 4,750.00</td></tr>${last}</table>`;
+}
+const pay=`<div class="pay"><div class="cap">How to pay</div>Paybill 000000 · account AC-INV-0020<br>Sample Bank 0000000000</div><div class="mu" style="margin-top:10px">Export of service</div>`;
+const foot=`<div class="foot"><span>Made on this phone with Pesa Clarity. This is not an eTIMS tax invoice.</span><span>Page 1 of 2</span></div>`;
+const billto=`<div style="margin-top:22px"><div class="cap">Bill to</div><div style="font-weight:700;font-size:12px;margin-top:2px">Bidii Traders Ltd</div></div>`;
+function page(style,ac){
+  if(style==='classic') return `<div class="a4"><div style="height:5px;background:${ac}"></div><div class="in">
+<div style="display:flex;justify-content:space-between"><div style="display:flex;gap:10px"><div class="ini" style="background:${ac}">AC</div><div class="biz">Amina Consulting</div></div>
+<div class="r"><div style="font-weight:700;font-size:17px">INVOICE</div><div>AC-INV-0020</div><div class="mu">Issued 14 November 2026</div><div style="font-weight:700">Due 28 November 2026</div></div></div>
+${billto}<table class="tbl"><tr style="background:#eee"><th>Fees</th><th class="r">KES</th></tr>${items}<tr><td colspan=2><span style="background:#eee;padding:3px 5px;font-size:8px;color:#666">Costs passed on</span></td></tr>${cost}</table>
+${totals(ac,'classic')}${pay}</div>${foot}</div>`;
+  if(style==='bold') return `<div class="a4"><div style="background:${ac};color:#fff;padding:22px 38px;display:flex;justify-content:space-between;align-items:center">
+<div style="display:flex;gap:10px;align-items:center"><div class="ini" style="background:#fff;color:${ac}">AC</div><div class="biz" style="font-size:14px">Amina Consulting</div></div>
+<div class="r"><div style="font-weight:700;font-size:20px;letter-spacing:.02em">INVOICE</div><div>AC-INV-0020</div></div></div><div class="in" style="padding-top:20px">
+<div style="display:flex;justify-content:space-between"><div><div class="cap">Bill to</div><div style="font-weight:700;font-size:12px;margin-top:2px">Bidii Traders Ltd</div></div>
+<div class="r"><div class="mu">Issued 14 November 2026</div><div style="font-weight:700">Due 28 November 2026</div></div></div>
+<table class="tbl"><tr style="background:${ac}1A"><th style="color:#1a1a1a">Fees</th><th class="r" style="color:#1a1a1a">KES</th></tr>${items}<tr><td colspan=2><span style="background:${ac}1A;padding:3px 5px;font-size:8px">Costs passed on</span></td></tr>${cost}</table>
+${totals(ac,'bold')}${pay}</div>${foot}</div>`;
+  return `<div class="a4"><div class="in" style="padding-top:44px">
+<div style="display:flex;justify-content:space-between;align-items:flex-start"><div><div style="font-size:26px;font-weight:300;letter-spacing:.04em;color:${ac}">Invoice</div><div class="mu" style="margin-top:4px">AC-INV-0020 · Issued 14 November 2026 · <b style="color:#1a1a1a">Due 28 November 2026</b></div></div>
+<div class="r"><div class="biz">Amina Consulting</div><div class="mu">Nairobi</div></div></div>
+<div style="border-top:1px solid #1a1a1a;margin-top:18px"></div>
+${billto}<table class="tbl"><tr style="border-bottom:1px solid #ccc"><th>Fees</th><th class="r">KES</th></tr>${items.replaceAll('<tr>','<tr style="border-bottom:1px solid #eee">')}<tr><td colspan=2 class="mu" style="font-size:8px;padding-top:10px">COSTS PASSED ON</td></tr>${cost}</table>
+${totals(ac,'minimal')}${pay.replace('class="pay"','class="pay" style="border:none;border-left:2px solid '+ac+';border-radius:0"')}</div>${foot}</div>`;
+}
+const L=[['classic','Classic','Red','Thin strip and logo. Today’s invoice.'],['bold','Bold','Navy','Full colour band, To pay in colour.'],['minimal','Minimal','Black','No colour blocks. Lines and type only.']];
+document.getElementById('pages').innerHTML=L.map(([s,n,c,d],i)=>`<div><div style="font:600 18px 'Space Grotesk';margin-bottom:4px">${n} · ${c}${i==2?' <span style="font:600 12px Inter;color:#047857;margin-left:6px">NEW</span>':''}</div><div class="mu" style="font-size:14px;margin-bottom:10px">${d}</div><div class="${i==2?'new':''}">${page(s,C[c])}</div></div>`).join('');
+function scaled(s,ac,k){return `<div style="width:${560*k}px;height:${792*k}px;overflow:hidden"><div style="transform:scale(${k});transform-origin:0 0">${page(s,ac)}</div></div>`}
+document.getElementById('pvA').innerHTML=scaled("classic",C.Red,.29);
+document.getElementById('pvB').innerHTML=scaled('classic',C.Red,.62);
+const mini=(s)=>`<div style="position:absolute;inset:0;transform:scale(.17);transform-origin:0 0;width:560px">${page(s,C.Red)}</div>`;
+document.getElementById('tilesA').innerHTML=L.map(([s,n],i)=>`<div class="tile ${i==0?'on':''}"><div class="mini">${mini(s)}</div>${n}</div>`).join('');
+document.getElementById('swA').innerHTML=Object.entries(C).map(([n,c],i)=>`<div class="swi ${i==0?'on':''}"><span class="dot" style="background:${c}">${i==0?'✓':''}</span>${n}</div>`).join('');
+</script>
+</body></html>

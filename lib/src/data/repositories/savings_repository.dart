@@ -71,9 +71,10 @@ abstract interface class SavingsRepository {
   /// Records the balances the savings app shows at [at], one for each
   /// pocket in [balanceByPocket] (by pocket id, in the account's minor
   /// units). What a balance shows above the records is interest, and below
-  /// them a correction; a pocket's first balance is interest only when the
-  /// gap is small (see `setupGapIsInterest`). With [gapIsInterest] false,
-  /// as the person says, none of it is interest.
+  /// them a correction; a pocket's first balance is never interest, nor a
+  /// rise in one pocket while another falls in the same update (see
+  /// `settleAccount`). With [gapIsInterest] false, as the person says, none
+  /// of it is interest.
   ///
   /// Throws a [StateError] while money in or out from before [at] is in no
   /// pocket (see [SavingsAccountSummary.unassigned]): give each a pocket
@@ -222,6 +223,7 @@ class DriftSavingsRepository implements SavingsRepository {
             at: r.at,
             balanceMinor: r.balanceMinor,
             gapIsInterest: r.gapIsInterest,
+            fromMessage: r.fromMessage,
           ),
         );
       }

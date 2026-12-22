@@ -1188,6 +1188,7 @@ _settled(AppDatabase db, int accountId) async {
           at: r.at,
           balanceMinor: r.balanceMinor,
           gapIsInterest: r.gapIsInterest,
+          fromMessage: r.fromMessage,
         ),
       );
     }
