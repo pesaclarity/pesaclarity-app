@@ -281,13 +281,30 @@ void main() {
     expect(correction.amountMinor, 20000);
   });
 
+  testAppWidgets('a copy no record proves is named, not removed in one tap', (
+    tester,
+  ) async {
+    await pumpBalances(tester, db, AppRoutes.balanceCheck);
+    expect(find.text('1 thing to fix'), findsOneWidget);
+    // Different codes: the copy is a possibility, not proven (B10), so
+    // nothing removes it in one tap.
+    expect(find.text('Might be counted twice'), findsOneWidget);
+    expect(find.byKey(const Key('balance-check-fix-all')), findsNothing);
+    expect(
+      (await rows(tester))
+          .where((r) => r.source == TransactionSource.statement),
+      hasLength(1),
+    );
+  });
+
   testAppWidgets('the balance check finds the copy and removes it', (
     tester,
   ) async {
+    await tester.runAsync(() => proveStatementCopy(db));
     final c = await pumpBalances(tester, db, AppRoutes.balanceCheck);
     expect(find.text('1 thing to fix'), findsOneWidget);
-    // Different codes: the copy is a possibility, not proven (B10).
-    expect(find.text('Might be counted twice'), findsOneWidget);
+    // One code on both: a record proves the copy.
+    expect(find.text('Counted twice'), findsOneWidget);
     final before = (await tester.runAsync(
       () => c.read(balancesOverviewProvider.future),
     ))!.byId(ids.mpesa)!;
@@ -312,6 +329,16 @@ void main() {
           .where((r) => r.source == TransactionSource.statement),
       isEmpty,
     );
+    // Never a silent removal: Recently deleted and the trail keep it.
+    final deleted = (await tester.runAsync(
+      () => db.select(db.deletedTransactions).get(),
+    ))!;
+    expect(deleted, hasLength(1));
+    final trail = (await tester.runAsync(
+      () => db.select(db.correctionTrail).get(),
+    ))!;
+    expect(trail.single.action, 'copy_removed');
+    expect(trail.single.transactionId, deleted.single.transactionId);
   });
 
   testAppWidgets('adds a cash account with what it holds', (tester) async {

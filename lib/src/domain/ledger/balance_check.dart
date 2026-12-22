@@ -394,19 +394,21 @@ List<GapHint> _hints(
           b.source == TransactionSource.sms &&
           a.occurredAt == b.occurredAt &&
           a.kind == b.kind;
-      final clear = a.source != b.source || sameMessage;
       final sameCode =
           printsCode(a.receiptNo) &&
           a.receiptNo!.trim().toUpperCase() ==
               b.receiptNo?.trim().toUpperCase();
+      final proven = sameCode || sameMessage;
       hints.add(
         GapHint(
           GapCause.countedTwice,
           entries: [kept, copy],
-          fix: clear && copy.balanceAfterMinor == null
+          // One tap removes a row only when a record proves it a copy: a
+          // matching amount and day is not enough (B10).
+          fix: proven && copy.balanceAfterMinor == null
               ? RemoveCopy(copy.id, kept.id)
               : null,
-          proven: sameCode || sameMessage,
+          proven: proven,
         ),
       );
     }

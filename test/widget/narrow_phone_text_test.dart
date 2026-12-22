@@ -179,7 +179,10 @@ void main() {
     setUp(() => db = openTestDatabase());
 
     testAppWidgets('fit at 2x on a narrow phone', (tester) async {
-      await tester.runAsync(() => balances.seedScenario(db));
+      await tester.runAsync(() async {
+        await balances.seedScenario(db);
+        await balances.proveStatementCopy(db);
+      });
       await _phone(tester, 2);
       await balances.pumpBalances(
         tester,
