@@ -109,7 +109,12 @@ class PlanView {
     this.snapshot,
     this.markedPaid = const [],
     this.possibleDuplicates = const {},
+    this.leftOver = const {},
   });
+
+  /// Budgets whose overspend was left as it is this month ("Leave it"):
+  /// still over and on record, with no offer to cover it.
+  final Set<int> leftOver;
 
   /// Bills marked paid without a transaction, due this month (mockup 17).
   final List<PlanPayment> markedPaid;
@@ -230,6 +235,7 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
     snapshot: await repository.snapshot(month),
     markedPaid: marked,
     possibleDuplicates: duplicates,
+    leftOver: await repository.leftOver(month),
   );
 });
 
@@ -391,6 +397,10 @@ void refreshPlanIn(ProviderContainer container) {
 /// What the person does with the plan and the payday checklist. Each is
 /// the repository's own step (see [PlanRepository] and [PaydayRepository]);
 /// the screens ask for it here, and reload with [refreshPlan] after.
+/// The one-off line [PlanActions.changeTotal] keeps a month's change to a
+/// budget's total in.
+const extraLineName = 'Extra this month';
+
 class PlanActions {
   PlanActions(this._ref);
 
@@ -458,6 +468,61 @@ class PlanActions {
 
   /// Deletes one-off or arrear [id].
   Future<void> deleteBudgetItem(int id) => _plan.deleteBudgetItem(id);
+
+  /// Changes budget [categoryId]'s total for [month] only, from
+  /// [plannedMinor] to [totalMinor], through one one-off line named
+  /// [extraLineName]: raising adds to it, lowering takes from it. Its
+  /// other lines are not changed, so the change never reaches another
+  /// month. False when lowering would need more than that line holds:
+  /// a lower total then means editing the budget's own lines.
+  Future<bool> changeTotal({
+    required YearMonth month,
+    required int categoryId,
+    required int plannedMinor,
+    required int totalMinor,
+    required List<PlanLine> lines,
+  }) async {
+    final change = totalMinor - plannedMinor;
+    if (change == 0) return true;
+    final extra = lines
+        .where(
+          (l) =>
+              l.source == PlanLineSource.oneOff &&
+              l.name == extraLineName &&
+              l.categoryId == categoryId &&
+              l.sourceId != null,
+        )
+        .firstOrNull;
+    final now = extra?.amountMinor ?? 0;
+    final next = now + change;
+    if (next < 0) return false;
+    if (next == 0) {
+      await _plan.deleteBudgetItem(extra!.sourceId!);
+      return true;
+    }
+    await saveBudgetItem(
+      plan.BudgetItem(
+        id: extra?.sourceId,
+        month: month,
+        name: extraLineName,
+        categoryId: categoryId,
+        amountMinor: next,
+        kind: BudgetItemKind.oneOff,
+        isPaid: extra?.isMarkedPaid ?? false,
+      ),
+    );
+    return true;
+  }
+
+  /// Budgets left over in [month] ("Leave it").
+  Future<Set<int>> leftOver(YearMonth month) => _plan.leftOver(month);
+
+  /// Leaves [categoryId]'s overspend in [month] as it is, or not.
+  Future<void> setLeftOver(
+    YearMonth month,
+    int categoryId, {
+    required bool on,
+  }) => _plan.setLeftOver(month, categoryId, on: on);
 
   /// Moves money between two day-to-day budgets for [month] only; the
   /// move's id, for undo.

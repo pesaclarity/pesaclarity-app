@@ -335,6 +335,18 @@ class _BudgetBody extends ConsumerWidget {
         over && sources.isNotEmpty && sources.first.spareMinor >= overBy
         ? sources.first
         : null;
+    final leftOver = id != null && view.leftOver.contains(id);
+    void adjust({int? totalMinor}) => showAdjustSheet(
+      context,
+      month: month,
+      categoryId: id!,
+      name: name,
+      plannedMinor: row.plannedMinor,
+      lines: [for (final l in lines) l.line],
+      sources: sources,
+      totalMinor: totalMinor,
+      moveMinor: over ? overBy : null,
+    );
     final moves = [
       for (final m in view.plan.moves)
         if (m.fromCategoryId == id || m.toCategoryId == id) m,
@@ -473,7 +485,7 @@ class _BudgetBody extends ConsumerWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              if (cover != null)
+              if (cover != null && !leftOver)
                 LedgerChip(
                   key: Key('plan-cover-$id'),
                   primary: true,
@@ -486,19 +498,26 @@ class _BudgetBody extends ConsumerWidget {
                     amountMinor: overBy,
                   ),
                 ),
-              if (canMove && sources.isNotEmpty)
+              if (canMove && over && !leftOver) ...[
                 LedgerChip(
-                  key: Key('plan-move-$id'),
-                  label: 'Move money',
-                  icon: Icons.swap_horiz,
-                  onPressed: () => showMoveSheet(
-                    context,
-                    month: month,
-                    toCategoryId: id,
-                    toName: name,
-                    sources: sources,
-                    amountMinor: over ? overBy : null,
-                  ),
+                  key: Key('plan-raise-$id'),
+                  primary: cover == null,
+                  label: 'Raise the limit',
+                  onPressed: () => adjust(totalMinor: row.actualMinor),
+                ),
+                LedgerChip(
+                  key: Key('plan-leave-$id'),
+                  label: 'Leave it',
+                  onPressed: () =>
+                      _leave(context, month: month, categoryId: id),
+                ),
+              ],
+              if (canMove)
+                LedgerChip(
+                  key: Key('plan-adjust-$id'),
+                  label: 'Adjust',
+                  icon: Icons.tune,
+                  onPressed: adjust,
                 ),
               if (canSplit)
                 LedgerChip(
@@ -581,6 +600,29 @@ Future<void> _archive(
     action: 'Undo',
     onAction: () async {
       await actions.restoreBudget(id);
+      refreshPlanIn(container);
+    },
+  );
+}
+
+/// Leaves [categoryId]'s overspend in [month] as it is: it stays on record
+/// and the plan stops offering to cover it. Says so with Undo.
+Future<void> _leave(
+  BuildContext context, {
+  required YearMonth month,
+  required int categoryId,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final container = ProviderScope.containerOf(context, listen: false);
+  final actions = container.read(planActionsProvider);
+  await actions.setLeftOver(month, categoryId, on: true);
+  refreshPlanIn(container);
+  showNoteOn(
+    messenger,
+    'Left as is',
+    action: 'Undo',
+    onAction: () async {
+      await actions.setLeftOver(month, categoryId, on: false);
       refreshPlanIn(container);
     },
   );

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../domain/plan/month_plan.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
@@ -58,6 +59,40 @@ Future<void> moveMoney(
   );
 }
 
+/// Adjust a budget: change its total for [month], or move money into it
+/// from another day-to-day budget. [totalMinor] starts the total, as
+/// "Raise the limit" does with what was spent.
+Future<void> showAdjustSheet(
+  BuildContext context, {
+  required YearMonth month,
+  required int categoryId,
+  required String name,
+  required int plannedMinor,
+  required List<PlanLine> lines,
+  required List<MoveSource> sources,
+  int? totalMinor,
+  int? moveMinor,
+}) => showAppSheet<void>(
+  context: context,
+  builder: (_) => _MoveForm(
+    month: month,
+    toCategoryId: categoryId,
+    toName: name,
+    sources: sources,
+    amountMinor: moveMinor,
+    total: _Total(plannedMinor, lines, totalMinor ?? plannedMinor),
+  ),
+);
+
+/// What changing a budget's total starts from.
+class _Total {
+  const _Total(this.plannedMinor, this.lines, this.startMinor);
+
+  final int plannedMinor;
+  final List<PlanLine> lines;
+  final int startMinor;
+}
+
 /// The sheet: which budget the money comes from, and how much.
 Future<void> showMoveSheet(
   BuildContext context, {
@@ -84,6 +119,7 @@ class _MoveForm extends StatefulWidget {
     required this.toName,
     required this.sources,
     this.amountMinor,
+    this.total,
   });
 
   final YearMonth month;
@@ -91,6 +127,9 @@ class _MoveForm extends StatefulWidget {
   final String toName;
   final List<MoveSource> sources;
   final int? amountMinor;
+
+  /// Set when the sheet can also change the budget's total (Adjust).
+  final _Total? total;
 
   @override
   State<_MoveForm> createState() => _MoveFormState();
@@ -102,24 +141,70 @@ class _MoveFormState extends State<_MoveForm> {
     text: AmountField.textOf(widget.amountMinor ?? 0),
   );
   late MoveSource? _from = widget.sources.firstOrNull;
+  late final _totalText = TextEditingController(
+    text: AmountField.textOf(widget.total?.startMinor ?? 0),
+  );
+  late bool _changeTotal = widget.total != null;
+  String? _totalError;
   bool _saving = false;
 
   @override
   void dispose() {
     _amount.dispose();
+    _totalText.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final from = _from;
+    final total = widget.total;
     return Form(
       key: _formKey,
       child: SheetBody(
-        title: 'Move to ${widget.toName}',
+        title: total != null && _changeTotal
+            ? widget.toName
+            : 'Move to ${widget.toName}',
         subtitle: 'This month only',
         children: [
-          if (widget.sources.isEmpty)
+          if (total != null) ...[
+            SegmentedButton<bool>(
+              key: const Key('plan-adjust-mode'),
+              segments: const [
+                ButtonSegment(value: true, label: Text('Change the total')),
+                ButtonSegment(value: false, label: Text('Move from another')),
+              ],
+              selected: {_changeTotal},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) => setState(() => _changeTotal = v.first),
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (total != null && _changeTotal) ...[
+            AmountField(
+              key: const Key('plan-adjust-total'),
+              controller: _totalText,
+              label: 'Total',
+              allowZero: true,
+              requireAmount: true,
+            ),
+            if (_totalError case final error?)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  error,
+                  key: const Key('plan-adjust-error'),
+                  style: Theme.of(context).textTheme.bodySmall!
+                      .copyWith(color: Theme.of(context).colorScheme.error),
+                ),
+              ),
+            const SizedBox(height: 24),
+            FilledButton(
+              key: const Key('plan-adjust-save'),
+              onPressed: _saving ? null : _saveTotal,
+              child: const Text('Save'),
+            ),
+          ] else if (widget.sources.isEmpty)
             const EmptyNote('No other budget has money left.')
           else ...[
             Wrap(
@@ -156,6 +241,42 @@ class _MoveFormState extends State<_MoveForm> {
         ],
       ),
     );
+  }
+
+  Future<void> _saveTotal() async {
+    if (!_formKey.currentState!.validate()) return;
+    final total = widget.total!;
+    final next = AmountField.amountFrom(_totalText.text) ?? 0;
+    setState(() => _saving = true);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final changed = await container
+        .read(planActionsProvider)
+        .changeTotal(
+          month: widget.month,
+          categoryId: widget.toCategoryId,
+          plannedMinor: total.plannedMinor,
+          totalMinor: next,
+          lines: total.lines,
+        );
+    if (!mounted) return;
+    if (!changed) {
+      final floor =
+          total.plannedMinor -
+          (total.lines
+                  .where((l) => l.name == extraLineName)
+                  .firstOrNull
+                  ?.amountMinor ??
+              0);
+      setState(() {
+        _saving = false;
+        _totalError =
+            'Under ${shownMoney(context, floor, withCurrency: false)}, '
+            'edit its lines.';
+      });
+      return;
+    }
+    refreshPlanIn(container);
+    Navigator.of(context).pop();
   }
 
   Future<void> _save() async {

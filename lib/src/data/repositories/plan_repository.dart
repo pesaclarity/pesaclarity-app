@@ -128,6 +128,13 @@ abstract interface class PlanRepository {
   });
 
   /// The share of a surplus that goes to debt, in basis points.
+  /// Budgets left over in [month] ("Leave it"), by category id: their
+  /// overspend stays on record and the plan stops offering to cover it.
+  Future<Set<int>> leftOver(YearMonth month);
+
+  /// Marks [categoryId] left over in [month], or not.
+  Future<void> setLeftOver(YearMonth month, int categoryId, {required bool on});
+
   Future<int> surplusDebtShareBasisPoints();
 
   Future<void> setSurplusDebtShareBasisPoints(int basisPoints);
@@ -810,6 +817,47 @@ class DriftPlanRepository implements PlanRepository {
           value: jsonEncode([for (final a in arrears) a.toJson()]),
         ),
       );
+
+  /// Where [leftOver] is kept: `yyyymm:categoryId` keys.
+  static const leftOverKey = 'plan.left_over';
+
+  Future<Set<String>> _leftOverKeys() async {
+    final row = await (_db.select(
+      _db.appSettings,
+    )..where((t) => t.key.equals(leftOverKey))).getSingleOrNull();
+    if (row == null) return {};
+    try {
+      return {for (final k in jsonDecode(row.value) as List<Object?>) '$k'};
+    } on Object {
+      return {};
+    }
+  }
+
+  @override
+  Future<Set<int>> leftOver(YearMonth month) async => {
+    for (final k in await _leftOverKeys())
+      if (k.split(':') case [final m, final id] when m == '${month.key}')
+        ?int.tryParse(id),
+  };
+
+  @override
+  Future<void> setLeftOver(
+    YearMonth month,
+    int categoryId, {
+    required bool on,
+  }) => _db.transaction(() async {
+    final keys = await _leftOverKeys();
+    final key = '${month.key}:$categoryId';
+    on ? keys.add(key) : keys.remove(key);
+    await _db
+        .into(_db.appSettings)
+        .insertOnConflictUpdate(
+          AppSettingsCompanion.insert(
+            key: leftOverKey,
+            value: jsonEncode(keys.toList()..sort()),
+          ),
+        );
+  });
 
   static const surplusShareKey = 'plan.surplus_debt_share_bp';
 

@@ -681,17 +681,37 @@ void main() {
     final transport = await tester.runAsync(() => categoryId(db, 'transport'));
 
     // Transport has money left but nothing to take it from.
-    await tester.tap(find.text('Transport').first);
+    final transportRow = find.byKey(Key('plan-category-$transport'));
+    await tester.ensureVisible(transportRow);
+    await tester.tap(transportRow);
     await tester.pumpAndSettle();
-    expect(find.byKey(Key('plan-move-$transport')), findsNothing);
+    final adjustTransport = find.byKey(Key('plan-adjust-$transport'));
+    await tester.ensureVisible(adjustTransport);
+    await tester.tap(adjustTransport);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move from another'));
+    await tester.pumpAndSettle();
+    expect(find.text('No other budget has money left.'), findsOneWidget);
+    Navigator.of(tester.element(find.text('No other budget has money left.')))
+        .pop();
+    await tester.pumpAndSettle();
 
-    final eating = find.text('Eating out').first;
-    await tester.ensureVisible(eating);
+    final eating = find.byKey(Key('plan-category-$eatingOut'));
+    await tester.scrollUntilVisible(
+      eating,
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await Scrollable.ensureVisible(tester.element(eating), alignment: 0.5);
+    await tester.pumpAndSettle();
     await tester.tap(eating);
     await tester.pumpAndSettle();
-    final move = find.byKey(Key('plan-move-$eatingOut'));
+    // Adjust, then Move from another (it was a Move money chip).
+    final move = find.byKey(Key('plan-adjust-$eatingOut'));
     await tester.ensureVisible(move);
     await tester.tap(move);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move from another'));
     await tester.pumpAndSettle();
 
     expect(find.text('Move to Eating out'), findsOneWidget);
@@ -723,6 +743,106 @@ void main() {
       find.textContaining('of 12,000', findRichText: true),
       findsOneWidget,
     );
+  });
+
+  testAppWidgets('Raise the limit changes this month only, and back', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() => seedNovember(db));
+    await pumpScreen(tester, db, const PlanScreen());
+    final eatingOut = await tester.runAsync(() => categoryId(db, 'eating_out'));
+
+    final eating = find.byKey(Key('plan-category-$eatingOut'));
+    await tester.ensureVisible(eating);
+    await tester.tap(eating);
+    await tester.pumpAndSettle();
+    // Eating out is 1,420 over: raising starts at what was spent.
+    final raise = find.byKey(Key('plan-raise-$eatingOut'));
+    await Scrollable.ensureVisible(tester.element(raise), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(raise);
+    await tester.pumpAndSettle();
+    expect(find.text('Change the total'), findsOneWidget);
+    final total = find.descendant(
+      of: find.byKey(const Key('plan-adjust-total')),
+      matching: find.byType(TextFormField),
+    );
+    expect(tester.widget<TextFormField>(total).controller!.text, '6420');
+    await tester.tap(find.byKey(const Key('plan-adjust-save')));
+    await _reload(tester);
+
+    expect(find.textContaining('of 6,420', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Over by'), findsNothing);
+    var items = (await tester.runAsync(() => db.select(db.budgetItems).get()))!;
+    expect(items.single.name, 'Extra this month');
+    expect(items.single.amountMinor, 142000);
+    expect(items.single.month, 202611);
+    // The repeating budget is not changed, so December is not either.
+    final recurring = (await tester.runAsync(
+      () => (db.select(
+        db.recurring,
+      )..where((r) => r.categoryId.equals(eatingOut!))).getSingle(),
+    ))!;
+    expect(recurring.amountMinor, 500000);
+
+    // Lowering takes from the extra line first; under it, edit the lines.
+    final adjust = find.byKey(Key('plan-adjust-$eatingOut'));
+    await Scrollable.ensureVisible(tester.element(adjust), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(adjust);
+    await tester.pumpAndSettle();
+    await tester.enterText(total, '4000');
+    await tester.tap(find.byKey(const Key('plan-adjust-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Under 5,000, edit its lines.'), findsOneWidget);
+    await tester.enterText(total, '5000');
+    await tester.tap(find.byKey(const Key('plan-adjust-save')));
+    await _reload(tester);
+    expect(find.textContaining('of 5,000', findRichText: true), findsOneWidget);
+    items = (await tester.runAsync(() => db.select(db.budgetItems).get()))!;
+    expect(items, isEmpty);
+  });
+
+  testAppWidgets('Leave it keeps the overspend and stops offering to cover', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() => seedNovember(db));
+    await pumpScreen(tester, db, const PlanScreen());
+    final eatingOut = await tester.runAsync(() => categoryId(db, 'eating_out'));
+
+    final eating = find.byKey(Key('plan-category-$eatingOut'));
+    await tester.ensureVisible(eating);
+    await tester.tap(eating);
+    await tester.pumpAndSettle();
+    final leave = find.byKey(Key('plan-leave-$eatingOut'));
+    await Scrollable.ensureVisible(tester.element(leave), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(leave);
+    await _reload(tester);
+
+    expect(find.text('Left as is'), findsOneWidget);
+    expect(find.text('Over by 1,420'), findsOneWidget);
+    expect(find.byKey(Key('plan-cover-$eatingOut')), findsNothing);
+    expect(find.byKey(Key('plan-raise-$eatingOut')), findsNothing);
+    expect(find.byKey(Key('plan-leave-$eatingOut')), findsNothing);
+    expect(find.byKey(Key('plan-adjust-$eatingOut')), findsOneWidget);
+    final kept = (await tester.runAsync(
+      () => DriftPlanRepository(db).leftOver(YearMonth(2026, 11)),
+    ))!;
+    expect(kept, {eatingOut});
+    expect(
+      (await tester.runAsync(
+        () => DriftPlanRepository(db).leftOver(YearMonth(2026, 12)),
+      ))!,
+      isEmpty,
+    );
+
+    await tester.tap(find.widgetWithText(SnackBarAction, 'Undo'));
+    await _reload(tester);
+    expect(find.byKey(Key('plan-cover-$eatingOut')), findsOneWidget);
+    expect(find.byKey(Key('plan-raise-$eatingOut')), findsOneWidget);
   });
 
   testAppWidgets('a budget breaks down into parts that never add to it', (
