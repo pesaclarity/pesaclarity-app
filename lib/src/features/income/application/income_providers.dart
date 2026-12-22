@@ -10,6 +10,7 @@ import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/purpose_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/budget/my_plan.dart';
+import '../../../domain/budget/safe_to_spend.dart';
 import '../../../domain/budget/until_next_money.dart';
 import '../../../domain/forecast/cash_flow_forecast.dart';
 import '../../../domain/income/income_pattern.dart';
@@ -228,6 +229,35 @@ final paydayProvider = FutureProvider<Payday?>((ref) async {
   final today = CalendarDate.local(ref.watch(clockProvider)());
   final entries = await ref.watch(_paydayHistoryProvider.future);
   return paydayFor(rule, entries, today: today);
+});
+
+/// How far back [payCyclesProvider] steps.
+const payCyclesLookBackDays = 365;
+
+/// The pay cycle in force and the ones before it, newest first, for
+/// stepping a cycle at a time. The first is today's: from [paydayProvider]
+/// to the day before the next payday, as Safe to spend's [payCycleOf].
+/// Empty without a regular payday.
+final payCyclesProvider = FutureProvider<List<PayCycle>>((ref) async {
+  ref.watch(ledgerChangesProvider);
+  final today = CalendarDate.local(ref.watch(clockProvider)());
+  final current = payCycleOf(
+    await ref.watch(paydayProvider.future),
+    today: today,
+  );
+  if (current == null) return const [];
+  final since = today.addDays(-payCyclesLookBackDays);
+  final entries = await _dayToDayEntries(
+    ref,
+    from: since.addDays(-incomePatternDays).startInstant,
+    to: today.addDays(1).startInstant,
+  );
+  return payCyclesTo(
+    current,
+    await ref.watch(paydayRuleProvider.future),
+    entries,
+    since: since,
+  );
 });
 
 /// How the plan finds the next money for these [sources] and [pattern].

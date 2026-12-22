@@ -161,4 +161,62 @@ void main() {
   test('without a rule, the payday is learnt from messages', () {
     expect(paydayFor(null, const [], today: today), isNull);
   });
+
+  group('pay cycles back from today', () {
+    test('by a rule: each cycle runs to the day before the next', () {
+      const rule = MonthlyDate(29, weekend: WeekendMove.stay);
+      final current = payCycleOf(rule.paydayAt(today, const []), today: today)!;
+      expect(current, (first: d(2026, 11, 29), last: d(2026, 12, 28)));
+      final cycles = payCyclesTo(current, rule, const [], since: d(2026, 9, 1));
+      expect(cycles, [
+        (first: d(2026, 11, 29), last: d(2026, 12, 28)),
+        (first: d(2026, 10, 29), last: d(2026, 11, 28)),
+        (first: d(2026, 9, 29), last: d(2026, 10, 28)),
+      ]);
+    });
+
+    test('learnt from messages: each cycle starts where the money came', () {
+      final salary = [
+        for (final (i, (m, day)) in [
+          (6, 25),
+          (7, 24),
+          (8, 25),
+          (9, 25),
+          (10, 23),
+          (11, 25),
+          (12, 15),
+        ].indexed)
+          inflow(
+            id: 900 + i,
+            at: eat(2026, m, day, 7),
+            amount: kes(90000),
+            payeeId: 7,
+          ),
+      ];
+      final current = payCycleOf(
+        paydayFor(null, salary, today: today),
+        today: today,
+      )!;
+      expect(current.first, d(2026, 12, 15));
+      final cycles = payCyclesTo(
+        current,
+        null,
+        salary,
+        since: d(2026, 10, 1),
+        count: 3,
+      );
+      expect(cycles, [
+        current,
+        (first: d(2026, 11, 25), last: d(2026, 12, 14)),
+        (first: d(2026, 10, 23), last: d(2026, 11, 24)),
+      ]);
+    });
+
+    test('stops where no payday is found', () {
+      final current = (first: d(2026, 12, 1), last: d(2026, 12, 18));
+      expect(payCyclesTo(current, null, const [], since: d(2026, 1, 1)), [
+        current,
+      ]);
+    });
+  });
 }

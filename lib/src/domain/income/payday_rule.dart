@@ -347,3 +347,30 @@ Payday? paydayFor(
 }) => rule == null
     ? Payday.of(history, today: today)
     : rule.paydayAt(today, history);
+
+/// One pay cycle: a payday ([first]) to the day before the next ([last]),
+/// both included.
+typedef PayCycle = ({CalendarDate first, CalendarDate last});
+
+/// [current] and the pay cycles before it, newest first. Each earlier
+/// cycle starts on the payday in force the day before the next cycle starts
+/// ([paydayFor], as today's payday is found) and ends the day before that
+/// next cycle. Stops where no earlier payday is found, before [since], or
+/// at [count] cycles.
+List<PayCycle> payCyclesTo(
+  PayCycle current,
+  PaydayRule? rule,
+  Iterable<LedgerEntry> history, {
+  required CalendarDate since,
+  int count = 26,
+}) {
+  final out = <PayCycle>[current];
+  while (out.length < count) {
+    final next = out.last.first;
+    final payday = paydayFor(rule, history, today: next.addDays(-1));
+    if (payday == null || !payday.last.isBefore(next)) break;
+    if (payday.last.isBefore(since)) break;
+    out.add((first: payday.last, last: next.addDays(-1)));
+  }
+  return out;
+}
