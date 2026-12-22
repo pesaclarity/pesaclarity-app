@@ -78,15 +78,15 @@ void main() {
       expect(spendingOf(s), 0);
     });
 
-    test('savings withdrawal (savings type, money in) is an own transfer, '
-        'not income', () {
+    test('savings withdrawal (savings type, money in) comes out of savings, '
+        'not income (E6)', () {
       final s = _e(
         amount: 200000,
         direction: TransactionDirection.inflow,
         kind: TransactionKind.received,
         type: CategoryType.savings,
       );
-      expect(roleOf(s), LedgerRole.ownTransfer);
+      expect(roleOf(s), LedgerRole.saving);
       expect(incomeOf(s), 0);
     });
   });

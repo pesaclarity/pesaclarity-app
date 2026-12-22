@@ -66,11 +66,15 @@ TimeNames timeNames(InsightsTime time, CalendarDate today) {
       current: days(w),
       previous: 'the ${w.days} days before',
     ),
+    InsightsTimeKind.payCycle => (
+      current: days(w),
+      previous: 'the cycle before',
+    ),
   };
 }
 
 /// The month title's label: `Nov 2026`, `This month`, `Aug – Oct 2026`,
-/// `10–24 Nov`.
+/// `10–24 Nov`, `29 Nov – 28 Dec`.
 String timeChipLabel(InsightsTime time, CalendarDate today) =>
     switch (time.kind) {
       InsightsTimeKind.month || InsightsTimeKind.lastMonth => () {

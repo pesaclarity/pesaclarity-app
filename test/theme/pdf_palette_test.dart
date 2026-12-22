@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -157,24 +158,54 @@ void main() {
       ],
     );
 
-    for (final header in InvoiceHeader.values) {
-      test('an invoice with a ${header.label.toLowerCase()}', () async {
-        final pdf = await renderInvoicePdf(
-          InvoiceDoc(
-            invoice: invoice,
-            business: 'Test Consulting',
-            settings: DocumentSettings(
-              till: 'Paybill 000000',
-              invoiceHeader: header,
-              signature: true,
+    // Mockup 26: each layout in each colour draws only its palette's
+    // colours, and the chosen colour is on the page.
+    for (final layout in InvoiceLayout.values) {
+      for (final colour in InvoiceColour.values) {
+        test('a ${layout.label} invoice in ${colour.label}', () async {
+          final pdf = await renderInvoicePdf(
+            InvoiceDoc(
+              invoice: invoice,
+              business: 'Test Consulting',
+              settings: DocumentSettings(
+                till: 'Paybill 000000',
+                invoiceLayout: layout,
+                invoiceColour: colour,
+                signature: true,
+              ),
+              withholdingRate: 500,
+              paid: true,
             ),
-            withholdingRate: 500,
-            paid: true,
-          ),
-        );
-        _expectFrom(pdf, PdfPalette.light, 'invoice');
-      });
+          );
+          final palette = PdfPalette.invoice(layout, colour);
+          _expectFrom(pdf, palette, 'invoice');
+          expect(_colours(pdf), contains(_key(palette.accent)));
+        });
+      }
     }
+
+    test('Classic in red is the brand palette, as before the layouts', () {
+      final p = PdfPalette.invoice(InvoiceLayout.classic, InvoiceColour.red);
+      expect(p.all.map(_key), PdfPalette.light.all.map(_key));
+      expect(
+        PdfPalette.invoice(InvoiceLayout.minimal, InvoiceColour.red).headerFill,
+        isNull,
+      );
+    });
+
+    test('every invoice colour reads at 4.5:1 on white and under white', () {
+      double lum(PdfColor c) {
+        double ch(double v) => v <= 0.03928
+            ? v / 12.92
+            : math.pow((v + 0.055) / 1.055, 2.4).toDouble();
+        return 0.2126 * ch(c.red) + 0.7152 * ch(c.green) + 0.0722 * ch(c.blue);
+      }
+
+      for (final c in InvoiceColour.values) {
+        final ratio = 1.05 / (lum(PdfPalette.invoiceAccent(c)) + 0.05);
+        expect(ratio, greaterThanOrEqualTo(4.5), reason: c.label);
+      }
+    });
 
     for (final mono in [false, true]) {
       test('a receipt${mono ? ' in black and white' : ''}', () async {

@@ -3,6 +3,8 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../../domain/books/report_setup.dart' show ReportColour;
+import '../../domain/documents/document_settings.dart'
+    show InvoiceColour, InvoiceLayout;
 
 /// The colours every PDF the app makes is drawn in: invoices, receipts,
 /// statements, reports, exports and slips.
@@ -75,6 +77,41 @@ class PdfPalette {
   static PdfPalette receipt({required bool blackAndWhite}) =>
       blackAndWhite ? mono : light;
 
+  /// Each invoice colour (mockup 26). Every one reads at 4.5:1 or more as
+  /// text on white and under white text; red is the brand.
+  static PdfColor invoiceAccent(InvoiceColour colour) => switch (colour) {
+    InvoiceColour.red => light.accent,
+    InvoiceColour.black => const PdfColor.fromInt(0xFF262626),
+    InvoiceColour.navy => const PdfColor.fromInt(0xFF1E3A8A),
+    InvoiceColour.green => const PdfColor.fromInt(0xFF047857),
+    InvoiceColour.teal => const PdfColor.fromInt(0xFF0F766E),
+    InvoiceColour.purple => const PdfColor.fromInt(0xFF6B21A8),
+  };
+
+  /// The palette for an invoice in its layout and colour: Bold tints its
+  /// table headers with the colour, Minimal has no fills at all.
+  static PdfPalette invoice(InvoiceLayout layout, InvoiceColour colour) {
+    final accent = invoiceAccent(colour);
+    return switch (layout) {
+      InvoiceLayout.classic => light.copyWith(accent: accent),
+      InvoiceLayout.bold => light.copyWith(
+        accent: accent,
+        headerFill: () => _tint(accent, 0.1),
+      ),
+      InvoiceLayout.minimal => light.copyWith(
+        accent: accent,
+        headerFill: () => null,
+      ),
+    };
+  }
+
+  /// [c] at [share] strength over white, as a solid colour for print.
+  static PdfColor _tint(PdfColor c, double share) => PdfColor(
+    1 - (1 - c.red) * share,
+    1 - (1 - c.green) * share,
+    1 - (1 - c.blue) * share,
+  );
+
   /// The palette for a business report in the colour its style asks for.
   static PdfPalette report(ReportColour colour) => switch (colour) {
     ReportColour.brand => light,
@@ -145,18 +182,19 @@ class PdfPalette {
     );
   }
 
-  PdfPalette copyWith({PdfColor? accent}) => PdfPalette(
-    accent: accent ?? this.accent,
-    onAccent: onAccent,
-    text: text,
-    muted: muted,
-    line: line,
-    headerFill: headerFill,
-    panel: panel,
-    bar: bar,
-    barTrack: barTrack,
-    success: success,
-    successFill: successFill,
-    warning: warning,
-  );
+  PdfPalette copyWith({PdfColor? accent, PdfColor? Function()? headerFill}) =>
+      PdfPalette(
+        accent: accent ?? this.accent,
+        onAccent: onAccent,
+        text: text,
+        muted: muted,
+        line: line,
+        headerFill: headerFill == null ? this.headerFill : headerFill(),
+        panel: panel,
+        bar: bar,
+        barTrack: barTrack,
+        success: success,
+        successFill: successFill,
+        warning: warning,
+      );
 }

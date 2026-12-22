@@ -49,6 +49,7 @@ class SaccoRepository {
               accountId: Value(accountId),
               paybill: Value(saccoPaybill(paybill)),
               sharesMinor: Value(sharesMinor),
+              sharesSetAt: Value(at),
               contributionMinor: Value(contributionMinor),
               borrowTimesTenths: Value(borrowTimesTenths),
             ),
@@ -63,8 +64,10 @@ class SaccoRepository {
     return id;
   }
 
-  /// Changes a SACCO's details. Its deposits stay as they are: changing
-  /// [sharesMinor] moves the account's balance by the difference.
+  /// Changes a SACCO's details. [sharesMinor] is what the shares hold on
+  /// [at] (now if null), payments since they were last set included: only
+  /// the part of the change those payments do not explain moves the
+  /// account's balance (owner decision on E5, 20 Dec 2026).
   Future<void> update(
     int accountId, {
     required String name,
@@ -72,20 +75,30 @@ class SaccoRepository {
     required int sharesMinor,
     int? contributionMinor,
     int? borrowTimesTenths,
+    DateTime? at,
   }) async {
+    final now = at ?? DateTime.now();
     await _db.transaction(() async {
       final account = await (_db.select(
         _db.accounts,
       )..where((a) => a.id.equals(accountId))).getSingle();
       final details = await saccoDetailsOf(_db, accountId);
       final oldShares = details?.sharesMinor ?? 0;
+      final change = sharesMinor - oldShares;
+      final setAt = details?.sharesSetAt ?? account.openingDate;
+      final explained = change == 0
+          ? 0
+          : sharesChangeExplained(
+              change,
+              await _movedSince(accountId, setAt, now),
+            );
       await (_db.update(
         _db.accounts,
       )..where((a) => a.id.equals(accountId))).write(
         AccountsCompanion(
           name: Value(name.trim()),
           openingBalanceMinor: Value(
-            (account.openingBalanceMinor ?? 0) + sharesMinor - oldShares,
+            (account.openingBalanceMinor ?? 0) + change - explained,
           ),
         ),
       );
@@ -102,6 +115,7 @@ class SaccoRepository {
               checkOff: Value(details?.checkOff ?? false),
               checkOffDay: Value(details?.checkOffDay),
               checkOffFrom: Value(details?.checkOffFrom),
+              sharesSetAt: Value(change == 0 ? details?.sharesSetAt : now),
             ),
           );
       // Its loan keeps its name.
@@ -114,6 +128,27 @@ class SaccoRepository {
       }
     });
     await syncSaccos(_db);
+  }
+
+  /// What moved into SACCO [accountId] after [from] up to [to], less what
+  /// left it.
+  Future<int> _movedSince(int accountId, DateTime from, DateTime to) async {
+    final rows =
+        await (_db.select(_db.transactions)..where(
+              (t) =>
+                  t.accountId.equals(accountId) &
+                  t.occurredAt.isBiggerThanValue(from) &
+                  t.occurredAt.isSmallerOrEqualValue(to),
+            ))
+            .get();
+    return rows.fold<int>(
+      0,
+      (sum, t) =>
+          sum +
+          (t.direction == TransactionDirection.inflow
+              ? t.amountMinor
+              : -t.amountMinor),
+    );
   }
 
   /// Sets or changes the SACCO's loan as owed on [at].

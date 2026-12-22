@@ -76,15 +76,19 @@ class YearFigures {
       if (ledgerIn > 0) incomes.add(e);
       final ledgerOut = ledgerOutOf(e);
       // What went to a place or person, without its charge.
-      final spent = e.isOutflow && ledgerOut > 0 ? e.amountMinor : 0;
+      final spent = e.isOutflow && !cancelsOut(e) && ledgerOut > 0
+          ? e.amountMinor
+          : 0;
       out += ledgerOut;
       charges += fees.charges - (e.exchangeCostMinor ?? 0);
       exchange += e.exchangeCostMinor ?? 0;
       fulizaFees += fees.fuliza;
       if (e.kind == TransactionKind.fulizaDraw) draws++;
-      if (roleOf(e) == LedgerRole.saving) saved += e.amountMinor;
+      if (roleOf(e) == LedgerRole.saving) {
+        saved += e.isInflow ? -e.amountMinor : e.amountMinor;
+      }
       saved += savedByTransferOf(e);
-      if (e.kind == TransactionKind.withdrawal && ledgerOut > 0) {
+      if (e.kind == TransactionKind.withdrawal && spent > 0) {
         cash += e.amountMinor;
       }
       final day = ledgerOut;

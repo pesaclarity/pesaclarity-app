@@ -135,6 +135,6 @@ void main() {
     }
     // Monday spent nothing, within its KES 1,000.
     expect(find.byKey(const Key('home-within')), findsOneWidget);
-    expect(find.text('1 day within your daily amount'), findsOneWidget);
+    expect(find.text('1-day streak'), findsOneWidget);
   });
 }

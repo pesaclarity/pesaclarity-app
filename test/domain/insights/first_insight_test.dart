@@ -61,7 +61,8 @@ class _Synthetic {
       // Fuliza on about one day in six, repaid two days later with a fee.
       if (day % 6 == 1 && day < 85) {
         final draw = kes(500 + random.nextInt(2000));
-        final fee = kes(10 + random.nextInt(90));
+        // No more than two days of Fuliza's daily charge (1% a day).
+        final fee = min(kes(10 + random.nextInt(90)), 2 * (draw ~/ 100));
         entries
           ..add(
             inflow(
@@ -77,6 +78,7 @@ class _Synthetic {
               amount: draw + fee,
               id: _id++,
               kind: TransactionKind.fulizaRepayment,
+              owedAfter: 0,
             ),
           );
         fulizaFees += fee;
@@ -148,6 +150,8 @@ void main() {
           at: eat(2026, 10, 3),
           amount: kes(1580),
           kind: TransactionKind.fulizaRepayment,
+          // A full repayment's message says nothing is left.
+          owedAfter: 0,
         ),
         // Before the period.
         entry(at: eat(2026, 7, 30), amount: kes(999)),
@@ -157,12 +161,15 @@ void main() {
     );
     expect(insight.transactionCount, 6);
     expect(insight.incomeMinor, kes(90000));
-    expect(insight.spendingMinor, kes(3000 + 30 + 20000 + 80));
+    // Of the 80 the repayment paid beyond the draws, Fuliza's terms (1% a
+    // day for two days on 1,500) allow 30 as daily charges; 50 is
+    // unexplained, not a fee (audit D2; this counted 80).
+    expect(insight.spendingMinor, kes(3000 + 30 + 20000 + 30));
     // D-L: the 3,000 leak-type payment and the fees are not leakage; the
-    // 30 fee and 80 Fuliza fees are financial costs.
+    // 30 fee and 30 Fuliza fees are financial costs.
     expect(insight.leakageMinor, 0);
-    expect(insight.leakage.costsMinor, kes(30 + 80));
-    expect(insight.fulizaFeesMinor, kes(80));
+    expect(insight.leakage.costsMinor, kes(30 + 30));
+    expect(insight.fulizaFeesMinor, kes(30));
     expect(insight.fulizaDays, 1);
     expect(insight.leakageShareBasisPoints, 0);
   });

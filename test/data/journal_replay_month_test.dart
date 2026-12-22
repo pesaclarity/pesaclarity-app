@@ -95,7 +95,8 @@ final _month = <Object>[
     _eat(8, 15),
   ),
   #checkWithWrongBalance,
-  // KCB into M-Pesa with a fee: KES 2,030 leaves, KES 2,000 arrives.
+  // KCB into M-Pesa, 30 lost on the way: KES 2,030 leaves, KES 2,000
+  // arrives.
   _k(
     'Dear Customer, KES 2,030.00 has been debited from your account ****0001 '
     'on 10/11/2026 at 11:00. Transaction Ref: KCB1000000103. Your available '
@@ -115,7 +116,7 @@ final _month = <Object>[
     _eat(15, 12),
   ),
   _m(
-    'TJB1000010 Confirmed. Fuliza M-Pesa amount is Ksh 365.00. Access Fee '
+    'TJB1000009 Confirmed. Fuliza M-Pesa amount is Ksh 365.00. Access Fee '
     'charged Ksh 3.65. Total Fuliza M-Pesa outstanding amount is Ksh 368.65 '
     'due on 15/12/26. To check daily charges, Dial *000*0#OK Select Query '
     'Charges',
@@ -310,14 +311,15 @@ void main() {
     expect(await journal.unbalanced(), isEmpty);
 
     // Every account matches the balances its messages reported, Fuliza is
-    // repaid, and nothing is left waiting.
+    // repaid, and nothing is left waiting but the 30 KCB's transfer lost
+    // on the way, which no message printed (C2).
     expect(await journal.openGaps(), isEmpty);
     final balances = await journal.balances();
     int held(BookAccount a) => balances[(a, 'KES')] ?? 0;
     expect(held(BookAccount.money(mpesa.id)), _mpesaNow);
     expect(held(BookAccount.money(kcb.id)), _kcbWalked);
     expect(held(BookAccount.fulizaOwed(mpesa.id)), 0);
-    expect(held(BookAccount.notYetSorted), 0);
+    expect(held(BookAccount.notYetSorted), -_kes(30));
     // Cash taken out at the agent went into Cash in hand, made for it.
     expect(held(BookAccount.moneyInTransit), 0);
     final cash = await (db.select(
@@ -359,8 +361,9 @@ void main() {
       totals.spendingMinor,
       _kes(1500) + _kes(500) + _kes(350) + _kes(18000) + _kes(1000),
     );
-    // Transaction costs 15 and 29, the transfer's 30, and Fuliza's 3.65.
-    expect(totals.feesMinor, _kes(15) + _kes(29) + _kes(30) + _kes(3, 65));
+    // Transaction costs 15 and 29, and Fuliza's 3.65: the 30 the transfer
+    // lost is not a fee, as no message printed it (C2).
+    expect(totals.feesMinor, _kes(15) + _kes(29) + _kes(3, 65));
     expect(totals.debtRepaymentMinor, _kes(365));
     expect(totals.ownTransferMinor, _kes(3000) + _kes(2030) + _kes(1000));
 
@@ -403,14 +406,17 @@ void main() {
     );
     expect(byCategory.values.fold(0, (a, b) => a + b), totals.spendingMinor);
     // What the month did to the money accounts is what came in less what
-    // went out, the opening walked back from the first reported balance;
-    // Cash in hand is one of them.
+    // went out, the opening walked back from the first reported balance,
+    // less what left that no message explains (Not yet sorted, C2); Cash
+    // in hand is one of them.
     final opened = books.balanceOf(
       BookAccount.openingBalances,
       currency: 'KES',
     );
     expect(
-      opened + books.profit(currency: 'KES', from: from, to: monthEnd),
+      opened +
+          books.profit(currency: 'KES', from: from, to: monthEnd) +
+          held(BookAccount.notYetSorted),
       _mpesaNow + _kcbWalked + _kes(1000),
     );
   });

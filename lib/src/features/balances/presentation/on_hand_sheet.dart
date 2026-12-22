@@ -77,6 +77,12 @@ class OnHandSheet extends ConsumerWidget {
             label: accounts[id]?.name ?? 'Account',
             value: BalanceText.unknown,
           ),
+        for (final id in onHand.leftOutAccountIds)
+          LabelValueRow(
+            key: Key('on-hand-left-out-$id'),
+            label: accounts[id]?.name ?? 'Account',
+            value: BalanceText.noRate,
+          ),
         if (onHand.rainyDayMinor > 0)
           LabelValueRow(
             label: BalanceText.lessRainyDay,

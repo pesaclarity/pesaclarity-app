@@ -1,0 +1,125 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#E9E9E7;font-family:Inter,system-ui,sans-serif;color:#171717}
+.sheet{padding:40px 48px 48px;width:2000px}
+h1{font:700 40px 'Space Grotesk';margin:0 0 6px}
+.lead{font-size:17px;color:#5E5E5E;margin:0 0 28px;max-width:1500px;line-height:1.5}
+.lbl{font:600 15px Inter;letter-spacing:.06em;text-transform:uppercase;color:#5E5E5E;margin:0 0 10px}
+.row{display:flex;gap:36px;align-items:flex-start}
+.new{outline:2px dashed #047857;outline-offset:3px}
+/* A4 pages */
+.a4{width:560px;height:792px;background:#fff;position:relative;box-shadow:0 1px 2px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.08);font-family:Helvetica,Arial,sans-serif;color:#1a1a1a;font-size:10px;overflow:hidden}
+.a4 .in{padding:34px 38px}
+.ini{width:34px;height:34px;border-radius:7px;color:#fff;font:700 13px Helvetica,Arial;display:flex;align-items:center;justify-content:center}
+.biz{font-weight:700;font-size:13px}
+.mu{color:#666}
+.tbl{width:100%;border-collapse:collapse;margin-top:16px}
+.tbl th{font-weight:400;color:#666;font-size:8.5px;text-align:left;padding:5px 6px}
+.tbl td{padding:6px;vertical-align:top}
+.r,.tbl th.r{text-align:right}
+.tot td.r{white-space:nowrap}
+.tot{width:250px;margin-left:auto;margin-top:14px;border-collapse:collapse}
+.tot td{padding:4px 0}
+.pay{margin-top:18px;border:1px solid #ddd;border-radius:6px;padding:9px 11px;line-height:1.5}
+.foot{position:absolute;left:38px;right:38px;bottom:20px;border-top:1px solid #ddd;padding-top:6px;font-size:7.5px;color:#666;display:flex;justify-content:space-between}
+.cap{font-size:7.5px;letter-spacing:.08em;color:#666;text-transform:uppercase}
+/* phones */
+.phone{width:390px;height:780px;background:#F5F5F5;border:10px solid #1d1d1d;border-radius:44px;overflow:hidden;position:relative;font-family:Inter}
+.st{display:flex;justify-content:space-between;font-weight:600;font-size:14px;padding:12px 22px 4px}
+.ab{display:flex;align-items:center;gap:14px;height:52px;padding:0 12px;font:600 19px 'Space Grotesk'}
+.ab .bk{font-size:22px;width:28px;text-align:center}
+.pl{padding:4px 16px 16px}
+.sec{font-size:12px;font-weight:600;letter-spacing:.06em;color:#5E5E5E;text-transform:uppercase;margin:18px 4px 8px}
+.card{background:#fff;border:1px solid #E3E3E3;border-radius:14px;overflow:hidden}
+.li{display:flex;justify-content:space-between;align-items:center;min-height:52px;padding:10px 14px;border-top:1px solid #E3E3E3;font-size:15px}
+.li:first-child{border-top:none}
+.li .s{font-size:13px;color:#5E5E5E;margin-top:2px}
+.chev{color:#9a9a9a;font-size:18px}
+.tiles{display:flex;gap:10px}
+.tile{flex:1;background:#fff;border:1px solid #E3E3E3;border-radius:12px;padding:8px 8px 10px;text-align:center;font-size:13px;font-weight:500}
+.tile.on{border:2px solid #171717;padding:7px 7px 9px}
+.mini{height:96px;background:#fff;border:1px solid #E3E3E3;border-radius:4px;margin-bottom:7px;position:relative;overflow:hidden}
+.sw{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.swi{background:#fff;border:1px solid #E3E3E3;border-radius:12px;display:flex;align-items:center;gap:10px;padding:9px 10px;font-size:14px;min-height:48px}
+.swi.on{border:2px solid #171717;padding:8px 9px}
+.dot{width:22px;height:22px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;color:#fff;font-size:13px}
+.btn{display:flex;align-items:center;justify-content:center;height:48px;border-radius:999px;border:1.5px solid #171717;font-weight:600;font-size:15px;margin-top:18px}
+.pv{background:#fff;border:1px solid #E3E3E3;border-radius:14px;padding:14px;display:flex;justify-content:center}
+.chip{display:inline-block;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:#EBEBEB}
+.note{font-size:13px;color:#5E5E5E;line-height:1.45;margin:10px 4px 0}
+.ft{font-size:16px;color:#3a3a3a;line-height:1.6;margin-top:28px;max-width:1900px}
+.ft b{color:#171717}
+
+.opt{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border-top:1px solid #E3E3E3;font-size:15px}
+.opt:first-child{border-top:none}
+.rd{width:20px;height:20px;border-radius:50%;border:2px solid #8a8a8a;flex:none;margin-top:1px}
+.rd.on{border:6px solid #171717}
+.opt .s{font-size:13px;color:#5E5E5E;margin-top:2px}
+.fld{display:flex;gap:8px;margin-top:10px}
+.sel{flex:1;background:#F5F5F5;border:1px solid #D6D6D6;border-radius:10px;padding:9px 10px;font-size:14px;display:flex;justify-content:space-between}
+.next{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.next span{font-size:12.5px;font-weight:600;background:#EBEBEB;border-radius:999px;padding:4px 9px}
+.hero{padding:14px 18px}
+.hero .k{font-size:12px;font-weight:600;letter-spacing:.08em;color:#5E5E5E}
+.hero .f{font:600 40px 'Space Grotesk';margin:4px 0}
+.hero .c{font-size:14px;color:#3a3a3a}
+.big{font:700 34px 'Space Grotesk';padding:6px 4px 2px}
+</style></head><body><div class="sheet">
+<h1>Payday</h1>
+<p class="lead">Set how you are paid, or leave it to your messages. Safe to spend, Since payday and This pay cycle then run to the payday you set. Nothing already recorded changes; only where each pay cycle starts and ends. Dashed outline = new.</p>
+<div class="row">
+
+<div><div class="lbl">A · Profile › Settings</div>
+<div class="phone"><div class="st"><span>9:41</span><span>●●● 100%</span></div>
+<div class="ab"><span class="bk">‹</span>Settings</div>
+<div class="pl">
+<div class="sec">Your money</div>
+<div class="card">
+<div class="li"><div>Week starts on<div class="s">Monday</div></div><span class="chev">›</span></div>
+<div class="li new"><div>Payday<div class="s">From your messages · about every 30 days</div></div><span class="chev">›</span></div>
+<div class="li"><div>Currency<div class="s">KES</div></div><span class="chev">›</span></div>
+</div>
+<div class="sec">Habits</div>
+<div class="card">
+<div class="li"><div>Days within your daily amount on Home</div><span class="chev">›</span></div>
+</div>
+</div></div></div>
+
+<div><div class="lbl">B · Payday</div>
+<div class="phone new"><div class="st"><span>9:41</span><span>●●● 100%</span></div>
+<div class="ab"><span class="bk">‹</span>Payday</div>
+<div class="pl">
+<div class="card">
+<div class="opt"><div class="rd"></div><div>From my messages<div class="s">Last paid 25 Nov · about every 30 days</div></div></div>
+<div class="opt"><div class="rd on"></div><div style="flex:1">A date each month
+<div class="fld"><div class="sel">28th <span>▾</span></div></div>
+<div class="fld"><div class="sel">On a weekend: Friday before <span>▾</span></div></div></div></div>
+<div class="opt"><div class="rd"></div><div>A weekday each month<div class="s">Such as the last Friday</div></div></div>
+<div class="opt"><div class="rd"></div><div>Any day between two dates<div class="s">Such as the 29th to the 5th</div></div></div>
+<div class="opt"><div class="rd"></div><div>Every week or two<div class="s">Such as every other Friday</div></div></div>
+</div>
+<div class="sec">Next paydays</div>
+<div class="next" style="margin:0 4px"><span>Mon 28 Dec</span><span>Thu 28 Jan</span><span>Fri 26 Feb</span></div>
+<p class="note">Safe to spend and This pay cycle run to your next payday. 28 Feb is a Sunday, so it is the Friday before.</p>
+</div></div></div>
+
+<div><div class="lbl">C · A window, and what it changes</div>
+<div class="phone"><div class="st"><span>9:41</span><span>●●● 100%</span></div>
+<div class="ab"><span class="bk">‹</span>Payday</div>
+<div class="pl">
+<div class="card">
+<div class="opt"><div class="rd on"></div><div style="flex:1">Any day between two dates
+<div class="fld"><div class="sel">29th <span>▾</span></div><div class="sel">5th <span>▾</span></div></div>
+<div class="s" style="margin-top:8px">Until it comes, plans run to the 5th, so the money lasts. When your salary lands, a new pay cycle starts that day.</div></div></div>
+</div>
+<div class="sec">Home</div>
+<div class="card hero"><div class="k">SAFE TO SPEND TODAY</div><div class="f">1,850</div><div class="c">About 1,800 a day for 9 days, to payday by 5 Jan</div></div>
+<div class="sec">Plan</div>
+<div class="card"><div class="li"><div>This pay cycle<div class="s">29 Nov – 4 Jan</div></div><span class="chev">›</span></div></div>
+</div></div></div>
+
+</div>
+<div class="ft"><b>Rules.</b> A date each month: the 1st to the 31st or Last day; a date past the month's end is its last day; on a weekend, Friday before, Monday after or that day. A weekday each month: first, second, third, fourth or last, Monday to Sunday. Between two dates: plans run to the later date; the cycle starts when money from your payer lands in the window, or on the later date if none does. Every week or two: a weekday and a start date. From my messages: today's behaviour (a steady sender, D1: inferred paydays never count until confirmed). <b>Data:</b> settings JSON only, no new tables. Recorded transactions, budgets and closed months do not change.</div>
+</div></body></html>

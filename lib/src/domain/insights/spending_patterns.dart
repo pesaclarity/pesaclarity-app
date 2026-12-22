@@ -197,21 +197,28 @@ class DearestWeekday {
 /// Weeks [dearestWeekdayOf] reads.
 const weekdayWeeks = 8;
 
+/// Weeks of [weekdayWeeks] a weekday needs spending in to be compared:
+/// a day spent on once or twice says nothing about that weekday.
+const weekdayMinWeeks = weekdayWeeks ~/ 2;
+
 /// The dearest weekday over the [weekdayWeeks] weeks before [today], when
-/// it costs at least half as much again as the cheapest one that had any
-/// spending; null otherwise.
+/// it costs at least half as much again as the cheapest. Only weekdays with
+/// spending in [weekdayMinWeeks] of those weeks count; null otherwise.
 DearestWeekday? dearestWeekdayOf(
   Iterable<LedgerEntry> entries, {
   required CalendarDate today,
 }) {
   final from = today.addDays(-7 * weekdayWeeks);
   final sums = <int, int>{};
+  final days = <int, Set<CalendarDate>>{};
   for (final e in entries) {
     final spent = spendingOf(e);
     final day = _day(e);
     if (spent <= 0 || day.isBefore(from) || !day.isBefore(today)) continue;
     sums[day.weekday] = (sums[day.weekday] ?? 0) + spent;
+    (days[day.weekday] ??= {}).add(day);
   }
+  sums.removeWhere((weekday, _) => days[weekday]!.length < weekdayMinWeeks);
   if (sums.length < 2) return null;
   final sorted = sums.entries.toList()
     ..sort((a, b) => b.value.compareTo(a.value));

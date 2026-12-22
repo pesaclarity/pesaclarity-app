@@ -27,9 +27,12 @@ class Debt {
     this.nextDue,
     this.lastPayment,
     this.lastPaymentRef,
+    this.payments = const [],
     this.interestMethod = InterestMethod.reducing,
     this.borrowedMinor,
+    int overpaidMinor = 0,
   }) : currency = currency ?? BaseCurrency.code,
+       overpaidMinor = notNegative(overpaidMinor, 'overpaidMinor'),
        isFormal = isFormal ?? type != DebtType.family,
        balanceMinor = notNegative(balanceMinor, 'balanceMinor'),
        annualRateBasisPoints = notNegative(
@@ -42,6 +45,10 @@ class Debt {
        );
 
   final int id;
+
+  /// What was repaid beyond what was owed (D10): [balanceMinor] stays at
+  /// zero and this says by how much the lender was overpaid.
+  final int overpaidMinor;
   final String lender;
   final DebtType type;
 
@@ -82,6 +89,10 @@ class Debt {
 
   /// Where [lastPayment] is kept and its interest part; null with it.
   final RepaymentRef? lastPaymentRef;
+
+  /// Every repayment, linked from a message or recorded by hand, newest
+  /// first; [lastPayment] is the first.
+  final List<DebtPayment> payments;
 
   /// False for family and friend loans. Defaults from [type].
   final bool isFormal;
@@ -156,6 +167,7 @@ class Debt {
     nextDue: nextDue,
     lastPayment: lastPayment,
     lastPaymentRef: lastPaymentRef,
+    payments: payments,
     interestMethod: interestMethod,
     borrowedMinor: borrowedMinor,
   );

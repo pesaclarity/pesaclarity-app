@@ -6,7 +6,7 @@ import '../helpers/fake_sms_source.dart';
 import '../helpers/sms_samples.dart';
 import '../helpers/test_app.dart';
 
-const _home = 'Safe to spend today';
+const _home = 'SAFE TO SPEND TODAY';
 
 void main() {
   Future<void> scan(WidgetTester tester, FakeSmsSource sms) async {

@@ -18,6 +18,7 @@ import '../../../theme/pesa_colors.dart';
 import '../../settings/application/week_start_provider.dart';
 import '../application/budget_alert_providers.dart';
 import '../application/plan_providers.dart';
+import 'mark_paid_sheet.dart';
 import 'plan_item_sheet.dart';
 
 const _weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -462,15 +463,24 @@ Future<void> openPlanBill(
   }
 }
 
-class _BillSheet extends StatelessWidget {
+class _BillSheet extends ConsumerWidget {
   const _BillSheet(this.bill);
 
   final CalendarBill bill;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final line = bill.line!;
+    // Mark paid here as on Plan's list, or what was marked, with Undo.
+    final view = ref.watch(planViewProvider(bill.date.yearMonth)).value;
+    final mark = view == null
+        ? null
+        : markPaidRowFor(
+            view,
+            line,
+            padding: const EdgeInsets.only(bottom: 12),
+          );
     final edit = OutlinedButton(
       onPressed: () {
         Navigator.of(context).pop();
@@ -509,6 +519,7 @@ class _BillSheet extends StatelessWidget {
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 16),
+        ?mark,
         edit,
       ],
     );

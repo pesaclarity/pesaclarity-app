@@ -58,6 +58,8 @@ void main() {
       -300,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.byKey(const Key('categories-restructure')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('categories-restructure')));
     await settle(tester);
     expect(find.text('New category structure'), findsWidgets);

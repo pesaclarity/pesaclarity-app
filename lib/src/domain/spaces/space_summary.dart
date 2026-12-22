@@ -88,7 +88,7 @@ class SpaceSummary {
       // taking off what its category spent.
       if (e.currency != BaseCurrency.code) continue;
       final amount = role == LedgerRole.tax
-          ? e.amountMinor
+          ? (e.isInflow ? -e.amountMinor : e.amountMinor)
           : spendingOf(e) + incomeOf(e);
       if (category != null && amount != 0) {
         final income =

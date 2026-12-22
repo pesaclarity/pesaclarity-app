@@ -14,8 +14,11 @@ class LedgerControlsRepository {
 
   final AppDatabase _db;
 
-  /// Keeps [choice] for [gap] in [currency], with [reason]. A second
-  /// answer for the same window updates the item, never adds one.
+  /// Keeps [choice] for [gap] in [currency], with [reason]. The answer
+  /// belongs to the gap's journal item, the transaction whose balance the
+  /// gap is in ([BalanceGap.to], audit B13): a second answer for it
+  /// updates the item, never adds one, and a message found later inside
+  /// the window leaves the answer with the part that ends at it.
   Future<void> keepException(
     BalanceGap gap, {
     required String currency,
@@ -27,49 +30,107 @@ class LedgerControlsRepository {
     if (clean.isEmpty) {
       throw ArgumentError.value(reason, 'reason', 'is empty');
     }
-    final row = ReconciliationExceptionsCompanion.insert(
-      accountId: gap.accountId,
-      foundAt: at,
-      periodStart: gap.from.occurredAt,
-      periodEnd: gap.to.occurredAt,
-      expectedMinor: gap.expectedMinor,
-      actualMinor: gap.reportedMinor,
-      gapMinor: gap.gapMinor,
-      currency: currency,
+    final row = ReconciliationExceptionsCompanion(
+      accountId: Value(gap.accountId),
+      periodStart: Value(gap.from.occurredAt),
+      periodEnd: Value(gap.to.occurredAt),
+      expectedMinor: Value(gap.expectedMinor),
+      actualMinor: Value(gap.reportedMinor),
+      gapMinor: Value(gap.gapMinor),
+      currency: Value(currency),
       status: Value(switch (choice) {
         ExceptionChoice.stillWaiting => 'open',
         ExceptionChoice.ignored => 'written_off',
       }),
       reason: Value(clean),
       resolvedAt: Value(choice == ExceptionChoice.ignored ? at : null),
+      checkpointId: Value(gap.to.id),
     );
-    await _db
-        .into(_db.reconciliationExceptions)
-        .insert(
-          row,
-          onConflict: DoUpdate(
-            (_) => ReconciliationExceptionsCompanion(
-              expectedMinor: row.expectedMinor,
-              actualMinor: row.actualMinor,
-              gapMinor: row.gapMinor,
-              status: row.status,
-              reason: row.reason,
-              resolvedAt: row.resolvedAt,
-            ),
-            target: [
-              _db.reconciliationExceptions.accountId,
-              _db.reconciliationExceptions.periodStart,
-              _db.reconciliationExceptions.periodEnd,
-            ],
-          ),
-        );
+    final t = _db.reconciliationExceptions;
+    await _db.transaction(() async {
+      final kept = await _keptFor(gap);
+      if (kept != null) {
+        // The same window under another item would break its uniqueness.
+        await (_db.delete(t)..where(
+              (e) =>
+                  e.id.equals(kept.id).not() &
+                  e.accountId.equals(gap.accountId) &
+                  e.periodStart.equals(gap.from.occurredAt) &
+                  e.periodEnd.equals(gap.to.occurredAt),
+            ))
+            .go();
+        await (_db.update(t)..where((e) => e.id.equals(kept.id))).write(row);
+        return;
+      }
+      await _db.into(t).insert(row.copyWith(foundAt: Value(at)));
+    });
   }
 
-  /// The kept answer for [gap], or null.
-  Future<ReconciliationException?> exceptionFor(BalanceGap gap) {
+  /// Links transaction [transactionId], added by the person for [gap]
+  /// (Add what's missing), to the gap's item (audit B8): the row says what
+  /// answered it. An answer already kept for the item keeps its status and
+  /// reason, so taking the entry back leaves it as it was; without one the
+  /// item reads as explained by the entry.
+  Future<void> linkAdded(
+    BalanceGap gap, {
+    required String currency,
+    required int transactionId,
+    required DateTime at,
+  }) {
     final t = _db.reconciliationExceptions;
+    return _db.transaction(() async {
+      final kept = await _keptFor(gap);
+      if (kept != null) {
+        await (_db.update(t)..where((e) => e.id.equals(kept.id))).write(
+          ReconciliationExceptionsCompanion(
+            resolutionTransactionId: Value(transactionId),
+            checkpointId: Value(gap.to.id),
+          ),
+        );
+        return;
+      }
+      await _db
+          .into(t)
+          .insert(
+            ReconciliationExceptionsCompanion.insert(
+              accountId: gap.accountId,
+              foundAt: at,
+              periodStart: gap.from.occurredAt,
+              periodEnd: gap.to.occurredAt,
+              expectedMinor: gap.expectedMinor,
+              actualMinor: gap.reportedMinor,
+              gapMinor: gap.gapMinor,
+              currency: currency,
+              status: const Value('explained'),
+              resolutionTransactionId: Value(transactionId),
+              resolvedAt: Value(at),
+              checkpointId: Value(gap.to.id),
+            ),
+          );
+    });
+  }
+
+  /// The person's answer for [gap] ("still waiting" or "ignore"), or null.
+  /// An item only explained by an entry added for it is no such answer.
+  Future<ReconciliationException?> exceptionFor(BalanceGap gap) async {
+    final kept = await _keptFor(gap);
+    return kept?.status == 'explained' ? null : kept;
+  }
+
+  /// The row kept for [gap], whatever it says: the one for its journal
+  /// item, or one kept for its window before answers had an item.
+  Future<ReconciliationException?> _keptFor(BalanceGap gap) async {
+    final t = _db.reconciliationExceptions;
+    final byItem =
+        await (_db.select(t)
+              ..where((e) => e.checkpointId.equals(gap.to.id))
+              ..orderBy([(e) => OrderingTerm.desc(e.id)])
+              ..limit(1))
+            .getSingleOrNull();
+    if (byItem != null) return byItem;
     return (_db.select(t)..where(
           (e) =>
+              e.checkpointId.isNull() &
               e.accountId.equals(gap.accountId) &
               e.periodStart.equals(gap.from.occurredAt) &
               e.periodEnd.equals(gap.to.occurredAt),

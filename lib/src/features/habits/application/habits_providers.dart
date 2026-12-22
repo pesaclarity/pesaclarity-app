@@ -13,6 +13,7 @@ import '../../../domain/habits/no_spend_days.dart';
 import '../../../domain/habits/week_check_in.dart';
 import '../../../domain/habits/within_daily_amount.dart';
 import '../../../domain/ledger/ledger_entry.dart';
+import '../../../domain/plan/month_plan.dart';
 import '../../../domain/time/calendar.dart';
 import '../../reminders/application/reminders_controller.dart';
 import '../../settings/application/week_start_provider.dart';
@@ -153,16 +154,12 @@ final withinDailyAmountProvider = FutureProvider<WithinDailyAmount?>((
         from: from.startInstant,
         to: today.addDays(1).startInstant,
       );
-  final plans = ref.watch(planRepositoryProvider);
-  final scheduled = <YearMonth, Set<int>>{};
-  for (var m = from.yearMonth; m.compareTo(today.yearMonth) <= 0; m = m.next) {
-    scheduled[m] = scheduledCategoryIds(await plans.monthPlan(m));
-  }
-  final spent = <CalendarDate, int>{};
-  for (final e in entries) {
-    final ids = scheduled[e.date.yearMonth] ?? const <int>{};
-    spent[e.date] = (spent[e.date] ?? 0) + paceSpendOf(e, ids);
-  }
+  final repository = ref.watch(planRepositoryProvider);
+  final plans = <YearMonth, MonthPlan>{
+    for (var m = from.yearMonth; m.compareTo(today.yearMonth) <= 0; m = m.next)
+      m: await repository.monthPlan(m),
+  };
+  final spent = streakSpent(entries, plans: plans);
   return WithinDailyAmount.of(
     today: today,
     from: from,

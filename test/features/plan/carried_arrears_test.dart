@@ -5,6 +5,7 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/categories_repository.dart';
+import 'package:pesaclarity/src/data/repositories/plan_payments_repository.dart';
 import 'package:pesaclarity/src/data/repositories/plan_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/plan/month_plan.dart';
@@ -105,6 +106,70 @@ void main() {
 
   const decemberRent = ('Rent', 2000000, PlanLineSource.recurring);
   const arrear = ('Rent', 2000000, PlanLineSource.arrears);
+
+  group('a bill marked paid with no message', () {
+    late PlanPaymentsRepository payments;
+
+    setUp(() => payments = PlanPaymentsRepository(db));
+
+    Future<void> markNovemberRentPaid(int bill) => payments.markPaid(
+      recurringId: bill,
+      dueOn: CalendarDate(2026, 11, 30),
+      amountMinor: 2000000,
+      paidOn: CalendarDate(2026, 11, 29),
+    );
+
+    test('is not carried on as an arrear', () async {
+      await markNovemberRentPaid(await rentFrom(CalendarDate(2026, 11, 30)));
+      await closeFinishedMonths(
+        plan: plan,
+        transactions: transactions,
+        firstMonth: (await plan.firstPlanMonth())!,
+        now: DateTime.utc(2026, 12, 1, 6),
+        markedPaid: payments.markedPaidMinor,
+      );
+      expect(await lines(_december), [decemberRent]);
+      final frozen = (await plan.snapshot(_november))!;
+      expect(frozen.categories.single.actualMinor, 2000000);
+    });
+
+    test('takes out an arrear left before it was counted', () async {
+      final bill = await rentFrom(CalendarDate(2026, 11, 30));
+      await markNovemberRentPaid(bill);
+      // Frozen as before this fix: the payment marked paid not counted.
+      await freeze(DateTime.utc(2026, 12, 1, 6));
+      expect(await lines(_december), [decemberRent, arrear]);
+
+      expect(
+        await settleCarriedArrears(
+          plan: plan,
+          transactions: transactions,
+          markedPaid: payments.markedPaidMinor,
+        ),
+        isTrue,
+      );
+      expect(await lines(_december), [decemberRent]);
+      // November's frozen figures stay as they were.
+      final frozen = (await plan.snapshot(_november))!;
+      expect(frozen.categories.single.actualMinor, 0);
+    });
+
+    test('through Plan, no arrear is left in December', () async {
+      await markNovemberRentPaid(await rentFrom(CalendarDate(2026, 11, 30)));
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          clockProvider.overrideWithValue(() => _opened),
+        ],
+      );
+      addTearDown(container.dispose);
+      final view = await container.read(planViewProvider(_december).future);
+      expect(
+        [for (final l in view.plan.lines) (l.name, l.amountMinor, l.source)],
+        [decemberRent],
+      );
+    });
+  });
 
   group('through Plan, as the app reads it', () {
     late ProviderContainer container;

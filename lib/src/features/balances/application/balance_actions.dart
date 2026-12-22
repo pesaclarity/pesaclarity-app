@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/time/clock.dart';
 import '../../../data/repositories/balances_repository.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/fuliza_tracking.dart';
+import '../../../data/repositories/ledger_controls_repository.dart';
 import '../../../data/repositories/transaction_edits.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/enums.dart';
@@ -31,29 +33,44 @@ final fulizaTrackingNowProvider = Provider<FulizaTracking>(
 Future<void> setFulizaTracked(WidgetRef ref, bool track) =>
     ref.read(fulizaTrackedProvider.notifier).setTracked(track);
 
-/// Applies [fix].
-Future<void> applyGapFix(WidgetRef ref, GapFix fix) {
+/// Takes back a fix just made.
+typedef FixUndo = Future<void> Function();
+
+/// Applies [fix]. Returns how to take it back exactly, read now so Undo
+/// still works once the sheet has closed; null when it changed nothing.
+/// A copy comes back through Recently deleted; a moved payment moves back.
+Future<FixUndo?> applyGapFix(WidgetRef ref, GapFix fix) async {
   final repository = ref.read(balancesRepositoryProvider);
-  return switch (fix) {
-    RemoveCopy(:final entryId, :final keptId) => repository.removeCopy(
-      entryId,
-      keptId: keptId,
-    ),
-    MoveHere(:final entryId, :final toAccountId) => repository.moveToAccount(
-      entryId,
-      toAccountId,
-    ),
-  };
+  switch (fix) {
+    case RemoveCopy(:final entryId, :final keptId):
+      final removed = await repository.removeCopy(entryId, keptId: keptId);
+      if (removed == null) return null;
+      return () => repository.putBackCopy(removed);
+    case MoveHere(:final entryId, :final toAccountId):
+      final was = await repository.moveToAccount(entryId, toAccountId);
+      if (was == null) return null;
+      return () => repository.moveToAccount(entryId, was);
+  }
 }
 
 /// Records a correction that closes [gap], just before its later balance.
-Future<void> correctGap(WidgetRef ref, BalanceGap gap, String currency) =>
-    recordGapCorrection(ref.read(balancesRepositoryProvider), gap, currency);
+/// Returns how to take it back: the correction goes to Recently deleted
+/// and the trail keeps it, as any undone correction.
+Future<FixUndo> correctGap(
+  WidgetRef ref,
+  BalanceGap gap,
+  String currency,
+) async {
+  final repository = ref.read(balancesRepositoryProvider);
+  final id = await recordGapCorrection(repository, gap, currency);
+  return () => repository.undoCorrection(id);
+}
 
 /// [correctGap] in [repository]. Two balances printed in the same minute
 /// leave no time between them: the correction then goes with the later one
 /// and states its balance, so the balances that follow count from it.
-Future<void> recordGapCorrection(
+/// Returns the correction's id.
+Future<int> recordGapCorrection(
   BalancesRepository repository,
   BalanceGap gap,
   String currency,
@@ -67,6 +84,7 @@ Future<void> recordGapCorrection(
       differenceMinor: gap.gapMinor,
       at: gap.to.occurredAt,
       currency: currency,
+      checkpointId: gap.to.id,
     );
   }
   return repository.addGapCorrection(
@@ -76,13 +94,15 @@ Future<void> recordGapCorrection(
         ? at
         : gap.from.occurredAt,
     currency: currency,
+    checkpointId: gap.to.id,
   );
 }
 
-/// Adds a payment missing from a gap on account [accountId], in the
-/// category with [categoryKey] when there is one.
+/// Adds a payment missing from [gap] on account [accountId], in the
+/// category with [categoryKey] when there is one, linked to the gap's item.
 Future<void> addMissingEntry(
   WidgetRef ref, {
+  required BalanceGap gap,
   required int accountId,
   required DateTime at,
   required int amountMinor,
@@ -95,7 +115,7 @@ Future<void> addMissingEntry(
   final categoryId = categoryKey == null
       ? null
       : (await ref.read(categoriesRepositoryProvider).byKey(categoryKey))?.id;
-  await ref
+  final id = await ref
       .read(transactionsRepositoryProvider)
       .add(
         missingEntry(
@@ -109,7 +129,23 @@ Future<void> addMissingEntry(
           categoryId: categoryId,
         ),
       );
+  await _linkToGap(ref, gap, currency, id);
 }
+
+/// Links [id], added for [gap], to the gap's item (audit B8).
+Future<void> _linkToGap(
+  WidgetRef ref,
+  BalanceGap gap,
+  String currency,
+  int id,
+) => ref
+    .read(ledgerControlsRepositoryProvider)
+    .linkAdded(
+      gap,
+      currency: currency,
+      transactionId: id,
+      at: ref.read(clockProvider)(),
+    );
 
 /// Answers "Was this a move between your accounts?" for [question].
 Future<void> answerOwnMove(
@@ -146,3 +182,91 @@ Future<void> undoCorrection(WidgetRef ref, int id) =>
 /// deleted (never a silent removal; it can be put back for 30 days).
 Future<void> deleteWithReason(WidgetRef ref, int id, String reason) =>
     ref.read(transactionEditsProvider).delete(id, reason: reason);
+
+/// Adds this side of a move between own accounts whose other side,
+/// [other], is on another account: the same amount the other way on
+/// [accountId] at [at], paired with it. Returns the new entry's id, for
+/// [undoAdding].
+Future<int> addOwnMoveSide(
+  WidgetRef ref, {
+  required int accountId,
+  required LedgerEntry other,
+  required DateTime at,
+  required String? otherName,
+}) async {
+  final transactions = ref.read(transactionsRepositoryProvider);
+  final out = other.isInflow;
+  final id = await transactions.add(
+    missingEntry(
+      accountId: accountId,
+      at: at,
+      amountMinor: other.amountMinor,
+      out: out,
+      kind: out ? TransactionKind.sent : TransactionKind.received,
+      currency: other.currency,
+      counterpartyName: otherName,
+      categoryId: null,
+    ),
+  );
+  await transactions.match(
+    out ? id : other.id,
+    out ? other.id : id,
+    remember: false,
+  );
+  return id;
+}
+
+/// Adds cash taken out of [accountId] at [at] as a move into
+/// [cashAccountId], never as spending, the side on [accountId] linked to
+/// [gap]'s item. Returns both new entries' ids, for [undoAdding].
+Future<List<int>> addCashWithdrawal(
+  WidgetRef ref, {
+  required BalanceGap gap,
+  required int accountId,
+  required int cashAccountId,
+  required DateTime at,
+  required int amountMinor,
+  required String currency,
+  required String? accountName,
+}) async {
+  final transactions = ref.read(transactionsRepositoryProvider);
+  final out = await transactions.add(
+    missingEntry(
+      accountId: accountId,
+      at: at,
+      amountMinor: amountMinor,
+      out: true,
+      kind: TransactionKind.withdrawal,
+      currency: currency,
+      counterpartyName: 'Cash',
+      categoryId: null,
+    ),
+  );
+  final into = await transactions.add(
+    missingEntry(
+      accountId: cashAccountId,
+      at: at,
+      amountMinor: amountMinor,
+      out: false,
+      kind: TransactionKind.withdrawal,
+      currency: currency,
+      counterpartyName: accountName,
+      categoryId: null,
+    ),
+  );
+  await transactions.match(out, into, remember: false);
+  await _linkToGap(ref, gap, currency, out);
+  return [out, into];
+}
+
+/// How to take back entries just added by a fix: each goes to Recently
+/// deleted with the reason, and the other side of an own move is left as
+/// it was. Read now, so Undo still works once the sheet has closed.
+Future<void> Function(List<int> ids) undoAdding(WidgetRef ref) {
+  final edits = ref.read(transactionEditsProvider);
+  return (ids) async {
+    for (final id in ids) {
+      await edits.delete(id, reason: 'Undone in the balance check');
+    }
+  };
+}

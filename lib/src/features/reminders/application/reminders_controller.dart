@@ -12,6 +12,7 @@ import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/contracts_repository.dart';
 import '../../../data/repositories/lending_repository.dart';
+import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/subscriptions_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
@@ -231,9 +232,21 @@ class ReminderSync {
           to: today.addDays(1).startInstant,
         );
 
+    // A bill marked paid without a transaction is not due.
+    final payments = _ref.read(planPaymentsRepositoryProvider);
+    final thisMonth = await plans.monthPlan(month);
+    final nextMonth = await plans.monthPlan(month.next);
     final reviews = [
-      MonthReview.of(await plans.monthPlan(month), entries),
-      MonthReview.of(await plans.monthPlan(month.next), const []),
+      MonthReview.of(
+        thisMonth,
+        entries,
+        markedPaidMinor: await payments.markedPaidMinor(thisMonth),
+      ),
+      MonthReview.of(
+        nextMonth,
+        const [],
+        markedPaidMinor: await payments.markedPaidMinor(nextMonth),
+      ),
     ];
     final bills = <DuePayment>[];
     final paydays = <DuePayment>[];

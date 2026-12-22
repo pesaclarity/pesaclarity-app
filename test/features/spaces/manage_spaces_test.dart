@@ -287,7 +287,14 @@ void main() {
         at: DateTime.utc(2026, 11, 2),
       )).accountId;
       final pocket = (await savings.account(chumzId))!.pockets.single.id;
-      // Interest of 10 shillings on each update.
+      // A first balance is money there before, never interest (E1), so
+      // October starts with one typed after the payment.
+      await savings.updateBalances(
+        chumzId,
+        balanceByPocket: {pocket: 100000},
+        at: DateTime.utc(2026, 10, 6),
+      );
+      // Interest of 10 shillings on each later update.
       await savings.updateBalances(
         chumzId,
         balanceByPocket: {pocket: 101000},
@@ -311,9 +318,9 @@ void main() {
 
       final account = (await savings.account(chumzId))!;
       expect(account.entries.single.amountMinor, 100000);
-      expect(account.updates.single.interestMinor, 1000);
+      expect(account.updates.map((u) => u.interestMinor), [1000, 0]);
       expect(account.balanceMinor, 101000);
-      expect(await db.select(db.savingsReadings).get(), hasLength(1));
+      expect(await db.select(db.savingsReadings).get(), hasLength(2));
       // October's payment keeps its entry on Chumz, and its interest.
       final left = await (db.select(
         db.transactions,

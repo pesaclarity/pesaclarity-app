@@ -3,12 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/time/clock.dart';
 import '../../../domain/time/calendar.dart';
-import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/support_providers.dart';
 import '../domain/support.dart';
@@ -46,44 +45,38 @@ class GiftsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final gifts = ref.watch(giftsProvider);
-    final colors = PesaColors.of(context);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Your gifts'),
         actions: const [AmountsEye(), SizedBox(width: 8)],
       ),
       body: AmountsHiddenScope(
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(
-            Layout.gutter,
-            8,
-            Layout.gutter,
-            Layout.listEnd(context),
-          ),
+        child: LedgerPageList(
+          lazy: false,
           children: [
-            switch (gifts) {
-              AsyncData(value: final list) when list.isEmpty => const EmptyNote(
-                'Gifts you make by M-Pesa show here once their message '
-                'comes in.',
-              ),
-              AsyncData(value: final list) => GroupedSection(
+            ...switch (gifts) {
+              AsyncData(value: final list) when list.isEmpty => [
+                const LedgerNote(
+                  'Gifts you make by M-Pesa show here once their message '
+                  'comes in.',
+                  lead: true,
+                ),
+              ],
+              AsyncData(value: final list) => ledgerGroup(
+                [for (final g in list) GiftRow(g)],
                 footer:
                     'No goods or services were given in return. Kept on this '
                     'phone only.',
-                children: [for (final g in list) GiftRow(g)],
               ),
-              AsyncError() => ErrorView(
-                'Your gifts could not load.',
-                onRetry: () => ref.invalidate(giftsProvider),
-              ),
-              _ => const LoadingView(inList: true),
+              AsyncError() => [
+                ErrorView(
+                  'Your gifts could not load.',
+                  onRetry: () => ref.invalidate(giftsProvider),
+                ),
+              ],
+              _ => [const LoadingView(inList: true)],
             },
-            const SizedBox(height: 8),
-            Text(
-              'Giving never unlocks anything.',
-              style: Theme.of(context).textTheme.bodySmall!
-                  .copyWith(color: colors.textMuted),
-            ),
+            const LedgerNote('Giving never unlocks anything.'),
           ],
         ),
       ),

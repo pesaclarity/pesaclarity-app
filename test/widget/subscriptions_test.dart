@@ -75,16 +75,19 @@ void main() {
     await tester.runAsync(() => _seed(db));
     await pump(tester);
 
-    expect(find.text('FOUND IN YOUR MESSAGES'), findsOneWidget);
+    expect(find.text('Found in your messages'), findsOneWidget);
     expect(find.text('Example Streaming'), findsOneWidget);
     await tester.tap(find.text('Example Streaming'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Track it'));
     await tester.pumpAndSettle();
 
-    expect(find.text('FOUND IN YOUR MESSAGES'), findsNothing);
-    expect(find.text('1 active · every month'), findsOneWidget);
-    expect(find.text('KES 300'), findsOneWidget);
+    expect(find.text('Found in your messages'), findsNothing);
+    expect(find.text('1 ACTIVE · EVERY MONTH'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('ledger-hero-figure'))).data,
+      '300',
+    );
     expect(find.text('Now 300, was 250 · 2 Nov'), findsOneWidget);
   });
 
@@ -96,8 +99,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('One-off'));
     await tester.pumpAndSettle();
-    expect(find.text('FOUND IN YOUR MESSAGES'), findsNothing);
-    expect(find.text('Every month'), findsOneWidget);
+    expect(find.text('Found in your messages'), findsNothing);
+    expect(find.text('EVERY MONTH'), findsOneWidget);
   });
 
   testAppWidgets('adds, edits and deletes one by hand, after asking', (
@@ -115,7 +118,10 @@ void main() {
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     expect(find.text('Gym'), findsOneWidget);
-    expect(find.text('KES 3,000'), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('ledger-hero-figure'))).data,
+      '3,000',
+    );
 
     await tester.tap(find.text('Gym'));
     await tester.pumpAndSettle();

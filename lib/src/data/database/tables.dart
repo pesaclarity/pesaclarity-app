@@ -104,6 +104,11 @@ class SaccoDetails extends Table {
   /// Check-offs are taken from paydays after this instant.
   DateTimeColumn get checkOffFrom => dateTime().nullable()();
 
+  /// When [sharesMinor] was last set from the SACCO's own figure; null
+  /// means when the account opened. Payments in since then may already be
+  /// inside a new shares figure (added in version 96).
+  DateTimeColumn get sharesSetAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {accountId};
 }
@@ -528,9 +533,8 @@ class SavingsReadings extends Table {
   IntColumn get balanceMinor => integer()();
 
   /// False once the person says what the balance shows beyond the records
-  /// is not interest. While true, the first balance typed for a pocket
-  /// still counts as interest only when the gap is small (see
-  /// `setupGapIsInterest`).
+  /// is not interest. A pocket's first balance, and a balance read from a
+  /// message, are never interest whatever this says (see `settlePocket`).
   BoolColumn get gapIsInterest => boolean().withDefault(const Constant(true))();
 
   /// Printed by a message, such as M-Shwari's balance in M-Pesa's message
@@ -832,6 +836,45 @@ class DeletedTransactions extends Table {
   Set<Column> get primaryKey => {transactionId};
 }
 
+/// Version 99: what was done to a balance correction, and when (audits
+/// B7, B9, B11). One row per act, never edited and never let go of, unlike
+/// Recently deleted: adding a correction, undoing one, putting one back,
+/// and a repair removing a stored copy. [transactionId] has no reference,
+/// so the row outlives what it names.
+@DataClassName('CorrectionTrailRow')
+@TableIndex(name: 'correction_trail_transaction', columns: {#transactionId})
+class CorrectionTrail extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get transactionId => integer()();
+  IntColumn get accountId => integer()();
+
+  /// `set_balance`, `gap_correction`, `fuliza_paid`, `undone`, `restored`,
+  /// `repair_removed` or `copy_removed`.
+  TextColumn get action => text()();
+
+  /// When the person (or the repair) did it.
+  DateTimeColumn get at => dateTime()();
+
+  /// When the money moved, as the transaction says.
+  DateTimeColumn get occurredAt => dateTime()();
+
+  /// The reason the person gave, or the repair's own (see `RepairWhy`);
+  /// null when none was given. Never made up for the person.
+  TextColumn get reason => text().nullable()();
+
+  /// The gap's item it answers: the transaction whose reported balance the
+  /// gap is in (as [ReconciliationExceptions.checkpointId]).
+  IntColumn get checkpointId => integer().nullable()();
+
+  /// For a repair: the transaction kept in place of the one removed, and
+  /// the repair's version.
+  IntColumn get keptId => integer().nullable()();
+  IntColumn get repairVersion => integer().nullable()();
+
+  /// The transaction as it was, as JSON, when it was removed.
+  TextColumn get snapshot => text().nullable()();
+}
+
 /// Own-transfer pairs the person unmatched, so pairing never makes them
 /// again.
 @DataClassName('DeclinedTransferRow')
@@ -978,6 +1021,71 @@ class BudgetItems extends Table {
   /// Its stable id in a shared space (decision 0031): a UUID, the same on
   /// every member's phone. Given to every row, shared or not.
   TextColumn get shareUid => text().nullable()();
+}
+
+/// Version 93: money moved from one day-to-day budget to another for one
+/// month only (`yyyymm`), so the repeating budgets stay as they were.
+/// Append-only: undoing a move stamps [undoneAt] and keeps the row.
+class BudgetMoves extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get month => integer()();
+  IntColumn get fromCategoryId => integer().references(Categories, #id)();
+  IntColumn get toCategoryId => integer().references(Categories, #id)();
+  IntColumn get amountMinor => integer()();
+  DateTimeColumn get movedAt => dateTime()();
+  DateTimeColumn get undoneAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor > 0)',
+    'CHECK (from_category_id <> to_category_id)',
+  ];
+}
+
+/// Version 94: a part of a day-to-day budget, a monthly amount for one of
+/// its subcategories, from [fromMonth] up to [toMonth] (`yyyymm`, null for
+/// no end). Parts only split what the budget already plans: they never add
+/// to it. A change from a later month ends the row and starts another, so
+/// earlier months keep theirs.
+class BudgetParts extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get categoryId => integer().references(Categories, #id)();
+  IntColumn get amountMinor => integer()();
+  IntColumn get fromMonth => integer()();
+  IntColumn get toMonth => integer().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor > 0)',
+    'CHECK (to_month IS NULL OR to_month >= from_month)',
+  ];
+}
+
+/// Version 94: a day-to-day budget put away from [fromMonth] (`yyyymm`) on.
+/// Its lines stay as they were and come back on restore, which stamps
+/// [restoredAt] and keeps the row.
+class BudgetArchives extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get categoryId => integer().references(Categories, #id)();
+  IntColumn get fromMonth => integer()();
+  DateTimeColumn get archivedAt => dateTime()();
+  DateTimeColumn get restoredAt => dateTime().nullable()();
+}
+
+/// Version 95: a day-to-day budget shows what was left of it the month
+/// before, from [fromMonth] up to [toMonth] (`yyyymm`, null for no end).
+/// It is only shown and adds to no plan. Turning it off from a later month
+/// ends the row, so earlier months keep theirs.
+class BudgetRollovers extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get categoryId => integer().references(Categories, #id)();
+  IntColumn get fromMonth => integer()();
+  IntColumn get toMonth => integer().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (to_month IS NULL OR to_month >= from_month)',
+  ];
 }
 
 /// Frozen month-end results per category; a null category is Uncategorised.
@@ -2845,6 +2953,16 @@ class ReconciliationExceptions extends Table {
   )();
   TextColumn get reason => text().nullable()();
   DateTimeColumn get resolvedAt => dateTime().nullable()();
+
+  /// The transaction whose reported balance the gap is in (version 98,
+  /// audit B13): the gap's journal item, which keeps the answer when a
+  /// message found later splits the window. Null only for an answer whose
+  /// checkpoint is gone.
+  IntColumn get checkpointId => integer().nullable().references(
+    Transactions,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
 }
 
 /// A closed month (A.2.2). Policy (owner, 2026-12-14): post-forward. A

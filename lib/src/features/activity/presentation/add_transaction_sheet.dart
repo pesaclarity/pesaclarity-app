@@ -20,12 +20,15 @@ import '../../sharing/application/share_providers.dart';
 import '../application/activity_providers.dart';
 import '../application/transaction_edit.dart';
 
-/// Opens the sheet for adding a transaction by hand.
-Future<void> showAddTransactionSheet(BuildContext context) =>
-    showAppSheet<void>(
-      context: context,
-      builder: (context) => const AddTransactionSheet(),
-    );
+/// Opens the sheet for adding a transaction by hand, set to money out
+/// unless [direction] says otherwise.
+Future<void> showAddTransactionSheet(
+  BuildContext context, {
+  TransactionDirection direction = TransactionDirection.outflow,
+}) => showAppSheet<void>(
+  context: context,
+  builder: (context) => AddTransactionSheet(direction: direction),
+);
 
 /// Opens the add form filled in with [record], a transaction typed in by
 /// hand, to save changes over it (decision 0036).
@@ -44,10 +47,17 @@ const cashAccountName = 'Cash';
 /// [editing], it is that transaction's Edit: filled in with it, saving
 /// over it.
 class AddTransactionSheet extends ConsumerStatefulWidget {
-  const AddTransactionSheet({this.editing, super.key});
+  const AddTransactionSheet({
+    this.editing,
+    this.direction = TransactionDirection.outflow,
+    super.key,
+  });
 
   /// The transaction typed in by hand that this form edits.
   final ManualEntry? editing;
+
+  /// Money in or out, for a new transaction.
+  final TransactionDirection direction;
 
   @override
   ConsumerState<AddTransactionSheet> createState() =>
@@ -70,6 +80,7 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
   @override
   void initState() {
     super.initState();
+    _direction = widget.direction;
     if (widget.editing case final r?) {
       _amount.text = formatMoney(
         Money(r.amountMinor, currency: r.currency),

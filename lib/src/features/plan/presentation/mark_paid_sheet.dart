@@ -14,6 +14,7 @@ import '../../../theme/pesa_colors.dart';
 import '../../debts/presentation/debts_screen.dart' show monthLabel;
 import '../../documents/presentation/proof_file_field.dart';
 import '../application/plan_payment_actions.dart';
+import '../application/plan_providers.dart';
 
 /// What mockup 17 says.
 abstract final class MarkPaidText {
@@ -266,6 +267,49 @@ class _MarkPaidSheetState extends ConsumerState<MarkPaidSheet> {
   }
 }
 
+/// Whether [line] is a recurring bill that can be marked paid without a
+/// transaction (mockup 17): an outgoing one in an open month.
+bool canMarkPaid(PlanView view, PlanLine line) =>
+    !view.isClosed &&
+    line.source == PlanLineSource.recurring &&
+    line.sourceId != null &&
+    line.dueDate != null &&
+    !view.plan.isIncome(line);
+
+/// [MarkedPaidRow] for [line] in [view], or null when it cannot be marked.
+/// [line] may come from an earlier copy of [view], as from the calendar, so
+/// it is matched by its bill and due date too.
+Widget? markPaidRowFor(
+  PlanView view,
+  PlanLine line, {
+  EdgeInsetsGeometry padding = MarkedPaidRow.listPadding,
+}) {
+  if (!canMarkPaid(view, line)) return null;
+  bool same(PlanLine l) =>
+      identical(l, line) ||
+      (l.source == line.source &&
+          l.sourceId == line.sourceId &&
+          l.dueDate == line.dueDate);
+  final payment = view.markedPaid
+      .where(
+        (p) =>
+            p.recurringId == line.sourceId &&
+            CalendarDate.local(p.dueOn) == line.dueDate,
+      )
+      .firstOrNull;
+  final lines = [for (final c in view.review.categories) ...c.lines];
+  final progress =
+      lines.where((l) => identical(l.line, line)).firstOrNull ??
+      lines.where((l) => same(l.line)).firstOrNull;
+  return MarkedPaidRow(
+    line: progress?.line ?? line,
+    payment: payment,
+    duplicateOf: payment == null ? null : view.possibleDuplicates[payment.id],
+    isPaid: progress?.isPaid ?? false,
+    padding: padding,
+  );
+}
+
 /// Under a bill on Plan: "Mark paid", or what was marked with Undo, its
 /// state, and Match now / Confirm as final while it waits (mockup 17 A, C).
 class MarkedPaidRow extends ConsumerWidget {
@@ -274,11 +318,18 @@ class MarkedPaidRow extends ConsumerWidget {
     required this.payment,
     required this.duplicateOf,
     required this.isPaid,
+    this.padding = listPadding,
     super.key,
   });
 
+  /// Inset as a line of Plan's list.
+  static const listPadding = EdgeInsets.fromLTRB(16, 0, 16, 12);
+
   final PlanLine line;
   final MarkedPayment? payment;
+
+  /// Around it: [listPadding] in a list, less in a sheet.
+  final EdgeInsetsGeometry padding;
   final int? duplicateOf;
 
   /// Whether a transaction already paid it, so there is nothing to mark.
@@ -292,7 +343,7 @@ class MarkedPaidRow extends ConsumerWidget {
     if (p == null) {
       if (isPaid) return const SizedBox.shrink();
       return Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        padding: padding,
         child: Align(
           alignment: AlignmentDirectional.centerStart,
           child: FilledButton(
@@ -309,7 +360,7 @@ class MarkedPaidRow extends ConsumerWidget {
         '${paidOn.day} ${monthLabel(paidOn.yearMonth).split(' ').first}';
     return Padding(
       key: Key('marked-paid-${p.id}'),
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

@@ -382,7 +382,8 @@ void main() {
     );
   });
 
-  test('Fuliza draws are owed, repayments clear them, the rest is fees', () {
+  test('Fuliza draws are owed, repayments clear them, charges only from '
+      'evidence', () {
     JournalEntry of(int id) => journal.singleWhere(
       (e) => e.source == JournalSource.transaction && e.sourceId == id,
     );
@@ -400,13 +401,17 @@ void main() {
     expect(line(of(7), owed), -kes(1010));
     expect(line(of(7), BookAccount.moneyInTransit), kes(1000));
     expect(line(of(7), BookAccount.fulizaCharges), kes(10));
-    // No draw message: the 500 payment was covered, plus a 5 access fee.
-    expect(line(of(8), owed), -kes(505));
-    expect(line(of(8), BookAccount.fulizaCharges), kes(5));
-    // Salary: 1,515 owed came off it, with 15 of daily charges.
-    expect(line(of(9), money), kes(18470));
-    expect(line(of(9), owed), kes(1515));
-    expect(line(of(9), BookAccount.fulizaCharges), kes(15));
+    // No draw message: nothing says Fuliza covered the 500, so no draw or
+    // access fee is made up; the balance shows a gap to sort (audit D8;
+    // this expected a 505 draw with a 5 fee, the defect).
+    expect(line(of(8), owed), 0);
+    expect(line(of(8), BookAccount.fulizaCharges), 0);
+    // Salary: the 1,010 known to be owed came off it. No message says the
+    // rest M-Pesa kept was charges, so it is a gap too (audit D2; this
+    // expected 1,515 off with 15 of daily charges).
+    expect(line(of(9), money), kes(18990));
+    expect(line(of(9), owed), kes(1010));
+    expect(line(of(9), BookAccount.fulizaCharges), 0);
     // Money in with its own repayment message: the repayment posts with the
     // money in, as the balance shows it; the message adds nothing more.
     expect(line(of(17), owed), kes(565));
@@ -460,10 +465,15 @@ void main() {
       for (final e in journal)
         if (e.source == JournalSource.balanceDifference) e,
     ];
-    expect(gaps, hasLength(1));
-    expect(gaps.single.sourceId, 20);
-    expect(gaps.single.lines.first.amountMinor, -kes(235));
-    // Money in from someone not named (5,000), less the missing 235.
+    // The 500 paid with no draw message and the 520 M-Pesa kept beyond
+    // the known Fuliza debt are gaps (audit D2, D8), with the missing 235.
+    expect([for (final g in gaps) g.sourceId], [8, 9, 20]);
+    expect(
+      [for (final g in gaps) g.lines.first.amountMinor],
+      [kes(500), -kes(520), -kes(235)],
+    );
+    // Money in from someone not named (5,000), less the missing 235, and
+    // the two Fuliza gaps.
     expect(
       journalBalance(
         journal,
@@ -471,7 +481,7 @@ void main() {
         currency: 'KES',
         at: monthEnd,
       ),
-      kes(5000) - kes(235),
+      kes(5000) - kes(235) + kes(500) - kes(520),
     );
   });
 
@@ -539,8 +549,8 @@ void main() {
     int left(List<JournalEntry> journal, BookAccount a, {String c = 'KES'}) =>
         journalBalance(journal, a, currency: c, at: monthEnd);
 
-    test("less arriving than left: the difference is the transfer's fee, "
-        "in the money out's entry", () {
+    test('less arriving than left: only the printed fee is a fee; the '
+        "difference is not yet sorted, in the money out's entry (C2)", () {
       final journal = postJournal(
         accounts: accounts,
         history: transfer(kes(2030), kes(2000), fee: kes(20)),
@@ -549,7 +559,8 @@ void main() {
       expect(lines(journal, 1), {
         const BookAccount.money(kcb): -kes(2050),
         BookAccount.moneyInTransit: kes(2000),
-        BookAccount.fees: kes(50),
+        BookAccount.fees: kes(20),
+        BookAccount.notYetSorted: kes(30),
       });
       expect(lines(journal, 2), {
         const BookAccount.money(mpesa): kes(2000),

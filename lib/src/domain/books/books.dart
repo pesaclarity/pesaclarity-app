@@ -66,6 +66,21 @@ enum JournalSource {
   /// Borrowed. [JournalEntry.sourceId] is the adjustment's id.
   interestAdjustment,
 
+  /// A day's Fuliza daily charge, dated on that day (audit D6): Fuliza
+  /// charges against Fuliza owed. [JournalEntry.sourceId] is the
+  /// transaction whose figure shows the charge (a draw's total, or a
+  /// repayment saying what is left) and [JournalEntry.memo] the day, as
+  /// `fuliza-charge/2026-10-31`.
+  fulizaCharge,
+
+  /// Borrowed money owed from before the records (audit D16): what loan
+  /// repayments took off Borrowed beyond what the records ever borrowed,
+  /// so Borrowed, a liability, never reads as money owed to the person.
+  /// Opening balances against Borrowed, one entry per currency, dated
+  /// when the books start: [JournalEntry.sourceId] is 0 and
+  /// [JournalEntry.memo] names the currency, as `borrowed-before/KES`.
+  borrowedBefore,
+
   /// A consulting invoice's Books (doc 18 §6), or a client credit's:
   /// [JournalEntry.sourceId] is the invoice's id (the credit's for a
   /// credit) and [JournalEntry.memo] the posting's identity, such as
@@ -307,6 +322,7 @@ class Books {
     // balance's gap last, after the transaction that reported the balance.
     int rank(JournalSource s) => switch (s) {
       JournalSource.opening ||
+      JournalSource.borrowedBefore ||
       JournalSource.owedBefore ||
       JournalSource.stock => 0,
       JournalSource.transaction ||
@@ -318,6 +334,7 @@ class Books {
       JournalSource.restock ||
       JournalSource.handPayment ||
       JournalSource.interestAdjustment ||
+      JournalSource.fulizaCharge ||
       JournalSource.consulting => 1,
       JournalSource.balanceDifference => 2,
     };
@@ -500,9 +517,13 @@ JournalEntry postEntry(
     case LedgerRole.fee:
       outTo(BookAccount.fees, amount);
     case LedgerRole.tax:
-      outTo(BookAccount.tax, amount);
+      e.isInflow
+          ? inFrom(BookAccount.tax, amount)
+          : outTo(BookAccount.tax, amount);
     case LedgerRole.saving:
-      outTo(BookAccount.savings, amount);
+      e.isInflow
+          ? inFrom(BookAccount.savings, amount)
+          : outTo(BookAccount.savings, amount);
     case LedgerRole.borrowing:
       e.isInflow
           ? inFrom(BookAccount.borrowed, amount)

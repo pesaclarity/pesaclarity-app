@@ -5,9 +5,12 @@ import '../../../core/time/clock.dart';
 import '../../../routing/app_router.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_lines.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
+import '../../../theme/app_typography.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/storage_providers.dart';
 
@@ -51,100 +54,107 @@ class _Body extends ConsumerWidget {
     final copies = view.of(StorageKind.preUpdateCopy).toList();
     final models = view.of(StorageKind.askModel).toList();
     final cache = view.bytesOf(StorageKind.cache);
-    return ListView(
-      padding: EdgeInsets.fromLTRB(
-        Layout.gutter,
-        8,
-        Layout.gutter,
-        Layout.listEnd(context),
-      ),
+    return LedgerPageList(
+      lazy: false,
+      top: 0,
       children: [
-        Text(
-          '${formatBytes(view.usedBytes)} used',
+        KeyedSubtree(
           key: const Key('storage-used'),
-          style: theme.textTheme.headlineSmall,
-        ),
-        if (free != null)
-          Text('Phone free space: ${formatBytes(free)}', style: muted),
-        if (isLowOnSpace(free)) ...[
-          const SizedBox(height: 12),
-          Notice(
-            'Your phone is low on space. Below 500 MB, backups and Ask '
-            'model downloads wait. Clearing the cache frees '
-            '${formatBytes(cache)}.',
-            tone: Tone.warning,
-            key: const Key('storage-low'),
+          child: LedgerHero(
+            label: 'On this phone',
+            text: formatBytes(view.usedBytes),
+            caption: free == null
+                ? null
+                : 'Phone free space: ${formatBytes(free)}',
           ),
-        ],
-        GroupedSection(
-          header: 'On this phone',
-          children: [
-            for (final db in view.of(StorageKind.moneyData))
-              _Row(
-                title: db.space == 'personal'
-                    ? 'Your money data'
-                    : 'Money data: space ${db.space}',
-                size: db.bytes,
-                detail:
-                    'Accounts, transactions, plans and invoices. It is your '
-                    "records, so it can't be cleared here.",
-              ),
-            _Row(
-              title: 'Receipts and documents',
-              size: view.documentsBytes,
-              detail:
-                  '${view.documentsCount} files, kept with your money data '
-                  'and in its backups. Clearing never touches them.',
-            ),
-            for (final c in copies)
-              _Row(
-                key: const Key('storage-copy'),
-                title: 'Pre-update copy',
-                size: c.bytes,
-                detail: view.copyFlagged
-                    ? 'Taken before the last update. Kept because a check '
-                          'after the update found something to look at.'
-                    : 'Taken before the last update. Kept until 3 good '
-                          'starts (${view.copyStarts} of 3 so far), then '
-                          'removed by itself.',
-                action: 'Remove now',
-                onAction: () => _removeCopy(context, ref),
-              ),
-            _Row(
-              title: 'Backups kept on phone',
-              size: view.bytesOf(StorageKind.backups),
-              detail:
-                  'Copies made to share. Your other backups are not '
-                  'affected.',
-            ),
-            _Row(
-              title: 'Exports and shared PDFs',
-              size: view.bytesOf(StorageKind.exports),
-              detail:
-                  'Invoice packages and reports you shared. They can be '
-                  'made again.',
-            ),
-            _Row(
-              key: const Key('storage-cache'),
-              title: 'Cache and temporary files',
-              size: cache,
-              detail:
-                  'Previews, picked statements, partial downloads. '
-                  'Made again when needed.',
-              action: 'Clear',
-              onAction: () => _clear(context, ref),
-            ),
-          ],
         ),
+        if (isLowOnSpace(free))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ledgerGutter,
+              12,
+              ledgerGutter,
+              0,
+            ),
+            child: Notice(
+              'Your phone is low on space. Below 500 MB, backups and Ask '
+              'model downloads wait. Clearing the cache frees '
+              '${formatBytes(cache)}.',
+              tone: Tone.warning,
+              key: const Key('storage-low'),
+            ),
+          ),
+        const SizedBox(height: 12),
+        ...ledgerGroup([
+          for (final db in view.of(StorageKind.moneyData))
+            _Row(
+              icon: Icons.storage_outlined,
+              title: db.space == 'personal'
+                  ? 'Your money data'
+                  : 'Money data: space ${db.space}',
+              size: db.bytes,
+              detail:
+                  'Accounts, transactions, plans and invoices. It is your '
+                  "records, so it can't be cleared here.",
+            ),
+          _Row(
+            icon: Icons.receipt_long_outlined,
+            title: 'Receipts and documents',
+            size: view.documentsBytes,
+            detail:
+                '${view.documentsCount} files, kept with your money data '
+                'and in its backups. Clearing never touches them.',
+          ),
+          for (final c in copies)
+            _Row(
+              key: const Key('storage-copy'),
+              icon: Icons.history,
+              title: 'Pre-update copy',
+              size: c.bytes,
+              detail: view.copyFlagged
+                  ? 'Taken before the last update. Kept because a check '
+                        'after the update found something to look at.'
+                  : 'Taken before the last update. Kept until 3 good '
+                        'starts (${view.copyStarts} of 3 so far), then '
+                        'removed by itself.',
+              action: 'Remove now',
+              onAction: () => _removeCopy(context, ref),
+            ),
+          _Row(
+            icon: Icons.cloud_outlined,
+            title: 'Backups kept on phone',
+            size: view.bytesOf(StorageKind.backups),
+            detail:
+                'Copies made to share. Your other backups are not '
+                'affected.',
+          ),
+          _Row(
+            icon: Icons.file_download_outlined,
+            title: 'Exports and shared PDFs',
+            size: view.bytesOf(StorageKind.exports),
+            detail:
+                'Invoice packages and reports you shared. They can be '
+                'made again.',
+          ),
+          _Row(
+            key: const Key('storage-cache'),
+            icon: Icons.inventory_2_outlined,
+            title: 'Cache and temporary files',
+            size: cache,
+            detail:
+                'Previews, picked statements, partial downloads. '
+                'Made again when needed.',
+            action: 'Clear',
+            onAction: () => _clear(context, ref),
+          ),
+        ]),
         if (models.isNotEmpty)
-          GroupedSection(
-            header: 'Ask models',
-            footer:
-                'Removing a model stops Ask answering offline with it '
-                'until you download it again.',
-            children: [
+          ...ledgerGroup(
+            title: 'Ask models',
+            [
               for (final m in models)
                 _Row(
+                  icon: Icons.auto_awesome_outlined,
                   title: m.name,
                   size: m.bytes,
                   action: 'Remove',
@@ -153,22 +163,23 @@ class _Body extends ConsumerWidget {
                   },
                 ),
             ],
+            footer:
+                'Removing a model stops Ask answering offline with it '
+                'until you download it again.',
           ),
-        GroupedSection(
-          header: 'Housekeeping',
-          children: [
-            SwitchListTile.adaptive(
-              key: const Key('storage-auto-clear'),
-              title: const Text('Clear cache automatically'),
-              subtitle: const Text(
-                'When it passes 200 MB. Never touches money data, receipts '
-                'or backups.',
-              ),
-              value: ref.watch(autoClearCacheProvider).value ?? true,
-              onChanged: actions.setAutoClear,
+        ...ledgerGroup(title: 'Clean up', [
+          SwitchListTile.adaptive(
+            key: const Key('storage-auto-clear'),
+            title: const Text('Clear cache automatically'),
+            subtitle: Text(
+              'When it passes 200 MB. Never touches money data, receipts '
+              'or backups.',
+              style: muted,
             ),
-          ],
-        ),
+            value: ref.watch(autoClearCacheProvider).value ?? true,
+            onChanged: actions.setAutoClear,
+          ),
+        ]),
       ],
     );
   }
@@ -258,8 +269,11 @@ class _ClearSheetState extends ConsumerState<_ClearSheet> {
   }
 }
 
+/// A part of the app's storage: its name, what clearing it does, and its
+/// size, with its own button where it can go.
 class _Row extends StatelessWidget {
   const _Row({
+    required this.icon,
     required this.title,
     required this.size,
     this.detail,
@@ -268,6 +282,7 @@ class _Row extends StatelessWidget {
     super.key,
   });
 
+  final IconData icon;
   final String title;
   final int size;
   final String? detail;
@@ -277,20 +292,34 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
     return ListTile(
-      title: Text(title),
+      leading: Icon(icon),
+      title: Text(
+        title,
+        style: theme.textTheme.bodyLarge!.copyWith(fontWeight: FontWeight.w600),
+      ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (detail != null) Text(detail!),
+          if (detail != null)
+            Text(
+              detail!,
+              style: theme.textTheme.bodySmall!.copyWith(
+                color: colors.textMuted,
+              ),
+            ),
           if (action != null)
             Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: OutlinedButton(onPressed: onAction, child: Text(action!)),
+              padding: const EdgeInsets.only(top: 6),
+              child: LedgerChip(label: action!, onPressed: onAction),
             ),
         ],
       ),
-      trailing: Text(formatBytes(size), style: theme.textTheme.titleSmall),
+      trailing: Text(
+        formatBytes(size),
+        style: AppTypography.rowAmount(theme.colorScheme.onSurface),
+      ),
     );
   }
 }

@@ -763,6 +763,7 @@ LedgerEntry _walkEntryOf(
   source: r.source,
   balanceAfterMinor: r.balanceAfterMinor,
   claimedBalanceMinor: r.claimedBalanceMinor,
+  receiptNo: r.receiptNo,
   owedAfterMinor: r.owedAfterMinor,
   owedDueAt: r.owedDueAt,
 );

@@ -17,6 +17,8 @@ void main() {
       at: eat(2026, 11, 2, 9),
       amount: kes(510),
       kind: TransactionKind.fulizaRepayment,
+      // A full repayment's message says nothing is left.
+      owedAfter: 0,
     ),
     // Drawn and repaid the same day.
     entry(
@@ -28,6 +30,8 @@ void main() {
       at: eat(2026, 11, 10, 18),
       amount: kes(101),
       kind: TransactionKind.fulizaRepayment,
+      // A full repayment's message says nothing is left.
+      owedAfter: 0,
     ),
     // Two draws, cleared on 8 December.
     entry(
@@ -44,6 +48,8 @@ void main() {
       at: eat(2026, 12, 8, 7),
       amount: kes(506),
       kind: TransactionKind.fulizaRepayment,
+      // A full repayment's message says nothing is left.
+      owedAfter: 0,
     ),
     // Still owed at the end.
     entry(

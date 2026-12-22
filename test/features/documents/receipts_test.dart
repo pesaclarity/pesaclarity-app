@@ -218,28 +218,50 @@ void main() {
   test('how documents look: kept, and older settings load as before', () {
     const s = DocumentSettings();
     expect(s.receiptColour, ReceiptColour.colour);
-    expect(s.invoiceHeader, InvoiceHeader.strip);
+    expect(s.invoiceLayout, InvoiceLayout.classic);
+    expect(s.invoiceColour, InvoiceColour.red);
     expect(s.branding, isTrue);
     expect(s.signature, isFalse);
     final back = DocumentSettings.fromJson(
       s
           .copyWith(
             receiptColour: ReceiptColour.blackAndWhite,
-            invoiceHeader: InvoiceHeader.band,
+            invoiceLayout: InvoiceLayout.minimal,
+            invoiceColour: InvoiceColour.teal,
             branding: false,
             signature: true,
           )
           .toJson(),
     );
     expect(back.receiptColour, ReceiptColour.blackAndWhite);
-    expect(back.invoiceHeader, InvoiceHeader.band);
+    expect(back.invoiceLayout, InvoiceLayout.minimal);
+    expect(back.invoiceColour, InvoiceColour.teal);
     expect(back.branding, isFalse);
     expect(back.signature, isTrue);
     final old = DocumentSettings.fromJson(const {'footer': 'Karibu tena'});
     expect(old.receiptColour, ReceiptColour.colour);
-    expect(old.invoiceHeader, InvoiceHeader.strip);
+    expect(old.invoiceLayout, InvoiceLayout.classic);
+    expect(old.invoiceColour, InvoiceColour.red);
     expect(old.branding, isTrue);
     expect(old.signature, isFalse);
+  });
+
+  test('the old header choice opens as a layout, and a downgrade keeps it', () {
+    // Saved before the layouts: a full band is Bold, a thin strip Classic.
+    expect(
+      DocumentSettings.fromJson(const {'invoiceHeader': 'band'}).invoiceLayout,
+      InvoiceLayout.bold,
+    );
+    expect(
+      DocumentSettings.fromJson(const {'invoiceHeader': 'strip'}).invoiceLayout,
+      InvoiceLayout.classic,
+    );
+    // A version without the layouts still reads the header it knows.
+    String header(InvoiceLayout l) =>
+        DocumentSettings(invoiceLayout: l).toJson()['invoiceHeader']! as String;
+    expect(header(InvoiceLayout.bold), 'band');
+    expect(header(InvoiceLayout.classic), 'strip');
+    expect(header(InvoiceLayout.minimal), 'strip');
   });
 
   test('a black and white receipt for a till printer', () async {
@@ -430,10 +452,13 @@ void main() {
     await tester.tap(find.byKey(const Key('receipt-colour-blackAndWhite')));
     await settleFrames(tester);
     expect(find.text('Black and white'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('documents-invoice-header')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('invoice-header-band')));
-    await settleFrames(tester);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('documents-invoice-look')),
+        matching: find.text('Classic · Red'),
+      ),
+      findsOneWidget,
+    );
     await tester.ensureVisible(find.byKey(const Key('documents-branding')));
     await tester.tap(find.byKey(const Key('documents-signature')));
     await settleFrames(tester);
@@ -446,7 +471,7 @@ void main() {
     expect(settings!.offerReceipt, isFalse);
     expect(settings.place, 'Gikomba');
     expect(settings.receiptColour, ReceiptColour.blackAndWhite);
-    expect(settings.invoiceHeader, InvoiceHeader.band);
+    expect(settings.invoiceLayout, InvoiceLayout.classic);
     expect(settings.signature, isTrue);
     expect(settings.branding, isFalse);
   });

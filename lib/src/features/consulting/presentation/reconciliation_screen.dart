@@ -5,13 +5,15 @@ import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../shared/widgets/app_sheet.dart';
-import '../../../shared/widgets/marks.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/layout.dart';
+import '../../../theme/pesa_colors.dart';
 import '../application/invoice_providers.dart';
 import '../application/reconciliation_providers.dart';
 import 'invoices_screen.dart';
+import 'more_ledger_parts.dart';
 
 String _money(int minor, String code) =>
     formatMoney(Money(minor, currency: code), alwaysShowMinorUnits: true);
@@ -28,7 +30,7 @@ class ReconciliationScreen extends ConsumerWidget {
     final loaded = ref.watch(reconciliationProvider);
     final v = loaded.value;
     return Scaffold(
-      appBar: AppBar(title: const Text('Match payments')),
+      appBar: AppBar(title: const Text('Reconciliation')),
       body: v == null
           ? loaded.hasError
                 ? ErrorView(
@@ -37,122 +39,101 @@ class ReconciliationScreen extends ConsumerWidget {
                   )
                 : const LoadingView()
           : ListView(
-              padding: Layout.screenList(context),
+              padding: EdgeInsets.only(bottom: Layout.listEnd(context)),
               children: [
-                const SectionTitle('Client says paid'),
+                const LedgerSection('Client says paid'),
                 if (v.reported.isEmpty)
-                  const EmptyNote('No unverified reports.')
+                  const LedgerNote('No unverified reports.')
                 else
-                  Card(
-                    child: Column(
-                      children: [
-                        for (final r in v.reported)
-                          _Row(
-                            key: Key('recon-reported-${r.id}'),
-                            title: Text(r.number ?? 'Invoice'),
-                            detail: Text(
-                              '${_money(r.outstandingMinor, r.currency)} '
-                              'still owed · ${r.clientName} · not verified',
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                const Notice(
+                  ...ledgerLines([
+                    for (final r in v.reported)
+                      MoreLine(
+                        key: Key('recon-reported-${r.id}'),
+                        title: r.number ?? 'Invoice',
+                        subtitle:
+                            '${_money(r.outstandingMinor, r.currency)} '
+                            'still owed · ${r.clientName} · not verified',
+                      ),
+                  ]),
+                const LedgerNote(
                   'A client saying they paid is a note only. It settles '
                   'nothing until you have the money or evidence.',
                 ),
-                const SectionTitle('Received, waiting to be matched'),
+                const LedgerSection('Received, waiting to be matched'),
                 if (v.awaiting.isEmpty)
-                  const EmptyNote('Nothing waiting.')
+                  const LedgerNote('Nothing waiting.')
                 else
-                  Card(
-                    child: Column(
-                      children: [
-                        for (final p in v.awaiting)
-                          _Row(
-                            key: Key('recon-awaiting-${p.paymentId}'),
-                            title: Text(p.invoiceNumber),
-                            detail: Text('${p.client} · ${shortDate(p.on)}'),
-                            action: TextButton(
-                              key: Key('recon-match-${p.paymentId}'),
-                              onPressed: () => _match(context, ref, v, p),
-                              child: Text(
-                                'Match ${_money(p.receivedMinor, p.currency)}',
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                const SectionTitle('Money in, not matched'),
+                  ...ledgerLines([
+                    for (final p in v.awaiting)
+                      MoreLine(
+                        key: Key('recon-awaiting-${p.paymentId}'),
+                        title: p.invoiceNumber,
+                        subtitle: '${p.client} · ${shortDate(p.on)}',
+                        below: _Action(
+                          key: Key('recon-match-${p.paymentId}'),
+                          label: 'Match ${_money(p.receivedMinor, p.currency)}',
+                          onPressed: () => _match(context, ref, v, p),
+                        ),
+                      ),
+                  ]),
+                const LedgerSection('Money in, not matched'),
                 if (v.unmatched.isEmpty)
-                  const EmptyNote('All money in is matched.')
+                  const LedgerNote('All money in is matched.')
                 else
-                  Card(
-                    child: Column(
-                      children: [
-                        for (final r in v.unmatched)
-                          _Row(
-                            key: Key('recon-unmatched-${r.transactionId}'),
-                            title: Text(_money(r.amountMinor, r.currency)),
-                            detail: Text(
-                              [r.account, shortDate(r.on), ?r.from].join(' · '),
-                            ),
-                            action: TextButton(
-                              key: Key('recon-credit-${r.transactionId}'),
-                              onPressed: () => _keepAsCredit(context, ref, r),
-                              child: const Text('Client credit'),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                const SectionTitle('Matched'),
+                  ...ledgerLines([
+                    for (final r in v.unmatched)
+                      MoreLine(
+                        key: Key('recon-unmatched-${r.transactionId}'),
+                        title: _money(r.amountMinor, r.currency),
+                        subtitle: [
+                          r.account,
+                          shortDate(r.on),
+                          ?r.from,
+                        ].join(' · '),
+                        below: _Action(
+                          key: Key('recon-credit-${r.transactionId}'),
+                          label: 'Client credit',
+                          onPressed: () => _keepAsCredit(context, ref, r),
+                        ),
+                      ),
+                  ]),
+                const LedgerSection('Matched'),
                 if (v.reconciled.isEmpty)
-                  const EmptyNote('No matched payments yet.')
+                  const LedgerNote('No matched payments yet.')
                 else
-                  Card(
-                    child: Column(
-                      children: [
-                        for (final p in v.reconciled)
-                          _Row(
-                            key: Key('recon-matched-${p.paymentId}'),
-                            title: Text(
-                              '${p.invoiceNumber} · '
-                              '${_money(p.receivedMinor, p.currency)}',
-                            ),
-                            detail: Text('${p.client} · ${shortDate(p.on)}'),
-                            action: TextButton(
-                              key: Key('recon-undo-${p.paymentId}'),
-                              onPressed: () => _undo(context, ref, p),
-                              child: const Text('Undo this match'),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                const SectionTitle('Client credit'),
+                  ...ledgerLines([
+                    for (final p in v.reconciled)
+                      MoreLine(
+                        key: Key('recon-matched-${p.paymentId}'),
+                        icon: Icons.check,
+                        title:
+                            '${p.invoiceNumber} · '
+                            '${_money(p.receivedMinor, p.currency)}',
+                        subtitle: '${p.client} · ${shortDate(p.on)}',
+                        below: _Action(
+                          key: Key('recon-undo-${p.paymentId}'),
+                          label: 'Undo this match',
+                          onPressed: () => _undo(context, ref, p),
+                        ),
+                      ),
+                  ], indent: true),
+                const LedgerSection('Client credit'),
                 if (v.credits.isEmpty)
-                  const EmptyNote('No client has credit.')
+                  const LedgerNote('No client has credit.')
                 else
-                  Card(
-                    child: Column(
-                      children: [
-                        for (final c in v.credits)
-                          _Row(
-                            key: Key('recon-credits-${c.clientId}'),
-                            title: Text(c.client),
-                            detail: Text(
-                              '${_money(c.minor, c.currency)} · Owed back '
-                              'to the client, not income',
-                            ),
-                            onTap: () => _creditActions(context, ref, c),
-                          ),
-                      ],
-                    ),
-                  ),
-                const Notice(
+                  ...ledgerLines([
+                    for (final c in v.credits)
+                      MoreLine(
+                        key: Key('recon-credits-${c.clientId}'),
+                        title: c.client,
+                        subtitle:
+                            '${_money(c.minor, c.currency)} · Owed back '
+                            'to the client, not income',
+                        onTap: () => _creditActions(context, ref, c),
+                      ),
+                  ]),
+                const SizedBox(height: 8),
+                const LedgerNote(
                   'Undo puts a payment back to not matched and reopens the '
                   'invoice. Nothing is deleted.',
                 ),
@@ -288,29 +269,23 @@ class ReconciliationScreen extends ConsumerWidget {
   );
 }
 
-/// A row whose title and detail take the full width, with its action
-/// under them, so long invoice numbers never wrap mid-word.
-class _Row extends StatelessWidget {
-  const _Row({
-    required this.title,
-    required this.detail,
-    this.action,
-    this.onTap,
-    super.key,
-  });
+/// A line's one action, in the link colour, under its name so long
+/// invoice numbers never wrap mid-word.
+class _Action extends StatelessWidget {
+  const _Action({required this.label, required this.onPressed, super.key});
 
-  final Widget title;
-  final Widget detail;
-  final Widget? action;
-  final VoidCallback? onTap;
+  final String label;
+  final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => ListTile(
-    title: title,
-    subtitle: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [detail, ?action],
+  Widget build(BuildContext context) => TextButton(
+    onPressed: onPressed,
+    style: TextButton.styleFrom(
+      foregroundColor: PesaColors.of(context).link,
+      minimumSize: const Size(48, 48),
+      padding: EdgeInsets.zero,
+      alignment: AlignmentDirectional.centerStart,
     ),
-    onTap: onTap,
+    child: Text(label),
   );
 }

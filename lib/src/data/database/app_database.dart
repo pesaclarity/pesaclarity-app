@@ -146,13 +146,18 @@ part 'app_database.g.dart';
     LeakageAssessments,
     LeakageEvents,
     BudgetRevisions,
+    BudgetMoves,
+    BudgetParts,
+    BudgetArchives,
+    BudgetRollovers,
+    CorrectionTrail,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 92;
+  static const latestSchemaVersion = 99;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -898,6 +903,77 @@ class AppDatabase extends _$AppDatabase {
           }
           if (from < 92 && _at(92)) {
             await transaction(() => _addIntelligenceTables(m));
+          }
+          if (from < 93 && _at(93)) {
+            await transaction(() => _createTablesIfMissing(m, [budgetMoves]));
+          }
+          if (from < 94 && _at(94)) {
+            await transaction(
+              () => _createTablesIfMissing(m, [budgetParts, budgetArchives]),
+            );
+          }
+          if (from < 95 && _at(95)) {
+            await transaction(
+              () => _createTablesIfMissing(m, [budgetRollovers]),
+            );
+          }
+          if (from < 96 && _at(96)) {
+            await transaction(
+              () => _addColumnIfMissing(
+                m,
+                saccoDetails,
+                saccoDetails.sharesSetAt,
+              ),
+            );
+          }
+          // Fuliza is posted from evidence only, its daily charges on the
+          // days they accrued (audit D1, D2, D6–D8): M-Pesa accounts are
+          // posted again at the next sync. Earlier entries are reversed,
+          // never deleted.
+          if (from < 97 && _at(97)) {
+            await transaction(
+              () => customStatement(
+                'INSERT INTO journal_dirty (account_id) SELECT id FROM '
+                "accounts WHERE type = 'mpesa' AND id NOT IN "
+                '(SELECT account_id FROM journal_dirty)',
+              ),
+            );
+          }
+          // A gap's answer belongs to its journal item, the transaction
+          // whose balance it is in (audit B13): one new column, filled for
+          // the answers kept so far from the end of their window.
+          if (from < 98 && _at(98)) {
+            await transaction(() async {
+              await _addColumnIfMissing(
+                m,
+                reconciliationExceptions,
+                reconciliationExceptions.checkpointId,
+              );
+              await customStatement(
+                'UPDATE reconciliation_exceptions SET checkpoint_id = '
+                '(SELECT t.id FROM transactions t WHERE t.account_id = '
+                'reconciliation_exceptions.account_id AND t.occurred_at = '
+                'reconciliation_exceptions.period_end AND '
+                '(t.balance_after_minor IS NOT NULL OR '
+                't.claimed_balance_minor IS NOT NULL) ORDER BY t.id DESC '
+                'LIMIT 1) WHERE checkpoint_id IS NULL',
+              );
+            });
+          }
+          // What is done to balance corrections is kept for good (audits
+          // B7, B9, B11). A confirmed gap's entry now names the correction
+          // that confirmed it: accounts with corrections post again at the
+          // next sync, the old entries reversed, never deleted.
+          if (from < 99 && _at(99)) {
+            await transaction(() async {
+              await _createTablesIfMissing(m, [correctionTrail]);
+              await _createIndexIfMissing(m, correctionTrailTransaction);
+              await customStatement(
+                'INSERT INTO journal_dirty (account_id) SELECT DISTINCT '
+                "account_id FROM transactions WHERE kind = 'correction' AND "
+                'account_id NOT IN (SELECT account_id FROM journal_dirty)',
+              );
+            });
           }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {

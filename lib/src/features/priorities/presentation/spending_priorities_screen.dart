@@ -2,11 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/priorities/spending_priorities.dart';
-import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/choice_menu.dart';
-import '../../../shared/widgets/sections.dart';
-import '../../../theme/layout.dart';
-import '../../../theme/pesa_colors.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../application/priorities_providers.dart';
 
 /// Settings › Space settings › Spending priorities (Personal; 10): the
@@ -34,47 +31,35 @@ class _SpendingPrioritiesScreenState
 
     return Scaffold(
       appBar: AppBar(title: const Text('Spending priorities')),
-      body: ListView(
-        padding: Layout.screenList(context),
+      body: LedgerPageList(
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-            child: Text(
-              'Choose how essential each category is. Unset stays '
-              'Unclassified. Fees show as Financial costs, not here.',
-              style: TextStyle(color: PesaColors.of(context).textMuted),
-            ),
+          const LedgerNote(
+            'Choose how essential each category is. Unset stays '
+            'Unclassified. Fees show as Financial costs, not here.',
           ),
-          GroupedSection(
-            children: [
-              SwitchListTile.adaptive(
-                key: const Key('priorities-past'),
-                title: const Text('Apply to past spending'),
-                subtitle: const Text('Off: from today only'),
-                value: _past,
-                onChanged: (v) => setState(() => _past = v),
-              ),
-            ],
+          SwitchListTile.adaptive(
+            key: const Key('priorities-past'),
+            title: const Text('Apply to past spending'),
+            subtitle: const Text('Off: from today only'),
+            value: _past,
+            onChanged: (v) => setState(() => _past = v),
           ),
-          const SectionLabel('Categories'),
-          GroupedSection(
-            children: [
-              for (final c in categories)
-                ChoiceTile<SpendingPriority?>(
-                  key: Key('priority-${c.id}'),
-                  title: Text(c.name),
-                  trailing: ChoiceMenu<SpendingPriority?>(
-                    name: '${c.name} priority',
-                    options: [
-                      (null, 'Unclassified'),
-                      for (final p in SpendingPriority.values) (p, p.label),
-                    ],
-                    value: set[c.id],
-                    onChanged: (p) => choose(c, p),
-                  ),
+          ...ledgerGroup(title: 'Categories', [
+            for (final c in categories)
+              ChoiceTile<SpendingPriority?>(
+                key: Key('priority-${c.id}'),
+                title: Text(c.name),
+                trailing: ChoiceMenu<SpendingPriority?>(
+                  name: '${c.name} priority',
+                  options: [
+                    (null, 'Unclassified'),
+                    for (final p in SpendingPriority.values) (p, p.label),
+                  ],
+                  value: set[c.id],
+                  onChanged: (p) => choose(c, p),
                 ),
-            ],
-          ),
+              ),
+          ]),
         ],
       ),
     );

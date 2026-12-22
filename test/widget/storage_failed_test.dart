@@ -23,7 +23,7 @@ const _failed = 'Pesa Clarity could not open its secure storage.';
 const _mayNotOpen =
     'It still did not open. If it keeps failing, the phone may have lost its '
     'key, and the records on this phone may not open again.';
-const _home = 'Safe to spend today';
+const _home = 'SAFE TO SPEND TODAY';
 const _welcome = 'Know what you can spend today.';
 const _pin = '246810';
 

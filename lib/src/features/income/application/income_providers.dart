@@ -5,10 +5,12 @@ import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/daily_amounts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
+import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/purpose_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/budget/my_plan.dart';
+import '../../../domain/budget/safe_to_spend.dart';
 import '../../../domain/budget/until_next_money.dart';
 import '../../../domain/forecast/cash_flow_forecast.dart';
 import '../../../domain/income/income_pattern.dart';
@@ -16,14 +18,14 @@ import '../../../domain/income/income_sources.dart';
 import '../../../domain/income/make_it_last.dart';
 import '../../../domain/income/money_purpose.dart';
 import '../../../domain/income/payday.dart';
+import '../../../domain/income/payday_rule.dart';
 import '../../../domain/income/week_by_week.dart';
 import '../../../domain/ledger/balances.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/ledger/ledger_role.dart';
-import '../../../domain/ledger/on_hand.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/time/calendar.dart';
-import '../../goals/application/goals_aside_providers.dart';
+import '../../balances/application/balances_providers.dart';
 import '../../settings/application/week_start_provider.dart';
 import 'my_plan_providers.dart';
 
@@ -51,6 +53,31 @@ class IncomeSourcesController extends AsyncNotifier<IncomeSources> {
     }
   }
 }
+
+/// Settings › Payday: how the person is paid (mockup 27). Null, the
+/// default, learns it from messages. Kept with the open space.
+class PaydayRuleController extends AsyncNotifier<PaydayRule?> {
+  static const settingsKey = 'income.paydayRule';
+
+  @override
+  Future<PaydayRule?> build() async => PaydayRule.fromJson(
+    await ref.watch(appSettingsRepositoryProvider).readJson(settingsKey),
+  );
+
+  /// Saves [rule], or goes back to messages for null. A failed write
+  /// throws and changes nothing.
+  Future<void> use(PaydayRule? rule) async {
+    await ref
+        .read(appSettingsRepositoryProvider)
+        .writeJson(settingsKey, rule?.toJson() ?? const {});
+    state = AsyncData(rule);
+  }
+}
+
+final paydayRuleProvider =
+    AsyncNotifierProvider<PaydayRuleController, PaydayRule?>(
+      PaydayRuleController.new,
+    );
 
 /// The daily amount chosen to make the latest money last.
 class MakeItLastController extends AsyncNotifier<MakeItLastPin?> {
@@ -175,17 +202,62 @@ final incomePatternProvider = FutureProvider<IncomePattern>((ref) async {
   return IncomePattern.of(entries, today: today);
 });
 
-/// The main regular payday, learnt from the last [incomePatternDays] on
-/// day-to-day accounts; null without a regular income.
-final paydayProvider = FutureProvider<Payday?>((ref) async {
+/// Money in on day-to-day accounts over the last [incomePatternDays].
+final _paydayHistoryProvider = FutureProvider<List<LedgerEntry>>((ref) async {
   ref.watch(ledgerChangesProvider);
   final today = CalendarDate.local(ref.watch(clockProvider)());
-  final entries = await _dayToDayEntries(
+  return _dayToDayEntries(
     ref,
     from: today.addDays(-incomePatternDays).startInstant,
     to: today.addDays(1).startInstant,
   );
+});
+
+/// The main regular payday as learnt from messages, whatever the rule in
+/// Settings › Payday; null without a regular income.
+final learntPaydayProvider = FutureProvider<Payday?>((ref) async {
+  final today = CalendarDate.local(ref.watch(clockProvider)());
+  final entries = await ref.watch(_paydayHistoryProvider.future);
   return Payday.of(entries, today: today);
+});
+
+/// The payday in force: by the rule in Settings › Payday when one is set,
+/// otherwise learnt from messages ([learntPaydayProvider]).
+final paydayProvider = FutureProvider<Payday?>((ref) async {
+  final rule = await ref.watch(paydayRuleProvider.future);
+  if (rule == null) return ref.watch(learntPaydayProvider.future);
+  final today = CalendarDate.local(ref.watch(clockProvider)());
+  final entries = await ref.watch(_paydayHistoryProvider.future);
+  return paydayFor(rule, entries, today: today);
+});
+
+/// How far back [payCyclesProvider] steps.
+const payCyclesLookBackDays = 365;
+
+/// The pay cycle in force and the ones before it, newest first, for
+/// stepping a cycle at a time. The first is today's: from [paydayProvider]
+/// to the day before the next payday, as Safe to spend's [payCycleOf].
+/// Empty without a regular payday.
+final payCyclesProvider = FutureProvider<List<PayCycle>>((ref) async {
+  ref.watch(ledgerChangesProvider);
+  final today = CalendarDate.local(ref.watch(clockProvider)());
+  final current = payCycleOf(
+    await ref.watch(paydayProvider.future),
+    today: today,
+  );
+  if (current == null) return const [];
+  final since = today.addDays(-payCyclesLookBackDays);
+  final entries = await _dayToDayEntries(
+    ref,
+    from: since.addDays(-incomePatternDays).startInstant,
+    to: today.addDays(1).startInstant,
+  );
+  return payCyclesTo(
+    current,
+    await ref.watch(paydayRuleProvider.future),
+    entries,
+    since: since,
+  );
 });
 
 /// How the plan finds the next money for these [sources] and [pattern].
@@ -271,13 +343,29 @@ final planHistoryProvider = FutureProvider<PlanHistory?>((ref) async {
   );
 });
 
+/// [month]'s scheduled flows from [today], with its bills marked paid.
+Future<List<ScheduledFlow>> _scheduledFlowsIn(
+  PlanRepository plans,
+  PlanPaymentsRepository payments,
+  YearMonth month,
+  Iterable<LedgerEntry> entries,
+  CalendarDate today,
+) async {
+  final plan = await plans.monthPlan(month);
+  return scheduledFlows(
+    plan,
+    entries,
+    today: today,
+    markedPaidMinor: await payments.markedPaidMinor(plan),
+  );
+}
+
 /// Safe to spend until the next money, from day-to-day accounts. Null
 /// without any. My plan's settings set its end, pace and what is protected.
 final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
   final history = await ref.watch(planHistoryProvider.future);
   if (history == null) return null;
   final today = history.today;
-  final accounts = history.accounts;
   final entries = history.entries;
   final sources = await ref.watch(incomeSourcesProvider.future);
   final pattern = await ref.watch(incomePatternProvider.future);
@@ -296,9 +384,16 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
       : basis == NextMoneyBasis.rhythm && next != null
       ? next
       : today.addDays(rollingPlanDays);
+  // A bill marked paid without a transaction is not still to pay.
+  final payments = ref.watch(planPaymentsRepositoryProvider);
   final bills = [
     for (final f in [
-      ...scheduledFlows(plan, entries, today: today),
+      ...scheduledFlows(
+        plan,
+        entries,
+        today: today,
+        markedPaidMinor: await payments.markedPaidMinor(plan),
+      ),
       // The days planned can run past month end: the months after have
       // bills due in them too, as Coming up on Home shows.
       for (
@@ -306,34 +401,28 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
         month.firstDay.isBefore(horizon);
         month = month.next
       )
-        ...scheduledFlows(await plans.monthPlan(month), entries, today: today),
+        ...await _scheduledFlowsIn(plans, payments, month, entries, today),
     ])
       if (!f.isIncome && f.date.isBefore(horizon))
         BillDue(name: f.name, due: f.date, amountMinor: f.amountMinor),
   ]..sort((a, b) => a.due.compareTo(b.due));
   final pin = await ref.watch(makeItLastProvider.future);
-  final fund = await ref.watch(rainyDayFundProvider.future);
   final latest = await ref.watch(latestArrivalProvider.future);
   final spentToday = entries
       .where((e) => e.date == today)
       .fold(0, (sum, e) => sum + paceSpendOf(e, scheduledIds));
-  // Fuliza owed comes off M-Pesa; savings accounts are not counted.
-  final onHand = OnHand.at(
-    accounts,
-    entries,
-    balances: await readJournal(ref),
-    today: today,
-    rainyDayMinor: fund.balanceMinor,
-    // Goals kept aside leave On hand as the fund does.
-    goalsKeptMinor: (await ref.watch(goalsAsideProvider.future)).totalMinor,
-  );
+  // Home's On hand, one calculation (E13): Fuliza owed comes off M-Pesa,
+  // savings accounts, lines not tracked and the rainy day fund and goals
+  // kept aside are not counted.
+  final onHand = await ref.watch(onHandProvider.future);
+  if (onHand == null) return null;
   final pace = settings.paceFrom(history.learntPace);
 
   final result = UntilNextMoney.calculate(
     today: today,
     basis: basis,
     // Money in the rainy day fund stays in the accounts but is not for spending.
-    onHandAtStartMinor: onHand.totalMinor,
+    onHandAtStartMinor: onHand.spendableMinor,
     fulizaOwedMinor: onHand.fulizaOwedMinor,
     billsMinor: bills.fold(0, (sum, b) => sum + b.amountMinor),
     bills: bills,

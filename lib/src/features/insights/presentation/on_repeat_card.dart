@@ -14,7 +14,8 @@ import '../application/patterns_providers.dart';
 
 /// "On repeat · November": last month's regular payees and creeping
 /// habits, such as a subscription paid every month ("Still using?") or
-/// rides up from 6 to 14. Each opens that month's spending in Activity.
+/// rides up from 6 to 14. Each opens that payee's spending that month in
+/// Activity.
 class OnRepeatSection extends ConsumerWidget {
   const OnRepeatSection({super.key});
 
@@ -56,7 +57,9 @@ class OnRepeatSection extends ConsumerWidget {
                   trailing: p.isRegular
                       ? null
                       : Text(shownMoney(context, p.totalMinor)),
-                  onTap: () => context.go(AppRoutes.activityWith(open)),
+                  onTap: () => context.go(
+                    AppRoutes.activityWith(open.copyWith(payee: () => p.name)),
+                  ),
                 ),
               ],
             ],

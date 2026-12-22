@@ -10,15 +10,20 @@ import '../fixtures.dart';
 LedgerEntry draw(DateTime at, int amount, {int? id}) =>
     inflow(id: id, kind: TransactionKind.fulizaDraw, at: at, amount: amount);
 
-LedgerEntry repay(DateTime at, int amount, {int? id}) => entry(
-  id: id,
-  kind: TransactionKind.fulizaRepayment,
-  at: at,
-  amount: amount,
-);
+/// A repayment; [full] when its message says nothing is left, the
+/// evidence that what it paid beyond the debt was daily charges.
+LedgerEntry repay(DateTime at, int amount, {int? id, bool full = true}) =>
+    entry(
+      id: id,
+      kind: TransactionKind.fulizaRepayment,
+      at: at,
+      amount: amount,
+      owedAfter: full ? 0 : null,
+    );
 
 void main() {
-  test('the fee is repayments minus draws over a cycle', () {
+  test('the fee is what a full repayment paid beyond the draws, within '
+      "Fuliza's terms", () {
     final r = repay(eat(2026, 10, 6), kes(1010));
     final ledger = FulizaLedger.of([draw(eat(2026, 10, 5), kes(1000)), r]);
     expect(ledger.feeOf(r), kes(10));
@@ -26,8 +31,10 @@ void main() {
   });
 
   test('partial repayments clear the draw before any fee', () {
-    final r1 = repay(eat(2026, 10, 6), kes(600));
-    final r2 = repay(eat(2026, 10, 7), kes(430));
+    final r1 = repay(eat(2026, 10, 6), kes(600), full: false);
+    // 1% a day on the 400 left for two days allows 8: the 30 this paid
+    // beyond the draws was more than Fuliza could charge (audit D2).
+    final r2 = repay(eat(2026, 10, 7), kes(405));
     final ledger = FulizaLedger.of([
       draw(eat(2026, 10, 5, 8), kes(500)),
       draw(eat(2026, 10, 5, 9), kes(500)),
@@ -35,7 +42,7 @@ void main() {
       r2,
     ]);
     expect(ledger.feeOf(r1), 0);
-    expect(ledger.feeOf(r2), kes(30));
+    expect(ledger.feeOf(r2), kes(5));
   });
 
   test('a draw repaid next month gives no negative fee in either month', () {
@@ -61,23 +68,32 @@ void main() {
   test('a draw still outstanding at month end leaves the fee for later', () {
     final entries = [
       draw(eat(2026, 10, 20), kes(2000)),
-      repay(eat(2026, 10, 25), kes(500)),
+      repay(eat(2026, 10, 25), kes(500), full: false),
     ];
     final ledger = FulizaLedger.of(entries);
     expect(ledger.month(entries, YearMonth(2026, 10)).feesMinor, 0);
     expect(ledger.outstandingMinor, kes(1500));
   });
 
-  test('a repayment with no earlier draw counts as fee', () {
+  test('a repayment with no earlier draw repaid debt from before the '
+      'records: no fee', () {
+    // Audit D1; this counted all 50 as a fee, the defect.
     final r = repay(eat(2026, 10, 1), kes(50));
-    expect(FulizaLedger.of([r]).feeOf(r), kes(50));
+    expect(FulizaLedger.of([r]).feeOf(r), 0);
+  });
+
+  test('without a message saying nothing is left, no fee is assumed', () {
+    // Audit D1b, D7: the 10 is unexplained, not a fee.
+    final r = repay(eat(2026, 10, 6), kes(1010), full: false);
+    expect(FulizaLedger.of([draw(eat(2026, 10, 5), kes(1000)), r]).feeOf(r), 0);
   });
 
   test('a draw and repayment at the same instant applies the draw first', () {
     final at = eat(2026, 10, 5);
-    final r = repay(at, kes(105), id: 1);
+    // At least a day's 1.00 charge, within Fuliza's terms.
+    final r = repay(at, kes(101), id: 1);
     final ledger = FulizaLedger.of([r, draw(at, kes(100), id: 2)]);
-    expect(ledger.feeOf(r), kes(5));
+    expect(ledger.feeOf(r), kes(1));
   });
 
   test('ignores other entries and gives zero fee for them', () {

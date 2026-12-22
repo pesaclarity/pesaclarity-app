@@ -7,6 +7,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/figures.dart';
+import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/skip_providers.dart';
@@ -219,56 +220,47 @@ class SortFromSettings extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-            child: Column(
-              children: [
-                LabelValueRow(
-                  key: const Key('sorting-starts-from'),
-                  label: 'Sorting starts from',
-                  detail:
-                      'Older items: in totals and Activity, not asked about',
-                  value: day == null
-                      ? 'Everything'
-                      : '${shortDate(day)} ${day.year}',
-                  onTap: () => showStartFromSheet(context),
+        LedgerRow(
+          key: const Key('sorting-starts-from'),
+          title: 'Sorting starts from',
+          subtitle: 'Older items: in totals and Activity, not asked about',
+          value: day == null ? 'Everything' : '${shortDate(day)} ${day.year}',
+          onTap: () => showStartFromSheet(context),
+        ),
+        const LedgerHair(),
+        LedgerRow(
+          key: const Key('sorting-set-aside'),
+          title: 'Set aside messages',
+          value: '${setAside.length}',
+          onTap: setAside.isEmpty
+              ? null
+              : () => showAppSheet<void>(
+                  context: context,
+                  builder: (_) => const _SetAsideSheet(),
                 ),
-                const Divider(height: 1),
-                LabelValueRow(
-                  key: const Key('sorting-set-aside'),
-                  label: 'Set aside messages',
-                  value: '${setAside.length}',
-                  onTap: setAside.isEmpty
-                      ? null
-                      : () => showAppSheet<void>(
-                          context: context,
-                          builder: (_) => const _SetAsideSheet(),
-                        ),
-                ),
-              ],
-            ),
-          ),
         ),
         if (day != null)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              key: const Key('sort-everything-again'),
-              onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                final skipped = ref.read(skippedKeysProvider);
-                await ref.read(sortFromProvider.notifier).startFrom(null);
-                await unskipItems(ref, skipped);
-                showNoteOn(
-                  messenger,
-                  'Everything is back to sort.',
-                  action: 'Undo',
-                  onAction: () =>
-                      ref.read(sortFromProvider.notifier).startFrom(day),
-                );
-              },
-              child: const Text('Sort everything again'),
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: ledgerGutter - 12),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: const Key('sort-everything-again'),
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  final skipped = ref.read(skippedKeysProvider);
+                  await ref.read(sortFromProvider.notifier).startFrom(null);
+                  await unskipItems(ref, skipped);
+                  showNoteOn(
+                    messenger,
+                    'Everything is back to sort.',
+                    action: 'Undo',
+                    onAction: () =>
+                        ref.read(sortFromProvider.notifier).startFrom(day),
+                  );
+                },
+                child: const Text('Sort everything again'),
+              ),
             ),
           ),
       ],

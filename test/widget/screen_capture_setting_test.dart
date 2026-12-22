@@ -76,9 +76,12 @@ void main() {
     expect(find.text(_allowed), findsNothing);
     expect(phone.asked, isEmpty);
 
-    // In the Security card, after Hide balances on open.
+    // In the Security group, after Hide balances on open.
     expect(
-      find.descendant(of: find.byType(Card), matching: find.text(_title)),
+      find.descendant(
+        of: find.byType(SecuritySettingsCard),
+        matching: find.text(_title),
+      ),
       findsOneWidget,
     );
     expect(
@@ -162,7 +165,7 @@ void main() {
     }),
   );
 
-  testAppWidgets('Profile has the switch, and it works there', (tester) async {
+  testAppWidgets('Settings has the switch, and it works there', (tester) async {
     await pumpApp(
       tester,
       db: openTestDatabase(),
@@ -172,6 +175,7 @@ void main() {
     await finishOnboarding(tester);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
+    await tapText(tester, 'Privacy and security');
 
     await tapText(tester, _title);
     expect(switchedOn(tester), isTrue);

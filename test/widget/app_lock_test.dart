@@ -21,7 +21,7 @@ import '../helpers/test_app.dart';
 
 const _pin = '246810';
 const _lockTitle = 'Enter your PIN';
-const _homeQuestion = 'Safe to spend today';
+const _homeQuestion = 'SAFE TO SPEND TODAY';
 
 void main() {
   late MemorySecureStore store;
@@ -229,6 +229,7 @@ void main() {
     await finishOnboarding(tester);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
+    await tapText(tester, 'Privacy and security');
 
     await tapSetting(tester, 'App lock');
     expect(find.text('Choose a 6-digit PIN'), findsOneWidget);

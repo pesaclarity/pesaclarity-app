@@ -42,6 +42,7 @@ void main() {
 
   final today = eat(2026, 11, 21, 9, 41);
   final typedAt = eat(2026, 11, 21, 10);
+  final firstTypedAt = eat(2026, 10, 3);
   final lockedUntil = CalendarDate(2026, 12, 15);
 
   /// A payment to the Nabo Capital paybill for the account [code].
@@ -1010,6 +1011,15 @@ void main() {
       school = await pocketId('CH67890');
     });
 
+    /// The first balances, typed once everything was paid in and agreeing
+    /// with it. A first balance is never interest, so an update after this
+    /// one can show interest.
+    Future<void> firstBalances() => savings.updateBalances(
+      accountId,
+      balanceByPocket: {christmas: kes(3065), school: kes(2500)},
+      at: firstTypedAt,
+    );
+
     Future<List<(SavingsEntryRow, TransactionRecord)>> derived() async {
       final t = db.transactions;
       final e = db.savingsEntries;
@@ -1032,6 +1042,7 @@ void main() {
     }
 
     test('show interest: one entry, income under Interest', () async {
+      await firstBalances();
       await savings.updateBalances(
         accountId,
         balanceByPocket: {christmas: kes(3200), school: kes(1500)},
@@ -1049,7 +1060,7 @@ void main() {
       expect(account.pocket(christmas)!.interestMinor, kes(85));
       expect(account.pocket(christmas)!.balanceSetAt, _moment(typedAt));
       expect(account.pocket(school)!.balanceMinor, kes(1500));
-      final update = account.updates.single;
+      final update = account.updates.first;
       expect(update.at, _moment(typedAt));
       expect(update.balanceMinor, kes(4700));
       expect(update.interestMinor, kes(85));
@@ -1083,6 +1094,7 @@ void main() {
 
     test('an Interest of the person\'s own that is not income stays as it '
         'is', () async {
+      await firstBalances();
       final paid = await db
           .into(db.categories)
           .insert(
@@ -1123,6 +1135,7 @@ void main() {
     });
 
     test('typed again at the same time replace what was typed', () async {
+      await firstBalances();
       for (final shillings in [3200, 3180]) {
         await savings.updateBalances(
           accountId,
@@ -1130,7 +1143,8 @@ void main() {
           at: typedAt.add(const Duration(milliseconds: 400)),
         );
       }
-      expect(await db.select(db.savingsReadings).get(), hasLength(1));
+      // The two first balances, and the one typed twice.
+      expect(await db.select(db.savingsReadings).get(), hasLength(3));
       expect((await summary()).interestMinor, kes(65));
       expect(await derived(), hasLength(1));
     });
@@ -1162,26 +1176,23 @@ void main() {
       expect(await held(BookAccount.balanceCorrections), kes(5785));
     });
 
-    test('interest and a correction can come from one update', () async {
+    test('one goal up and another down in one update is no interest: the '
+        'money may be in the wrong goal (E1)', () async {
+      await firstBalances();
       await savings.updateBalances(
         accountId,
         balanceByPocket: {christmas: kes(3200), school: kes(1400)},
         at: typedAt,
       );
-      final rows = await derived();
-      expect(rows.map((r) => r.$1.kind).toSet(), {
-        SavingsEntryKind.interest,
-        SavingsEntryKind.correction,
-      });
-      final correction = rows.singleWhere(
-        (r) => r.$1.kind == SavingsEntryKind.correction,
-      );
-      expect(correction.$2.direction, TransactionDirection.outflow);
-      expect(correction.$2.amountMinor, kes(100));
+      final [(entry, tx)] = await derived();
+      expect(entry.kind, SavingsEntryKind.correction);
+      expect(tx.direction, TransactionDirection.outflow);
+      expect(tx.amountMinor, kes(15));
       final account = await summary();
-      expect(account.interestMinor, kes(85));
-      expect(account.otherChangesMinor, -kes(100));
+      expect(account.interestMinor, 0);
+      expect(account.otherChangesMinor, -kes(15));
       expect(account.balanceMinor, kes(4600));
+      expect((await totals()).incomeMinor, 0);
     });
 
     test('said not to be interest, a gap is another change', () async {
@@ -1198,6 +1209,7 @@ void main() {
     });
 
     test('an older payment found later shrinks the interest', () async {
+      await firstBalances();
       await savings.updateBalances(
         accountId,
         balanceByPocket: {christmas: kes(3200)},
@@ -1206,7 +1218,8 @@ void main() {
       final [(_, before)] = await derived();
       expect(before.amountMinor, kes(85));
 
-      await transactions.addNew([paid(eat(2026, 7, 20), 60)]);
+      // Found later, dated after the first balances.
+      await transactions.addNew([paid(eat(2026, 10, 20), 60)]);
       final [(_, after)] = await derived();
       // The same entry, smaller.
       expect(after.id, before.id);
@@ -1215,21 +1228,22 @@ void main() {
       expect(account.interestMinor, kes(25));
       expect(account.putInMinor, kes(5675));
       expect(account.balanceMinor, kes(4700));
-      // The account now opens with that payment.
+      // Not older than the first payment: the account opens as before.
       final opened = await (db.select(
         db.accounts,
       )..where((a) => a.id.equals(accountId))).getSingle();
-      expect(opened.openingDate, _moment(eat(2026, 7, 20)));
+      expect(opened.openingDate, _moment(eat(2026, 8, 5)));
       await journal.sync();
       expect(await held(BookAccount.money(accountId)), kes(4700));
 
       // One that explains all of it leaves no interest entry at all.
-      await transactions.addNew([paid(eat(2026, 7, 21), 25)]);
+      await transactions.addNew([paid(eat(2026, 10, 21), 25)]);
       expect(await derived(), isEmpty);
       expect((await summary()).interestMinor, 0);
     });
 
     test('money in or out in no pocket has to be placed first', () async {
+      await firstBalances();
       // Both goals open by then, so the records cannot say which it left.
       await transactions.addNew([received(eat(2026, 12, 20), 300)]);
       final loose = (await summary()).unassigned.single;
@@ -1242,7 +1256,8 @@ void main() {
         ),
         throwsStateError,
       );
-      expect(await db.select(db.savingsReadings).get(), isEmpty);
+      // Only the first balances.
+      expect(await db.select(db.savingsReadings).get(), hasLength(2));
       // A balance from before it can still be typed.
       await savings.updateBalances(
         accountId,
@@ -1317,20 +1332,22 @@ void main() {
     });
 
     test('undoing an update takes its interest and correction away', () async {
+      await firstBalances();
       await savings.updateBalances(
         accountId,
-        balanceByPocket: {christmas: kes(3200), school: kes(1400)},
+        balanceByPocket: {christmas: kes(3200), school: kes(1500)},
         at: typedAt,
       );
       await journal.sync();
-      expect(await derived(), hasLength(2));
+      expect(await derived(), hasLength(1));
       await savings.undoUpdate(accountId, typedAt);
       expect(await derived(), isEmpty);
-      expect(await db.select(db.savingsReadings).get(), isEmpty);
+      // The first balances stay.
+      expect(await db.select(db.savingsReadings).get(), hasLength(2));
       final account = await summary();
       expect(account.balanceMinor, kes(4615));
-      expect(account.balanceSetAt, isNull);
-      expect(account.updates, isEmpty);
+      expect(account.balanceSetAt, _moment(firstTypedAt));
+      expect(account.updates.single.at, _moment(firstTypedAt));
       expect((await totals()).incomeMinor, 0);
       await journal.sync();
       expect(await held(BookAccount.money(accountId)), kes(4615));
@@ -1339,6 +1356,7 @@ void main() {
     });
 
     test('only the update undone goes', () async {
+      await firstBalances();
       await savings.updateBalances(
         accountId,
         balanceByPocket: {christmas: kes(3200)},
@@ -1354,6 +1372,7 @@ void main() {
       expect((await summary()).updates.map((u) => u.at), [
         _moment(second),
         _moment(typedAt),
+        _moment(firstTypedAt),
       ]);
       await savings.undoUpdate(accountId, second);
       expect((await summary()).interestMinor, kes(85));
@@ -1486,11 +1505,9 @@ void main() {
       final kept = (await goals.goals()).single;
       expect(kept.backing, isNull);
       expect(kept.savedMinor, 0);
-      // Only the Interest category it made is left behind.
-      expect(
-        (await db.select(db.categories).get()).length,
-        categoriesBefore + 1,
-      );
+      // A first balance shows no interest, so no Interest category was
+      // made and none is left behind.
+      expect((await db.select(db.categories).get()).length, categoriesBefore);
 
       // The journal has nothing left of the account, and still balances.
       final sync = await journal.sync();

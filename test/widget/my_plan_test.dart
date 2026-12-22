@@ -106,7 +106,7 @@ void main() {
     // An average shows in whole shillings.
     expect(find.text('2,900.00'), findsNothing);
     expect(find.text('Protect first'), findsOneWidget);
-    expect(find.text('You can spend a day'), findsOneWidget);
+    expect(find.text('YOU CAN SPEND A DAY'), findsOneWidget);
     expect(find.textContaining('23 days to 24 Dec'), findsOneWidget);
     expect(find.textContaining('KES 31,500 protected'), findsOneWidget);
     // 2,900 a day is over the daily amount, but 68,500 still lasts to

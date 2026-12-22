@@ -1,3 +1,4 @@
+import '../income/payday_rule.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_role.dart';
 import '../time/calendar.dart';
@@ -16,6 +17,10 @@ enum InsightsTimeKind {
 
   /// A start and an end date picked.
   custom,
+
+  /// One pay cycle: a payday to the day before the next, stepped to with
+  /// the arrows.
+  payCycle,
 }
 
 /// Money out (spending) or money in (income).
@@ -23,7 +28,13 @@ enum MoneyFlow { moneyOut, moneyIn }
 
 /// The time Insights shows.
 class InsightsTime {
-  const InsightsTime._(this.kind, {this.month, this.start, this.end});
+  const InsightsTime._(
+    this.kind, {
+    this.month,
+    this.start,
+    this.end,
+    this.before,
+  });
 
   const InsightsTime.preset(InsightsTimeKind kind) : this._(kind);
 
@@ -35,10 +46,46 @@ class InsightsTime {
   const InsightsTime.custom(CalendarDate start, CalendarDate end)
     : this._(InsightsTimeKind.custom, start: start, end: end);
 
+  /// The pay cycle [start] to [end], both days included, compared with
+  /// the cycle from [before] (when known) to the day before [start].
+  const InsightsTime.payCycle(
+    CalendarDate start,
+    CalendarDate end, {
+    CalendarDate? before,
+  }) : this._(
+         InsightsTimeKind.payCycle,
+         start: start,
+         end: end,
+         before: before,
+       );
+
+  /// The pay cycle at [index] in [cycles] (newest first), compared with
+  /// the one before it; null past either end.
+  static InsightsTime? payCycleIn(List<PayCycle> cycles, int index) {
+    if (index < 0 || index >= cycles.length) return null;
+    final c = cycles[index];
+    return InsightsTime.payCycle(
+      c.first,
+      c.last,
+      before: index + 1 < cycles.length ? cycles[index + 1].first : null,
+    );
+  }
+
   final InsightsTimeKind kind;
   final YearMonth? month;
   final CalendarDate? start;
   final CalendarDate? end;
+
+  /// The first day of the pay cycle before, for a pay cycle.
+  final CalendarDate? before;
+
+  /// Where this pay cycle is in [cycles] (newest first); null for any
+  /// other time, or a cycle not among them.
+  int? cycleIndexIn(List<PayCycle> cycles) {
+    if (kind != InsightsTimeKind.payCycle) return null;
+    final i = cycles.indexWhere((c) => c.first == start && c.last == end);
+    return i < 0 ? null : i;
+  }
 
   /// The days shown, `[start, end)`, around [today].
   ChartWindow window(CalendarDate today, {int? weekStartsOn}) {
@@ -63,14 +110,19 @@ class InsightsTime {
         month!.firstDay,
         month!.next.firstDay,
       ),
-      InsightsTimeKind.custom => ChartWindow(start!, end!.addDays(1)),
+      InsightsTimeKind.custom ||
+      InsightsTimeKind.payCycle => ChartWindow(start!, end!.addDays(1)),
     };
   }
 
   /// The stretch just before [window], to compare with: the month before a
-  /// month, the year before a year, otherwise as many days just before.
+  /// month, the year before a year, the cycle before a pay cycle, otherwise
+  /// as many days just before.
   ChartWindow previous(ChartWindow window) {
     final s = window.start;
+    if (kind == InsightsTimeKind.payCycle && before != null) {
+      return ChartWindow(before!, s);
+    }
     final wholeMonths = s.day == 1 && window.end.day == 1 && window.days >= 28;
     if (wholeMonths) {
       final months =
@@ -82,6 +134,8 @@ class InsightsTime {
 
   /// One calendar month: the arrows step it.
   YearMonth? shownMonth(CalendarDate today) {
+    // A pay cycle steps by cycles, even one that is a calendar month.
+    if (kind == InsightsTimeKind.payCycle) return null;
     final w = window(today);
     final s = w.start;
     return s.day == 1 && w.end == s.yearMonth.next.firstDay
@@ -95,10 +149,11 @@ class InsightsTime {
       other.kind == kind &&
       other.month == month &&
       other.start == start &&
-      other.end == end;
+      other.end == end &&
+      other.before == before;
 
   @override
-  int get hashCode => Object.hash(kind, month, start, end);
+  int get hashCode => Object.hash(kind, month, start, end, before);
 }
 
 /// What Insights shows: a time, some or all accounts, and money out or in.

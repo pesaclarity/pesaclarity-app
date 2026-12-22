@@ -43,11 +43,10 @@ void main() {
         final scheme = theme.colorScheme;
         final colors = theme.extension<PesaColors>()!;
         expect(note.behavior, SnackBarBehavior.floating);
-        // A card's surface, edge and corners, and no shadow, as a card.
+        // A floating box: the surface, an edge and corners, no shadow.
+        // (Ledger cards are flat lines; a note still stands apart.)
         expect(note.backgroundColor, scheme.surface);
-        expect(note.backgroundColor, theme.cardTheme.color);
         expect(note.elevation, 0);
-        expect(note.shape, theme.cardTheme.shape);
         final shape = note.shape! as RoundedRectangleBorder;
         expect(
           shape.borderRadius,
@@ -110,7 +109,7 @@ void main() {
           final card = tester.widget<Material>(_noteMaterial);
           expect(card.color, scheme.surface);
           expect(card.elevation, 0);
-          expect(card.shape, theme.cardTheme.shape);
+          expect(card.shape, theme.snackBarTheme.shape);
 
           final words = _style(tester, offer);
           expect(words.color, scheme.onSurface);

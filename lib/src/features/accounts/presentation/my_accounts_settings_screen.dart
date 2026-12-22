@@ -14,9 +14,10 @@ import '../../../domain/spaces/space.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/application/activity_providers.dart';
 import '../../balances/application/balance_actions.dart';
@@ -47,8 +48,6 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
     final base =
         ref.watch(currencyControllerProvider).value?.base ?? BaseCurrency.code;
     final loaded = ref.watch(namedAccountsProvider);
@@ -113,16 +112,100 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
                     onRetry: () => ref.invalidate(activityAccountsProvider),
                   )
                 : const LoadingView()
-          : ListView(
-              padding: Layout.screenList(context),
+          // Ledger: the accounts read as lines, then M-Pesa, then the
+          // ways to change them; older blocks keep the gutter.
+          : LedgerPageList(
               children: [
-                if (families.isNotEmpty || saccoHoldings.isNotEmpty) ...[
-                  OwnAndOweCard(families: families, saccos: saccoHoldings),
-                  const SizedBox(height: 16),
+                if (families.isNotEmpty || saccoHoldings.isNotEmpty)
+                  LedgerPadded.tiles(
+                    OwnAndOweCard(families: families, saccos: saccoHoldings),
+                    bottom: 8,
+                  ),
+                LedgerNote(
+                  'Each amount keeps the currency its message shows. Totals add '
+                  'them up in your base currency, $base.',
+                  top: 0,
+                ),
+                if (readsMpesa && lines.offersSplit && !lines.offerHidden)
+                  const _SplitOffer(),
+                if (families.isNotEmpty || accounts.isNotEmpty) ...[
+                  const LedgerSection('Read'),
+                  for (final f in families)
+                    LedgerPadded.tiles(
+                      MpesaFamilyCard(
+                        family: f,
+                        name: named[f.wallet.account.id]?.name ?? 'M-Pesa',
+                      ),
+                      bottom: 8,
+                    ),
+                  ...ledgerLines([
+                    for (final account in accounts)
+                      _AccountRow(
+                        account: account,
+                        from: _fromLine(
+                          context,
+                          account,
+                          institutions,
+                          lineAccounts[account.id],
+                        ),
+                      ),
+                  ]),
                 ],
-                // Moved here from Settings (settings hierarchy §4).
-                Card(
-                  child: ListTile(
+                LedgerPadded.tiles(
+                  SaccosCard(
+                    onOpen: (id) => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (context) => SaccoScreen(
+                          accountId: id,
+                          onEdit: () => openAccountPage(context, id),
+                        ),
+                      ),
+                    ),
+                  ),
+                  top: 8,
+                ),
+                const LedgerPadded.tiles(SavingsAccountsCard()),
+                // How accounts are told apart, under the accounts.
+                LedgerNote(
+                  [
+                    'Accounts at the same bank are told apart by the account '
+                        'number in their messages.',
+                    if (lines.split)
+                      lines.bySim
+                          ? 'M-Pesa lines are told apart by the SIM their '
+                                'messages arrive on.'
+                          : 'M-Pesa lines are told apart by the balance each '
+                                'message shows.',
+                    'Each counts in the currency its messages show.',
+                  ].join(' '),
+                  top: 12,
+                ),
+                if (lines.twoSeen || fuliza.seen) ...[
+                  const LedgerSection('M-Pesa'),
+                  ...ledgerLines([
+                    if (lines.twoSeen) _LinesRow(lines: lines),
+                    // Only for people who use Fuliza: kept with the space
+                    // its messages are read in.
+                    if (fuliza.seen) _TrackFulizaRow(tracked: fuliza.tracked),
+                  ]),
+                ],
+                const LedgerSection('Change'),
+                ...ledgerLines([
+                  Semantics(
+                    identifier: SemanticIds.myAccountsChoose,
+                    child: ListTile(
+                      key: const Key('choose-accounts'),
+                      title: const Text('Add or remove accounts'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => context.push(AppRoutes.chooseAccounts),
+                    ),
+                  ),
+                  // iPhone: messages Shortcuts missed, pasted or from a
+                  // statement.
+                  if (readsMpesa && defaultTargetPlatform == TargetPlatform.iOS)
+                    ...pasteMessagesTiles(context, ref),
+                  // Moved here from Settings (settings hierarchy §4).
+                  ListTile(
                     key: const Key('my-accounts-balances'),
                     title: const Text(BalanceText.balancesTitle),
                     subtitle: Text(switch (ref
@@ -137,128 +220,29 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => context.go(AppRoutes.balances),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  'Each amount keeps the currency its message shows. Totals add '
-                  'them up in your base currency, $base.',
-                  style: theme.textTheme.bodyLarge!.copyWith(
-                    color: colors.textMuted,
+                  ListTile(
+                    key: const Key('add-sacco'),
+                    title: const Text(SaccoText.addSacco),
+                    subtitle: const Text(SaccoText.addSaccoHint),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => showAddSaccoSheet(context),
                   ),
-                ),
-                if (readsMpesa && lines.offersSplit && !lines.offerHidden) ...[
-                  const SizedBox(height: 16),
-                  const _SplitOffer(),
-                ],
-                for (final f in families) ...[
-                  const SizedBox(height: 16),
-                  MpesaFamilyCard(
-                    family: f,
-                    name: named[f.wallet.account.id]?.name ?? 'M-Pesa',
-                  ),
-                ],
-                if (accounts.isNotEmpty) ...[
-                  SizedBox(height: families.isEmpty ? 16 : Layout.cardGap),
-                  Card(
-                    child: Column(
-                      children: [
-                        for (final (i, account) in accounts.indexed) ...[
-                          if (i > 0) const Divider(height: 1),
-                          _AccountRow(
-                            account: account,
-                            from: _fromLine(
-                              context,
-                              account,
-                              institutions,
-                              lineAccounts[account.id],
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ],
-                // iPhone: messages Shortcuts missed, pasted or from a
-                // statement.
-                if (readsMpesa && defaultTargetPlatform == TargetPlatform.iOS)
-                  const PasteMessagesRows(),
-                const SizedBox(height: Layout.cardGap),
-                SaccosCard(
-                  onOpen: (id) => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (context) => SaccoScreen(
-                        accountId: id,
-                        onEdit: () => openAccountPage(context, id),
+                  if (hiddenByPerson.isNotEmpty)
+                    ListTile(
+                      key: const Key('hidden-accounts'),
+                      title: const Text(AccountEditText.hiddenAccounts),
+                      subtitle: Text(
+                        '${hiddenByPerson.length} hidden · '
+                        '${hiddenByPerson.map((a) => a.name).join(', ')}',
                       ),
-                    ),
-                  ),
-                ),
-                const SavingsAccountsCard(),
-                const SizedBox(height: 12),
-                Notice(
-                  [
-                    'Accounts at the same bank are told apart by the account '
-                        'number in their messages.',
-                    if (lines.split)
-                      lines.bySim
-                          ? 'M-Pesa lines are told apart by the SIM their '
-                                'messages arrive on.'
-                          : 'M-Pesa lines are told apart by the balance each '
-                                'message shows.',
-                    'Each counts in the currency its messages show.',
-                  ].join(' '),
-                ),
-                const SizedBox(height: 12),
-                Card(
-                  child: Column(
-                    children: [
-                      if (hiddenByPerson.isNotEmpty) ...[
-                        ListTile(
-                          key: const Key('hidden-accounts'),
-                          title: const Text(AccountEditText.hiddenAccounts),
-                          subtitle: Text(
-                            '${hiddenByPerson.length} hidden · '
-                            '${hiddenByPerson.map((a) => a.name).join(', ')}',
-                          ),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const HiddenAccountsScreen(),
-                            ),
-                          ),
-                        ),
-                        const Divider(height: 1),
-                      ],
-                      if (lines.twoSeen) ...[
-                        _LinesRow(lines: lines),
-                        const Divider(height: 1),
-                      ],
-                      // Only for people who use Fuliza: kept with the space
-                      // its messages are read in.
-                      if (fuliza.seen) ...[
-                        _TrackFulizaRow(tracked: fuliza.tracked),
-                        const Divider(height: 1),
-                      ],
-                      ListTile(
-                        key: const Key('add-sacco'),
-                        title: const Text(SaccoText.addSacco),
-                        subtitle: const Text(SaccoText.addSaccoHint),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => showAddSaccoSheet(context),
-                      ),
-                      const Divider(height: 1),
-                      Semantics(
-                        identifier: SemanticIds.myAccountsChoose,
-                        child: ListTile(
-                          key: const Key('choose-accounts'),
-                          title: const Text('Add or remove accounts'),
-                          trailing: const Icon(Icons.chevron_right),
-                          onTap: () => context.push(AppRoutes.chooseAccounts),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const HiddenAccountsScreen(),
                         ),
                       ),
-                    ],
-                  ),
-                ),
+                    ),
+                ]),
               ],
             ),
     );
@@ -298,44 +282,34 @@ class _SplitOffer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
-    return Card(
+    // A Ledger group: its title, what is wrong, and the two answers.
+    return Column(
       key: const Key('lines-offer'),
-      child: Padding(
-        padding: const EdgeInsets.all(Layout.cardPadding),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Two M-Pesa lines on this phone',
-              style: theme.textTheme.titleMedium,
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Both are read into one M-Pesa account, so their payments are '
-              'mixed and the balance jumps between the two.',
-              style: theme.textTheme.bodyMedium!.copyWith(
-                color: colors.textMuted,
-              ),
-            ),
-            const SizedBox(height: 12),
-            ButtonPair(
-              primary: FilledButton(
-                key: const Key('lines-offer-split'),
-                onPressed: () => showMpesaLinesSheet(context),
-                child: const Text('Split them'),
-              ),
-              secondary: OutlinedButton(
-                key: const Key('lines-offer-later'),
-                onPressed: () =>
-                    ref.read(mpesaLinesProvider.notifier).hideOffer(),
-                child: const Text('Not now'),
-              ),
-            ),
-          ],
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const LedgerSection('Two M-Pesa lines on this phone'),
+        const LedgerNote(
+          'Both are read into one M-Pesa account, so their payments are '
+          'mixed and the balance jumps between the two.',
+          top: 0,
         ),
-      ),
+        LedgerPadded.tiles(
+          ButtonPair(
+            primary: FilledButton(
+              key: const Key('lines-offer-split'),
+              onPressed: () => showMpesaLinesSheet(context),
+              child: const Text('Split them'),
+            ),
+            secondary: OutlinedButton(
+              key: const Key('lines-offer-later'),
+              onPressed: () =>
+                  ref.read(mpesaLinesProvider.notifier).hideOffer(),
+              child: const Text('Not now'),
+            ),
+          ),
+          top: 4,
+        ),
+      ],
     );
   }
 }
@@ -430,7 +404,12 @@ class _AccountRow extends ConsumerWidget {
         key: Key('account-row-${account.id}'),
         onTap: () => openAccountPage(context, account.id),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+          padding: const EdgeInsets.fromLTRB(
+            ledgerGutter,
+            12,
+            ledgerGutter - 4,
+            12,
+          ),
           child: Row(
             children: [
               Expanded(
@@ -480,32 +459,23 @@ class HiddenAccountsScreen extends ConsumerWidget {
     };
     return Scaffold(
       appBar: AppBar(title: const Text(AccountEditText.hiddenAccounts)),
-      body: ListView(
-        padding: Layout.screenList(context),
+      body: LedgerPageList(
         children: [
-          Text(
+          const LedgerNote(
             'They still count in totals and keep their history. Open one to '
             'show it again.',
-            style: Theme.of(context).textTheme.bodyLarge!
-                .copyWith(color: PesaColors.of(context).textMuted),
+            top: 0,
           ),
-          const SizedBox(height: 16),
           if (accounts.isEmpty)
-            const Text('No hidden accounts.')
+            const LedgerNote('No hidden accounts.')
           else
-            Card(
-              child: Column(
-                children: [
-                  for (final (i, a) in accounts.indexed) ...[
-                    if (i > 0) const Divider(height: 1),
-                    _AccountRow(
-                      account: a,
-                      from: _fromLine(context, a, institutions, null),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            ...ledgerLines([
+              for (final a in accounts)
+                _AccountRow(
+                  account: a,
+                  from: _fromLine(context, a, institutions, null),
+                ),
+            ]),
         ],
       ),
     );

@@ -37,6 +37,16 @@ class AccountOpening {
   /// messages carry no balance and whose opening nobody set.
   bool get openingKnown => openingSource != BalanceSource.unknown;
 
+  /// Whether the person or the bank gave [openingBalanceMinor]: the first
+  /// reported balance is then checked against it, never put in its place
+  /// (B2). A statement's opening is left out for now: the reader works it
+  /// out from the order of the lines, which lines printed in the same
+  /// minute (a Fuliza draw and its payment) can get wrong.
+  bool get openingFixed => switch (openingSource) {
+    BalanceSource.userSet || BalanceSource.bankReported => true,
+    BalanceSource.statementImported || BalanceSource.unknown || null => false,
+  };
+
   /// The instant [openingBalanceMinor] was true; earlier entries are ignored.
   final DateTime openingDate;
   final String currency;
@@ -95,17 +105,29 @@ bool confirmedByCorrection(
   LedgerEntry e,
   Iterable<LedgerEntry> own,
   AccountOpening account,
-) =>
-    !e.isCorrection &&
-    e.balanceAfterMinor != null &&
-    own.any(
-      (c) =>
-          c.isCorrection &&
-          c.balanceAfterMinor != null &&
-          c.occurredAt.isAtSameMomentAs(e.occurredAt) &&
-          c.order > e.order &&
-          checkpointWallet(account, c) == checkpointWallet(account, e),
-    );
+) => confirmingCorrection(e, own, account) != null;
+
+/// The correction that confirmed [e]'s balance (see
+/// [confirmedByCorrection]), or null: the first such, in order.
+LedgerEntry? confirmingCorrection(
+  LedgerEntry e,
+  Iterable<LedgerEntry> own,
+  AccountOpening account,
+) {
+  if (e.isCorrection || e.balanceAfterMinor == null) return null;
+  LedgerEntry? first;
+  for (final c in own) {
+    if (c.isCorrection &&
+        c.balanceAfterMinor != null &&
+        c.occurredAt.isAtSameMomentAs(e.occurredAt) &&
+        c.order > e.order &&
+        checkpointWallet(account, c) == checkpointWallet(account, e) &&
+        (first == null || c.order < first.order)) {
+      first = c;
+    }
+  }
+  return first;
+}
 
 /// One account's entries as balances read them: what each changes the
 /// wallet by, the wallet balance at each checkpoint and, for M-Pesa, the
@@ -134,11 +156,11 @@ class WalletWalk {
   ///
   /// * Money in while Fuliza is owed, whose balance is lower than the
   ///   wallet plus the amount: M-Pesa kept the difference to repay Fuliza
-  ///   (up to what is owed, plus daily charges when the wallet is left with
-  ///   money). Its repayment message, when read too, is the same event.
+  ///   (up to what is owed). Its repayment message, when read too, is the
+  ///   same event.
   /// * A payment that leaves the wallet at 0 though it took more than the
-  ///   wallet held, with no Fuliza draw message: Fuliza covered the rest,
-  ///   plus its access fee ([FulizaTerms.accessFee]).
+  ///   wallet held, with no Fuliza draw message, is not taken for a draw:
+  ///   nothing says it was Fuliza, so its gap stays to be sorted (D8).
   /// * Any reported balance above 0: M-Pesa only credits the wallet once
   ///   Fuliza is clear, so nothing is owed after it.
   factory WalletWalk.of(AccountOpening account, Iterable<LedgerEntry> all) {
@@ -146,22 +168,16 @@ class WalletWalk {
     final fuliza = account.canOweFuliza;
     final funded = <int>{};
     final fundedBy = <int, int>{};
-    LedgerEntry? lastReported;
-    for (final e in own) {
-      if (e.kind == TransactionKind.fulizaDraw &&
-          lastReported != null &&
-          e.occurredAt.difference(lastReported.occurredAt) <=
-              fulizaTerms.fundedWithin) {
-        funded.add(e.id);
-        fundedBy.update(
-          lastReported.id,
-          (sum) => sum + e.signedMinor,
-          ifAbsent: () => e.signedMinor,
-        );
-      }
-      if (e.balanceAfterMinor != null || e.claimedBalanceMinor != null) {
-        lastReported = e;
-      }
+    final byId = {for (final e in own) e.id: e};
+    for (final MapEntry(key: drawId, value: paymentId) in _pairDraws(
+      own,
+    ).entries) {
+      funded.add(drawId);
+      fundedBy.update(
+        paymentId,
+        (sum) => sum + byId[drawId]!.signedMinor,
+        ifAbsent: () => byId[drawId]!.signedMinor,
+      );
     }
 
     // A repayment message prints the balance after the money it was taken
@@ -208,15 +224,18 @@ class WalletWalk {
     final book = FulizaBook();
     final done = <int>{};
     LedgerEntry? lastRepayment;
-    // Whether the wallet is known yet: a reported balance came before.
-    var known = false;
+    // What each repayment paid beyond the Fuliza the walk knew was owed:
+    // only that much can be a draw whose message came after it.
+    final beyond = <int, int>{};
     var running = account.openingBalanceMinor;
     for (final e in own) {
       var reported = e.balanceAfterMinor;
       if (fuliza) {
         if (e.kind == TransactionKind.fulizaDraw) {
-          // A draw whose message came just after a repayment that already
-          // covered its total was cleared by that repayment.
+          // A draw whose message came just after a repayment that paid
+          // more than was known to be owed, enough for its total, was
+          // cleared by that repayment. A total the repayment does not
+          // explain is a new draw: M-Pesa's own statement of what is owed.
           final r = lastRepayment;
           final total = e.owedAfterMinor;
           final alreadyRepaid =
@@ -225,14 +244,14 @@ class WalletWalk {
               !funded.contains(e.id) &&
               e.occurredAt.difference(r.occurredAt) <=
                   fulizaTerms.repaidWithin &&
-              total <= r.amountMinor + tolerance;
+              total <= (beyond[r.id] ?? 0) + tolerance;
           if (!alreadyRepaid) book.draw(e);
         } else if (e.kind == TransactionKind.fulizaRepayment) {
           lastRepayment = e;
           final inflow = repaying[e.id];
           if (inflow == null) {
-            book.repay(e.amountMinor, e.date);
-            book.stated(e);
+            beyond[e.id] = e.amountMinor - book.owedMinor;
+            book.repay(e, atId: e.id);
           } else {
             // Counted with the money it came from.
             adjust[e.id] = e.amountMinor;
@@ -248,39 +267,37 @@ class WalletWalk {
         if (_mayRepayFuliza(e)) {
           final r = repaidBy[e.id];
           if (r != null) {
-            book.repay(r.amountMinor, r.date);
-            book.stated(r);
+            beyond[r.id] = r.amountMinor - book.owedMinor;
+            book.repay(r, atId: e.id);
             lastRepayment = r;
             adjust[e.id] = -r.amountMinor;
             delta -= r.amountMinor;
           } else if (book.owedMinor > 0 && expected - balance > 0) {
             final owed = book.owedMinor;
-            final allowance = balance > 0 ? book.chargeAllowance(e.date) : 0;
             final short = expected - balance;
-            final paid = short < owed + allowance ? short : owed + allowance;
-            final charges = paid > owed ? paid - owed : 0;
-            book.repaidFrom(e, paid, charges);
+            final paid = short < owed ? short : owed;
+            book.repaidFrom(e, paid);
             adjust[e.id] = -paid;
             delta -= paid;
           }
-        } else if (e.isOutflow &&
-            known &&
-            balance == 0 &&
-            expected < 0 &&
-            walk.fundedBy(e) == 0 &&
-            !_drawFollows(e, own) &&
-            e.kind != TransactionKind.fulizaRepayment) {
-          book.drawnFor(e, -expected);
-          adjust[e.id] = -expected;
-          delta -= expected;
         }
         done.add(e.id);
       }
       running += delta;
       if (reported != null) {
-        running = checkpointWallet(account, e);
+        final wallet = checkpointWallet(account, e);
+        // A payment that left the wallet at nothing having taken more than
+        // it held, with no draw message to pay for it (audit P4, P5).
+        if (fuliza &&
+            !e.isCorrection &&
+            e.isOutflow &&
+            e.kind != TransactionKind.fulizaRepayment &&
+            wallet == 0 &&
+            running < 0) {
+          book.unpaidFrom(e, -running);
+        }
+        running = wallet;
         walk.checkpoints[e.id] = running;
-        known = true;
         if (fuliza) {
           if (e.isCorrection) {
             book.correction(e);
@@ -295,7 +312,6 @@ class WalletWalk {
               (claimed - running).abs() <= tolerance) {
         running = claimed;
         walk.checkpoints[e.id] = claimed;
-        known = true;
       }
       walk._owedAfter[e.id] = book.owedMinor;
     }
@@ -385,13 +401,63 @@ bool _repaymentFollows(
       r.occurredAt.difference(e.occurredAt) <= fulizaTerms.repaidWithin,
 );
 
-/// Whether a Fuliza draw message came just after [e], funding it.
-bool _drawFollows(LedgerEntry e, List<LedgerEntry> own) => own.any(
-  (d) =>
-      d.kind == TransactionKind.fulizaDraw &&
-      !d.occurredAt.isBefore(e.occurredAt) &&
-      d.occurredAt.difference(e.occurredAt) <= fulizaTerms.fundedWithin,
-);
+/// Each Fuliza draw paired with the payment it funded, draw id to payment
+/// id. The two print one code, so a code decides first. Without one, the
+/// payment is one that left the wallet at 0 (or that Fuliza paid in full),
+/// took at least the draw, and came within [FulizaTerms.fundedWithin] of
+/// it on either side, as a notice can be stamped before its payment; the
+/// nearest wins. Money in never pairs: a draw no payment explains adds to
+/// the wallet on its own.
+Map<int, int> _pairDraws(List<LedgerEntry> own) {
+  bool pays(LedgerEntry p) =>
+      p.isOutflow &&
+      !p.isCorrection &&
+      p.kind != TransactionKind.fulizaDraw &&
+      p.kind != TransactionKind.fulizaRepayment;
+  String? codeOf(LedgerEntry e) =>
+      (e.receiptNo?.isEmpty ?? true) ? null : e.receiptNo;
+  final draws = [
+    for (final e in own)
+      if (e.kind == TransactionKind.fulizaDraw) e,
+  ];
+  final pairs = <int, int>{};
+  final taken = <int>{};
+  for (final d in draws) {
+    final code = codeOf(d);
+    if (code == null) continue;
+    for (final p in own) {
+      if (pays(p) && !taken.contains(p.id) && codeOf(p) == code) {
+        pairs[d.id] = p.id;
+        taken.add(p.id);
+        break;
+      }
+    }
+  }
+  for (final d in draws) {
+    if (pairs.containsKey(d.id)) continue;
+    LedgerEntry? best;
+    Duration? bestApart;
+    for (final p in own) {
+      if (!pays(p) || taken.contains(p.id)) continue;
+      final codes = (codeOf(d), codeOf(p));
+      if (codes case (final a?, final b?) when a != b) continue;
+      final apart = p.occurredAt.difference(d.occurredAt).abs();
+      if (apart > fulizaTerms.fundedWithin) continue;
+      final emptied = (p.balanceAfterMinor ?? p.claimedBalanceMinor) == 0;
+      if (!emptied && d.amountMinor != p.amountMinor) continue;
+      if (p.amountMinor + p.feeMinor < d.amountMinor) continue;
+      if (bestApart == null || apart < bestApart) {
+        best = p;
+        bestApart = apart;
+      }
+    }
+    if (best != null) {
+      pairs[d.id] = best.id;
+      taken.add(best.id);
+    }
+  }
+  return pairs;
+}
 
 int _chronological(LedgerEntry a, LedgerEntry b) {
   final byTime = a.occurredAt.compareTo(b.occurredAt);

@@ -51,6 +51,11 @@ class MonthPlan {
     required this.month,
     required this.lines,
     required this.categories,
+    this.moved = const {},
+    this.moves = const [],
+    this.parts = const [],
+    this.archives = const [],
+    this.rollovers = const {},
   });
 
   /// Builds [month]'s plan. Budget items for other months are ignored.
@@ -59,8 +64,25 @@ class MonthPlan {
     required Iterable<RecurringBill> recurring,
     required Iterable<BudgetItem> items,
     required Iterable<PlanCategory> categories,
+    Iterable<BudgetMove> moves = const [],
+    Iterable<BudgetPart> parts = const [],
+    Iterable<BudgetArchive> archives = const [],
+    Iterable<int> rollovers = const [],
   }) {
-    final lines = <PlanLine>[
+    final byId = {for (final c in categories) c.id: c};
+    bool dayToDay(int id) {
+      final c = byId[id];
+      return c != null && c.type == CategoryType.expense && c.isDailySpending;
+    }
+
+    // Archived day-to-day budgets plan nothing from their month on; their
+    // lines are kept for a restore. Bills are never archived.
+    final away = [
+      for (final a in archives)
+        if (a.fromMonth.compareTo(month) <= 0 && dayToDay(a.categoryId)) a,
+    ];
+    final archived = {for (final a in away) a.categoryId};
+    final all = <PlanLine>[
       for (final bill in recurring)
         for (final due in bill.dueDatesIn(month))
           if (bill.parts.isNotEmpty)
@@ -97,16 +119,86 @@ class MonthPlan {
             isMarkedPaid: item.isPaid,
           ),
     ];
+    final lines = [
+      for (final l in all)
+        if (!archived.contains(l.categoryId)) l,
+    ];
+    bool open(int id) => dayToDay(id) && !archived.contains(id);
+
+    // Only moves between two day-to-day budgets count, so the day-to-day
+    // pot behind safe-to-spend stays the same size.
+    final kept = [
+      for (final m in moves)
+        if (m.month == month &&
+            m.amountMinor > 0 &&
+            m.fromCategoryId != m.toCategoryId &&
+            open(m.fromCategoryId) &&
+            open(m.toCategoryId))
+          m,
+    ];
+    // Parts of an open day-to-day budget, for its own subcategories.
+    final split = [
+      for (final p in parts)
+        if (p.covers(month) &&
+            p.amountMinor > 0 &&
+            p.categoryId != p.parentId &&
+            byId.containsKey(p.categoryId) &&
+            open(p.parentId))
+          p,
+    ];
+    final moved = <int, int>{};
+    for (final m in kept) {
+      moved[m.fromCategoryId] = (moved[m.fromCategoryId] ?? 0) - m.amountMinor;
+      moved[m.toCategoryId] = (moved[m.toCategoryId] ?? 0) + m.amountMinor;
+    }
     return MonthPlan(
       month: month,
       lines: List.unmodifiable(lines),
-      categories: {for (final c in categories) c.id: c},
+      categories: byId,
+      moved: Map.unmodifiable(moved),
+      moves: List.unmodifiable(kept),
+      parts: List.unmodifiable(split),
+      archives: List.unmodifiable(away),
+      rollovers: Set.unmodifiable({
+        for (final id in rollovers)
+          if (open(id)) id,
+      }),
     );
   }
 
   final YearMonth month;
   final List<PlanLine> lines;
   final Map<int, PlanCategory> categories;
+
+  /// What this month's moves add to (or take from) each day-to-day budget.
+  /// They add up to zero.
+  final Map<int, int> moved;
+
+  /// This month's moves between day-to-day budgets, oldest first.
+  final List<BudgetMove> moves;
+
+  /// What moves added to [categoryId] this month; negative when moved out.
+  int movedInto(int? categoryId) => moved[categoryId] ?? 0;
+
+  /// Parts of open day-to-day budgets this month. They split a budget's
+  /// plan and never add to it.
+  final List<BudgetPart> parts;
+
+  /// [budgetId]'s parts this month.
+  List<BudgetPart> partsOf(int? budgetId) => [
+    for (final p in parts)
+      if (p.parentId == budgetId) p,
+  ];
+
+  /// Day-to-day budgets archived by this month, which plan nothing in it.
+  final List<BudgetArchive> archives;
+
+  /// Open day-to-day budgets that show what was left of them last month.
+  /// What rolls over is only shown: it adds to no plan, so safe-to-spend
+  /// stays the same.
+  final Set<int> rollovers;
+
+  bool rollsOver(int? budgetId) => rollovers.contains(budgetId);
 
   /// Lines in income categories.
   Iterable<PlanLine> get incomeLines => lines.where(isIncome);
@@ -138,9 +230,11 @@ class MonthPlan {
 
   int get expectedIncomeMinor => _sum(incomeLines);
 
+  /// Moves add up to zero, so they never change this.
   int get plannedOutgoingMinor => _sum(outgoingLines);
 
-  /// The pot behind safe-to-spend: lines in day-to-day categories.
+  /// The pot behind safe-to-spend: lines in day-to-day categories. Moves
+  /// are only between day-to-day budgets, so they never change it.
   int get dayToDayBudgetMinor => _sum(lines.where(isDailySpending));
 
   /// Planned outgoings by category type, with uncategorised lines under
@@ -190,6 +284,7 @@ class CategoryProgress {
     required this.plannedMinor,
     required this.actualMinor,
     required this.lines,
+    this.movedMinor = 0,
   });
 
   final int? categoryId;
@@ -197,11 +292,19 @@ class CategoryProgress {
   final int actualMinor;
   final List<LineProgress> lines;
 
+  /// What this month's moves added to [plannedMinor]; negative when money
+  /// was moved out.
+  final int movedMinor;
+
   /// Over when actuals pass the plan (unplanned spending is always over);
-  /// Done when every line is paid or used up; otherwise In progress.
+  /// Done when every line is paid or used up, and what was moved in too;
+  /// otherwise In progress.
   PlanStatus get status {
     if (actualMinor > plannedMinor) return PlanStatus.over;
-    if (lines.every((l) => l.isPaid)) return PlanStatus.done;
+    if (lines.every((l) => l.isPaid) &&
+        (movedMinor <= 0 || actualMinor >= plannedMinor)) {
+      return PlanStatus.done;
+    }
     return PlanStatus.inProgress;
   }
 
@@ -255,10 +358,19 @@ class MonthReview {
       (linesByCategory[line.categoryId] ??= []).add(line);
     }
 
-    final categoryIds = {...linesByCategory.keys, ...actuals.keys};
+    final categoryIds = {
+      ...linesByCategory.keys,
+      ...actuals.keys,
+      ...plan.moved.keys,
+    };
     final progress = [
       for (final id in categoryIds)
-        _progressOf(id, linesByCategory[id] ?? const [], actuals[id] ?? 0),
+        _progressOf(
+          id,
+          linesByCategory[id] ?? const [],
+          actuals[id] ?? 0,
+          moved: plan.movedInto(id),
+        ),
     ]..sort((a, b) => _categoryOrder(a.categoryId, b.categoryId));
 
     return MonthReview(plan: plan, categories: List.unmodifiable(progress));
@@ -341,8 +453,9 @@ int _actualOf(LedgerEntry entry, PostedParts? posted) {
 CategoryProgress _progressOf(
   int? categoryId,
   List<PlanLine> lines,
-  int actual,
-) {
+  int actual, {
+  int moved = 0,
+}) {
   final ordered = [...lines]..sort(_lineOrder);
   var available = actual > 0 ? actual : 0;
   final progress = <LineProgress>[];
@@ -353,9 +466,10 @@ CategoryProgress _progressOf(
   }
   return CategoryProgress(
     categoryId: categoryId,
-    plannedMinor: lines.fold(0, (s, l) => s + l.amountMinor),
+    plannedMinor: lines.fold(0, (s, l) => s + l.amountMinor) + moved,
     actualMinor: actual,
     lines: List.unmodifiable(progress),
+    movedMinor: moved,
   );
 }
 
@@ -379,4 +493,73 @@ int _categoryOrder(int? a, int? b) {
   if (a == null) return 1;
   if (b == null) return -1;
   return a.compareTo(b);
+}
+
+/// What went to one payee in a category over a month.
+class PayeeSpend {
+  const PayeeSpend(this.name, this.amountMinor, this.count);
+
+  final String name;
+  final int amountMinor;
+
+  /// Payments to them; a refund lowers [amountMinor] but is not counted.
+  final int count;
+}
+
+/// Where each category's money went in [month]: payees by what they took,
+/// largest first. Each entry counts what it paid towards its category, as
+/// [MonthReview.of] reads it, so a category's payees add up to its actual
+/// (bills marked paid without a transaction have no payee). Payees whose
+/// refunds cancel what they took are left out.
+Map<int?, List<PayeeSpend>> payeeSpending(
+  YearMonth month,
+  Iterable<LedgerEntry> entries, {
+  String? currency,
+  JournalBalances? journal,
+}) {
+  currency ??= BaseCurrency.code;
+  final totals = <int?, Map<String, (int, int)>>{};
+  for (final entry in entries) {
+    if (entry.currency != currency || !month.contains(entry.date)) continue;
+    final amount = _actualOf(entry, journal?.partsOf(entry));
+    if (amount == 0) continue;
+    final name = (entry.payeeName ?? entry.counterpartyName ?? '').trim();
+    final byPayee = totals[entry.categoryId] ??= {};
+    final key = name.isEmpty ? unnamedPayee : name;
+    final (sum, count) = byPayee[key] ?? (0, 0);
+    byPayee[key] = (sum + amount, count + (amount > 0 ? 1 : 0));
+  }
+  return {
+    for (final MapEntry(:key, :value) in totals.entries)
+      key: [
+        for (final MapEntry(key: name, value: (sum, count)) in value.entries)
+          if (sum > 0) PayeeSpend(name, sum, count),
+      ]..sort((a, b) => b.amountMinor.compareTo(a.amountMinor)),
+  };
+}
+
+/// How [payeeSpending] names a payment with no payee.
+const unnamedPayee = 'Not named yet';
+
+/// What each subcategory spent in [month], by subcategory id, for a
+/// budget's parts. Counted as [MonthReview.of] counts its parent's.
+Map<int, int> subcategorySpending(
+  YearMonth month,
+  Iterable<LedgerEntry> entries, {
+  String? currency,
+  JournalBalances? journal,
+}) {
+  currency ??= BaseCurrency.code;
+  final out = <int, int>{};
+  for (final entry in entries) {
+    final sub = entry.subcategoryId;
+    if (sub == null ||
+        entry.currency != currency ||
+        !month.contains(entry.date)) {
+      continue;
+    }
+    final amount = _actualOf(entry, journal?.partsOf(entry));
+    if (amount != 0) out[sub] = (out[sub] ?? 0) + amount;
+  }
+  return out;
 }

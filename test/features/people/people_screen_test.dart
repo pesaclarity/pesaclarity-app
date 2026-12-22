@@ -239,8 +239,6 @@ void main() {
 
   testAppWidgets('suppliers show what is owed and due', (tester) async {
     await pump(tester);
-    await tester.tap(find.text('Suppliers'));
-    await settleFrames(tester);
     expect(find.text('Wakulima wholesaler'), findsOneWidget);
     expect(find.text('Due 7 Nov'), findsOneWidget);
     expect(find.text('4,500'), findsWidgets);

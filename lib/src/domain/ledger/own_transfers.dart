@@ -1,6 +1,7 @@
 import '../../core/money/money.dart';
 import '../accounts/account_reference.dart';
 import '../enums.dart';
+import 'cross_currency_transfers.dart' show reversedEntries;
 import 'ledger_entry.dart';
 import 'own_accounts.dart';
 
@@ -128,10 +129,10 @@ TransferFit? transferFit(LedgerEntry outflow, LedgerEntry inflow) {
 }
 
 /// What the own transfer [out] and [into] are the two sides of lost on the
-/// way: how much more left [out] than arrived in [into]. Above zero it is
-/// the transfer's fee, on top of any fee [out]'s message printed (that one
-/// is [out]'s own [LedgerEntry.feeMinor], already a fee); below zero more
-/// arrived than left.
+/// way: how much more left [out] than arrived in [into], beyond any fee
+/// [out]'s message printed (that one is [out]'s own [LedgerEntry.feeMinor],
+/// already a fee); below zero more arrived than left. Nothing printed it,
+/// so it is unexplained, never a fee.
 ///
 /// Null unless [out] is money out and [into] money in, paired with each
 /// other, in one currency. A transfer between two currencies is not one
@@ -393,10 +394,17 @@ List<TransferPair> findOwnTransfers(
   OwnAccounts own = const OwnAccounts.none(),
   Map<String, bool> answers = const {},
 }) {
+  final all = entries.toList();
+  // A side the bank reversed moved nothing: it never pairs (C10).
+  final reversed = {
+    ...reversedEntries(all),
+    for (final e in all)
+      if (e.reversedPair) e.id,
+  };
   final outflows = <String, List<LedgerEntry>>{};
   final inflows = <String, List<LedgerEntry>>{};
-  for (final entry in entries) {
-    if (!_canPair(entry)) continue;
+  for (final entry in all) {
+    if (reversed.contains(entry.id) || !_canPair(entry)) continue;
     // Money typed in by hand pairs only when the person said where it went.
     if (entry.source == TransactionSource.manual &&
         entry.transferAccountId == null) {
@@ -413,8 +421,9 @@ List<TransferPair> findOwnTransfers(
   // "Sender TID" and the M-Pesa send it came from, whatever either names
   // or however it was read. It wins over everything else.
   final byCode = <String, List<LedgerEntry>>{};
-  for (final entry in entries) {
+  for (final entry in all) {
     if (entry.transferPairId != null || entry.isCorrection) continue;
+    if (reversed.contains(entry.id)) continue;
     final type = entry.categoryType;
     if (type != null && type != CategoryType.transfer) continue;
     for (final code in _codesOf(entry.id, receipts, linked)) {

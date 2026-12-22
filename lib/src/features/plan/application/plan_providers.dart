@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_providers.dart';
+import '../../../data/mappers/category_mappers.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
@@ -10,6 +11,7 @@ import '../../../data/repositories/payday_repository.dart';
 import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
+import '../../../domain/categories/category_info.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/plan/month_snapshot.dart';
@@ -51,6 +53,7 @@ final monthCloseProvider = FutureProvider<List<YearMonth>>((ref) async {
     firstMonth: first,
     now: now,
     journal: await readJournal(ref),
+    markedPaid: ref.watch(planPaymentsRepositoryProvider).markedPaidMinor,
   );
 });
 
@@ -63,6 +66,7 @@ final carriedArrearsProvider = FutureProvider<void>((ref) async {
   final plan = ref.watch(planRepositoryProvider);
   final transactions = ref.watch(transactionsRepositoryProvider);
   final journal = await readJournal(ref);
+  final payments = ref.watch(planPaymentsRepositoryProvider);
   // All of it or none: an arrear lowered in one month changes the next.
   await ref
       .watch(appDatabaseProvider)
@@ -71,6 +75,7 @@ final carriedArrearsProvider = FutureProvider<void>((ref) async {
           plan: plan,
           transactions: transactions,
           journal: journal,
+          markedPaid: payments.markedPaidMinor,
         ),
       );
 });
@@ -79,6 +84,18 @@ final carriedArrearsProvider = FutureProvider<void>((ref) async {
 final planCategoriesProvider = StreamProvider<List<Category>>(
   (ref) => ref.watch(categoriesRepositoryProvider).watchAll(),
 );
+
+/// The categories as Plan's screens see them, for a budget's parts.
+final planCategoryInfosProvider = Provider<List<CategoryInfo>>(
+  (ref) => [
+    for (final c
+        in ref.watch(planCategoriesProvider).value ?? const <Category>[])
+      c.toInfo(),
+  ],
+);
+
+/// A new part's name is another category's ([PlanActions.addPart]).
+typedef PartNameTaken = CategoryNameTaken;
 
 /// One month of Plan: the plan against actuals, its groups and surplus, and
 /// the frozen results once the month is closed.
@@ -92,7 +109,12 @@ class PlanView {
     this.snapshot,
     this.markedPaid = const [],
     this.possibleDuplicates = const {},
+    this.leftOver = const {},
   });
+
+  /// Budgets whose overspend was left as it is this month ("Leave it"):
+  /// still over and on record, with no offer to cover it.
+  final Set<int> leftOver;
 
   /// Bills marked paid without a transaction, due this month (mockup 17).
   final List<PlanPayment> markedPaid;
@@ -213,31 +235,151 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
     snapshot: await repository.snapshot(month),
     markedPaid: marked,
     possibleDuplicates: duplicates,
+    leftOver: await repository.leftOver(month),
   );
 });
 
-/// What [marked] adds to each category of [plan]: payments neither
-/// matched to a transaction nor found again as [duplicates].
-Map<int?, int> markedPaidByCategory(
-  MonthPlan plan,
-  Iterable<PlanPayment> marked,
-  Map<int, int> duplicates,
-) {
-  final out = <int?, int>{};
-  for (final p in marked) {
-    if (p.status == 'matched' || duplicates.containsKey(p.id)) continue;
-    final line = plan.lines
-        .where(
-          (l) =>
-              l.source == PlanLineSource.recurring &&
-              l.sourceId == p.recurringId,
-        )
-        .firstOrNull;
-    if (line == null) continue;
-    out[line.categoryId] = (out[line.categoryId] ?? 0) + p.amountMinor;
-  }
-  return out;
+/// One month of a budget's history: what it planned and what was spent,
+/// as Plan showed that month (frozen once closed).
+class BudgetMonth {
+  const BudgetMonth({
+    required this.month,
+    required this.plannedMinor,
+    required this.actualMinor,
+  });
+
+  final YearMonth month;
+  final int plannedMinor;
+  final int actualMinor;
 }
+
+/// A change to a budget in a month: a line's amount revised, or money
+/// moved in or out. [changeMinor] is what it did to the budget.
+class BudgetChange {
+  const BudgetChange({
+    required this.at,
+    required this.changeMinor,
+    this.movedWithCategoryId,
+  });
+
+  final DateTime at;
+  final int changeMinor;
+
+  /// The other budget, for a move.
+  final int? movedWithCategoryId;
+}
+
+/// Budget [categoryId]'s history up to [month]: the six months before it,
+/// newest first, each as Plan showed it (months with nothing planned in
+/// it are left out), and [month]'s changes, oldest first.
+typedef BudgetHistory = ({
+  List<BudgetMonth> months,
+  List<BudgetChange> changes,
+});
+
+final budgetHistoryProvider =
+    FutureProvider.family<BudgetHistory, (YearMonth, int)>((ref, key) async {
+      final (month, categoryId) = key;
+      final repository = ref.watch(planRepositoryProvider);
+      final first = await repository.firstPlanMonth();
+      final months = <BudgetMonth>[];
+      for (var m = month.previous, i = 0; i < 6; m = m.previous, i++) {
+        if (first == null || m.compareTo(first) < 0) break;
+        final view = await ref.watch(planViewProvider(m).future);
+        final row = view.categoryRows
+            .where((r) => r.categoryId == categoryId)
+            .firstOrNull;
+        if (row == null) continue;
+        months.add(
+          BudgetMonth(
+            month: m,
+            plannedMinor: row.plannedMinor,
+            actualMinor: row.actualMinor,
+          ),
+        );
+      }
+      final view = await ref.watch(planViewProvider(month).future);
+      final changes = <BudgetChange>[
+        for (final r in await repository.revisions(month))
+          if (r.categoryId == categoryId && r.amountMinor != r.previousMinor)
+            BudgetChange(
+              at: r.revisedAt,
+              changeMinor: r.amountMinor - r.previousMinor,
+            ),
+        for (final m in view.plan.moves)
+          if (m.toCategoryId == categoryId)
+            BudgetChange(
+              at: m.movedAt ?? month.startInstant,
+              changeMinor: m.amountMinor,
+              movedWithCategoryId: m.fromCategoryId,
+            )
+          else if (m.fromCategoryId == categoryId)
+            BudgetChange(
+              at: m.movedAt ?? month.startInstant,
+              changeMinor: -m.amountMinor,
+              movedWithCategoryId: m.toCategoryId,
+            ),
+      ]..sort((a, b) => a.at.compareTo(b.at));
+      return (months: months, changes: changes);
+    });
+
+/// What was left of budget [categoryId] the month before [month], for a
+/// budget that rolls over; zero when it was used up or overspent. Shown
+/// only: it adds to no plan, so safe-to-spend stays the same.
+final planCarryProvider = FutureProvider.family<int, (YearMonth, int)>((
+  ref,
+  key,
+) async {
+  final (month, categoryId) = key;
+  final before = await ref.watch(planViewProvider(month.previous).future);
+  for (final row in before.categoryRows) {
+    if (row.categoryId == categoryId) {
+      final left = row.plannedMinor - row.actualMinor;
+      return left > 0 ? left : 0;
+    }
+  }
+  return 0;
+});
+
+/// Where each category's money went in a month, and in the month before,
+/// for Plan's budget rows. Read only when a row opens or a group expands,
+/// so Plan itself stays as quick as before.
+class PlanPayees {
+  const PlanPayees({
+    required this.now,
+    required this.before,
+    this.subcategories = const {},
+  });
+
+  final Map<int?, List<PayeeSpend>> now;
+  final Map<int?, List<PayeeSpend>> before;
+
+  /// What each subcategory spent this month, for a budget's parts.
+  final Map<int, int> subcategories;
+
+  /// What [name] took from [categoryId] the month before; null if nothing.
+  PayeeSpend? beforeOf(int? categoryId, String name) =>
+      before[categoryId]?.where((p) => p.name == name).firstOrNull;
+}
+
+final planPayeesProvider = FutureProvider.family<PlanPayees, YearMonth>((
+  ref,
+  month,
+) async {
+  ref.watch(ledgerChangesProvider);
+  final transactions = ref.watch(transactionsRepositoryProvider);
+  final journal = await readJournal(ref);
+  final previous = month.previous;
+  final entries = await transactions.categoryEntries(
+    from: previous.startInstant,
+    to: month.endInstant,
+  );
+  return PlanPayees(
+    now: payeeSpending(month, entries, journal: journal),
+    before: payeeSpending(previous, entries, journal: journal),
+    subcategories: subcategorySpending(month, entries, journal: journal),
+  );
+});
 
 /// This month's payday and its proposed checklist, with what is ticked.
 class PaydayProposal {
@@ -294,7 +436,14 @@ final paydayProvider = FutureProvider<PaydayProposal?>((ref) async {
   final debtsRepository = ref.watch(debtsRepositoryProvider);
   final preference = await ref.watch(debtPreferenceProvider.future);
   final checklist = PaydayChecklist.propose(
-    review: MonthReview.of(plan, entries, journal: await readJournal(ref)),
+    review: MonthReview.of(
+      plan,
+      entries,
+      journal: await readJournal(ref),
+      markedPaidMinor: await ref
+          .watch(planPaymentsRepositoryProvider)
+          .markedPaidMinor(plan),
+    ),
     incomeMinor: payday.amountMinor,
     debts: await debtsRepository.debts(today: today),
     strategy: preference.strategy,
@@ -319,9 +468,23 @@ void refreshPlan(WidgetRef ref) {
   ref.invalidate(cashFlowForecastProvider);
 }
 
+/// [refreshPlan] on [container], for a step that outlives its screen or
+/// sheet, such as Undo on a note.
+void refreshPlanIn(ProviderContainer container) {
+  container
+    ..invalidate(planViewProvider)
+    ..invalidate(paydayProvider)
+    ..invalidate(safeToSpendTodayProvider)
+    ..invalidate(cashFlowForecastProvider);
+}
+
 /// What the person does with the plan and the payday checklist. Each is
 /// the repository's own step (see [PlanRepository] and [PaydayRepository]);
 /// the screens ask for it here, and reload with [refreshPlan] after.
+/// The one-off line [PlanActions.changeTotal] keeps a month's change to a
+/// budget's total in.
+const extraLineName = 'Extra this month';
+
 class PlanActions {
   PlanActions(this._ref);
 
@@ -332,7 +495,28 @@ class PlanActions {
   /// Recurring bill [id], to edit; null when it is gone.
   Future<plan.RecurringBill?> recurringBill(int id) => _plan.recurringBill(id);
 
+  /// Adds a starter budget: [amountMinor] a month from [month], watching
+  /// the seeded category [categoryKey] (none when it is gone). Its id.
+  Future<int> addStarterBudget({
+    required String name,
+    required String categoryKey,
+    required int amountMinor,
+    required YearMonth month,
+  }) async {
+    final category = await _ref
+        .read(categoriesRepositoryProvider)
+        .byKey(categoryKey);
+    return saveRecurring(
+      name: name,
+      categoryId: category?.id,
+      amountMinor: amountMinor,
+      frequency: RecurrenceFrequency.monthly,
+      startDate: month.firstDay,
+    );
+  }
+
   /// Adds a recurring bill, or updates the one with [id]; its id.
+  /// Planning in an archived budget brings it back.
   Future<int> saveRecurring({
     int? id,
     required String name,
@@ -341,27 +525,163 @@ class PlanActions {
     required RecurrenceFrequency frequency,
     required CalendarDate startDate,
     CalendarDate? endDate,
-  }) => _plan.saveRecurring(
-    id: id,
-    name: name,
-    categoryId: categoryId,
-    amountMinor: amountMinor,
-    frequency: frequency,
-    startDate: startDate,
-    endDate: endDate,
-  );
+  }) async {
+    if (categoryId != null) await _plan.restoreBudgetsOf(categoryId);
+    return _plan.saveRecurring(
+      id: id,
+      name: name,
+      categoryId: categoryId,
+      amountMinor: amountMinor,
+      frequency: frequency,
+      startDate: startDate,
+      endDate: endDate,
+    );
+  }
 
   /// Stops recurring bill [id] from [from] onwards.
   Future<void> stopRecurring(int id, {required YearMonth from}) =>
       _plan.stopRecurring(id, from: from);
 
   /// Adds a one-off or arrear, or updates the one with the item's id; its
-  /// id.
-  Future<int> saveBudgetItem(plan.BudgetItem item) =>
-      _plan.saveBudgetItem(item);
+  /// id. Planning in an archived budget brings it back.
+  Future<int> saveBudgetItem(plan.BudgetItem item) async {
+    final category = item.categoryId;
+    if (category != null) await _plan.restoreBudgetsOf(category);
+    return _plan.saveBudgetItem(item);
+  }
 
   /// Deletes one-off or arrear [id].
   Future<void> deleteBudgetItem(int id) => _plan.deleteBudgetItem(id);
+
+  /// Changes budget [categoryId]'s total for [month] only, from
+  /// [plannedMinor] to [totalMinor], through one one-off line named
+  /// [extraLineName]: raising adds to it, lowering takes from it. Its
+  /// other lines are not changed, so the change never reaches another
+  /// month. False when lowering would need more than that line holds:
+  /// a lower total then means editing the budget's own lines.
+  Future<bool> changeTotal({
+    required YearMonth month,
+    required int categoryId,
+    required int plannedMinor,
+    required int totalMinor,
+    required List<PlanLine> lines,
+  }) async {
+    final change = totalMinor - plannedMinor;
+    if (change == 0) return true;
+    final extra = lines
+        .where(
+          (l) =>
+              l.source == PlanLineSource.oneOff &&
+              l.name == extraLineName &&
+              l.categoryId == categoryId &&
+              l.sourceId != null,
+        )
+        .firstOrNull;
+    final now = extra?.amountMinor ?? 0;
+    final next = now + change;
+    if (next < 0) return false;
+    if (next == 0) {
+      await _plan.deleteBudgetItem(extra!.sourceId!);
+      return true;
+    }
+    await saveBudgetItem(
+      plan.BudgetItem(
+        id: extra?.sourceId,
+        month: month,
+        name: extraLineName,
+        categoryId: categoryId,
+        amountMinor: next,
+        kind: BudgetItemKind.oneOff,
+        isPaid: extra?.isMarkedPaid ?? false,
+      ),
+    );
+    return true;
+  }
+
+  /// Budgets left over in [month] ("Leave it").
+  Future<Set<int>> leftOver(YearMonth month) => _plan.leftOver(month);
+
+  /// Leaves [categoryId]'s overspend in [month] as it is, or not.
+  Future<void> setLeftOver(
+    YearMonth month,
+    int categoryId, {
+    required bool on,
+  }) => _plan.setLeftOver(month, categoryId, on: on);
+
+  /// Moves money between two day-to-day budgets for [month] only; the
+  /// move's id, for undo.
+  Future<int> moveBetweenBudgets({
+    required YearMonth month,
+    required int fromCategoryId,
+    required int toCategoryId,
+    required int amountMinor,
+  }) => _plan.moveBetweenBudgets(
+    month: month,
+    fromCategoryId: fromCategoryId,
+    toCategoryId: toCategoryId,
+    amountMinor: amountMinor,
+  );
+
+  /// Undoes move [id]; its row is kept.
+  Future<void> undoMove(int id) => _plan.undoMove(id);
+
+  /// Sets a part of a day-to-day budget from [month] on; its id.
+  Future<int> savePart({
+    int? id,
+    required int categoryId,
+    required int amountMinor,
+    required YearMonth month,
+  }) => _plan.savePart(
+    id: id,
+    categoryId: categoryId,
+    amountMinor: amountMinor,
+    month: month,
+  );
+
+  /// Adds a part named [name] to day-to-day budget [budgetId] from
+  /// [month] on: a new subcategory of it, or the one of that name. Throws
+  /// [PartNameTaken] when another category has the name.
+  Future<int> addPart({
+    required int budgetId,
+    required String name,
+    required int amountMinor,
+    required YearMonth month,
+  }) async {
+    final sub = await _ref
+        .read(categoriesRepositoryProvider)
+        .create(
+          name: name,
+          type: CategoryType.expense,
+          isDailySpending: true,
+          parentId: budgetId,
+        );
+    return _plan.savePart(
+      categoryId: sub,
+      amountMinor: amountMinor,
+      month: month,
+    );
+  }
+
+  /// Ends part [id] before [from].
+  Future<void> removePart(int id, {required YearMonth from}) =>
+      _plan.removePart(id, from: from);
+
+  /// Archives day-to-day budget [categoryId] from [month] on; the archive's
+  /// id, for undo.
+  Future<int> archiveBudget({
+    required int categoryId,
+    required YearMonth month,
+  }) => _plan.archiveBudget(categoryId: categoryId, month: month);
+
+  /// Restores archive [id].
+  Future<void> restoreBudget(int id) => _plan.restoreBudget(id);
+
+  /// Turns rollover on or off for a day-to-day budget from [month] on.
+  Future<void> setRollover({
+    required int categoryId,
+    required YearMonth month,
+    required bool on,
+  }) => _plan.setRollover(categoryId: categoryId, month: month, on: on);
 
   /// The share of a surplus that goes to debt, in basis points.
   Future<void> setSurplusDebtShareBasisPoints(int basisPoints) =>

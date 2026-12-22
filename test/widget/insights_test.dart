@@ -240,6 +240,11 @@ void main() {
                     Scaffold(body: Text('Activity ${state.uri.query}')),
               ),
               GoRoute(
+                path: '/home/import',
+                builder: (_, _) =>
+                    const Scaffold(body: Text('Import a statement page')),
+              ),
+              GoRoute(
                 path: '/home/profile/accounts/choose',
                 builder: (_, _) =>
                     const Scaffold(body: Text('Add or remove accounts')),
@@ -393,7 +398,7 @@ void main() {
     await tester.runAsync(() => _seed(db));
     await pumpInsights(tester);
 
-    await tester.tap(find.text('Report'));
+    await tester.tap(find.byTooltip('Export monthly report as PDF'));
     await tester.pumpAndSettle();
 
     final report = reports.single;
@@ -413,7 +418,7 @@ void main() {
     tester,
   ) async {
     await pumpInsights(tester);
-    expect(find.text('Your insights show here'), findsOneWidget);
+    expect(find.text('No insights yet'), findsOneWidget);
     expect(find.text('Financial health'), findsNothing);
     await tester.scrollUntilVisible(
       find.textContaining('Tag a transaction'),
@@ -422,14 +427,15 @@ void main() {
     );
     expect(find.textContaining('Tag a transaction'), findsOneWidget);
 
+    // One action: bring transactions in from a statement.
     await tester.scrollUntilVisible(
-      find.text('Choose my accounts'),
+      find.byKey(const Key('insights-import')),
       -200,
       scrollable: _list,
     );
-    await tester.tap(find.text('Choose my accounts'));
+    await tester.tap(find.byKey(const Key('insights-import')));
     await tester.pumpAndSettle();
-    expect(find.text('Add or remove accounts'), findsOneWidget);
+    expect(find.text('Import a statement page'), findsOneWidget);
   });
 
   testAppWidgets(
@@ -437,7 +443,7 @@ void main() {
     'sorted',
     (tester) async {
       await pumpInsights(tester, realHealth: true);
-      expect(find.text('Your insights show here'), findsOneWidget);
+      expect(find.text('No insights yet'), findsOneWidget);
 
       // Accounts chosen and messages read while the tab stays open; one
       // sorted by hand on Activity.
@@ -468,7 +474,7 @@ void main() {
       );
       expect(activity, hasLength(5));
 
-      expect(find.text('Your insights show here'), findsNothing);
+      expect(find.text('No insights yet'), findsNothing);
       expect(find.text('Changes'), findsOneWidget);
       expect(find.text('Fees 30 so far'), findsOneWidget);
       expect(find.text('Money in 100,000 so far'), findsOneWidget);
@@ -570,7 +576,7 @@ void main() {
     // This month is October 2026: no later month to step to.
     String shown() =>
         tester.widget<Text>(find.byKey(const Key('look-back-month'))).data!;
-    expect(shown(), 'October 2026');
+    expect(shown(), 'Oct 2026');
     expect(
       tester
           .widget<IconButton>(find.byKey(const Key('look-back-next')))
@@ -593,7 +599,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('look-back-previous')));
     await settleFrames(tester);
-    expect(shown(), 'September 2026');
+    expect(shown(), 'Sep 2026');
     expect(find.text('Against August'), findsOneWidget);
     // Figures about now stay off a past month.
     expect(find.text('Runway at this pace'), findsNothing);
@@ -613,6 +619,8 @@ void main() {
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       await settleFrames(tester);
+      await tester.tap(find.byKey(const Key('insights-filters')));
+      await settleFrames(tester);
       final top = [
         for (final k in ['accounts', 'flow'])
           tester.getTopLeft(find.byKey(Key('insights-filter-$k'))).dy,
@@ -627,6 +635,8 @@ void main() {
   testAppWidgets('money in shows income by category', (tester) async {
     await tester.runAsync(() => _seed(db));
     await pumpInsights(tester);
+    await tester.tap(find.byKey(const Key('insights-filters')));
+    await settleFrames(tester);
     await tester.tap(find.byKey(const Key('insights-filter-flow')));
     await settleFrames(tester);
     await tester.tap(find.byKey(const Key('choice-Money in')));

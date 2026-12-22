@@ -43,6 +43,8 @@ void main() {
     // Schema 81 replaced "Not available yet" with the real controls.
     expect(find.byKey(const Key('balance-check-not-yet')), findsNothing);
     await reach(find.byKey(const Key('close-month')));
+    await tester.ensureVisible(find.byKey(const Key('close-month')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('close-month')));
     await settleFrames(tester);
     final closed = await tester.runAsync(

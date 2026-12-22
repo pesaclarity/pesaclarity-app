@@ -98,7 +98,7 @@ void main() {
   ) async {
     final db = openTestDatabase();
     await _pumpCards(tester, db: db, days: _week(_sunday));
-    expect(find.text('20 days within your daily amount'), findsOneWidget);
+    expect(find.text('20-day streak'), findsOneWidget);
     expect(find.text('20 of 21 this month · ❄️ 1 freeze'), findsOneWidget);
     expect(
       _said(
@@ -121,7 +121,7 @@ void main() {
     expect(find.byKey(const Key('within-run-ended')), findsNothing);
   });
 
-  testAppWidgets('a run of 0 is faded and says today can start one', (
+  testAppWidgets('a run of 0 says no streak yet and today can start one', (
     tester,
   ) async {
     final db = openTestDatabase();
@@ -134,11 +134,8 @@ void main() {
       },
     );
     await _pumpCards(tester, db: db, days: _week(_sunday), within: within);
-    expect(find.text('0 days within your daily amount'), findsOneWidget);
-    expect(
-      find.text('5 of 6 this month · today can start a run'),
-      findsOneWidget,
-    );
+    expect(find.text('No streak yet'), findsOneWidget);
+    expect(find.text('5 of 6 this month'), findsOneWidget);
     await tester.tap(find.byKey(const Key('home-within')));
     await tester.pumpAndSettle();
     expect(find.text('Your 5-day run ended on Saturday'), findsOneWidget);
@@ -260,7 +257,7 @@ void main() {
     expect(find.byKey(const Key('home-check-in')), findsNothing);
   });
 
-  testAppWidgets('Profile › Habits turns each off and sets the notification', (
+  testAppWidgets('Settings › Habits turns each off and sets the notification', (
     tester,
   ) async {
     final db = openTestDatabase();
@@ -270,7 +267,9 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
+    // Settings › Reminders, then back and into More for this space.
     await tapText(tester, 'Reminders');
+    await tester.tap(find.widgetWithText(SwitchListTile, 'Reminders'));
     await settleFrames(tester);
     expect(
       notifications.scheduled.where(
@@ -278,8 +277,17 @@ void main() {
       ),
       hasLength(1),
     );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    // Back on Settings, which is scrolled down to Reminders.
+    await tester.scrollUntilVisible(
+      find.text('More for this space'),
+      -200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tapText(tester, 'More for this space');
 
-    await scrollTo(tester, find.text('HABITS'));
+    await scrollTo(tester, find.text('Habits'));
     expect(find.text('Days within your daily amount on Home'), findsOneWidget);
     expect(find.text('Sunday at 18:00'), findsOneWidget);
     await tapText(tester, 'Weekly check-in');

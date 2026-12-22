@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/time/clock.dart';
+import '../../../domain/insights/insights_filter.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
@@ -11,13 +12,15 @@ import '../../../shared/widgets/value_tile.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../habits/application/habits_providers.dart';
+import '../../income/application/income_providers.dart';
 import '../application/insights_providers.dart';
 import '../application/month_labels.dart';
 import 'insights_filters.dart';
 
 /// "‹ November 2026 ›": Insights' one time control. The arrows step a
-/// month at a time; the title opens the time sheet for a longer range and
-/// names that range while it is shown.
+/// month at a time (a pay cycle at a time while one is shown); the title
+/// opens the time sheet for a longer range and names that range while it
+/// is shown.
 class MonthArrows extends ConsumerWidget {
   const MonthArrows({super.key});
 
@@ -30,47 +33,90 @@ class MonthArrows extends ConsumerWidget {
     String name(YearMonth m) => '${monthName(m)} ${m.year}';
     final notifier = ref.read(insightsFilterProvider.notifier);
     final canGoOn = at.compareTo(today.yearMonth) < 0;
+    // A pay cycle steps to the cycle before or after it.
+    final cycles = ref.watch(payCyclesProvider).value ?? const [];
+    final cycleAt = filter.time.cycleIndexIn(cycles);
+    final older = cycleAt == null
+        ? null
+        : InsightsTime.payCycleIn(cycles, cycleAt + 1);
+    final newer = cycleAt == null
+        ? null
+        : InsightsTime.payCycleIn(cycles, cycleAt - 1);
+    final kind = switch (filter.time.kind) {
+      InsightsTimeKind.thisWeek => 'Week',
+      InsightsTimeKind.last3Months => '3 months',
+      InsightsTimeKind.thisYear => 'Year',
+      InsightsTimeKind.custom => 'Custom',
+      InsightsTimeKind.payCycle => 'Pay cycle',
+      _ => 'Month',
+    };
+    final muted = PesaColors.of(context).textMuted;
+    // Ledger: the period on the left, the range and its arrows on the
+    // right.
     return Row(
       children: [
-        IconButton(
-          key: const Key('look-back-previous'),
-          tooltip: name(at.previous),
-          onPressed: () => notifier.stepMonth(-1, today),
-          icon: const Icon(Icons.chevron_left),
-        ),
-        Expanded(
-          child: Center(
-            child: TextButton(
-              key: const Key('insights-time'),
-              onPressed: () => showAppSheet<void>(
-                context: context,
-                builder: (_) => const InsightsTimeSheet(),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      shown == null
-                          ? timeChipLabel(filter.time, today)
-                          : name(shown),
-                      key: const Key('look-back-month'),
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  const Icon(Icons.expand_more, size: 20),
-                ],
-              ),
-            ),
+        OutlinedButton(
+          key: const Key('insights-time'),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.only(left: 16, right: 10),
+          ),
+          onPressed: () => showAppSheet<void>(
+            context: context,
+            builder: (_) => const InsightsTimeSheet(),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(kind),
+              const SizedBox(width: 4),
+              const Icon(Icons.expand_more, size: 18),
+            ],
           ),
         ),
-        IconButton(
-          key: const Key('look-back-next'),
-          tooltip: name(at.next),
-          onPressed: canGoOn ? () => notifier.stepMonth(1, today) : null,
-          icon: const Icon(Icons.chevron_right),
+        const Spacer(),
+        if (cycleAt != null)
+          IconButton(
+            key: const Key('look-back-previous'),
+            tooltip: older == null ? null : timeChipLabel(older, today),
+            onPressed: older == null
+                ? null
+                : () => notifier.stepCycle(-1, cycles),
+            icon: Icon(Icons.chevron_left, color: muted),
+          )
+        else
+          IconButton(
+            key: const Key('look-back-previous'),
+            tooltip: name(at.previous),
+            onPressed: () => notifier.stepMonth(-1, today),
+            icon: Icon(Icons.chevron_left, color: muted),
+          ),
+        Flexible(
+          child: Text(
+            shown == null
+                ? timeChipLabel(filter.time, today)
+                : '${shortMonthName(shown)} ${shown.year}',
+            key: const Key('look-back-month'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelMedium,
+          ),
         ),
+        if (cycleAt != null)
+          IconButton(
+            key: const Key('look-back-next'),
+            tooltip: newer == null ? null : timeChipLabel(newer, today),
+            onPressed: newer == null
+                ? null
+                : () => notifier.stepCycle(1, cycles),
+            icon: Icon(Icons.chevron_right, color: muted),
+          )
+        else
+          IconButton(
+            key: const Key('look-back-next'),
+            tooltip: name(at.next),
+            onPressed: canGoOn ? () => notifier.stepMonth(1, today) : null,
+            icon: Icon(Icons.chevron_right, color: muted),
+          ),
       ],
     );
   }

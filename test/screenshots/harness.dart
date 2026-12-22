@@ -24,11 +24,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/features/home/presentation/add_menu.dart';
+import 'package:pesaclarity/src/features/home/presentation/ledger_header.dart';
 import 'package:pesaclarity/src/features/look/presentation/field_style_theme.dart';
 import 'package:pesaclarity/src/routing/app_shell.dart';
 import 'package:pesaclarity/src/shared/accessibility.dart';
 import 'package:pesaclarity/src/shared/widgets/amounts_hidden.dart';
 import 'package:pesaclarity/src/shared/widgets/marks.dart';
+import 'package:pesaclarity/src/shared/widgets/sections.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../helpers/app_fonts.dart';
@@ -108,15 +110,31 @@ Widget _shotBuilder(BuildContext context, Widget? child) => Theme(
 );
 
 /// [body] in the tab bar with the + beside it, as the app's shell shows
-/// it; over [root] when given, so it has a back arrow.
+/// it; over [root] when given, so it has a back arrow. The top bar stays
+/// above a tab's list, as in the app; with [compact], the tab bar is small,
+/// as while a list scrolls on.
 Widget tabShell(
   Widget body, {
   required List<PillDestination> tabs,
   required int index,
   Widget? root,
+  bool compact = false,
+  bool glass = false,
 }) => Scaffold(
+  extendBody: glass,
   body: root == null
-      ? body
+      ? TabTopBar(
+          bar: const LedgerTopBar(inList: true, ask: false),
+          pinned: ({required scrolled, required titleGone}) => PinnedTopBar(
+            scrolled: scrolled,
+            child: LedgerTopBar(
+              ask: tabs[index].branch == ShellBranch.home,
+              tab: tabs[index].label,
+              showTab: titleGone,
+            ),
+          ),
+          child: body,
+        )
       : Navigator(
           onGenerateInitialRoutes: (_, _) => [
             MaterialPageRoute<void>(builder: (_) => root),
@@ -125,18 +143,31 @@ Widget tabShell(
         ),
   bottomNavigationBar: SafeArea(
     minimum: const EdgeInsets.fromLTRB(12, 0, 12, 20),
-    child: Row(
-      children: [
-        Expanded(
-          child: PillNavigationBar(
-            destinations: tabs,
-            selectedIndex: index,
-            onSelected: (_) {},
+    child: SizedBox(
+      height: PillNavigationBar.height,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: PillNavigationBar(
+              destinations: tabs,
+              selectedIndex: index,
+              compact: compact,
+              glass: glass,
+              onSelected: (_) {},
+            ),
           ),
-        ),
-        const SizedBox(width: 12),
-        const MainAddButton(),
-      ],
+          const SizedBox(width: 12),
+          Padding(
+            padding: EdgeInsets.only(
+              bottom: compact
+                  ? 0
+                  : (PillNavigationBar.height - MainAddButton.size) / 2,
+            ),
+            child: MainAddButton(compact: compact),
+          ),
+        ],
+      ),
     ),
   ),
 );

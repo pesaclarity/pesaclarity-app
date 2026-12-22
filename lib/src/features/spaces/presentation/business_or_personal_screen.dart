@@ -6,9 +6,9 @@ import '../../../domain/spaces/line_routing.dart';
 import '../../../domain/spaces/money_between_spaces.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../shared/widgets/choice_menu.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
-import '../../../theme/pesa_colors.dart';
 import '../../accounts/application/institution_catalogue.dart';
 import '../../accounts/application/mpesa_lines_providers.dart';
 import '../../accounts/application/my_accounts_providers.dart';
@@ -24,8 +24,8 @@ class BusinessOrPersonalScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
+    final strong = Theme.of(context).textTheme.bodyLarge!
+        .copyWith(fontWeight: FontWeight.w600);
     final space = ref.watch(activeSpaceProvider);
     final loads = [
       ref.watch(selectedInstitutionIdsProvider),
@@ -73,100 +73,85 @@ class BusinessOrPersonalScreen extends ConsumerWidget {
             )
           : loading
           ? const LoadingView()
-          : ListView(
-              padding: Layout.screenList(context),
+          // Ledger: each account a line with its choice, the lines under a
+          // shared one beneath it, and what was learnt as its own group.
+          : LedgerPageList(
               children: [
-                Text(
+                const LedgerNote(
                   "Choose where each account's money goes. Shared accounts "
                   "ask when they can't tell.",
-                  style: theme.textTheme.bodyLarge!.copyWith(
-                    color: colors.textMuted,
-                  ),
+                  bottom: 0,
                 ),
-                const SizedBox(height: 16),
+                const LedgerSection('Accounts'),
                 if (lines.isEmpty)
-                  const EmptyNote(
+                  const LedgerNote(
                     'Add accounts in My accounts, then choose here.',
                   )
                 else
-                  Card(
-                    child: Column(
-                      children: [
-                        for (final (i, line) in lines.indexed) ...[
-                          if (i > 0) const Divider(height: 1),
-                          ListTile(
-                            key: Key('line-${line.id}'),
-                            title: Text(line.name),
-                            subtitle: Text(switch (lineChoiceOf(
-                              inBusiness: inBusiness.contains(line.id),
-                              inPersonal: inPersonal.contains(line.id),
-                              shared: shared.contains(line.id),
-                            )) {
-                              LineChoice.thisBusiness => 'Only ${space.name}',
-                              LineChoice.personal => 'Only Personal',
-                              LineChoice.both => 'Used for both',
-                            }),
-                            trailing: ConstrainedBox(
-                              constraints: const BoxConstraints(
-                                maxWidth: _choiceWidth,
-                              ),
-                              child: ChoiceMenu<LineChoice>(
-                                key: Key('line-choice-${line.id}'),
-                                name: line.name,
-                                value: lineChoiceOf(
-                                  inBusiness: inBusiness.contains(line.id),
-                                  inPersonal: inPersonal.contains(line.id),
-                                  shared: shared.contains(line.id),
-                                ),
-                                options: [
-                                  (LineChoice.thisBusiness, space.name),
-                                  (LineChoice.personal, 'Personal'),
-                                  (LineChoice.both, 'Both'),
-                                ],
-                                itemKey: (choice) => Key(
-                                  'line-choice-${line.id}-${choice.name}',
-                                ),
-                                onChanged: (choice) => choose(line, choice),
-                              ),
-                            ),
+                  for (final (i, line) in lines.indexed) ...[
+                    if (i > 0) const LedgerHair(),
+                    ListTile(
+                      key: Key('line-${line.id}'),
+                      minVerticalPadding: 10,
+                      title: Text(line.name, style: strong),
+                      subtitle: Text(switch (lineChoiceOf(
+                        inBusiness: inBusiness.contains(line.id),
+                        inPersonal: inPersonal.contains(line.id),
+                        shared: shared.contains(line.id),
+                      )) {
+                        LineChoice.thisBusiness => 'Only ${space.name}',
+                        LineChoice.personal => 'Only Personal',
+                        LineChoice.both => 'Used for both',
+                      }),
+                      trailing: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: _choiceWidth,
+                        ),
+                        child: ChoiceMenu<LineChoice>(
+                          key: Key('line-choice-${line.id}'),
+                          name: line.name,
+                          value: lineChoiceOf(
+                            inBusiness: inBusiness.contains(line.id),
+                            inPersonal: inPersonal.contains(line.id),
+                            shared: shared.contains(line.id),
                           ),
-                          if (shared.contains(line.id))
-                            _LineChannelsRows(
-                              line: line,
-                              channels: rules.channelsOn(line.id),
-                              space: space,
-                            ),
-                        ],
-                      ],
+                          options: [
+                            (LineChoice.thisBusiness, space.name),
+                            (LineChoice.personal, 'Personal'),
+                            (LineChoice.both, 'Both'),
+                          ],
+                          itemKey: (choice) =>
+                              Key('line-choice-${line.id}-${choice.name}'),
+                          onChanged: (choice) => choose(line, choice),
+                        ),
+                      ),
                     ),
-                  ),
-                for (final line in lines)
-                  if (shared.contains(line.id))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Text(
+                    if (shared.contains(line.id)) ...[
+                      _LineChannelsRows(
+                        line: line,
+                        channels: rules.channelsOn(line.id),
+                        space: space,
+                      ),
+                      LedgerNote(
                         '${line.name}: used for both. It stays in Personal; '
                         'the ${shortSpaceName(space.name)} keeps what is its '
                         'own.',
                         key: Key('line-both-note-${line.id}'),
-                        style: theme.textTheme.bodyMedium!.copyWith(
-                          color: colors.textMuted,
-                        ),
+                        top: 0,
+                        bottom: 12,
                       ),
-                    ),
-                if (learnt != null && learnt.business + learnt.personal > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Card(
-                      child: ListTile(
-                        title: const Text('Learnt so far'),
-                        subtitle: Text(
-                          '${learnt.business} business · '
-                          '${learnt.personal} personal, on shared accounts',
-                        ),
-                      ),
-                    ),
+                    ],
+                  ],
+                if (learnt != null &&
+                    learnt.business + learnt.personal > 0) ...[
+                  const LedgerSection('Learnt so far'),
+                  LedgerRow(
+                    title:
+                        '${learnt.business} business · '
+                        '${learnt.personal} personal',
+                    subtitle: 'On shared accounts',
                   ),
+                ],
               ],
             ),
     );
@@ -176,6 +161,10 @@ class BusinessOrPersonalScreen extends ConsumerWidget {
 /// How wide a line's choice can grow before a long business name is cut
 /// short.
 const _choiceWidth = 160.0;
+
+/// Where the lines under a shared account start: in from the gutter, as
+/// the hairlines between them are.
+const _under = 70.0;
 
 /// Under a line used for both: the business's own till or paybill, and
 /// whether customers also send money to the owner's number (decision 0027,
@@ -208,9 +197,13 @@ class _LineChannelsRows extends ConsumerWidget {
     ];
     return Column(
       children: [
-        const Divider(height: 1),
+        const LedgerHair(indent: true),
         ListTile(
           key: Key('line-till-${line.id}'),
+          contentPadding: const EdgeInsetsDirectional.only(
+            start: _under,
+            end: ledgerGutter,
+          ),
           title: const Text("Your business's till or paybill"),
           subtitle: Text(
             named.isEmpty
@@ -220,9 +213,13 @@ class _LineChannelsRows extends ConsumerWidget {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => showTillSheet(context, line: line.id),
         ),
-        const Divider(height: 1),
+        const LedgerHair(indent: true),
         SwitchListTile.adaptive(
           key: Key('line-customers-to-number-${line.id}'),
+          contentPadding: const EdgeInsetsDirectional.only(
+            start: _under,
+            end: ledgerGutter,
+          ),
           value: channels.customersToNumber,
           title: const Text('Customers also send money to my number'),
           subtitle: Text(

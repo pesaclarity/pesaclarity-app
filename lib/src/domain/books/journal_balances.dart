@@ -18,6 +18,7 @@ class PostedParts {
     this.fulizaChargesMinor = 0,
     this.taxMinor = 0,
     this.savingMinor = 0,
+    this.fulizaRepaidMinor = 0,
   });
 
   /// Reads one transaction's net postings, by account.
@@ -28,6 +29,7 @@ class PostedParts {
     var charges = 0;
     var tax = 0;
     var saving = 0;
+    var repaid = 0;
     for (final MapEntry(key: account, value: amount) in lines.entries) {
       switch (account.kind) {
         case BookAccountKind.incomeCategory ||
@@ -44,6 +46,8 @@ class PostedParts {
           tax += amount;
         case BookAccountKind.savings:
           saving += amount;
+        case BookAccountKind.fulizaOwed:
+          repaid += amount;
         case _:
           break;
       }
@@ -55,6 +59,7 @@ class PostedParts {
       fulizaChargesMinor: charges,
       taxMinor: tax,
       savingMinor: saving,
+      fulizaRepaidMinor: repaid,
     );
   }
 
@@ -67,13 +72,17 @@ class PostedParts {
   /// Transaction costs and charges, without Fuliza's.
   final int feesMinor;
 
-  /// What Fuliza charged in this entry: access fees, daily charges, and
-  /// what a repayment took beyond what was owed.
+  /// What Fuliza charged in this entry: its access fee. Daily charges post
+  /// on their own days ([JournalBalances.fulizaChargesApart]).
   final int fulizaChargesMinor;
   final int taxMinor;
 
   /// Money put into savings held elsewhere.
   final int savingMinor;
+
+  /// What came off Fuliza owed: the net debit on it, negative when the
+  /// entry added to what is owed.
+  final int fulizaRepaidMinor;
 
   /// Every fee and charge, Fuliza's included.
   int get allFeesMinor => feesMinor + fulizaChargesMinor;
@@ -88,13 +97,37 @@ class JournalBalances {
   /// without lines.
   JournalBalances(Iterable<JournalEntry> entries, {Set<int> posted = const {}})
     : _data = _JournalData({...posted}),
-      fulizaShown = true {
-    final _JournalData(:_posted, :_byTransaction, :_lines, :_running) = _data;
+      fulizaShown = true,
+      fulizaCounted = true {
+    final _JournalData(
+      :_posted,
+      :_byTransaction,
+      :_lines,
+      :_running,
+      :_charges,
+      :_entriesOf,
+      :_dated,
+    ) = _data;
     for (final e in entries) {
       if (e.source == JournalSource.transaction) _posted.add(e.sourceId);
+      if (e.source == JournalSource.fulizaCharge) {
+        for (final l in e.lines) {
+          if (l.account.kind == BookAccountKind.fulizaCharges) {
+            (_charges[e.currency] ??= []).add((e.at, l.amountMinor));
+          }
+        }
+      }
       final own = e.source == JournalSource.transaction
           ? _byTransaction[(e.sourceId, e.currency)] ??= {}
           : null;
+      if (own != null) {
+        // A transaction's entries on more than one date: an edit to a
+        // closed month, reversed and posted again in the open one (B5).
+        final key = (e.sourceId, e.currency);
+        final list = _entriesOf[key] ??= [];
+        if (list.isNotEmpty && list.first.at != e.at) _dated.add(key);
+        list.add(e);
+      }
       for (final l in e.lines) {
         (_lines[(l.account, e.currency)] ??= []).add((e.at, l.amountMinor));
         if (own != null) own[l.account] = (own[l.account] ?? 0) + l.amountMinor;
@@ -120,21 +153,37 @@ class JournalBalances {
     postJournal(accounts: accounts, history: history, categories: categories),
   );
 
-  JournalBalances._view(this._data, {required this.fulizaShown});
+  JournalBalances._view(
+    this._data, {
+    required this.fulizaShown,
+    required this.fulizaCounted,
+  });
 
   /// The postings, shared by every view of them ([withFuliza]).
   final _JournalData _data;
 
   /// Whether the space shows Fuliza (see `FulizaTracking`). Hidden, the
-  /// postings stay as they are, but Fuliza owed reads as nothing, so each
-  /// M-Pesa account is worth its wallet: the balance M-Pesa reports.
+  /// postings stay as they are, but Fuliza owed reads as nothing on the
+  /// screens and in On hand, so each M-Pesa account shows its wallet: the
+  /// balance M-Pesa reports.
   final bool fulizaShown;
 
-  /// These balances with Fuliza [shown] or hidden, read from the same
-  /// postings.
-  JournalBalances withFuliza({required bool shown}) => shown == fulizaShown
+  /// Whether Fuliza owed counts in net worth ([worthAt]) whether or not it
+  /// is shown: a real debt, which net worth never hides (D12). The app
+  /// counts it while a recent Fuliza message is stored; with none, Fuliza
+  /// is not tracked in any way.
+  final bool fulizaCounted;
+
+  /// These balances with Fuliza [shown] or hidden, and owed [counted] in
+  /// net worth or not, read from the same postings.
+  JournalBalances withFuliza({required bool shown, bool counted = true}) =>
+      shown == fulizaShown && counted == fulizaCounted
       ? this
-      : JournalBalances._view(_data, fulizaShown: shown);
+      : JournalBalances._view(
+          _data,
+          fulizaShown: shown,
+          fulizaCounted: counted,
+        );
 
   /// What transaction [e] did by its entry's postings, in [e]'s currency;
   /// null when the journal has no entry for it (not posted yet, or a
@@ -154,6 +203,64 @@ class JournalBalances {
       data._byTransaction[key] ?? const {},
     );
   }
+
+  /// What transaction [e] did by the postings of its entries dated in
+  /// `[from, to)`, as [partsOf] reads them; null when [partsOf] is.
+  ///
+  /// A closed month keeps its totals (B5): an edit to one of its
+  /// transactions is reversed and posted again in the open month, so the
+  /// closed month keeps what was posted in it, and the open month gets the
+  /// difference. A transaction posted on one date reads as [partsOf] in
+  /// the period that holds that date, and as nothing elsewhere.
+  PostedParts? partsIn(
+    LedgerEntry e, {
+    required DateTime from,
+    required DateTime to,
+  }) {
+    final all = partsOf(e);
+    if (all == null) return null;
+    bool inside(DateTime at) => !at.isBefore(from) && at.isBefore(to);
+    final key = (e.id, e.currency);
+    final entries = _data._entriesOf[key] ?? const <JournalEntry>[];
+    if (!_data._dated.contains(key)) {
+      final at = entries.firstOrNull?.at ?? e.occurredAt;
+      return inside(at) ? all : const PostedParts();
+    }
+    final lines = <BookAccount, int>{};
+    for (final entry in entries) {
+      if (!inside(entry.at)) continue;
+      for (final l in entry.lines) {
+        lines[l.account] = (lines[l.account] ?? 0) + l.amountMinor;
+      }
+    }
+    return PostedParts.of(lines);
+  }
+
+  /// Whether transaction [e] posted on another date than its own: on more
+  /// than one date, or forward into the open month (see [partsIn]).
+  bool isPostedApart(LedgerEntry e) {
+    final key = (e.id, e.currency);
+    if (_data._dated.contains(key)) return true;
+    final at = _data._entriesOf[key]?.firstOrNull?.at;
+    return at != null && at != e.occurredAt;
+  }
+
+  /// Daily Fuliza charges in [currency], each posted on the day it accrued
+  /// rather than with a transaction (audit D6), so [partsOf] has none of
+  /// them: when, and how much.
+  List<(DateTime, int)> fulizaChargesApart(String currency) =>
+      _data._charges[currency] ?? const [];
+
+  /// The daily Fuliza charges in [currency] posted in `[from, to)` (see
+  /// [fulizaChargesApart]).
+  int fulizaChargesApartIn({
+    required String currency,
+    required DateTime from,
+    required DateTime to,
+  }) =>
+      fulizaChargesApart(currency)
+          .where((c) => !c.$1.isBefore(from) && c.$1.isBefore(to))
+          .fold(0, (sum, c) => sum + c.$2);
 
   /// Debit-positive total of [account] in [currency] from postings dated
   /// before [at], or all of them.
@@ -218,6 +325,30 @@ class JournalBalances {
   int heldAt(AccountOpening account, {required DateTime at}) =>
       walletAt(account, at: at) - fulizaOwedAt(account, at: at);
 
+  /// Fuliza owed on [account] just before [at] as net worth counts it:
+  /// while [fulizaCounted], whether or not Fuliza is shown (D12).
+  int fulizaOwedCountedAt(AccountOpening account, {required DateTime at}) =>
+      account.canOweFuliza && fulizaCounted
+      ? balanceOf(
+          BookAccount.fulizaOwed(account.id),
+          currency: account.currency,
+          at: at,
+        )
+      : 0;
+
+  /// What [account] is worth just before [at] for net worth: its money
+  /// less the Fuliza owed [fulizaOwedCountedAt] counts.
+  int worthAt(AccountOpening account, {required DateTime at}) =>
+      walletAt(account, at: at) - fulizaOwedCountedAt(account, at: at);
+
+  /// What the [accounts] that pass [where] are worth just before [at] for
+  /// net worth ([worthAt]).
+  int totalWorthAt(
+    Iterable<AccountOpening> accounts, {
+    required DateTime at,
+    required bool Function(AccountOpening account) where,
+  }) => accounts.where(where).fold(0, (sum, a) => sum + worthAt(a, at: at));
+
   /// The money in the [accounts] that pass [where] just before [at].
   int totalWalletAt(
     Iterable<AccountOpening> accounts, {
@@ -245,6 +376,15 @@ class _JournalData {
   final _byTransaction = <(int, String), Map<BookAccount, int>>{};
   final _parts = <(int, String), PostedParts>{};
 
+  /// Each transaction's entries, by its id and currency, and those posted
+  /// on more than one date ([JournalBalances.partsIn]).
+  final _entriesOf = <(int, String), List<JournalEntry>>{};
+  final _dated = <(int, String)>{};
+
   /// The transactions the journal has an entry for, lines or not.
   final Set<int> _posted;
+
+  /// Daily Fuliza charges posted on their own days (audit D6), by
+  /// currency: when, and how much.
+  final _charges = <String, List<(DateTime, int)>>{};
 }

@@ -4,6 +4,7 @@ import '../../../core/time/clock.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/ledger_history.dart';
+import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/forecast/cash_flow_forecast.dart';
@@ -30,6 +31,9 @@ final cashFlowForecastProvider = FutureProvider<CashFlowForecast?>((ref) async {
     to: tomorrow,
   );
   if (accounts.any((a) => isUnanchored(a, entries))) return null;
+  final plan = await ref
+      .watch(planRepositoryProvider)
+      .monthPlan(today.yearMonth);
 
   return CashFlowForecast.project(
     // Worked from the owner's own part (decision 0027, owner's decision 3).
@@ -38,8 +42,12 @@ final cashFlowForecastProvider = FutureProvider<CashFlowForecast?>((ref) async {
             .totalHeldAt(accounts, at: tomorrow, where: (_) => true) -
         await notOwnMinorAt(ref, tomorrow),
     today: today,
-    plan: await ref.watch(planRepositoryProvider).monthPlan(today.yearMonth),
+    plan: plan,
     entries: entries,
+    // A bill marked paid is not still to come.
+    markedPaidMinor: await ref
+        .watch(planPaymentsRepositoryProvider)
+        .markedPaidMinor(plan),
     historyFrom: CalendarDate.local(opened),
     // My plan's own daily pace, when set, replaces the learnt one.
     pace: (await ref.watch(myPlanProvider.future)).ownPace,

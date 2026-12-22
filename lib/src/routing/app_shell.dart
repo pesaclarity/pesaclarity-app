@@ -13,6 +13,7 @@ import '../features/balances/application/balances_providers.dart';
 import '../features/currency/application/currency_controller.dart';
 import '../features/goals/presentation/goal_mini_bar.dart';
 import '../features/home/presentation/add_menu.dart';
+import '../features/home/presentation/ledger_header.dart';
 import '../features/invoices/application/invoice_providers.dart';
 import '../features/privacy/application/consent_controller.dart';
 import '../features/privacy/presentation/policy_review_screen.dart';
@@ -27,11 +28,29 @@ import '../features/split/application/split_providers.dart';
 import '../features/wrapped/presentation/your_years_screen.dart';
 import '../shared/accessibility.dart';
 import '../shared/semantic_ids.dart';
+import '../shared/widgets/glass.dart';
+import '../shared/widgets/sections.dart';
 import '../theme/pesa_colors.dart';
 import 'tab_back.dart';
 
 /// The shell's branches, in the order the router lists them.
-enum ShellBranch { home, activity, plan, goals, insights, money, people, stock }
+enum ShellBranch {
+  home,
+  activity,
+  plan,
+  goals,
+  insights,
+  money,
+  people,
+  stock;
+
+  /// The path of the branch's own screen, as in `AppRoutes`: `/home` and
+  /// so on.
+  String get root => '/$name';
+
+  /// The title of the branch's own screen.
+  String get title => '${name[0].toUpperCase()}${name.substring(1)}';
+}
 
 /// Personal's tabs, and those of every space without its own.
 const personalTabs = [
@@ -212,6 +231,47 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   late final TabBack _back;
 
+  // Ledger: the tab bar goes small while the open tab's list moves on, and
+  // back to full when it moves back, or nears its top or end. It starts
+  // afresh on another tab or screen.
+  String? _scrollKey;
+  bool _compact = false;
+  double? _lastPixels;
+  double _travel = 0;
+
+  /// How far a list moves in one direction before the tab bar follows.
+  static const _turn = 6.0;
+
+  /// Near the top or the end of a list, the tab bar is always full.
+  static const _edge = 8.0;
+
+  bool _onScroll(ScrollUpdateNotification n, {required bool still}) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final context = n.context;
+    // A tab's own screen has no app bar; a pushed screen does.
+    if (context == null || Scaffold.maybeOf(context)?.widget.appBar != null) {
+      return false;
+    }
+    final m = n.metrics;
+    final pixels = m.pixels;
+    // The move itself, so the first one after a reset counts too.
+    final delta = n.scrollDelta ?? pixels - (_lastPixels ?? pixels);
+    _lastPixels = pixels;
+    // Distance travelled in the current direction.
+    _travel = (delta >= 0) == (_travel >= 0) ? _travel + delta : delta;
+    var compact = _compact;
+    if (still ||
+        pixels < _edge ||
+        m.maxScrollExtent - pixels < _edge ||
+        _travel < -_turn) {
+      compact = false;
+    } else if (_travel > _turn) {
+      compact = true;
+    }
+    if (compact != _compact) setState(() => _compact = compact);
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -273,22 +333,60 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
 
     final iPhone = defaultTargetPlatform == TargetPlatform.iOS;
+    // The bar is glass on iPhone, and on Android with the Glass look; the
+    // content then runs on under it.
+    final glass = iPhone || GlassScope.of(context);
     final selected = selectedTabOf(tabs, ShellBranch.values[current]);
+    final still = reduceMotion(context);
+    final route = GoRouterState.of(context).uri;
+    final resetKey = '$current $route';
+    if (_scrollKey != resetKey) {
+      _scrollKey = resetKey;
+      _compact = false;
+      _lastPixels = null;
+      _travel = 0;
+    }
+    // Only on a branch's own screen: a pushed one has its own bar.
+    final branch = ShellBranch.values[current];
+    final tabRoot = route.path == branch.root;
+    // The tab's own name; a branch opened from another tab (a business's
+    // Activity, from Money) has its own title.
+    final tabName =
+        tabs.where((t) => t.branch == branch).firstOrNull?.label ??
+        branch.title;
+    final compact = _compact && !still;
     final body = Stack(
       children: [
-        navigationShell,
+        // Every tab's title starts under the Ledger top bar, kept above the
+        // list (TabBody).
+        TabTopBar(
+          bar: const LedgerTopBar(inList: true, ask: false),
+          pinned: ({required scrolled, required titleGone}) => PinnedTopBar(
+            scrolled: scrolled,
+            child: LedgerTopBar(
+              // Ask is on Home's bar only.
+              ask: branch == ShellBranch.home,
+              tab: tabName,
+              showTab: titleGone,
+            ),
+          ),
+          pinnedKey: '$tabName ${branch == ShellBranch.home}',
+          child: navigationShell,
+        ),
         Positioned(
           left: 0,
           right: 0,
           bottom: 0,
           child: TabBarFade(
-            // On iPhone the content runs on under the glass bar, so the
-            // fade reaches the foot of the screen.
-            extra: iPhone
+            // Under a glass bar the content runs on, so the fade reaches
+            // the foot of the screen.
+            extra: glass
                 ? PillNavigationBar.height +
                       math.max(
                         MediaQuery.paddingOf(context).bottom,
-                        PillNavigationBar.iPhoneInset,
+                        iPhone
+                            ? PillNavigationBar.iPhoneInset
+                            : PillNavigationBar.androidInset,
                       )
                 : 0,
           ),
@@ -296,15 +394,11 @@ class _AppShellState extends ConsumerState<AppShell> {
       ],
     );
     final scaffold = Scaffold(
-      // On iPhone the bar is glass with the content passing under it.
-      extendBody: iPhone,
-      body: iPhone
-          ? CollapsingTabTitle(
-              title: selected < 0 ? null : tabs[selected].label,
-              resetKey: '$current ${GoRouterState.of(context).uri}',
-              child: body,
-            )
-          : body,
+      extendBody: glass,
+      body: NotificationListener<ScrollUpdateNotification>(
+        onNotification: (n) => tabRoot ? _onScroll(n, still: still) : false,
+        child: body,
+      ),
       // The one main action sits beside the bar, never over the list.
       bottomNavigationBar: SafeArea(
         minimum: iPhone
@@ -314,26 +408,54 @@ class _AppShellState extends ConsumerState<AppShell> {
                 PillNavigationBar.iPhoneInset,
                 PillNavigationBar.iPhoneInset,
               )
-            : const EdgeInsets.fromLTRB(12, 0, 12, 20),
+            : const EdgeInsets.fromLTRB(
+                12,
+                0,
+                12,
+                PillNavigationBar.androidInset,
+              ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // The goal being saved for, as a player shows what is playing.
             if (kind == SpaceKind.personal) const GoalMiniBar(),
-            Row(
-              children: [
-                Expanded(
-                  child: PillNavigationBar(
-                    destinations: tabs,
-                    selectedIndex: selected,
-                    glass: iPhone,
-                    onSelected: select,
+            // Always the full bar's height, so the screen above never
+            // changes size as the bar goes small and back.
+            SizedBox(
+              height: PillNavigationBar.height,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: PillNavigationBar(
+                      destinations: tabs,
+                      selectedIndex: selected,
+                      glass: glass,
+                      compact: compact,
+                      onSelected: select,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                const MainAddButton(),
-              ],
+                  const SizedBox(width: 12),
+                  // Centred on the bar at either size.
+                  AnimatedPadding(
+                    duration: still ? Duration.zero : PillNavigationBar.resize,
+                    curve: Curves.easeOut,
+                    padding: EdgeInsets.only(
+                      bottom: compact
+                          ? (PillNavigationBar.compactHeight -
+                                    MainAddButton.compactSize) /
+                                2
+                          : (PillNavigationBar.height - MainAddButton.size) / 2,
+                    ),
+                    child: MainAddButton(
+                      compact: compact,
+                      tab: branch.name,
+                      tabName: tabName,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ),
@@ -351,103 +473,31 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 }
 
-/// On iPhone, a tab's [title] small and centred in a bar at the top once
-/// the tab's large title has scrolled away, as iOS does. Only the tab's own
-/// screen counts: a pushed screen has its own bar. A new [resetKey] (another
-/// tab or screen) hides it until the next scroll.
-class CollapsingTabTitle extends StatefulWidget {
-  const CollapsingTabTitle({
-    required this.title,
-    required this.resetKey,
-    required this.child,
-    super.key,
-  });
+/// The Ledger top bar kept above a tab's list. Clear while the list is at
+/// its top; once it scrolls, solid over a hairline.
+class PinnedTopBar extends StatelessWidget {
+  const PinnedTopBar({required this.scrolled, required this.child, super.key});
 
-  final String? title;
-  final String resetKey;
+  final bool scrolled;
   final Widget child;
-
-  /// How far a tab scrolls before its title moves into the bar: about the
-  /// large title's height.
-  static const threshold = 44.0;
-
-  /// The bar's height under the status bar.
-  static const barHeight = 44.0;
-
-  @override
-  State<CollapsingTabTitle> createState() => _CollapsingTabTitleState();
-}
-
-class _CollapsingTabTitleState extends State<CollapsingTabTitle> {
-  bool _shown = false;
-
-  @override
-  void didUpdateWidget(CollapsingTabTitle old) {
-    super.didUpdateWidget(old);
-    if (old.resetKey != widget.resetKey) _shown = false;
-  }
-
-  bool _onScroll(ScrollUpdateNotification n) {
-    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
-    final context = n.context;
-    // A tab's own screen has no app bar; a pushed screen does.
-    final ownScreen =
-        context != null && Scaffold.maybeOf(context)?.widget.appBar == null;
-    final shown = ownScreen && n.metrics.pixels > CollapsingTabTitle.threshold;
-    if (shown != _shown) setState(() => _shown = shown);
-    return false;
-  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final title = widget.title;
-    final top = MediaQuery.paddingOf(context).top;
-    return NotificationListener<ScrollUpdateNotification>(
-      onNotification: _onScroll,
-      child: Stack(
-        children: [
-          widget.child,
-          if (title != null)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: IgnorePointer(
-                ignoring: !_shown,
-                child: AnimatedOpacity(
-                  opacity: _shown ? 1 : 0,
-                  duration: reduceMotion(context)
-                      ? Duration.zero
-                      : const Duration(milliseconds: 150),
-                  // The large title is the heading people hear.
-                  child: ExcludeSemantics(
-                    child: ClipRect(
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                        child: Container(
-                          key: const Key('collapsed-tab-title'),
-                          height: top + CollapsingTabTitle.barHeight,
-                          padding: EdgeInsets.only(top: top),
-                          alignment: Alignment.center,
-                          color: theme.scaffoldBackgroundColor.withValues(
-                            alpha: 0.85,
-                          ),
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
+    final background = Theme.of(context).scaffoldBackgroundColor;
+    final border = PesaColors.of(context).border;
+    return AnimatedContainer(
+      duration: reduceMotion(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 200),
+      decoration: BoxDecoration(
+        color: background,
+        border: Border(
+          bottom: BorderSide(
+            color: scrolled ? border : border.withValues(alpha: 0),
+          ),
+        ),
       ),
+      child: child,
     );
   }
 }
@@ -464,21 +514,11 @@ class TabBarFade extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final background = Theme.of(context).scaffoldBackgroundColor;
     return IgnorePointer(
       child: ExcludeSemantics(
-        child: SizedBox(
-          height: height + extra,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [background.withValues(alpha: 0), background],
-              ),
-            ),
-          ),
-        ),
+        // Ledger: no fade; the pill carries its own surface, and the app
+        // uses no gradients.
+        child: SizedBox(height: height + extra),
       ),
     );
   }
@@ -513,16 +553,30 @@ class PillNavigationBar extends StatelessWidget {
     required this.selectedIndex,
     required this.onSelected,
     this.glass = false,
+    this.compact = false,
     super.key,
   });
 
   static const height = 68.0;
 
+  /// Icons only, while a tab's list scrolls on.
+  static const compactHeight = 48.0;
+
+  /// How long the bar takes to go small or back.
+  static const resize = Duration(milliseconds: 220);
+
+  /// Icons without labels, [compactHeight] high, as a list scrolls on;
+  /// the labels stay in what screen readers hear.
+  final bool compact;
+
   /// The space iOS leaves each side of and under its tab bar.
   static const iPhoneInset = 21.0;
 
-  /// On iPhone: translucent and blurred, with the content showing faintly
-  /// through it, like iOS's own tab bar.
+  /// On Android: the space under the bar.
+  static const androidInset = 20.0;
+
+  /// Translucent and blurred, with the content showing faintly through
+  /// it: on iPhone, like iOS's own tab bar, and with the Glass look.
   final bool glass;
 
   final List<PillDestination> destinations;
@@ -567,8 +621,10 @@ class PillNavigationBar extends StatelessWidget {
     final colors = PesaColors.of(context);
     const shape = StadiumBorder();
 
-    final bar = Container(
-      height: height,
+    final bar = AnimatedContainer(
+      duration: reduceMotion(context) ? Duration.zero : resize,
+      curve: Curves.easeOut,
+      height: compact ? compactHeight : height,
       decoration: ShapeDecoration(
         color: glass
             ? colors.floating.withValues(alpha: 0.72)
@@ -600,6 +656,7 @@ class PillNavigationBar extends StatelessWidget {
                     child: _PillItem(
                       destination: destination,
                       selected: index == selectedIndex,
+                      compact: compact,
                       position: '${index + 1} of ${destinations.length}',
                       onTap: () => onSelected(index),
                     ),
@@ -627,10 +684,12 @@ class _PillItem extends StatelessWidget {
     required this.selected,
     required this.position,
     required this.onTap,
+    this.compact = false,
   });
 
   final PillDestination destination;
   final bool selected;
+  final bool compact;
   final String position;
   final VoidCallback onTap;
 
@@ -673,16 +732,35 @@ class _PillItem extends StatelessWidget {
               size: 24,
               color: color,
             ),
-            const SizedBox(height: 3),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: _PillItem.labelPadding,
-              ),
-              child: Text(
-                destination.label,
-                maxLines: 1,
-                softWrap: false,
-                style: labelStyle(context, selected: selected),
+            // The label folds away while the bar is small.
+            ClipRect(
+              child: AnimatedAlign(
+                duration: reduceMotion(context)
+                    ? Duration.zero
+                    : PillNavigationBar.resize,
+                curve: Curves.easeOut,
+                alignment: Alignment.topCenter,
+                heightFactor: compact ? 0 : 1,
+                child: AnimatedOpacity(
+                  duration: reduceMotion(context)
+                      ? Duration.zero
+                      : PillNavigationBar.resize,
+                  opacity: compact ? 0 : 1,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      _PillItem.labelPadding,
+                      3,
+                      _PillItem.labelPadding,
+                      0,
+                    ),
+                    child: Text(
+                      destination.label,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: labelStyle(context, selected: selected),
+                    ),
+                  ),
+                ),
               ),
             ),
           ],

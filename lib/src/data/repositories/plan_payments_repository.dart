@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/plan/month_plan.dart';
 import '../../domain/plan/plan_payment.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
@@ -257,6 +258,27 @@ class PlanPaymentsRepository {
     return true;
   }
 
+  /// What bills marked paid add to each category of [plan] now, without
+  /// changing anything: payments whose transaction has not been found, so
+  /// a bill marked paid is not still due and nothing counts twice. Plan
+  /// reads the same once [matchWaiting] has run.
+  Future<Map<int?, int>> markedPaidMinor(MonthPlan plan) async =>
+      markedPaidTotals(await markedPaidBills(plan));
+
+  /// The bills behind [markedPaidMinor], each with the day it was paid.
+  Future<List<MarkedPaidBill>> markedPaidBills(MonthPlan plan) async {
+    final marked = await inMonth(plan.month);
+    final found = <int, int>{};
+    for (final p in marked) {
+      if (PlanPaymentStatus.of(p.status) == PlanPaymentStatus.matched) {
+        continue;
+      }
+      final transaction = await findMatch(p);
+      if (transaction != null) found[p.id] = transaction;
+    }
+    return markedPaidBillsOf(plan, marked, found);
+  }
+
   /// Matches every waiting payment that has its transaction now. A final
   /// payment is not matched; one whose transaction turns up anyway is
   /// returned as a possible duplicate (payment id to transaction id).
@@ -277,6 +299,42 @@ class PlanPaymentsRepository {
     }
     return duplicates;
   }
+}
+
+/// What [marked] adds to each category of [plan]: payments neither
+/// matched to a transaction nor found again as [duplicates].
+Map<int?, int> markedPaidByCategory(
+  MonthPlan plan,
+  Iterable<PlanPayment> marked,
+  Map<int, int> duplicates,
+) => markedPaidTotals(markedPaidBillsOf(plan, marked, duplicates));
+
+/// The bills behind [markedPaidByCategory], each with the day it was paid.
+List<MarkedPaidBill> markedPaidBillsOf(
+  MonthPlan plan,
+  Iterable<PlanPayment> marked,
+  Map<int, int> duplicates,
+) {
+  final out = <MarkedPaidBill>[];
+  for (final p in marked) {
+    if (p.status == 'matched' || duplicates.containsKey(p.id)) continue;
+    final line = plan.lines
+        .where(
+          (l) =>
+              l.source == PlanLineSource.recurring &&
+              l.sourceId == p.recurringId,
+        )
+        .firstOrNull;
+    if (line == null) continue;
+    out.add(
+      MarkedPaidBill(
+        categoryId: line.categoryId,
+        paidOn: CalendarDate.local(p.paidOn),
+        amountMinor: p.amountMinor,
+      ),
+    );
+  }
+  return out;
 }
 
 /// The document kind of a payment's proof.

@@ -60,7 +60,7 @@ void main() {
       .style!;
 
   Color arrow(WidgetTester tester) =>
-      tester.widget<Icon>(find.byIcon(Icons.arrow_drop_down)).color!;
+      tester.widget<Icon>(find.byIcon(Icons.expand_more)).color!;
 
   double contrast(Color a, Color b) {
     final la = a.computeLuminance();

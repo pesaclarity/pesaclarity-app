@@ -5,4 +5,4 @@
 # It only goes down: after removing a repeat, run
 # `dart tool/duplication.dart --lower`. To let it go up, say why in the pull
 # request and change the number by hand.
-duplicated_lines=1105
+duplicated_lines=1041

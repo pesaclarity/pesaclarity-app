@@ -6,11 +6,13 @@ import '../../../domain/look/look_settings.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/look_providers.dart';
 import 'colour_page.dart';
 
-/// The Look sheet: theme, accent colour and text fields.
+/// Appearance: Classic or Glass, theme, accent colour and text fields, as
+/// Ledger groups in a sheet.
 void showLookSheet(BuildContext context) {
   showAppSheet<void>(
     context: context,
@@ -18,12 +20,38 @@ void showLookSheet(BuildContext context) {
       builder: (context, ref, _) {
         final look = ref.watch(currentLookProvider);
         final theme = Theme.of(context);
-        final muted = PesaColors.of(context).textMuted;
+        final colors = PesaColors.of(context);
+        final muted = colors.textMuted;
         Future<void> save(LookSettings next) =>
             ref.read(lookSettingsProvider.notifier).save(next);
+        Widget note(String text) => Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            text,
+            style: theme.textTheme.bodySmall!.copyWith(color: muted),
+          ),
+        );
         return SheetBody(
-          title: 'Look',
+          title: 'Appearance',
           children: [
+            const LedgerGroupTitle('Look', gutter: 0),
+            const SizedBox(height: 8),
+            AdaptiveSegmented<SurfaceLook>(
+              key: const Key('look-surface'),
+              name: 'Style',
+              segments: [for (final s in SurfaceLook.values) (s, s.label)],
+              segmentKey: (s) => Key('look-surface-${s.name}'),
+              selected: look.surface,
+              onChanged: (s) => save(look.copyWith(surface: s)),
+            ),
+            note(
+              look.surface == SurfaceLook.glass
+                  ? 'The tab bar, sheets and Ask bar let the page show '
+                        'through. Pages stay solid so figures read clearly.'
+                  : 'Solid surfaces and hairlines.',
+            ),
+            const SizedBox(height: 12),
+            Divider(height: 1, thickness: 1, color: colors.border),
             ChoiceTile<ThemeChoice>(
               contentPadding: EdgeInsets.zero,
               title: const Text('Theme'),
@@ -37,16 +65,14 @@ void showLookSheet(BuildContext context) {
                 onChanged: (t) => save(look.copyWith(theme: t)),
               ),
             ),
-            const SizedBox(height: 16),
-            Text(
-              'Colour',
-              style: theme.textTheme.bodyMedium!.copyWith(color: muted),
-            ),
+            const LedgerGroupTitle('Accent', gutter: 0),
             const SizedBox(height: 8),
             AccentPresetRow(
               selected: look.accent,
               onChanged: (rgb) => save(look.copyWith(accent: rgb)),
             ),
+            const SizedBox(height: 4),
+            Divider(height: 1, thickness: 1, color: colors.border),
             ListTile(
               key: const Key('look-accent-more'),
               contentPadding: EdgeInsets.zero,
@@ -61,16 +87,12 @@ void showLookSheet(BuildContext context) {
                 MaterialPageRoute<void>(builder: (_) => const ColourPage()),
               ),
             ),
-            Text(
+            Divider(height: 1, thickness: 1, color: colors.border),
+            note(
               'For the main button, chosen options and links. '
               'Problems always show in red.',
-              style: theme.textTheme.bodySmall!.copyWith(color: muted),
             ),
-            const SizedBox(height: 16),
-            Text(
-              'Text fields',
-              style: theme.textTheme.bodyMedium!.copyWith(color: muted),
-            ),
+            const LedgerGroupTitle('Text fields', gutter: 0),
             const SizedBox(height: 8),
             AdaptiveSegmented<FieldStyle>(
               key: const Key('look-fields'),
@@ -80,11 +102,7 @@ void showLookSheet(BuildContext context) {
               selected: look.fields,
               onChanged: (f) => save(look.copyWith(fields: f)),
             ),
-            const SizedBox(height: 8),
-            Text(
-              'How boxes you type in look.',
-              style: theme.textTheme.bodySmall!.copyWith(color: muted),
-            ),
+            note('How boxes you type in look.'),
           ],
         );
       },
@@ -117,8 +135,10 @@ class AccentPresetRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    // Five to a line while they fit; at large text, the rest on the next.
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      runSpacing: 8,
       children: [
         for (final preset in AccentPreset.values)
           _Swatch(

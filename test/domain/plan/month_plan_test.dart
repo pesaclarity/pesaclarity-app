@@ -398,4 +398,259 @@ void main() {
       );
     });
   });
+
+  group('payeeSpending', () {
+    LedgerEntry at(
+      int category,
+      int shillings,
+      String? payee, {
+      int month = 10,
+      int day = 15,
+    }) => entry(
+      at: eat(2026, month, day),
+      amount: kes(shillings),
+      categoryId: category,
+      categoryType: CategoryType.expense,
+      payeeName: payee,
+    );
+
+    test('groups each category by payee, largest first, with counts', () {
+      final spend = payeeSpending(october, [
+        at(food, 300, 'Java House'),
+        at(food, 450, 'Kenchic Inn'),
+        at(food, 200, 'Java House'),
+        at(food, 100, null),
+        at(rent, 25000, 'Landlord'),
+      ]);
+      final eating = spend[food]!;
+      expect(eating.map((p) => p.name), [
+        'Java House',
+        'Kenchic Inn',
+        unnamedPayee,
+      ]);
+      expect(eating.first.amountMinor, kes(500));
+      expect(eating.first.count, 2);
+      expect(spend[rent]!.single.amountMinor, kes(25000));
+    });
+
+    test('adds up to the category actual and leaves out other months', () {
+      final entries = [
+        at(food, 300, 'Java House'),
+        at(food, 700, 'Naivas'),
+        at(food, 999, 'Naivas', month: 9, day: 30),
+      ];
+      final spend = payeeSpending(october, entries);
+      final review = MonthReview.of(octoberPlan(), entries);
+      expect(
+        spend[food]!.fold(0, (s, p) => s + p.amountMinor),
+        progressOf(review, food).actualMinor,
+      );
+    });
+
+    test('leaves out a payee whose refund cancels what they took', () {
+      final spend = payeeSpending(october, [
+        at(food, 300, 'Java House'),
+        at(food, 200, 'Shop'),
+        inflow(
+          at: eat(2026, 10, 16),
+          amount: kes(200),
+          kind: TransactionKind.reversal,
+          categoryId: food,
+          categoryType: CategoryType.expense,
+          payeeName: 'Shop',
+        ),
+      ]);
+      expect(spend[food]!.map((p) => p.name), ['Java House']);
+    });
+  });
+
+  group('moves between budgets', () {
+    const eating = 8;
+    final withEating = [
+      ...categories,
+      const PlanCategory(
+        id: eating,
+        type: CategoryType.expense,
+        isDailySpending: true,
+      ),
+    ];
+    MonthPlan planWith(List<BudgetMove> moves) => MonthPlan.build(
+      month: october,
+      recurring: [...recurring, monthly(7, eating, 2000)],
+      items: const [],
+      categories: withEating,
+      moves: moves,
+    );
+    BudgetMove move(int from, int to, int shillings, {YearMonth? month}) =>
+        BudgetMove(
+          month: month ?? october,
+          fromCategoryId: from,
+          toCategoryId: to,
+          amountMinor: kes(shillings),
+        );
+
+    test('shift planned money this month and keep the totals', () {
+      final before = planWith(const []);
+      final after = planWith([move(food, eating, 400)]);
+      expect(after.movedInto(food), -kes(400));
+      expect(after.movedInto(eating), kes(400));
+      expect(after.dayToDayBudgetMinor, before.dayToDayBudgetMinor);
+      expect(after.plannedOutgoingMinor, before.plannedOutgoingMinor);
+
+      final review = MonthReview.of(after, [
+        paid(eating, 2300, daily: true),
+        paid(food, 14000, daily: true),
+      ]);
+      expect(progressOf(review, eating).plannedMinor, kes(2400));
+      expect(progressOf(review, eating).status, PlanStatus.inProgress);
+      expect(progressOf(review, food).plannedMinor, kes(14600));
+      expect(review.plannedMinor, MonthReview.of(before, []).plannedMinor);
+    });
+
+    test('a budget is over against what is left after moving out', () {
+      final review = MonthReview.of(planWith([move(food, eating, 1000)]), [
+        paid(food, 14500, daily: true),
+      ]);
+      expect(progressOf(review, food).status, PlanStatus.over);
+    });
+
+    test('ignore moves to bills, other months and the same budget', () {
+      final plan = planWith([
+        move(food, rent, 500),
+        move(food, eating, 300, month: YearMonth(2026, 11)),
+        move(food, food, 100),
+      ]);
+      expect(plan.moved, isEmpty);
+      expect(plan.moves, isEmpty);
+    });
+  });
+
+  group('parts and archives', () {
+    const eating = 8;
+    const uber = 9;
+    final all = [
+      ...categories,
+      const PlanCategory(
+        id: eating,
+        type: CategoryType.expense,
+        isDailySpending: true,
+      ),
+      const PlanCategory(
+        id: uber,
+        type: CategoryType.expense,
+        isDailySpending: true,
+      ),
+    ];
+    MonthPlan planWith({
+      List<BudgetPart> parts = const [],
+      List<BudgetArchive> archives = const [],
+      List<BudgetMove> moves = const [],
+      List<int> rollovers = const [],
+    }) => MonthPlan.build(
+      month: october,
+      recurring: [...recurring, monthly(7, eating, 2000)],
+      items: const [],
+      categories: all,
+      moves: moves,
+      parts: parts,
+      archives: archives,
+      rollovers: rollovers,
+    );
+    BudgetPart part(int sub, int parent, int shillings, {YearMonth? to}) =>
+        BudgetPart(
+          categoryId: sub,
+          parentId: parent,
+          amountMinor: kes(shillings),
+          fromMonth: YearMonth(2026, 9),
+          toMonth: to,
+        );
+
+    test('parts split a day-to-day budget and never add to it', () {
+      final before = planWith();
+      final plan = planWith(
+        parts: [
+          part(uber, food, 3000),
+          // Ended before October, of a bill, of itself: none count.
+          part(uber, food, 100, to: YearMonth(2026, 9)),
+          part(uber, rent, 100),
+          part(food, food, 100),
+        ],
+      );
+      expect(plan.partsOf(food).single.amountMinor, kes(3000));
+      expect(plan.parts, hasLength(1));
+      expect(plan.dayToDayBudgetMinor, before.dayToDayBudgetMinor);
+      expect(plan.plannedOutgoingMinor, before.plannedOutgoingMinor);
+    });
+
+    test('an archived budget plans nothing from its month, and loses its '
+        'moves and parts; a bill is never archived', () {
+      final before = planWith();
+      final plan = planWith(
+        archives: [
+          BudgetArchive(categoryId: eating, fromMonth: YearMonth(2026, 10)),
+          BudgetArchive(categoryId: rent, fromMonth: YearMonth(2026, 10)),
+          BudgetArchive(categoryId: food, fromMonth: YearMonth(2026, 11)),
+        ],
+        moves: [
+          BudgetMove(
+            month: october,
+            fromCategoryId: food,
+            toCategoryId: eating,
+            amountMinor: kes(100),
+          ),
+        ],
+        parts: [part(uber, eating, 500)],
+      );
+      expect(plan.lines.where((l) => l.categoryId == eating), isEmpty);
+      expect(plan.lines.where((l) => l.categoryId == rent), isNotEmpty);
+      expect(plan.lines.where((l) => l.categoryId == food), isNotEmpty);
+      expect(plan.dayToDayBudgetMinor, before.dayToDayBudgetMinor - kes(2000));
+      expect([for (final a in plan.archives) a.categoryId], [eating]);
+      expect(plan.moved, isEmpty);
+      expect(plan.parts, isEmpty);
+    });
+
+    test('only open day-to-day budgets roll over, and it adds to no plan', () {
+      final before = planWith();
+      final plan = planWith(
+        rollovers: [food, eating, rent],
+        archives: [
+          BudgetArchive(categoryId: eating, fromMonth: YearMonth(2026, 10)),
+        ],
+      );
+      expect(plan.rollovers, {food});
+      expect(plan.rollsOver(food), isTrue);
+      expect(
+        planWith(rollovers: [food]).dayToDayBudgetMinor,
+        before.dayToDayBudgetMinor,
+      );
+      expect(
+        planWith(rollovers: [food]).plannedOutgoingMinor,
+        before.plannedOutgoingMinor,
+      );
+    });
+
+    test('a subcategory spends only what was spent in it', () {
+      final spent = subcategorySpending(october, [
+        entry(
+          at: eat(2026, 10, 3),
+          amount: kes(700),
+          categoryId: food,
+          subcategoryId: uber,
+          categoryType: CategoryType.expense,
+          isDailySpending: true,
+        ),
+        paid(food, 900, daily: true),
+        entry(
+          at: eat(2026, 11, 3),
+          amount: kes(50),
+          categoryId: food,
+          subcategoryId: uber,
+          categoryType: CategoryType.expense,
+          isDailySpending: true,
+        ),
+      ]);
+      expect(spent, {uber: kes(700)});
+    });
+  });
 }

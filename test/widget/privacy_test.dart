@@ -12,7 +12,9 @@ void main() {
     await finishOnboarding(tester);
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
-    await tapText(tester, 'Privacy');
+    await tapText(tester, 'Privacy and security');
+    await tester.tap(find.widgetWithText(ListTile, 'Privacy'));
+    await tester.pumpAndSettle();
   }
 
   CheckboxListTile choice(WidgetTester tester, String title) =>
@@ -24,7 +26,7 @@ void main() {
     await pumpApp(tester, db: openTestDatabase());
     await openPrivacy(tester);
 
-    expect(find.text('IN PLAIN WORDS'), findsOneWidget);
+    expect(find.text('In plain words'), findsOneWidget);
     expect(
       find.text('Your transactions, payees and debts stay on this phone.'),
       findsOneWidget,
@@ -124,7 +126,7 @@ void main() {
     await tapText(tester, 'Contribute to licensed models');
     await tapText(tester, 'Agree and continue');
     expect(find.text('Our privacy policy changed'), findsNothing);
-    expect(find.text('Safe to spend today'), findsOneWidget);
+    expect(find.text('SAFE TO SPEND TODAY'), findsOneWidget);
 
     final saved = await tester.runAsync(
       () =>

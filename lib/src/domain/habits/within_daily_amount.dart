@@ -1,3 +1,7 @@
+import '../forecast/cash_flow_forecast.dart';
+import '../ledger/ledger_entry.dart';
+import '../ledger/ledger_role.dart';
+import '../plan/month_plan.dart';
 import '../time/calendar.dart';
 
 /// The runs that earn a milestone card, each shown once.
@@ -228,4 +232,58 @@ class WithinDailyAmount {
     }
     return reached;
   }
+}
+
+/// What each day's spending counts against its kept amount, from [entries]
+/// and each month's plan in [plans].
+///
+/// Bills the plan schedules, such as rent, do not count (see
+/// [paceSpendOf]). Spending in a day-to-day budget in the plan, such as
+/// groceries bought in many small amounts, counts only past that budget's
+/// share of the day: its amount for the month over the month's days. Other
+/// spending and every fee counts in full.
+Map<CalendarDate, int> streakSpent(
+  Iterable<LedgerEntry> entries, {
+  required Map<YearMonth, MonthPlan> plans,
+}) {
+  final scheduled = <YearMonth, Set<int>>{};
+  final shares = <YearMonth, Map<int, int>>{};
+  for (final MapEntry(key: month, value: plan) in plans.entries) {
+    scheduled[month] = scheduledCategoryIds(plan);
+    final budgets = <int, int>{};
+    for (final line in plan.outgoingLines) {
+      final id = line.categoryId;
+      if (id == null || !plan.isDailySpending(line)) continue;
+      budgets[id] = (budgets[id] ?? 0) + line.amountMinor;
+    }
+    final days = month.lastDay.day;
+    shares[month] = {
+      for (final MapEntry(:key, :value) in budgets.entries) key: value ~/ days,
+    };
+  }
+  final plain = <CalendarDate, int>{};
+  final budgeted = <CalendarDate, Map<int, int>>{};
+  for (final e in entries) {
+    final month = e.date.yearMonth;
+    final pace = paceSpendOf(e, scheduled[month] ?? const {});
+    final id = e.categoryId;
+    final share = id == null ? null : shares[month]?[id];
+    if (share == null) {
+      plain[e.date] = (plain[e.date] ?? 0) + pace;
+      continue;
+    }
+    final fee = feeOf(e);
+    plain[e.date] = (plain[e.date] ?? 0) + fee;
+    final day = budgeted[e.date] ??= {};
+    day[id!] = (day[id] ?? 0) + pace - fee;
+  }
+  final out = <CalendarDate, int>{...plain};
+  for (final MapEntry(key: date, value: byCategory) in budgeted.entries) {
+    final month = date.yearMonth;
+    for (final MapEntry(key: id, value: spent) in byCategory.entries) {
+      final past = spent - shares[month]![id]!;
+      if (past > 0) out[date] = (out[date] ?? 0) + past;
+    }
+  }
+  return out;
 }

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../theme/app_typography.dart';
 import '../../theme/layout.dart';
 import '../../theme/pesa_colors.dart';
 import 'amounts_hidden.dart';
@@ -12,6 +13,9 @@ import 'beside_or_under.dart';
 /// The space around every section header: [Layout.sectionTop] above and
 /// [Layout.sectionBottom] below. Pass another padding only for a title
 /// inside a card or sheet, where the card's own padding sets the space.
+/// Under a tab's large title (Ledger: the title sits close to its lead).
+const _titleEnd = 8.0;
+
 const sectionPadding = EdgeInsets.only(
   top: Layout.sectionTop,
   bottom: Layout.sectionBottom,
@@ -85,7 +89,12 @@ class SectionTitle extends StatelessWidget {
   Widget build(BuildContext context) {
     final title = Semantics(
       header: true,
-      child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+      child: Text(
+        text,
+        style: AppTypography.sectionTitle(
+          Theme.of(context).colorScheme.onSurface,
+        ),
+      ),
     );
     return Padding(
       padding: padding,
@@ -96,6 +105,136 @@ class SectionTitle extends StatelessWidget {
           : BesideOrUnder(lead: title, end: action!),
     );
   }
+}
+
+/// The bar every tab starts with (Ledger): the logo, the space and the
+/// eye, Ask and Settings. The app shell provides it, since it is made of
+/// features; [TabHeader] shows it above the title.
+class TabTopBar extends InheritedWidget {
+  const TabTopBar({
+    required this.bar,
+    required super.child,
+    this.pinned,
+    this.pinnedKey,
+    super.key,
+  });
+
+  /// The bar at the top of a tab's list, which scrolls with it.
+  final Widget bar;
+
+  /// The bar a [TabBody] keeps above its list instead, given whether the
+  /// list has scrolled and whether the tab's title is out of sight.
+  final Widget Function({required bool scrolled, required bool titleGone})?
+  pinned;
+
+  /// Changes when [pinned] draws something else (another tab's name).
+  final Object? pinnedKey;
+
+  static TabTopBar? _of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<TabTopBar>();
+
+  static Widget? maybeOf(BuildContext context) => _of(context)?.bar;
+
+  @override
+  bool updateShouldNotify(TabTopBar oldWidget) =>
+      (oldWidget.pinned == null) != (pinned == null) ||
+      oldWidget.pinnedKey != pinnedKey;
+}
+
+/// A tab's screen under the status bar, in place of a `SafeArea`: with
+/// the Ledger top bar kept above its list where the shell gives one
+/// ([TabTopBar.pinned]). The bar turns solid once the list scrolls, and
+/// shows the tab's name once the tab's title has gone under it.
+class TabBody extends StatefulWidget {
+  const TabBody({required this.child, super.key});
+
+  final Widget child;
+
+  /// About how far a list scrolls before the tab's title is under the bar.
+  static const titleUnder = 44.0;
+
+  /// Whether the top bar is above the list, not in it.
+  static bool keepsBar(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_TabBodyScope>() != null;
+
+  @override
+  State<TabBody> createState() => _TabBodyState();
+}
+
+class _TabBodyState extends State<TabBody> {
+  bool _scrolled = false;
+  bool _titleGone = false;
+
+  bool _onScroll(ScrollUpdateNotification n) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    final pixels = n.metrics.pixels;
+    final scrolled = pixels > 2;
+    final titleGone = pixels > TabBody.titleUnder;
+    if (scrolled != _scrolled || titleGone != _titleGone) {
+      setState(() {
+        _scrolled = scrolled;
+        _titleGone = titleGone;
+      });
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pinned = TabTopBar._of(context)?.pinned;
+    return SafeArea(
+      bottom: false,
+      child: pinned == null
+          ? widget.child
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                pinned(scrolled: _scrolled, titleGone: _titleGone),
+                Expanded(
+                  child: _TabBodyScope(
+                    child: NotificationListener<ScrollUpdateNotification>(
+                      onNotification: _onScroll,
+                      child: widget.child,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+/// A tab's screen body as a list: under the top bar ([TabBody]), headed
+/// by its [title] and [actions] ([TabHeader]), then [children].
+class TabScreen extends StatelessWidget {
+  const TabScreen({
+    required this.title,
+    required this.children,
+    this.actions = const [],
+    super.key,
+  });
+
+  final String title;
+  final List<Widget> actions;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => TabBody(
+    child: ListView(
+      padding: Layout.tabList(context),
+      children: [
+        TabHeader(title, actions: actions),
+        ...children,
+      ],
+    ),
+  );
+}
+
+class _TabBodyScope extends InheritedWidget {
+  const _TabBodyScope({required super.child});
+
+  @override
+  bool updateShouldNotify(_TabBodyScope oldWidget) => false;
 }
 
 /// A tab's title row: the title at the left, then the tab's [actions], with
@@ -127,7 +266,26 @@ class TabHeader extends StatelessWidget {
   final List<Widget> actions;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      // Ledger: every tab starts with the logo, the space and the eye,
+      // Ask and Settings; the eye is no longer among the tab's actions.
+      // Above the list instead where the screen keeps it there.
+      if (TabTopBar.maybeOf(context) case final bar?
+          when !TabBody.keepsBar(context)) ...[
+        bar,
+        const SizedBox(height: 2),
+      ],
+      // The eye moves to the top bar only where there is one.
+      _titleRow(context, [
+        for (final a in actions)
+          if (a is! AmountsEye || TabTopBar.maybeOf(context) == null) a,
+      ]),
+    ],
+  );
+
+  Widget _titleRow(BuildContext context, List<Widget> actions) {
     final heading = Semantics(
       identifier: semanticsId,
       header: true,
@@ -141,7 +299,7 @@ class TabHeader extends StatelessWidget {
     final buttons = wrap(actions);
     if (actions.isNotEmpty && defaultTargetPlatform == TargetPlatform.iOS) {
       return Padding(
-        padding: const EdgeInsets.only(bottom: Layout.titleGap),
+        padding: const EdgeInsets.only(bottom: _titleEnd),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -152,7 +310,7 @@ class TabHeader extends StatelessWidget {
       );
     }
     return Padding(
-      padding: const EdgeInsets.only(bottom: Layout.titleGap),
+      padding: const EdgeInsets.only(bottom: _titleEnd),
       child: actions.isEmpty
           ? Align(alignment: AlignmentDirectional.centerStart, child: heading)
           : actions.length > 1 && actions.last is AmountsEye

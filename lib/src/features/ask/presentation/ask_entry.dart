@@ -7,6 +7,7 @@ import '../../../domain/spaces/space.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/accessibility.dart';
+import '../../../shared/widgets/glass.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../spaces/application/spaces_providers.dart';
@@ -46,22 +47,12 @@ class AskHomeButton extends ConsumerWidget {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     final away = ref.watch(askBarAwayProvider);
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: IconButton.outlined(
-        key: const Key('home-ask'),
-        tooltip: AskStrings.title,
-        constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-        style: IconButton.styleFrom(
-          backgroundColor: away ? colors.brandSoft : theme.colorScheme.surface,
-          foregroundColor: away
-              ? PesaColors.of(context).link
-              : theme.colorScheme.onSurface,
-          side: BorderSide(color: away ? colors.link : colors.border),
-        ),
-        icon: const Icon(Icons.chat_bubble_outline),
-        onPressed: () => context.push(AppRoutes.ask),
-      ),
+    return IconButton(
+      key: const Key('home-ask'),
+      tooltip: AskStrings.title,
+      color: away ? colors.link : theme.colorScheme.onSurface,
+      icon: const Icon(Icons.chat_bubble_outline),
+      onPressed: () => context.push(AppRoutes.ask),
     );
   }
 }
@@ -80,14 +71,15 @@ class AskBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
-    return Semantics(
+    final glass = GlassScope.of(context);
+    final bar = Semantics(
       button: true,
       label: label,
       excludeSemantics: true,
       child: Material(
         key: const Key('ask-bar'),
-        color: colors.floating,
-        elevation: colors.floatingElevation,
+        color: glass ? glassTint(context, colors.floating) : colors.floating,
+        elevation: glass ? 0 : colors.floatingElevation,
         shadowColor: colors.shadow,
         // The neutral edge every floating part has: red is for actions.
         shape: StadiumBorder(side: BorderSide(color: colors.border)),
@@ -141,6 +133,8 @@ class AskBar extends StatelessWidget {
         ),
       ),
     );
+    if (!glass) return bar;
+    return GlassBlur(shape: const StadiumBorder(), child: bar);
   }
 }
 
@@ -207,7 +201,6 @@ class _AskBarScopeState extends ConsumerState<AskBarScope> {
         (space.kind == SpaceKind.personal
             ? AskStrings.hint
             : AskStrings.hintFor(space.name));
-    final background = Theme.of(context).scaffoldBackgroundColor;
     // On iPhone the screen runs on under the tab bar: the bar sits above
     // it, and above the home indicator.
     final covered = Layout.coveredBottom(context);
@@ -239,22 +232,13 @@ class _AskBarScopeState extends ConsumerState<AskBarScope> {
                     context,
                     const Duration(milliseconds: 200),
                   ),
-                  child: DecoratedBox(
-                    // A soft fade so the list does not clash with the bar.
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [background.withValues(alpha: 0), background],
-                        stops: const [0, 0.55],
-                      ),
-                    ),
-                    child: Padding(
-                      padding: AskBarScope.margin,
-                      child: _SizeReporter(
-                        onSize: _measured,
-                        child: AskBar(label: label, route: widget.route),
-                      ),
+                  // Ledger: no fade behind the bar; the app uses no
+                  // gradients.
+                  child: Padding(
+                    padding: AskBarScope.margin,
+                    child: _SizeReporter(
+                      onSize: _measured,
+                      child: AskBar(label: label, route: widget.route),
                     ),
                   ),
                 ),

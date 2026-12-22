@@ -2,11 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/categories/category_templates.dart';
-import '../../../shared/adaptive/adaptive.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
-import '../../../theme/pesa_colors.dart';
 import '../application/category_restructure_providers.dart';
 
 /// Settings › Categories › New category structure (07): what would change,
@@ -48,7 +46,6 @@ class _CategoryRestructureScreenState
 
   @override
   Widget build(BuildContext context) {
-    final colors = PesaColors.of(context);
     final async = ref.watch(restructurePreviewProvider);
     final lines = async.value;
     return Scaffold(
@@ -60,54 +57,48 @@ class _CategoryRestructureScreenState
                     onRetry: () => ref.invalidate(restructurePreviewProvider),
                   )
                 : const LoadingView())
-          : ListView(
-              padding: Layout.screenList(context),
+          // Ledger: each kind of change as a group of lines.
+          : LedgerPageList(
               children: [
-                Text(
+                const LedgerNote(
                   'Categories move under parents and seeded names update. '
                   'Every record, budget and id stays; nothing is deleted. '
                   'Your month total stays the same; a parent now also adds '
                   'up its subcategories.',
-                  style: TextStyle(color: colors.textMuted),
+                  top: 0,
                 ),
                 for (final action in RestructureAction.values)
                   if (lines.any(
                     (l) => l.change.action == action && !l.change.optional,
                   )) ...[
-                    SectionLabel(_title(action)),
-                    GroupedSection(
-                      children: [
-                        for (final l in lines)
-                          if (l.change.action == action && !l.change.optional)
-                            ListTile(
-                              title: Text(l.change.label),
-                              subtitle: _detail(l) == null
-                                  ? null
-                                  : Text(_detail(l)!),
-                            ),
-                      ],
-                    ),
+                    LedgerSection(_title(action)),
+                    ...ledgerLines([
+                      for (final l in lines)
+                        if (l.change.action == action && !l.change.optional)
+                          LedgerRow(
+                            title: l.change.label,
+                            subtitle: _detail(l),
+                          ),
+                    ]),
                   ],
                 for (final l in lines)
                   if (l.change.optional) ...[
-                    const SectionLabel('Optional'),
-                    GroupedSection(
-                      children: [
-                        SwitchListTile.adaptive(
-                          key: const Key('restructure-merge'),
-                          title: Text(l.change.label),
-                          subtitle: Text(_detail(l) ?? 'Can be undone'),
-                          value: _merge,
-                          onChanged: (v) => setState(() => _merge = v),
-                        ),
-                      ],
+                    const LedgerSection('Optional'),
+                    SwitchListTile.adaptive(
+                      key: const Key('restructure-merge'),
+                      title: Text(l.change.label),
+                      subtitle: Text(_detail(l) ?? 'Can be undone'),
+                      value: _merge,
+                      onChanged: (v) => setState(() => _merge = v),
                     ),
                   ],
-                const SizedBox(height: 16),
-                FilledButton(
-                  key: const Key('restructure-apply'),
-                  onPressed: _busy || lines.isEmpty ? null : _apply,
-                  child: const Text('Update structure'),
+                LedgerPadded.tiles(
+                  FilledButton(
+                    key: const Key('restructure-apply'),
+                    onPressed: _busy || lines.isEmpty ? null : _apply,
+                    child: const Text('Update structure'),
+                  ),
+                  top: 24,
                 ),
               ],
             ),

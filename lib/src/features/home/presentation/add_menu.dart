@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,15 +6,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/spaces/business_setup.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../routing/app_routes.dart';
+import '../../../shared/accessibility.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/pressable.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/presentation/add_transaction_sheet.dart';
-import '../../consulting/presentation/consulting_add_menu.dart';
 import '../../sales/presentation/records_sheets.dart';
 import '../../spaces/application/business_setup_providers.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../../statements/application/statement_import_available.dart';
+import 'plus_menu.dart';
 
 /// Add a transaction or import a statement; a business can also pay its
 /// owner. Without a PDF engine (the F-Droid build) there is no import.
@@ -80,32 +82,40 @@ Future<void> showAddMenu(BuildContext context, {bool business = false}) async {
 
 enum _AddChoice { manual, import, payYourself, putMoneyIn }
 
-/// The one round button, beside the tab bar on every tab: the consulting
-/// Add sheet in a business that sells services, Sell in any other
-/// business, add a transaction (or import a statement) everywhere else.
+/// The one round button, beside the tab bar on every tab. It opens the
+/// Plus menu: the likely actions for [tab] (a branch's name, such as
+/// `plan`) first, then everything the space can start, under More.
 /// Solid red with a white +, so it reads as the main action.
 class MainAddButton extends ConsumerWidget {
-  const MainAddButton({super.key});
+  const MainAddButton({
+    this.compact = false,
+    this.tab = 'home',
+    this.tabName = 'Home',
+    super.key,
+  });
 
   static const size = 56.0;
+
+  /// Its size beside the tab bar while that is small, as a list scrolls on.
+  static const compactSize = 48.0;
+
+  /// As small as the tab bar while that is small.
+  final bool compact;
+
+  /// The open tab's branch, and its name as the tab bar shows it.
+  final String tab;
+  final String tabName;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = Theme.of(context).colorScheme;
-    final business = ref.watch(activeSpaceProvider).kind == SpaceKind.business;
-    // Read exactly as the shell does, so the tabs and this button agree.
+    final kind = ref.watch(activeSpaceProvider).kind;
+    // Read exactly as the shell does, so the tabs and this menu agree.
     final services =
-        business &&
+        kind == SpaceKind.business &&
         ref.watch(businessSetupProvider).value?.sells == BusinessSells.services;
     final canImport = ref.watch(canImportStatementsProvider);
-    // Without a PDF engine (the F-Droid build) there is only one choice.
-    final tooltip = services
-        ? 'Add'
-        : business
-        ? 'Sell'
-        : canImport
-        ? 'Add or import'
-        : 'Add a transaction';
+    const tooltip = 'Add or record';
     return Tooltip(
       message: tooltip,
       child: Semantics(
@@ -123,16 +133,33 @@ class MainAddButton extends ConsumerWidget {
             shadowColor: const Color(0x40000000),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: () => services
-                  ? showConsultingAddMenu(context)
-                  : business
-                  ? context.push(AppRoutes.sell)
-                  : canImport
-                  ? showAddMenu(context)
-                  : showAddTransactionSheet(context),
-              child: SizedBox.square(
-                dimension: size,
-                child: Icon(Icons.add, size: 28, color: scheme.onPrimary),
+              onTap: () {
+                final box = context.findRenderObject()! as RenderBox;
+                showPlusMenu(
+                  context,
+                  spec: plusMenuFor(
+                    kind,
+                    services: services,
+                    canImport: canImport,
+                    paste: defaultTargetPlatform == TargetPlatform.iOS,
+                  ),
+                  tab: tab,
+                  title: tabName,
+                  from: box.localToGlobal(Offset.zero) & box.size,
+                );
+              },
+              child: AnimatedContainer(
+                duration: reduceMotion(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                curve: Curves.easeOut,
+                width: compact ? compactSize : size,
+                height: compact ? compactSize : size,
+                child: Icon(
+                  Icons.add,
+                  size: compact ? 24 : 28,
+                  color: scheme.onPrimary,
+                ),
               ),
             ),
           ),

@@ -204,6 +204,16 @@ void main() {
       );
     });
 
+    test('leaves out a bill marked paid with no transaction yet', () {
+      final flows = scheduledFlows(
+        planFor(october),
+        [rentPaid],
+        today: monday,
+        markedPaidMinor: {power: kes(2000)},
+      );
+      expect(flows.map((f) => f.name), ['Netflix', 'Salary']);
+    });
+
     test('moves overdue bills to today and undated items to month end', () {
       final flows = scheduledFlows(
         planFor(

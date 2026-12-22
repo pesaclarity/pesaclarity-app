@@ -161,6 +161,17 @@ List<Finding> findingsFor(
       bucket[key] = (bucket[key] ?? 0) + amount;
     }
   }
+  if (!moneyIn) {
+    for (final (date, minor) in fulizaChargesByDay(journal, currency)) {
+      final bucket = inRange(date, start, end)
+          ? now
+          : inRange(date, lastStart, lastEnd)
+          ? before
+          : null;
+      if (bucket == null) continue;
+      bucket[const FeesSlice()] = (bucket[const FeesSlice()] ?? 0) + minor;
+    }
+  }
 
   final findings = <Finding>[];
 

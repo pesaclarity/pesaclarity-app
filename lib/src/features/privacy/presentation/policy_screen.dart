@@ -2,8 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/privacy/privacy_policy.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
+import '../../../theme/brand_tokens.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/policy_providers.dart';
 import 'privacy_widgets.dart';
@@ -68,22 +70,36 @@ class PolicyText extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = PesaColors.of(context).textMuted;
-    final body = theme.textTheme.bodyLarge;
+    final body = theme.textTheme.bodyLarge!.copyWith(height: 1.5);
 
     Widget block(PolicyBlock block) => switch (block.type) {
       PolicyBlockType.heading => Padding(
-        padding: const EdgeInsets.only(top: 20, bottom: 4),
-        child: Text(block.text, style: theme.textTheme.titleMedium),
+        padding: const EdgeInsets.only(top: 22, bottom: 4),
+        child: Semantics(
+          header: true,
+          child: Text(
+            block.text,
+            style: theme.textTheme.titleMedium!.copyWith(
+              fontFamily: BrandTokens.displayFont,
+              fontWeight: FontWeight.w600,
+              fontSize: 18,
+            ),
+          ),
+        ),
       ),
       PolicyBlockType.paragraph => Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Text(block.text, style: body),
+        child: Text(
+          _breakable(block.text),
+          semanticsLabel: block.text,
+          style: body,
+        ),
       ),
       PolicyBlockType.term => Padding(
         padding: const EdgeInsets.only(top: 10),
         child: Text(
           block.text,
-          style: body!.copyWith(fontWeight: FontWeight.w600),
+          style: body.copyWith(fontWeight: FontWeight.w600),
         ),
       ),
       PolicyBlockType.bullet => Padding(
@@ -92,30 +108,68 @@ class PolicyText extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.only(top: 9, right: 10, left: 4),
+              padding: const EdgeInsetsDirectional.only(
+                top: 10,
+                end: 10,
+                start: 4,
+              ),
               child: Icon(Icons.circle, size: 6, color: muted),
             ),
-            Expanded(child: Text(block.text, style: body)),
+            Expanded(
+              child: Text(
+                _breakable(block.text),
+                semanticsLabel: block.text,
+                style: body,
+              ),
+            ),
           ],
         ),
       ),
     };
 
     return ListView(
-      padding: Layout.screenList(context),
+      padding: ledgerList(context, top: 0),
       children: [
-        Text(policy.title, style: theme.textTheme.headlineSmall),
-        const SizedBox(height: 4),
-        Text(
-          policy.versionLine,
-          style: theme.textTheme.bodyMedium!.copyWith(color: muted),
+        // The app bar names the document (its title is the same); its
+        // version and date lead.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(ledgerGutter, 16, ledgerGutter, 4),
+          child: Text(
+            policy.versionLine,
+            style: theme.textTheme.bodyMedium!.copyWith(color: muted),
+          ),
         ),
-        for (final b in policy.blocks) block(b),
-        if (footer != null) ...[const SizedBox(height: 24), footer!],
+        const SizedBox(height: 8),
+        const LedgerHair(),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [for (final b in policy.blocks) block(b)],
+          ),
+        ),
+        if (footer != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ledgerGutter,
+              24,
+              ledgerGutter,
+              0,
+            ),
+            child: footer,
+          ),
       ],
     );
   }
 }
+
+/// [text] with a line break allowed after each e-mail address's "@" and
+/// before its dots, so an address too long for a line at large text breaks
+/// there and not inside a word.
+String _breakable(String text) => text.replaceAllMapped(
+  RegExp(r'[\w.+-]+@[\w-]+(\.[\w-]+)+'),
+  (m) => m[0]!.replaceAll('@', '@\u200B').replaceAll('.', '\u200B.'),
+);
 
 /// Shows the full policy over the current screen.
 Future<void> showPolicy(BuildContext context) => Navigator.of(

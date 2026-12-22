@@ -349,6 +349,27 @@ void main() {
     expect(String.fromCharCodes(pdf.take(4)), '%PDF');
   });
 
+  test(
+    'profit is compared as a percentage, a loss after a profit as money',
+    () {
+      String? compare(int profit, {int before = 100000, bool income = true}) =>
+          profitComparison(
+            profit: profit,
+            before: before,
+            hasIncome: income,
+            previousLabel: 'October',
+            plain: (minor) => '${minor ~/ 100}',
+          );
+      expect(compare(120000), 'up 20% on October');
+      expect(compare(100000), 'same as October');
+      expect(compare(40000), 'down 60% on October');
+      expect(compare(0), 'down 100% on October');
+      expect(compare(-66000), '1000 profit in October');
+      expect(compare(50000, before: 0), isNull);
+      expect(compare(50000, income: false), isNull);
+    },
+  );
+
   testAppWidgets('Insights shows profit, how people pay and best sellers', (
     tester,
   ) async {
@@ -372,7 +393,8 @@ void main() {
     expect(find.byKey(const Key('range-dates')), findsNothing);
     await tester.tap(find.byKey(const Key('range-lastMonth')));
     await settleFrames(tester);
-    expect(find.text('Profit last month'), findsOneWidget);
+    // The lead figure's label, in small capitals (Ledger).
+    expect(find.text('PROFIT LAST MONTH'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byKey(const Key('range')),

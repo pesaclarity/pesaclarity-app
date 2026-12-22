@@ -10,6 +10,7 @@ import '../../../data/repositories/priorities_repository.dart';
 import '../../../data/repositories/tags_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/journal_balances.dart';
+import '../../../domain/income/payday_rule.dart';
 import '../../../domain/insights/category_breakdown.dart';
 import '../../../domain/insights/findings.dart';
 import '../../../domain/insights/first_insight.dart';
@@ -18,6 +19,7 @@ import '../../../domain/insights/insights_summary.dart';
 import '../../../domain/insights/month_look_back.dart';
 import '../../../domain/insights/spending_charts.dart';
 import '../../../domain/ledger/ledger_entry.dart';
+import '../../../domain/ledger/ledger_totals.dart';
 import '../../../domain/priorities/spending_priorities.dart';
 import '../../../domain/time/calendar.dart';
 import '../../settings/application/week_start_provider.dart';
@@ -45,6 +47,15 @@ class InsightsFilterController extends Notifier<InsightsFilter> {
     final w = state.time.window(today);
     final month = state.time.shownMonth(today) ?? w.end.addDays(-1).yearMonth;
     state = state.copyWith(time: InsightsTime.month(month.addMonths(by)));
+  }
+
+  /// The pay cycle [by] cycles from the one shown in [cycles] (newest
+  /// first); nothing changes past either end or off a pay cycle.
+  void stepCycle(int by, List<PayCycle> cycles) {
+    final at = state.time.cycleIndexIn(cycles);
+    if (at == null) return;
+    final time = InsightsTime.payCycleIn(cycles, at - by);
+    if (time != null) state = state.copyWith(time: time);
   }
 }
 
@@ -114,6 +125,26 @@ final insightsSummaryProvider = FutureProvider<InsightsSummary>((ref) async {
     journal: journal,
     // Confirmed leakage only counts (D-L).
     leakageAssessments: await ref.watch(leakageRepositoryProvider).all(),
+  );
+});
+
+/// Money in, spending and fees in the days the filter shows, on the
+/// accounts picked: the figures under Insights' period. Read from the same
+/// entries and journal as [insightsSummaryProvider] reads a month, so one
+/// calendar month gives its totals exactly.
+final insightsWindowTotalsProvider = FutureProvider<LedgerTotals>((ref) async {
+  ref.watch(ledgerChangesProvider);
+  final window = ref.watch(insightsWindowProvider).now;
+  final (entries, journal) = await _filtered(
+    ref,
+    from: window.start.yearMonth.addMonths(-6).startInstant,
+    to: window.end.startInstant,
+  );
+  return LedgerTotals.of(
+    entries,
+    from: window.start.startInstant,
+    to: window.end.startInstant,
+    journal: journal,
   );
 });
 

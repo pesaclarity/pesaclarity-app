@@ -139,6 +139,16 @@ void main() {
       expect(back.to, today);
     });
 
+    test('a payee keeps its rows only, and round-trips', () {
+      const filter = ActivityFilter(payee: 'KPLC tokens');
+      expect(filter.matches(named), isTrue);
+      expect(filter.matches(groceries), isFalse);
+      expect(filter.toQuery(), {'payee': 'KPLC tokens'});
+      expect(ActivityFilter.fromQuery(filter.toQuery()).payee, 'KPLC tokens');
+      expect(ActivityFilter.fromQuery(const {'payee': ' '}).payee, isNull);
+      expect(filter.copyWith(payee: () => null).payee, isNull);
+    });
+
     test('ignores malformed query parameters', () {
       final filter = ActivityFilter.fromQuery({
         'account': 'x',
@@ -213,6 +223,48 @@ void main() {
     test('starts on the Monday before', () {
       expect(startOfWeek(CalendarDate(2026, 11, 1)), today);
       expect(startOfWeek(CalendarDate(2026, 10, 28)), today);
+    });
+  });
+
+  group('dayNets', () {
+    test('money in less spending and fees, not own transfers', () {
+      final nets = dayNets(all);
+      // Salary 2,500 less groceries 1,440; the transfer pair nets nothing.
+      expect(nets[today], kes(2500) - kes(1440));
+      // KPLC 500 and the unknown 350.
+      expect(nets[today.addDays(-1)], -(kes(500) + kes(350)));
+    });
+
+    test('counts fees', () {
+      final nets = dayNets([
+        entry(at: eat(2026, 10, 20, 9), amount: kes(100), fee: kes(7)),
+      ]);
+      expect(nets[CalendarDate(2026, 10, 20)], -(kes(100) + kes(7)));
+    });
+
+    test('leaves out days that counted nothing', () {
+      expect(dayNets([transferOut, transferIn]), isEmpty);
+    });
+
+    test('leaves out other currencies', () {
+      final usd = entry(
+        at: eat(2026, 10, 20, 9),
+        amount: 5000,
+        currency: 'USD',
+      );
+      expect(dayNets([usd]), isEmpty);
+    });
+
+    test('a week of days adds up to the week card', () {
+      final week = weekInOut(all, today: today);
+      final nets = dayNets(
+        all.where((e) => !CalendarDate.of(e.occurredAt).isBefore(week.start)),
+        history: all,
+      );
+      expect(
+        nets.values.fold(0, (a, b) => a + b),
+        week.inMinor - week.outMinor,
+      );
     });
   });
 

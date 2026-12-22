@@ -180,7 +180,7 @@ void main() {
       expect(await savings.prompt(), isNull);
     });
 
-    test('a balance the person types is its value; the rest is returns, '
+    test('a balance the person types is its value; a later rise is returns, '
         'income under Interest', () async {
       await ingestor.ingest([_ziidiIn, _ziidiOut], [_mpesa]);
       await savings.add(ziidi, at: _eat(20, 9));
@@ -191,13 +191,26 @@ void main() {
         balanceByPocket: {pocket.id: 40600},
         at: _eat(20, 9),
       );
-      final summary = (await savings.account(id))!;
+      var summary = (await savings.account(id))!;
       expect(summary.balanceMinor, 40600);
-      expect(summary.interestMinor, 600);
+      // The first balance: what it shows beyond the messages was there
+      // before them, not returns (E1).
+      expect(summary.interestMinor, 0);
+      expect(summary.wasThereBeforeMinor, 600);
+      expect((await totals()).incomeMinor, 0);
+
+      await savings.updateBalances(
+        id,
+        balanceByPocket: {pocket.id: 40900},
+        at: _eat(21, 9),
+      );
+      summary = (await savings.account(id))!;
+      expect(summary.balanceMinor, 40900);
+      expect(summary.interestMinor, 300);
       final interest = (await rows(accountId: id))
           .singleWhere((r) => r.counterpartyName == 'Ziidi returns');
-      expect(interest.amountMinor, 600);
-      expect((await totals()).incomeMinor, 600);
+      expect(interest.amountMinor, 300);
+      expect((await totals()).incomeMinor, 300);
     });
   });
 

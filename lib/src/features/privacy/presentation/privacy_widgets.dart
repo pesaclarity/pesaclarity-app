@@ -2,15 +2,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/privacy/consent.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../auth/application/auth_controller.dart';
 import '../../auth/domain/auth_models.dart';
 import '../application/policy_providers.dart';
 import 'email_policy_sheet.dart';
 
-/// The plain-language promises, each with a tick.
+/// The plain-language promises, each with a tick, as lines in the gutter.
 class PrivacyPromisesCard extends StatelessWidget {
   const PrivacyPromisesCard({this.counts = false, super.key});
 
@@ -33,37 +34,35 @@ class PrivacyPromisesCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(Layout.cardPadding),
-        child: Column(
-          children: [
-            for (final promise in [
-              promises[0],
-              counts ? countsPromise : promises[1],
-              ...promises.skip(2),
-            ])
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2, right: 12),
-                      child: Icon(
-                        Icons.check,
-                        size: 18,
-                        color: colors.successText,
-                      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(ledgerGutter, 6, ledgerGutter, 6),
+      child: Column(
+        children: [
+          for (final promise in [
+            promises[0],
+            counts ? countsPromise : promises[1],
+            ...promises.skip(2),
+          ])
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 2, end: 10),
+                    child: Icon(
+                      Icons.check,
+                      size: 18,
+                      color: colors.successText,
                     ),
-                    Expanded(
-                      child: Text(promise, style: theme.textTheme.bodyLarge),
-                    ),
-                  ],
-                ),
+                  ),
+                  Expanded(
+                    child: Text(promise, style: theme.textTheme.bodyLarge),
+                  ),
+                ],
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -93,10 +92,14 @@ class ConsentSwitchesCard extends StatelessWidget {
     required this.values,
     required this.onChanged,
     this.kinds = const [ConsentKind.improveApp, ConsentKind.licensedModels],
+    this.lined = false,
     super.key,
   });
 
   final List<ConsentKind> kinds;
+
+  /// Ledger rows with hairlines, as on Privacy, in place of the card.
+  final bool lined;
 
   /// Null while loading, which disables the switches.
   final Map<ConsentKind, bool>? values;
@@ -105,20 +108,31 @@ class ConsentSwitchesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final values = this.values;
+    final tiles = [
+      for (final kind in kinds)
+        CheckboxListTile(
+          title: Text(consentLabels[kind]!.$1),
+          subtitle: Text(consentLabels[kind]!.$2),
+          value: values?[kind] ?? kind.defaultValue,
+          onChanged: values == null
+              ? null
+              : (value) => onChanged(kind, value ?? false),
+          controlAffinity: ListTileControlAffinity.trailing,
+        ),
+    ];
+    final rows = ledgerGroup(tiles);
+    if (lined) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: rows,
+      );
+    }
     return Card(
       child: Column(
         children: [
-          for (final (index, kind) in kinds.indexed) ...[
+          for (final (index, tile) in tiles.indexed) ...[
             if (index > 0) const Divider(height: 1),
-            CheckboxListTile(
-              title: Text(consentLabels[kind]!.$1),
-              subtitle: Text(consentLabels[kind]!.$2),
-              value: values?[kind] ?? kind.defaultValue,
-              onChanged: values == null
-                  ? null
-                  : (value) => onChanged(kind, value ?? false),
-              controlAffinity: ListTileControlAffinity.trailing,
-            ),
+            tile,
           ],
         ],
       ),

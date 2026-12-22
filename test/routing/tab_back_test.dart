@@ -208,7 +208,8 @@ void main() {
   ) async {
     final phone = await _start(tester);
     await _tab(tester, 'Insights');
-    for (final row in ['finding-0', 'slice-0']) {
+    // Top to bottom: the spending lines sit above the findings.
+    for (final row in ['slice-0', 'finding-0']) {
       await _tap(tester, find.byKey(Key(row)));
       expect(_at(tester), startsWith('/activity?'), reason: row);
       await _backTo(tester, phone, AppRoutes.insights);

@@ -12,9 +12,9 @@ import '../../../routing/app_routes.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
-import '../../../shared/widgets/sections.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
-import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../insights/application/insights_providers.dart';
 import '../application/category_controls_providers.dart';
@@ -52,21 +52,20 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = PesaColors.of(context);
     final async = ref.watch(categoryInfosProvider);
     final appBar = AppBar(
       title: const Text('Categories'),
       actions: [
-        IconButton(
+        TextButton(
           key: const Key('categories-reorganise'),
-          tooltip: 'Reorganise',
-          icon: const Icon(Icons.swap_vert),
           onPressed: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => const CategoryReorganiseScreen(),
             ),
           ),
+          child: const Text('Reorder'),
         ),
+        const SizedBox(width: 8),
       ],
     );
     final infos = async.value;
@@ -100,21 +99,26 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
     final system = ref.watch(systemCategoryIdsProvider);
     final hidden = ref.watch(hiddenSystemCategoryIdsProvider);
     final offered = ref.watch(restructureOfferedProvider).value ?? false;
-    Widget tile(CategoryInfo c, {bool path = false}) => ListTile(
+    Widget tile(CategoryInfo c, {bool path = false}) => LedgerRow(
       key: Key('categories-${c.id}'),
-      title: Text(
-        path && byId[c.parentId] != null
-            ? '${byId[c.parentId]!.name} › ${c.name}'
-            : c.name,
-      ),
+      title: path && byId[c.parentId] != null
+          ? '${byId[c.parentId]!.name} › ${c.name}'
+          : c.name,
       subtitle: switch (subs[c.id]) {
         null => null,
-        1 => const Text('1 subcategory'),
-        final n => Text('$n subcategories'),
+        1 => '1 subcategory',
+        final n => '$n subcategories',
       },
-      trailing: const Icon(Icons.chevron_right),
       onTap: () => context.go(AppRoutes.category(c.id)),
     );
+    List<CategoryInfo> ofType(CategoryType type) => [
+      for (final c in all)
+        if (c.type == type &&
+            c.parentId == null &&
+            !system.contains(c.id) &&
+            !archived.contains(c.id))
+          c,
+    ];
     final shownSystem = [
       for (final c in all)
         if (system.contains(c.id) &&
@@ -136,129 +140,146 @@ class _CategoriesScreenState extends ConsumerState<CategoriesScreen> {
                   categoryNameKey(c.name).contains(query))
                 c,
           ];
+    // Ledger: a search, then each type's categories as lines under its
+    // title; System and Archived fold away, as before.
     return Scaffold(
       appBar: appBar,
-      body: ListView(
-        padding: Layout.screenList(context, top: 0),
+      body: LedgerPageList(
+        top: 0,
         children: [
-          Text(
-            'Open a category to rename, move, merge or archive it.',
-            style: Theme.of(context).textTheme.bodyLarge!
-                .copyWith(color: colors.textMuted),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            key: const Key('categories-search'),
-            controller: _search,
-            decoration: InputDecoration(
-              hintText: 'Search categories',
-              prefixIcon: const Icon(Icons.search),
-              suffixIcon: _search.text.isEmpty
-                  ? null
-                  : IconButton(
-                      tooltip: 'Clear',
-                      icon: const Icon(Icons.close),
-                      onPressed: _search.clear,
-                    ),
+          LedgerPadded.tiles(
+            TextField(
+              key: const Key('categories-search'),
+              controller: _search,
+              decoration: InputDecoration(
+                hintText: 'Search categories',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: _search.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Clear',
+                        icon: const Icon(Icons.close),
+                        onPressed: _search.clear,
+                      ),
+              ),
             ),
           ),
           if (query.isNotEmpty) ...[
-            const SectionLabel('Found'),
+            LedgerSection('Found', note: '${found.length}'),
             if (found.isEmpty)
-              Text(
-                'No category by that name.',
-                style: TextStyle(color: colors.textMuted),
-              )
+              const LedgerNote('No category by that name.')
             else
-              Card(
-                child: Column(
-                  children: [for (final c in found) tile(c, path: true)],
-                ),
-              ),
+              ...ledgerLines([for (final c in found) tile(c, path: true)]),
           ] else ...[
             if (offered)
-              Card(
+              LedgerRow(
                 key: const Key('categories-restructure'),
-                child: ListTile(
-                  leading: const Icon(Icons.account_tree_outlined),
-                  title: const Text('New category structure'),
-                  subtitle: const Text(
+                icon: Icons.account_tree_outlined,
+                title: 'New category structure',
+                subtitle:
                     'Fewer top-level categories with subcategories. Preview '
                     'first; nothing is deleted.',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const CategoryRestructureScreen(),
-                    ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const CategoryRestructureScreen(),
                   ),
                 ),
               ),
             for (final type in CategoryType.values)
-              if (all.any(
-                (c) =>
-                    c.type == type &&
-                    c.parentId == null &&
-                    !system.contains(c.id) &&
-                    !archived.contains(c.id),
-              )) ...[
-                SectionLabel(categoryTypeLabel(type)),
-                Card(
-                  child: Column(
-                    children: [
-                      for (final c in all)
-                        if (c.type == type &&
-                            c.parentId == null &&
-                            !system.contains(c.id) &&
-                            !archived.contains(c.id))
-                          tile(c),
-                    ],
-                  ),
-                ),
+              if (ofType(type) case final shown when shown.isNotEmpty) ...[
+                LedgerSection(categoryTypeLabel(type), note: '${shown.length}'),
+                ...ledgerLines([for (final c in shown) tile(c)]),
               ],
+            if (shownSystem.isNotEmpty || shownArchived.isNotEmpty)
+              const LedgerSection('Others'),
             if (shownSystem.isNotEmpty)
-              Card(
+              _Fold(
                 key: const Key('categories-system'),
-                child: ExpansionTile(
-                  leading: const Icon(Icons.lock_outline),
-                  title: const Text('System'),
-                  subtitle: const Text(
+                icon: Icons.lock_outline,
+                title: 'System',
+                subtitle:
                     'Used by the app to keep the numbers right. Rename them; '
                     'they cannot be deleted or retyped. Each shows once used.',
-                  ),
-                  children: [for (final c in shownSystem) tile(c)],
-                ),
+                children: ledgerLines([for (final c in shownSystem) tile(c)]),
               ),
+            if (shownSystem.isNotEmpty && shownArchived.isNotEmpty)
+              const LedgerHair(),
             if (shownArchived.isNotEmpty)
-              Card(
+              _Fold(
                 key: const Key('categories-archived'),
-                child: ExpansionTile(
-                  leading: const Icon(Icons.inventory_2_outlined),
-                  title: Text('Archived · ${shownArchived.length}'),
-                  subtitle: const Text(
-                    'Kept with their records; not offered for new ones.',
-                  ),
-                  children: [
-                    for (final c in shownArchived)
-                      ListTile(
-                        key: Key('archived-${c.id}'),
-                        title: Text(
-                          byId[c.parentId] == null
-                              ? c.name
-                              : '${byId[c.parentId]!.name} › ${c.name}',
-                        ),
-                        trailing: TextButton(
-                          key: Key('restore-${c.id}'),
-                          onPressed: () => restoreCategory(ref, c.id),
-                          child: const Text('Restore'),
-                        ),
+                icon: Icons.inventory_2_outlined,
+                title: 'Archived · ${shownArchived.length}',
+                subtitle: 'Kept with their records; not offered for new ones.',
+                children: ledgerLines([
+                  for (final c in shownArchived)
+                    LedgerRow(
+                      key: Key('archived-${c.id}'),
+                      title: byId[c.parentId] == null
+                          ? c.name
+                          : '${byId[c.parentId]!.name} › ${c.name}',
+                      trailing: TextButton(
+                        key: Key('restore-${c.id}'),
+                        onPressed: () => restoreCategory(ref, c.id),
+                        child: const Text('Restore'),
                       ),
-                  ],
-                ),
+                    ),
+                ]),
               ),
+            const LedgerNote(
+              'Open a category to rename, move, merge or archive it.',
+              top: 16,
+            ),
           ],
         ],
       ),
+    );
+  }
+}
+
+/// A group that folds away, such as System: an icon in a soft circle, its
+/// title and what it holds, and its lines once opened.
+class _Fold extends StatelessWidget {
+  const _Fold({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.children,
+    super.key,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
+    return ExpansionTile(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      tilePadding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+      childrenPadding: EdgeInsets.zero,
+      leading: Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: colors.selected,
+        ),
+        alignment: Alignment.center,
+        child: Icon(icon, size: 18, color: colors.textMuted),
+      ),
+      title: Text(
+        title,
+        style: theme.textTheme.bodyLarge!.copyWith(fontWeight: FontWeight.w600),
+      ),
+      subtitle: Text(
+        subtitle,
+        style: theme.textTheme.bodySmall!.copyWith(color: colors.textMuted),
+      ),
+      children: [const LedgerHair(), ...children],
     );
   }
 }
@@ -315,8 +336,6 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = PesaColors.of(context);
     final all = ref.watch(categoryInfosProvider).value;
     final asked = all?.where((c) => c.id == widget.categoryId).firstOrNull;
     final category = asked?.parentId == null
@@ -360,7 +379,6 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
     // In the person's order, else the order they were made.
     subs.sort((a, b) => (order[a.id] ?? 0).compareTo(order[b.id] ?? 0));
     String thisMonth(BreakdownRow? row) => '${row?.count ?? 0} this month';
-    final muted = theme.textTheme.bodyLarge!.copyWith(color: colors.textMuted);
 
     return Scaffold(
       appBar: AppBar(
@@ -375,19 +393,19 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
             ),
         ],
       ),
-      body: ListView(
-        padding: Layout.screenList(context, top: 0),
+      // Ledger: what kind it is, its name as a line, and its
+      // subcategories as lines under the category itself.
+      body: LedgerPageList(
+        top: 0,
         children: [
-          Text(
+          LedgerNote(
             [
               categoryTypeLabel(category.type),
               if (category.isDailySpending) 'Counts toward safe to spend',
             ].join(' · '),
-            style: muted,
+            top: 0,
           ),
-          const SizedBox(height: 8),
           ListTile(
-            contentPadding: EdgeInsets.zero,
             title: const Text('Name'),
             subtitle: Text(category.name),
             trailing: IconButton(
@@ -397,83 +415,75 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
               onPressed: () => _rename(context, category),
             ),
           ),
-          SectionLabel(
-            'Subcategories',
-            trailing: Text(
-              'Optional',
-              style: theme.textTheme.bodyMedium!.copyWith(
-                color: colors.textMuted,
+          const LedgerSection('Subcategories', note: 'Optional'),
+          ListTile(
+            title: Text(category.name),
+            subtitle: Text('No subcategory · ${thisMonth(rowOf(null))}'),
+          ),
+          for (final sub in subs) ...[
+            const Padding(
+              padding: EdgeInsetsDirectional.only(
+                start: _subStart - ledgerGutter,
+              ),
+              child: LedgerHair(),
+            ),
+            ListTile(
+              key: Key('subcategory-${sub.id}'),
+              contentPadding: const EdgeInsetsDirectional.only(
+                start: _subStart,
+                end: ledgerGutter,
+              ),
+              title: Text(sub.name),
+              subtitle: Text(
+                [
+                  thisMonth(rowOf(sub.id)),
+                  if (rowOf(sub.id) case final row?)
+                    shownMoney(context, row.amountMinor, withCurrency: true),
+                ].join(' · '),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _subcategory(context, category, sub),
+            ),
+          ],
+          const LedgerHair(),
+          LedgerPadded.tiles(
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                key: const Key('add-subcategory'),
+                onPressed: _field.requestFocus,
+                icon: const Icon(Icons.add),
+                label: const Text('Add subcategory'),
               ),
             ),
+            top: 4,
           ),
-          Card(
-            child: Column(
-              children: [
-                ListTile(
-                  title: Text(category.name),
-                  subtitle: Text('No subcategory · ${thisMonth(rowOf(null))}'),
-                ),
-                if (subs.isNotEmpty) const Divider(height: 1),
-                for (final sub in subs)
-                  ListTile(
-                    key: Key('subcategory-${sub.id}'),
-                    contentPadding: const EdgeInsetsDirectional.only(
-                      start: 40,
-                      end: 16,
-                    ),
-                    title: Text(sub.name),
-                    subtitle: Text(
-                      [
-                        thisMonth(rowOf(sub.id)),
-                        if (rowOf(sub.id) case final row?)
-                          shownMoney(
-                            context,
-                            row.amountMinor,
-                            withCurrency: true,
-                          ),
-                      ].join(' · '),
-                    ),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => _subcategory(context, category, sub),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              key: const Key('add-subcategory'),
-              onPressed: _field.requestFocus,
-              icon: const Icon(Icons.add),
-              label: const Text('Add subcategory'),
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
+          LedgerNote(
             'Subcategories are yours to make. A transaction with none '
             'stays plain ${category.name}, and every subcategory still '
             'adds up into ${category.name} in Insights, budgets and Ask.',
-            style: theme.textTheme.bodyMedium!.copyWith(
-              color: colors.textMuted,
-            ),
           ),
-          const SectionLabel('Add subcategory'),
-          TextField(
-            key: const Key('subcategory-name'),
-            controller: _name,
-            focusNode: _field,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-              hintText: 'For example Boda boda',
+          const LedgerSection('Add subcategory'),
+          LedgerPadded.tiles(
+            TextField(
+              key: const Key('subcategory-name'),
+              controller: _name,
+              focusNode: _field,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                hintText: 'For example Boda boda',
+              ),
+              onSubmitted: (_) => _add(category),
             ),
-            onSubmitted: (_) => _add(category),
+            top: 4,
           ),
-          const SizedBox(height: 12),
-          FilledButton(
-            key: const Key('add-to-category'),
-            onPressed: _adding ? null : () => _add(category),
-            child: Text('Add to ${category.name}'),
+          LedgerPadded.tiles(
+            FilledButton(
+              key: const Key('add-to-category'),
+              onPressed: _adding ? null : () => _add(category),
+              child: Text('Add to ${category.name}'),
+            ),
+            top: 12,
           ),
         ],
       ),
@@ -608,6 +618,10 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
     }
   }
 }
+
+/// Where a subcategory's line starts: in from the gutter, under its
+/// category.
+const _subStart = ledgerGutter + 24;
 
 /// The Move and Merge rows of a category's actions; keys start [prefix].
 List<Widget> _moveAndMerge(BuildContext context, String prefix) => [

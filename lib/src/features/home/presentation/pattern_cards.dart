@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,9 +11,10 @@ import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
+import '../../../shared/widgets/ledger.dart';
+import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/pressable.dart';
 import '../../../shared/widgets/progress_ring.dart';
-import '../../../shared/widgets/sections.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../insights/application/patterns_providers.dart';
@@ -122,17 +125,32 @@ class ForYouShelf extends ConsumerWidget {
         ),
     ];
     if (items.isEmpty) return const SizedBox.shrink();
-    // Wider cards at larger text, so words are not broken.
-    final width =
-        156 * MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.7);
+    // Wider at larger text, and never narrower than the longest word in
+    // a title plus the item's padding, so no word breaks. Each line fits
+    // on one line where it can, up to [_widestItem]; past that it wraps.
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.7);
+    final titleStyle = Theme.of(context).textTheme.titleSmall;
+    final lineStyle = Theme.of(context).textTheme.bodySmall;
+    final widest = items.fold(
+      0.0,
+      (w, i) => math.max(w, RowName.widestWord(context, i.title, titleStyle)),
+    );
+    final longestLine = items.fold(
+      0.0,
+      (w, i) => math.max(w, _oneLineWidth(context, i.line, lineStyle)),
+    );
+    final width = math.max(
+      math.max(156 * scale, math.min(longestLine + 24, _widestItem * scale)),
+      widest + 24,
+    );
     return Column(
       key: const Key('home-for-you'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const SectionLabel('For you'),
+        LedgerSection('For you', note: '${items.length}'),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          clipBehavior: Clip.none,
+          padding: const EdgeInsets.fromLTRB(ledgerGutter, 4, ledgerGutter, 8),
           child: IntrinsicHeight(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -149,6 +167,26 @@ class ForYouShelf extends ConsumerWidget {
       ],
     );
   }
+}
+
+/// The widest a For you item grows to fit its line on one line, at 1x
+/// text.
+const _widestItem = 220.0;
+
+/// How wide [text] is on one line in [style] at the person's text size.
+double _oneLineWidth(BuildContext context, String text, TextStyle? style) {
+  final painter = TextPainter(
+    text: TextSpan(
+      text: text,
+      style: DefaultTextStyle.of(context).style.merge(style),
+    ),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
 }
 
 /// `Friday` for [weekday], [DateTime.monday] to [DateTime.sunday].
@@ -172,30 +210,29 @@ class _ShelfItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Pressable(
-      child: Card(
-        margin: EdgeInsets.zero,
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(icon, size: 22, color: theme.colorScheme.onSurface),
-                const SizedBox(height: 10),
-                Text(title, style: theme.textTheme.titleSmall),
-                const SizedBox(height: 2),
-                Text(
-                  line,
-                  style: theme.textTheme.bodySmall!.copyWith(
-                    color: PesaColors.of(context).textMuted,
-                  ),
-                ),
-              ],
-            ),
+    // Ledger: a line down the left instead of a card.
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 8, 4),
+        decoration: BoxDecoration(
+          border: BorderDirectional(
+            start: BorderSide(color: PesaColors.of(context).border, width: 2),
           ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(title, style: theme.textTheme.titleSmall),
+            const SizedBox(height: 2),
+            Text(
+              line,
+              style: theme.textTheme.bodySmall!.copyWith(
+                color: PesaColors.of(context).textMuted,
+              ),
+            ),
+          ],
         ),
       ),
     );
