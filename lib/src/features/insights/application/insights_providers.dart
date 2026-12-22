@@ -10,6 +10,7 @@ import '../../../data/repositories/priorities_repository.dart';
 import '../../../data/repositories/tags_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/journal_balances.dart';
+import '../../../domain/income/payday_rule.dart';
 import '../../../domain/insights/category_breakdown.dart';
 import '../../../domain/insights/findings.dart';
 import '../../../domain/insights/first_insight.dart';
@@ -45,6 +46,15 @@ class InsightsFilterController extends Notifier<InsightsFilter> {
     final w = state.time.window(today);
     final month = state.time.shownMonth(today) ?? w.end.addDays(-1).yearMonth;
     state = state.copyWith(time: InsightsTime.month(month.addMonths(by)));
+  }
+
+  /// The pay cycle [by] cycles from the one shown in [cycles] (newest
+  /// first); nothing changes past either end or off a pay cycle.
+  void stepCycle(int by, List<PayCycle> cycles) {
+    final at = state.time.cycleIndexIn(cycles);
+    if (at == null) return;
+    final time = InsightsTime.payCycleIn(cycles, at - by);
+    if (time != null) state = state.copyWith(time: time);
   }
 }
 
