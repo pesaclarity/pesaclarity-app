@@ -3,11 +3,13 @@ import 'dart:math' as math;
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/plan_repository.dart';
+import 'package:pesaclarity/src/domain/ledger/activity_feed.dart';
 import 'package:pesaclarity/src/domain/plan/plan_groups.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/plan/presentation/bills_calendar_view.dart';
@@ -144,8 +146,9 @@ Future<void> _reload(WidgetTester tester) async {
 Future<void> pumpScreen(
   WidgetTester tester,
   AppDatabase db,
-  Widget screen,
-) async {
+  Widget screen, {
+  void Function(Uri opened)? onActivity,
+}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.5;
   addTearDown(tester.view.reset);
@@ -155,7 +158,23 @@ Future<void> pumpScreen(
         appDatabaseProvider.overrideWithValue(db),
         clockProvider.overrideWithValue(() => now),
       ],
-      child: MaterialApp(theme: AppTheme.light, home: screen),
+      child: onActivity == null
+          ? MaterialApp(theme: AppTheme.light, home: screen)
+          : MaterialApp.router(
+              theme: AppTheme.light,
+              routerConfig: GoRouter(
+                routes: [
+                  GoRoute(path: '/', builder: (_, _) => screen),
+                  GoRoute(
+                    path: '/activity',
+                    builder: (_, s) {
+                      onActivity(s.uri);
+                      return const SizedBox();
+                    },
+                  ),
+                ],
+              ),
+            ),
     ),
   );
   await tester.pumpAndSettle();
@@ -519,6 +538,53 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('WHY'), findsNothing);
     expect(find.text('Warn me at'), findsOneWidget);
+  });
+
+  testAppWidgets('a payee in a budget opens exactly its transactions', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    late int eatingOut;
+    await tester.runAsync(() async {
+      await seedNovember(db);
+      eatingOut = await categoryId(db, 'eating_out');
+      final account = (await db.select(db.accounts).get()).first.id;
+      await db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: account,
+              occurredAt: DateTime.utc(2026, 11, 11, 9),
+              amountMinor: 120000,
+              direction: TransactionDirection.outflow,
+              kind: const Value(TransactionKind.till),
+              categoryOverrideId: Value(eatingOut),
+              counterpartyName: const Value('Java House'),
+              source: TransactionSource.sms,
+            ),
+          );
+    });
+    Uri? opened;
+    await pumpScreen(
+      tester,
+      db,
+      const PlanScreen(),
+      onActivity: (uri) => opened = uri,
+    );
+    final eating = find.text('Eating out').first;
+    await tester.ensureVisible(eating);
+    await tester.tap(eating);
+    await tester.pumpAndSettle();
+
+    final payee = find.text('Java House');
+    await tester.ensureVisible(payee);
+    await tester.tap(payee);
+    await tester.pumpAndSettle();
+    final filter = ActivityFilter.fromQuery(opened!.queryParameters);
+    expect(filter.payee, 'Java House');
+    expect(filter.categoryId, eatingOut);
+    expect(filter.from, CalendarDate(2026, 11, 1));
+    expect(filter.to, CalendarDate(2026, 11, 30));
   });
 
   testAppWidgets('spending with no plan line folds under Not in a budget', (

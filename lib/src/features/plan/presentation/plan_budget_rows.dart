@@ -37,14 +37,18 @@ String planCategoryName(int? id, Map<int, String> names) =>
     id == null ? uncategorisedName : names[id] ?? 'Removed category';
 
 /// Activity for [categoryId] in [month].
-String _activityFor(int? categoryId, YearMonth month) => AppRoutes.activityWith(
-  ActivityFilter(
-    categoryId: categoryId,
-    uncategorised: categoryId == null,
-    from: month.firstDay,
-    to: month.lastDay,
-  ),
-);
+String _activityFor(int? categoryId, YearMonth month, {String? payee}) =>
+    AppRoutes.activityWith(
+      ActivityFilter(
+        categoryId: categoryId,
+        uncategorised: categoryId == null,
+        // Exactly that payee's rows; a payment with no payee has no name
+        // to filter by, so it opens the whole budget.
+        payee: payee == unnamedPayee ? null : payee,
+        from: month.firstDay,
+        to: month.lastDay,
+      ),
+    );
 
 /// The budget rows, one open at a time.
 class PlanBudgetList extends StatefulWidget {
@@ -440,7 +444,7 @@ class _BudgetBody extends ConsumerWidget {
             for (final p in top.take(3))
               _PayeeRow(
                 spend: p,
-                onTap: () => context.go(_activityFor(id, month)),
+                onTap: () => context.go(_activityFor(id, month, payee: p.name)),
               ),
           ] else if (payees != null)
             Padding(

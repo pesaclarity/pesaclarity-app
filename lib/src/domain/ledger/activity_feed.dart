@@ -165,7 +165,8 @@ class ActivityFilter {
         (entry.categoryId != null || roleOf(entry) != LedgerRole.spending)) {
       return false;
     }
-    if (payee != null && (entry.payeeName ?? entry.counterpartyName) != payee) {
+    if (payee != null &&
+        (entry.payeeName ?? entry.counterpartyName)?.trim() != payee!.trim()) {
       return false;
     }
     final date = entry.date;
