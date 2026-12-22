@@ -193,7 +193,7 @@ void main() {
     });
 
     test(
-      'off hides Fuliza and keeps every figure; on brings it all back',
+      'off hides Fuliza but the debt, keeps every figure; on brings it back',
       () async {
         // Safe to spend needs a day-to-day budget.
         final daily = await (db.select(
@@ -232,7 +232,10 @@ void main() {
         expect(overview.totalMinor('KES'), kes(150));
         expect((await c.read(onHandProvider.future))!.totalMinor, kes(150));
         final debts = await c.read(debtsOverviewProvider.future);
-        expect(debts.fulizaDebt, isNull);
+        // Owner decision (22 Dec 2026): active Fuliza is a real debt, so
+        // Debts lists what is owed with the switch off; its usage card
+        // stays hidden.
+        expect(debts.fulizaDebt?.owedMinor, kes(1300));
         expect(debts.fuliza, isNull);
         expect(await c.read(fulizaAutoProvider.future), isEmpty);
         if (daily.isNotEmpty) {

@@ -180,8 +180,11 @@ final debtsOverviewProvider = FutureProvider<DebtsOverview>((ref) async {
         );
     final at = today.addDays(1).startInstant;
     // What is owed comes from the journal; when it is due and its daily
-    // charges from Fuliza's messages.
-    final owed = journal.fulizaOwedAt(account, at: at);
+    // charges from Fuliza's messages. Active Fuliza (a draw or repayment
+    // in the last three months of records) is a real debt, listed whether
+    // or not "Track Fuliza" is on, as net worth counts it; with none,
+    // nothing is listed (owner, 22 Dec 2026).
+    final owed = journal.fulizaOwedCountedAt(account, at: at);
     if (owed > 0) {
       fulizaDebt = WalletWalk.of(account, history).fuliza.withOwed(owed);
       fulizaAccount = account;
