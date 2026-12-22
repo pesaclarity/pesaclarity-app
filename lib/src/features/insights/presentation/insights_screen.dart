@@ -246,22 +246,23 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
     final today = CalendarDate.local(ref.watch(clockProvider)());
     final filter = ref.watch(insightsFilterProvider);
     final period = timeNames(filter.time, today).current;
-    final current = summary.current;
+    // The days shown, whatever the period: not the month they end in.
+    final totals = ref.watch(insightsWindowTotalsProvider).value;
     // Ledger: the period first, then one big figure, then lines.
     return [
       if (summary.hasData || stepped) const MonthArrows(),
-      if (summary.hasData)
+      if (summary.hasData && totals != null)
         HeroFigureCard(
           key: const Key('insights-hero'),
           label: filter.moneyIn
               ? 'Money in · ${period.toLowerCase().startsWith('this') ? period.toLowerCase() : period}'
               : 'Money out · ${period.toLowerCase().startsWith('this') ? period.toLowerCase() : period}',
           figure:
-              'KES ${wholeAmount(filter.moneyIn ? current.incomeMinor : current.spendingMinor)}',
+              'KES ${wholeAmount(filter.moneyIn ? totals.incomeMinor : totals.spendingMinor + totals.feesMinor)}',
           caption: filter.moneyIn
               ? null
-              : '${shownMoney(context, current.incomeMinor)} in · '
-                    '${shownMoney(context, current.totals.feesMinor)} in fees',
+              : '${shownMoney(context, totals.incomeMinor)} in · '
+                    '${shownMoney(context, totals.feesMinor)} in fees',
           showEye: false,
         ),
       if (!summary.hasData)

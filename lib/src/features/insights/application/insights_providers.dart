@@ -19,6 +19,7 @@ import '../../../domain/insights/insights_summary.dart';
 import '../../../domain/insights/month_look_back.dart';
 import '../../../domain/insights/spending_charts.dart';
 import '../../../domain/ledger/ledger_entry.dart';
+import '../../../domain/ledger/ledger_totals.dart';
 import '../../../domain/priorities/spending_priorities.dart';
 import '../../../domain/time/calendar.dart';
 import '../../settings/application/week_start_provider.dart';
@@ -124,6 +125,26 @@ final insightsSummaryProvider = FutureProvider<InsightsSummary>((ref) async {
     journal: journal,
     // Confirmed leakage only counts (D-L).
     leakageAssessments: await ref.watch(leakageRepositoryProvider).all(),
+  );
+});
+
+/// Money in, spending and fees in the days the filter shows, on the
+/// accounts picked: the figures under Insights' period. Read from the same
+/// entries and journal as [insightsSummaryProvider] reads a month, so one
+/// calendar month gives its totals exactly.
+final insightsWindowTotalsProvider = FutureProvider<LedgerTotals>((ref) async {
+  ref.watch(ledgerChangesProvider);
+  final window = ref.watch(insightsWindowProvider).now;
+  final (entries, journal) = await _filtered(
+    ref,
+    from: window.start.yearMonth.addMonths(-6).startInstant,
+    to: window.end.startInstant,
+  );
+  return LedgerTotals.of(
+    entries,
+    from: window.start.startInstant,
+    to: window.end.startInstant,
+    journal: journal,
   );
 });
 
