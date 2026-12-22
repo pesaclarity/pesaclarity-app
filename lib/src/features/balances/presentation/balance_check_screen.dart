@@ -260,11 +260,19 @@ class _Body extends ConsumerWidget {
             key: const Key('balance-check-fix-all'),
             onPressed: () async {
               final messenger = ScaffoldMessenger.of(context);
-              for (final fix in fixes) {
-                await applyGapFix(ref, fix);
-              }
-              messenger.showSnackBar(
-                const SnackBar(content: Text(BalanceText.fixed)),
+              final undos = [
+                for (final fix in fixes) ?await applyGapFix(ref, fix),
+              ];
+              // Undo takes them back last first.
+              showFixed(
+                messenger,
+                undos.isEmpty
+                    ? null
+                    : () async {
+                        for (final undo in undos.reversed) {
+                          await undo();
+                        }
+                      },
               );
             },
             child: Text(BalanceText.fixAll(fixes.length)),
@@ -410,37 +418,22 @@ class GapSheet extends ConsumerWidget {
         for (final a in picture.fuliza) a.entry.id: a,
     };
 
-    Future<void> act(Future<void> Function() action) async {
+    // A fix, with Undo taking it back.
+    Future<void> reversible(Future<FixUndo?> Function() action) async {
       final navigator = Navigator.of(context);
       final messenger = ScaffoldMessenger.of(context);
-      await action();
+      final undo = await action();
       navigator.pop();
-      messenger.showSnackBar(const SnackBar(content: Text(BalanceText.fixed)));
+      showFixed(messenger, undo);
     }
 
     // A fix that adds entries, with Undo taking them back.
-    Future<void> undoable(Future<List<int>> Function() action) async {
-      final navigator = Navigator.of(context);
-      final messenger = ScaffoldMessenger.of(context);
+    Future<void> undoable(Future<List<int>> Function() action) {
       final undo = undoAdding(ref);
-      final ids = await action();
-      navigator.pop();
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: const Text(BalanceText.fixed),
-            action: SnackBarAction(
-              label: BalanceText.undo,
-              onPressed: () async {
-                await undo(ids);
-                messenger.showSnackBar(
-                  const SnackBar(content: Text(BalanceText.undoneFix)),
-                );
-              },
-            ),
-          ),
-        );
+      return reversible(() async {
+        final ids = await action();
+        return () => undo(ids);
+      });
     }
 
     final leads = [
@@ -497,7 +490,7 @@ class GapSheet extends ConsumerWidget {
             gap: gap,
             balance: balance,
             when: when,
-            act: act,
+            reversible: reversible,
             undoable: undoable,
             primary: true,
           ),
@@ -509,7 +502,7 @@ class GapSheet extends ConsumerWidget {
                 gap: gap,
                 balance: balance,
                 when: when,
-                act: act,
+                reversible: reversible,
                 undoable: undoable,
               ),
           ],
@@ -610,13 +603,36 @@ class GapSheet extends ConsumerWidget {
         const SizedBox(height: 4),
         TextButton(
           key: const Key('gap-correction'),
-          onPressed: () => act(() => correctGap(ref, gap, currency)),
+          onPressed: () => reversible(() => correctGap(ref, gap, currency)),
           child: const Text(BalanceText.justACorrection),
         ),
         GapChoices(gap, currency: currency),
       ],
     );
   }
+}
+
+/// "Fixed." with Undo running [undo], then "Undone."; without [undo],
+/// plain "Fixed.".
+void showFixed(ScaffoldMessengerState messenger, FixUndo? undo) {
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: const Text(BalanceText.fixed),
+        action: undo == null
+            ? null
+            : SnackBarAction(
+                label: BalanceText.undo,
+                onPressed: () async {
+                  await undo();
+                  messenger.showSnackBar(
+                    const SnackBar(content: Text(BalanceText.undoneFix)),
+                  );
+                },
+              ),
+      ),
+    );
 }
 
 /// Just before [inflow], inside [gap]: M-Pesa takes Fuliza's share
@@ -684,7 +700,7 @@ class _LeadCard extends ConsumerWidget {
     required this.gap,
     required this.balance,
     required this.when,
-    required this.act,
+    required this.reversible,
     required this.undoable,
     this.primary = false,
   });
@@ -693,7 +709,7 @@ class _LeadCard extends ConsumerWidget {
   final BalanceGap gap;
   final AccountBalance balance;
   final String Function(DateTime) when;
-  final Future<void> Function(Future<void> Function()) act;
+  final Future<void> Function(Future<FixUndo?> Function()) reversible;
   final Future<void> Function(Future<List<int>> Function()) undoable;
   final bool primary;
 
@@ -735,21 +751,23 @@ class _LeadCard extends ConsumerWidget {
           accountName(entry.accountId),
         ),
         BalanceText.moveItHere,
-        () => act(() => applyGapFix(ref, fix)),
+        () => reversible(() => applyGapFix(ref, fix)),
       ),
       FulizaLead(:final inflow, :final amountMinor) => (
         Icons.phone_android_outlined,
         BalanceText.wentToFuliza(money(amountMinor), entryName(inflow)),
         BalanceText.itWentToFuliza,
-        () => act(
-          () => ref
-              .read(balanceEditsProvider)
-              .addFulizaRepayment(
-                balance.account.id,
-                amountMinor: amountMinor,
-                at: _justBefore(inflow, gap),
-                currency: currency,
-              ),
+        () => undoable(
+          () async => [
+            await ref
+                .read(balanceEditsProvider)
+                .addFulizaRepayment(
+                  balance.account.id,
+                  amountMinor: amountMinor,
+                  at: _justBefore(inflow, gap),
+                  currency: currency,
+                ),
+          ],
         ),
       ),
       OwnMoveLead(:final entry) => (
@@ -782,7 +800,9 @@ class _LeadCard extends ConsumerWidget {
           money(hint.entries.first.amountMinor),
         ),
         hint.fix == null ? null : BalanceText.removeTheCopy,
-        hint.fix == null ? null : () => act(() => applyGapFix(ref, hint.fix!)),
+        hint.fix == null
+            ? null
+            : () => reversible(() => applyGapFix(ref, hint.fix!)),
       ),
     };
 

@@ -33,29 +33,44 @@ final fulizaTrackingNowProvider = Provider<FulizaTracking>(
 Future<void> setFulizaTracked(WidgetRef ref, bool track) =>
     ref.read(fulizaTrackedProvider.notifier).setTracked(track);
 
-/// Applies [fix].
-Future<void> applyGapFix(WidgetRef ref, GapFix fix) {
+/// Takes back a fix just made.
+typedef FixUndo = Future<void> Function();
+
+/// Applies [fix]. Returns how to take it back exactly, read now so Undo
+/// still works once the sheet has closed; null when it changed nothing.
+/// A copy comes back through Recently deleted; a moved payment moves back.
+Future<FixUndo?> applyGapFix(WidgetRef ref, GapFix fix) async {
   final repository = ref.read(balancesRepositoryProvider);
-  return switch (fix) {
-    RemoveCopy(:final entryId, :final keptId) => repository.removeCopy(
-      entryId,
-      keptId: keptId,
-    ),
-    MoveHere(:final entryId, :final toAccountId) => repository.moveToAccount(
-      entryId,
-      toAccountId,
-    ),
-  };
+  switch (fix) {
+    case RemoveCopy(:final entryId, :final keptId):
+      final removed = await repository.removeCopy(entryId, keptId: keptId);
+      if (removed == null) return null;
+      return () => repository.putBackCopy(removed);
+    case MoveHere(:final entryId, :final toAccountId):
+      final was = await repository.moveToAccount(entryId, toAccountId);
+      if (was == null) return null;
+      return () => repository.moveToAccount(entryId, was);
+  }
 }
 
 /// Records a correction that closes [gap], just before its later balance.
-Future<void> correctGap(WidgetRef ref, BalanceGap gap, String currency) =>
-    recordGapCorrection(ref.read(balancesRepositoryProvider), gap, currency);
+/// Returns how to take it back: the correction goes to Recently deleted
+/// and the trail keeps it, as any undone correction.
+Future<FixUndo> correctGap(
+  WidgetRef ref,
+  BalanceGap gap,
+  String currency,
+) async {
+  final repository = ref.read(balancesRepositoryProvider);
+  final id = await recordGapCorrection(repository, gap, currency);
+  return () => repository.undoCorrection(id);
+}
 
 /// [correctGap] in [repository]. Two balances printed in the same minute
 /// leave no time between them: the correction then goes with the later one
 /// and states its balance, so the balances that follow count from it.
-Future<void> recordGapCorrection(
+/// Returns the correction's id.
+Future<int> recordGapCorrection(
   BalancesRepository repository,
   BalanceGap gap,
   String currency,
