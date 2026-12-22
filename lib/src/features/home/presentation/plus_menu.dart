@@ -315,7 +315,11 @@ PlusMenuSpec plusMenuFor(
         'budget',
         'New budget',
         Icons.calendar_month_outlined,
-        (c) => showPlanItemSheet(c, month: _planMonth(c)),
+        (c) => showPlanItemSheet(
+          c,
+          month: _planMonth(c),
+          draft: const PlanItemDraft(purpose: PlanItemPurpose.budget),
+        ),
       ),
       PlusAction(
         'item',
@@ -331,7 +335,11 @@ PlusMenuSpec plusMenuFor(
         'bill',
         'Add bill',
         Icons.repeat,
-        (c) => showPlanItemSheet(c, month: _planMonth(c)),
+        (c) => showPlanItemSheet(
+          c,
+          month: _planMonth(c),
+          draft: const PlanItemDraft(purpose: PlanItemPurpose.bill),
+        ),
         subtitle: 'Rent, fees, chama',
       ),
       const PlusAction(

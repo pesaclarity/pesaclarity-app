@@ -902,6 +902,53 @@ void main() {
     expect(estimate.data, 'Heading for 30,400, 1,600 under');
   });
 
+  testAppWidgets('New budget is a monthly amount for a category', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    await pumpScreen(tester, db, const PlanScreen());
+    await tester.tap(find.byKey(const Key('plan-empty-new')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('New budget'), findsWidgets);
+    expect(find.text('Repeats'), findsNothing);
+    expect(find.text('How often'), findsNothing);
+    expect(find.text('First due date'), findsNothing);
+    // Name, then the amount each month.
+    await tester.enterText(find.byType(TextFormField).at(0), 'Lunch');
+    await tester.enterText(find.byType(TextFormField).at(1), '3000');
+    expect(find.text('Each month'), findsOneWidget);
+    // A budget watches a category.
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pick a category.'), findsOneWidget);
+    expect(
+      (await tester.runAsync(() => db.select(db.recurring).get()))!,
+      isEmpty,
+    );
+
+    await tester.ensureVisible(find.byKey(const Key('plan-item-category')));
+    await tester.tap(find.byKey(const Key('plan-item-category')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Eating out').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Save'));
+    await tester.tap(find.text('Save'));
+    await _reload(tester);
+    final saved = (await tester.runAsync(
+      () => db.select(db.recurring).getSingle(),
+    ))!;
+    expect(saved.name, 'Lunch');
+    expect(saved.amountMinor, 300000);
+    expect(saved.frequency, RecurrenceFrequency.monthly);
+    // From the start of the month shown, not today.
+    expect(
+      saved.startDate.isAtSameMomentAs(CalendarDate(2026, 11, 1).startInstant),
+      isTrue,
+    );
+  });
+
   testAppWidgets('a budget breaks down into parts that never add to it', (
     tester,
   ) async {

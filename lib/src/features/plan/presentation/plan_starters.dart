@@ -51,7 +51,11 @@ class PlanStarters extends ConsumerWidget {
       line: 'Start with one. Add detail when you need it.',
       action: 'New budget',
       actionKey: const Key('plan-empty-new'),
-      onAction: () => showPlanItemSheet(context, month: month),
+      onAction: () => showPlanItemSheet(
+        context,
+        month: month,
+        draft: const PlanItemDraft(purpose: PlanItemPurpose.budget),
+      ),
       children: [
         if (kes) ...[
           const SizedBox(height: 12),
