@@ -1,5 +1,5 @@
-/// Where a month's budgets are heading by its last day, at this month's
-/// pace: an estimate, shown as one.
+// Where a month's budgets are heading by its last day, at this month's
+// pace: an estimate, shown as one.
 
 /// One budget for [monthEndEstimate]: planned, spent so far, and whether
 /// it is day-to-day spending (which follows a pace) or a bill (paid as
