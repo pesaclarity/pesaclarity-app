@@ -848,8 +848,8 @@ class CorrectionTrail extends Table {
   IntColumn get transactionId => integer()();
   IntColumn get accountId => integer()();
 
-  /// `set_balance`, `gap_correction`, `fuliza_paid`, `undone`, `restored`
-  /// or `repair_removed`.
+  /// `set_balance`, `gap_correction`, `fuliza_paid`, `undone`, `restored`,
+  /// `repair_removed` or `copy_removed`.
   TextColumn get action => text()();
 
   /// When the person (or the repair) did it.

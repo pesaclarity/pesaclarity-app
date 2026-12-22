@@ -77,7 +77,8 @@ abstract interface class BalancesRepository {
   Future<void> undoCorrection(int id);
 
   /// Removes [copyId], a duplicate of [keptId]: links to the copy (sales,
-  /// quick records, tags) move to the one kept. A copy's entry on a savings
+  /// quick records, tags) move to the one kept. The copy goes to Recently
+  /// deleted and the correction trail keeps it. A copy's entry on a savings
   /// account the app keeps goes with it.
   Future<void> removeCopy(int copyId, {required int keptId});
 
@@ -96,6 +97,10 @@ abstract interface class BalancesRepository {
     required DateTime at,
   });
 }
+
+/// Why the balance check's "Remove the copy" took a row out, as Recently
+/// deleted shows it.
+const removedCopyWhy = 'Removed as a copy in the balance check';
 
 /// The name on a Fuliza repayment added from a gap.
 const fulizaRepaymentName = 'Fuliza M-Pesa';
@@ -273,6 +278,13 @@ class DriftBalancesRepository implements BalancesRepository {
   @override
   Future<void> removeCopy(int copyId, {required int keptId}) =>
       _db.transaction(() async {
+        final copy = await (_db.select(
+          _db.transactions,
+        )..where((t) => t.id.equals(copyId))).getSingleOrNull();
+        final kept = await (_db.select(
+          _db.transactions,
+        )..where((t) => t.id.equals(keptId))).getSingleOrNull();
+        if (copy == null || kept == null) return;
         for (final table in ['sale_payments', 'quick_records']) {
           await _db.customStatement(
             'UPDATE $table SET transaction_id = ? WHERE transaction_id = ?',
@@ -288,6 +300,15 @@ class DriftBalancesRepository implements BalancesRepository {
         await (_db.update(_db.transactions)
               ..where((t) => t.transferPairId.equals(copyId)))
             .write(const TransactionsCompanion(transferPairId: Value(null)));
+        // Never silent (audit B10): Recently deleted and the trail keep it.
+        await keepRemoved(
+          _db,
+          copy: copy,
+          kept: kept,
+          why: removedCopyWhy,
+          action: TrailAction.copyRemoved,
+          at: _clock(),
+        );
         await (_db.delete(
           _db.transactions,
         )..where((t) => t.id.equals(copyId))).go();

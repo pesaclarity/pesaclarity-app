@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:drift/drift.dart';
 import 'package:flutter/foundation.dart';
 
@@ -20,7 +18,6 @@ import 'quiet_account_sides.dart';
 import 'savings_links.dart';
 import 'space_leak_repair.dart';
 import 'stored_currency.dart';
-import 'transaction_edits.dart' show DeletedTransaction;
 import 'transactions_repository.dart';
 
 /// What one [repairBalances] run changed: notices merged into M-Pesa's
@@ -525,35 +522,14 @@ Future<void> _removeInto(
   // Never a silent removal (audit B11): the copy goes to Recently deleted,
   // where it can be put back, and the correction trail keeps it for good
   // with the row kept and this repair's version.
-  final tags = [
-    for (final t in await (db.select(
-      db.transactionTags,
-    )..where((t) => t.transactionId.equals(copy.id))).get())
-      t.tagId,
-  ];
-  final snapshot = jsonEncode(
-    DeletedTransaction(row: copy, tagIds: tags, reason: why).toJson(),
-  );
-  final removedAt = DateTime.now();
-  await db
-      .into(db.deletedTransactions)
-      .insertOnConflictUpdate(
-        DeletedTransactionsCompanion.insert(
-          transactionId: Value(copy.id),
-          occurredAt: copy.occurredAt,
-          deletedAt: removedAt,
-          snapshot: snapshot,
-        ),
-      );
-  await keepInTrail(
+  await keepRemoved(
     db,
-    row: copy,
+    copy: copy,
+    kept: kept,
+    why: why,
     action: TrailAction.repairRemoved,
-    at: removedAt,
-    reason: why,
-    keptId: kept.id,
+    at: DateTime.now(),
     repairVersion: balancesRepairVersion,
-    snapshot: snapshot,
   );
   await (db.delete(db.transactions)..where((t) => t.id.equals(copy.id))).go();
 }
