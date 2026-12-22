@@ -20,6 +20,7 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/plan_providers.dart';
 import 'budget_alert_cards.dart';
+import 'plan_history_sheet.dart';
 import 'plan_item_sheet.dart';
 import 'plan_move_sheet.dart';
 import 'plan_part_sheet.dart';
@@ -560,6 +561,13 @@ class _BudgetBody extends ConsumerWidget {
                   key: Key('plan-more-$id'),
                   name: name,
                   rollsOver: rollsOver,
+                  onHistory: () => showBudgetHistory(
+                    context,
+                    month: month,
+                    categoryId: id,
+                    name: name,
+                    nameOf: (c) => planCategoryName(c, names),
+                  ),
                   onRollover: () => _rollover(
                     context,
                     month: month,
@@ -647,13 +655,14 @@ Future<void> _rollover(
   );
 }
 
-enum _More { rollover, archive }
+enum _More { history, rollover, archive }
 
 /// The rest of an open budget's actions, behind one button.
 class _MoreButton extends StatelessWidget {
   const _MoreButton({
     required this.name,
     required this.rollsOver,
+    required this.onHistory,
     required this.onRollover,
     required this.onArchive,
     super.key,
@@ -661,6 +670,7 @@ class _MoreButton extends StatelessWidget {
 
   final String name;
   final bool rollsOver;
+  final VoidCallback onHistory;
   final VoidCallback onRollover;
   final VoidCallback onArchive;
 
@@ -670,10 +680,16 @@ class _MoreButton extends StatelessWidget {
     position: PopupMenuPosition.under,
     icon: const Icon(Icons.more_horiz),
     onSelected: (choice) => switch (choice) {
+      _More.history => onHistory(),
       _More.rollover => onRollover(),
       _More.archive => onArchive(),
     },
     itemBuilder: (context) => [
+      const PopupMenuItem(
+        key: Key('plan-history-open'),
+        value: _More.history,
+        child: Text('History'),
+      ),
       PopupMenuItem(
         key: const Key('plan-rollover'),
         value: _More.rollover,

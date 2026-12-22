@@ -239,6 +239,90 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
   );
 });
 
+/// One month of a budget's history: what it planned and what was spent,
+/// as Plan showed that month (frozen once closed).
+class BudgetMonth {
+  const BudgetMonth({
+    required this.month,
+    required this.plannedMinor,
+    required this.actualMinor,
+  });
+
+  final YearMonth month;
+  final int plannedMinor;
+  final int actualMinor;
+}
+
+/// A change to a budget in a month: a line's amount revised, or money
+/// moved in or out. [changeMinor] is what it did to the budget.
+class BudgetChange {
+  const BudgetChange({
+    required this.at,
+    required this.changeMinor,
+    this.movedWithCategoryId,
+  });
+
+  final DateTime at;
+  final int changeMinor;
+
+  /// The other budget, for a move.
+  final int? movedWithCategoryId;
+}
+
+/// Budget [categoryId]'s history up to [month]: the six months before it,
+/// newest first, each as Plan showed it (months with nothing planned in
+/// it are left out), and [month]'s changes, oldest first.
+typedef BudgetHistory = ({
+  List<BudgetMonth> months,
+  List<BudgetChange> changes,
+});
+
+final budgetHistoryProvider =
+    FutureProvider.family<BudgetHistory, (YearMonth, int)>((ref, key) async {
+      final (month, categoryId) = key;
+      final repository = ref.watch(planRepositoryProvider);
+      final first = await repository.firstPlanMonth();
+      final months = <BudgetMonth>[];
+      for (var m = month.previous, i = 0; i < 6; m = m.previous, i++) {
+        if (first == null || m.compareTo(first) < 0) break;
+        final view = await ref.watch(planViewProvider(m).future);
+        final row = view.categoryRows
+            .where((r) => r.categoryId == categoryId)
+            .firstOrNull;
+        if (row == null) continue;
+        months.add(
+          BudgetMonth(
+            month: m,
+            plannedMinor: row.plannedMinor,
+            actualMinor: row.actualMinor,
+          ),
+        );
+      }
+      final view = await ref.watch(planViewProvider(month).future);
+      final changes = <BudgetChange>[
+        for (final r in await repository.revisions(month))
+          if (r.categoryId == categoryId && r.amountMinor != r.previousMinor)
+            BudgetChange(
+              at: r.revisedAt,
+              changeMinor: r.amountMinor - r.previousMinor,
+            ),
+        for (final m in view.plan.moves)
+          if (m.toCategoryId == categoryId)
+            BudgetChange(
+              at: m.movedAt ?? month.startInstant,
+              changeMinor: m.amountMinor,
+              movedWithCategoryId: m.fromCategoryId,
+            )
+          else if (m.fromCategoryId == categoryId)
+            BudgetChange(
+              at: m.movedAt ?? month.startInstant,
+              changeMinor: -m.amountMinor,
+              movedWithCategoryId: m.toCategoryId,
+            ),
+      ]..sort((a, b) => a.at.compareTo(b.at));
+      return (months: months, changes: changes);
+    });
+
 /// What was left of budget [categoryId] the month before [month], for a
 /// budget that rolls over; zero when it was used up or overspent. Shown
 /// only: it adds to no plan, so safe-to-spend stays the same.

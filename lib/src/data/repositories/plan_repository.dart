@@ -128,6 +128,9 @@ abstract interface class PlanRepository {
   });
 
   /// The share of a surplus that goes to debt, in basis points.
+  /// Revisions of [month]'s plan, oldest first (original vs revised).
+  Future<List<BudgetRevision>> revisions(YearMonth month);
+
   /// Budgets left over in [month] ("Leave it"), by category id: their
   /// overspend stays on record and the plan stops offering to cover it.
   Future<Set<int>> leftOver(YearMonth month);
@@ -596,7 +599,7 @@ class DriftPlanRepository implements PlanRepository {
         );
   }
 
-  /// Revisions of [month]'s plan, oldest first (original vs revised).
+  @override
   Future<List<BudgetRevision>> revisions(YearMonth month) =>
       (_db.select(_db.budgetRevisions)
             ..where(

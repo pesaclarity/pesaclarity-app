@@ -845,6 +845,46 @@ void main() {
     expect(find.byKey(Key('plan-raise-$eatingOut')), findsOneWidget);
   });
 
+  testAppWidgets('History shows past months and this month\'s changes', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() async {
+      await seedNovember(db, start: DateTime.utc(2026, 10));
+      final account = (await db.select(db.accounts).get()).first.id;
+      await spend(db, account, 'eating_out', 4000, DateTime.utc(2026, 10, 9));
+    });
+    await pumpScreen(tester, db, const PlanScreen());
+    final eatingOut = await tester.runAsync(() => categoryId(db, 'eating_out'));
+
+    final eating = find.byKey(Key('plan-category-$eatingOut'));
+    await tester.ensureVisible(eating);
+    await tester.tap(eating);
+    await tester.pumpAndSettle();
+    final cover = find.byKey(Key('plan-cover-$eatingOut'));
+    await Scrollable.ensureVisible(tester.element(cover), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(cover);
+    await _reload(tester);
+
+    final more = find.byKey(Key('plan-more-$eatingOut'));
+    await Scrollable.ensureVisible(tester.element(more), alignment: 0.5);
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('plan-history-open')));
+    await _reload(tester);
+
+    final sheet = find.byKey(const Key('plan-history'));
+    Finder inSheet(String text) =>
+        find.descendant(of: sheet, matching: find.text(text));
+    expect(sheet, findsOneWidget);
+    expect(inSheet('Oct 2026'), findsOneWidget);
+    expect(inSheet('4,000 of 5,000'), findsOneWidget);
+    expect(inSheet('From Transport'), findsOneWidget);
+    expect(inSheet('+1,420'), findsOneWidget);
+  });
+
   testAppWidgets('a budget breaks down into parts that never add to it', (
     tester,
   ) async {
