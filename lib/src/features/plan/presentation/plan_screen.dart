@@ -5,6 +5,9 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/money/money.dart';
+import '../../../core/time/clock.dart';
+import '../../../domain/budget/budget_alerts.dart' show isBudgetCategory;
+import '../../../domain/plan/month_end_estimate.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/plan/plan_groups.dart';
 import '../../../domain/time/calendar.dart';
@@ -134,6 +137,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       _LeftHero(
         view,
         current: view.plan.month == ref.watch(currentMonthProvider),
+        today: CalendarDate.local(ref.watch(clockProvider)()),
       ),
       SectionTitle(
         'Budgets',
@@ -268,10 +272,11 @@ String _amount(BuildContext context, int minor) =>
 /// spent and the budgeted under it, and a bar with one part a budget, each
 /// filled by its spent share.
 class _LeftHero extends StatelessWidget {
-  const _LeftHero(this.view, {required this.current});
+  const _LeftHero(this.view, {required this.current, required this.today});
 
   final PlanView view;
   final bool current;
+  final CalendarDate today;
 
   @override
   Widget build(BuildContext context) {
@@ -297,6 +302,26 @@ class _LeftHero extends StatelessWidget {
                 for (final l in c.lines)
                   if (!plan.isIncome(l.line)) l.unpaidMinor,
           ].fold<int>(0, (s, v) => s + v);
+    // Where this month is heading, at its pace so far (an estimate).
+    final estimate = current && !view.isClosed
+        ? monthEndEstimate(
+            [
+              for (final r in rows)
+                (
+                  plannedMinor: r.plannedMinor,
+                  actualMinor: r.actualMinor,
+                  dayToDay: isBudgetCategory(plan, r.categoryId),
+                ),
+            ],
+            day: today.day,
+            daysInMonth: plan.month.lastDay.day,
+          )
+        : null;
+    // An estimate, so shown to the nearest 100.
+    final rounded = estimate == null
+        ? null
+        : (estimate + 5000) ~/ 10000 * 10000;
+    final off = rounded == null ? 0 : rounded - budgeted;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -313,6 +338,24 @@ class _LeftHero extends StatelessWidget {
           showEye: false,
           belowZero: left < 0,
         ),
+        if (rounded != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              [
+                'Heading for ${_amount(context, rounded)}',
+                // Within 100 either way is on plan.
+                if (off.abs() >= 10000)
+                  '${_amount(context, off.abs())} ${off > 0 ? 'over' : 'under'}',
+              ].join(', '),
+              key: const Key('plan-estimate'),
+              style: theme.textTheme.bodySmall!.copyWith(
+                color: off >= 10000
+                    ? theme.colorScheme.error
+                    : colors.textMuted,
+              ),
+            ),
+          ),
         if (rows.isNotEmpty) ...[
           const SizedBox(height: 6),
           ExcludeSemantics(

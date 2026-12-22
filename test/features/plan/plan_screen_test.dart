@@ -233,8 +233,12 @@ void main() {
     expect(find.text('Surplus 149,600'), findsOneWidget);
     expect(find.text('All to savings'), findsOneWidget);
 
-    // Salary was due yesterday, so payday autopilot is on offer.
-    expect(find.text('Payday: split 181,600'), findsOneWidget);
+    // Salary was due yesterday, so payday autopilot is on offer. (Found
+    // off screen too: the estimate line moves the list down a little.)
+    expect(
+      find.text('Payday: split 181,600', skipOffstage: false),
+      findsOneWidget,
+    );
 
     // The list runs on past the bills (Subscriptions), so scroll back.
     await tester.scrollUntilVisible(
@@ -883,6 +887,19 @@ void main() {
     expect(inSheet('4,000 of 5,000'), findsOneWidget);
     expect(inSheet('From Transport'), findsOneWidget);
     expect(inSheet('+1,420'), findsOneWidget);
+  });
+
+  testAppWidgets('this month shows where it is heading', (tester) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() => seedNovember(db));
+    await pumpScreen(tester, db, const PlanScreen());
+    // 26 Nov: Rent paid as planned (15,000); Eating out 6,420 and
+    // Transport 6,960 carry on at their pace to 7,407 and 8,030: about
+    // 30,400 against 32,000 planned.
+    final estimate = tester.widget<Text>(
+      find.byKey(const Key('plan-estimate')),
+    );
+    expect(estimate.data, 'Heading for 30,400, 1,600 under');
   });
 
   testAppWidgets('a budget breaks down into parts that never add to it', (
