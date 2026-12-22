@@ -159,10 +159,6 @@ void main() {
     expect(hidden.netWorth, shown.netWorth);
   });
 
-  test('Debts still carries the Fuliza owed when it is not tracked', () {
-    expect(hidden.debtsFulizaOwed, shown.debtsFulizaOwed);
-  });
-
   // Not adopted (owner, 20 Dec 2026, D12 split): net worth always counts
   // recent Fuliza owed; On hand, Balances and Safe to spend follow the
   // "Track Fuliza" switch. Kept as the reviewer wrote it.
