@@ -1391,8 +1391,9 @@ String _shape(
 }
 
 /// Keeps a space database's journal posted as its records change: every
-/// write to transactions, payees, categories, accounts or declined
-/// transfers, from anywhere in the app, runs a [JournalRepository.sync].
+/// write to transactions, payees, categories, accounts, declined transfers
+/// or the records adjustment entries are read from, from anywhere in the
+/// app, runs a [JournalRepository.sync].
 /// Syncs never overlap; changes during one run another after it.
 class JournalKeeper {
   JournalKeeper(this._db, {JournalRepository? journal})
@@ -1419,6 +1420,19 @@ class JournalKeeper {
             _db.accounts,
             _db.declinedTransfers,
             _db.balanceRecords,
+            // What the adjustment entries are read from
+            // (`BooksAdjustmentsJournal.dependencies`), so they post when
+            // their records change, not at the next transaction (L5).
+            _db.sales,
+            _db.salePayments,
+            _db.invoices,
+            _db.quickRecords,
+            _db.stockMoves,
+            _db.withheldTaxes,
+            _db.debts,
+            _db.debtInterestAdjustments,
+            _db.loanPayments,
+            _db.lentLoans,
           ]),
         )
         .listen((_) => poke());
