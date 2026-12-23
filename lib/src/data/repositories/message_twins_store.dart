@@ -373,26 +373,33 @@ Future<void> _unpairFromOtherAccount(
 
 /// Finds the stored other half of a card payment in another currency, such
 /// as a USD purchase on a KES account, and the account's own debit for it
-/// in KES. Neither prints a reference, so they are one payment only when
-/// both came from one pack in [cardTwinPacks], are plain money out of the
-/// same account within [twinWindow], one
-/// in the account's currency and one not, neither already merged, and the
-/// debit is exactly the card amount at the day's rate ([cardAmountsAgree]).
-/// Anything less sure stays two transactions, asked about in Not yet
-/// sorted as a likely duplicate ([mayBeCardTwins], A12). Without that
-/// day's rate nothing is merged: the foreign amount then stays out of
-/// totals, so it is not counted twice either.
+/// in KES. Both must come from one pack in [cardTwinPacks], be plain money
+/// out of the same account, one in the account's currency and one not,
+/// neither already merged. They are one payment only on proof (A12):
+///
+/// * both print the same reference, within [sameReceiptWindow], whatever
+///   margin the bank took; or
+/// * neither prints one, they are within [twinWindow], and the debit is
+///   exactly the card amount at the day's rate ([cardAmountsAgree]).
+///   Without that day's rate this never merges: the foreign amount then
+///   stays out of totals, so it is not counted twice either.
+///
+/// Two references that differ, or one printed on only one side, are two
+/// payments. Anything less sure stays two transactions, asked about in Not
+/// yet sorted as a likely duplicate ([mayBeCardTwins]). A reference match
+/// is preferred to an amount match, then the nearest in time.
 Future<TransactionRecord?> findCardTwin(
   AppDatabase db,
   TransactionsCompanion row,
   CurrencyConverter? converter,
 ) async {
   final hash = row.messageHash.present ? row.messageHash.value : null;
-  if (hash == null || converter == null) return null;
+  if (hash == null) return null;
   if (row.direction.value != TransactionDirection.outflow) return null;
-  if (row.receiptNo.present && (row.receiptNo.value?.isNotEmpty ?? false)) {
-    return null;
-  }
+  final reference = _cardReference(
+    row.receiptNo.present ? row.receiptNo.value : null,
+  );
+  if (reference == null && converter == null) return null;
   final kind = row.kind.present ? row.kind.value : null;
   if (kind != null && kind != TransactionKind.bank) return null;
   final pack = packOf(row.readBy.present ? row.readBy.value : null);
@@ -402,6 +409,7 @@ Future<TransactionRecord?> findCardTwin(
   )..where((a) => a.id.equals(row.accountId.value))).getSingle();
   final currency = row.currency.present ? row.currency.value : 'KES';
   final at = row.occurredAt.value;
+  final window = reference == null ? twinWindow : sameReceiptWindow;
   final t = db.transactions;
   final nearby =
       await (db.select(t)..where(
@@ -411,15 +419,14 @@ Future<TransactionRecord?> findCardTwin(
                 t.source.equalsValue(TransactionSource.sms) &
                 t.messageHash.isNotNull() &
                 t.twinMessageHash.isNull() &
-                t.receiptNo.isNull() &
                 t.occurredAt.isBetweenValues(
-                  at.subtract(twinWindow),
-                  at.add(twinWindow),
+                  at.subtract(window),
+                  at.add(window),
                 ),
           ))
           .get();
   int? inBase(int minor, String code) =>
-      converter.convert(minor, code, at)?.baseMinor;
+      converter?.convert(minor, code, at)?.baseMinor;
   ({TransactionRecord record, Duration gap})? best;
   for (final record in nearby) {
     if (record.messageHash == hash) continue;
@@ -429,17 +436,30 @@ Future<TransactionRecord?> findCardTwin(
     }
     final foreign = record.currency != account.currency;
     if (foreign == (currency != account.currency)) continue;
-    final (fMinor, fCode, aMinor) = foreign
-        ? (record.amountMinor, record.currency, row.amountMinor.value)
-        : (row.amountMinor.value, currency, record.amountMinor);
-    final f = inBase(fMinor, fCode);
-    final a = inBase(aMinor, account.currency);
-    if (f == null || a == null) continue;
-    if (!cardAmountsAgree(foreignInBase: f, accountInBase: a)) continue;
+    final theirs = _cardReference(record.receiptNo);
+    if (reference != null || theirs != null) {
+      // The same reference on both: one payment, whatever the margin.
+      if (reference != theirs) continue;
+    } else {
+      final gap = record.occurredAt.difference(at).abs();
+      if (gap > twinWindow) continue;
+      final (fMinor, fCode, aMinor) = foreign
+          ? (record.amountMinor, record.currency, row.amountMinor.value)
+          : (row.amountMinor.value, currency, record.amountMinor);
+      final f = inBase(fMinor, fCode);
+      final a = inBase(aMinor, account.currency);
+      if (f == null || a == null) continue;
+      if (!cardAmountsAgree(foreignInBase: f, accountInBase: a)) continue;
+    }
     final gap = record.occurredAt.difference(at).abs();
     if (best == null || gap < best.gap) best = (record: record, gap: gap);
   }
   return best?.record;
+}
+
+String? _cardReference(String? receipt) {
+  final r = receipt?.trim().toUpperCase();
+  return r == null || r.isEmpty ? null : r;
 }
 
 /// Keeps one transaction for a card payment in another currency and the

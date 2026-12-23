@@ -359,7 +359,8 @@ Future<int> removeMessageCopies(AppDatabase db) async {
 /// way on the same account, in the account's currency, with no reference
 /// of the same kind that differs, whose amount is what the payment took:
 /// what the rate the person got gives, when the payment has one against
-/// the account's currency, else exactly its amount at the day's rate
+/// the account's currency, or that prints the same reference, else
+/// exactly its amount at the day's rate
 /// ([cardAmountsAgree]); a line only close to it stays, asked about as a
 /// likely duplicate (A12). A payment with
 /// more than one such line, or a line such for more than one payment, is
@@ -403,6 +404,12 @@ Future<int?> mergeStatementCopiesAbroad(AppDatabase db) async {
           dateOnly(r))
         r,
   ];
+  // The same reference on both: one payment, whatever the margin (A12).
+  bool sameReceipt(TransactionRecord a, TransactionRecord b) {
+    final ra = a.receiptNo?.trim().toUpperCase() ?? '';
+    return ra.isNotEmpty && ra == (b.receiptNo?.trim().toUpperCase() ?? '');
+  }
+
   bool receiptsDiffer(TransactionRecord a, TransactionRecord b) {
     final ra = a.receiptNo?.trim().toUpperCase() ?? '';
     final rb = b.receiptNo?.trim().toUpperCase() ?? '';
@@ -436,12 +443,13 @@ Future<int?> mergeStatementCopiesAbroad(AppDatabase db) async {
       inAccount,
       [
         for (final line in sameDay)
-          if (rateGot
-              ? (line.amountMinor - inAccount).abs() <= rounding
-              : cardAmountsAgree(
-                  foreignInBase: inAccount,
-                  accountInBase: line.amountMinor,
-                ))
+          if (sameReceipt(line, payment) ||
+              (rateGot
+                  ? (line.amountMinor - inAccount).abs() <= rounding
+                  : cardAmountsAgree(
+                      foreignInBase: inAccount,
+                      accountInBase: line.amountMinor,
+                    )))
             line,
       ],
     );
