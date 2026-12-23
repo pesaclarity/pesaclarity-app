@@ -3,6 +3,7 @@ import '../books/journal_balances.dart';
 import '../ledger/activity_feed.dart';
 import '../ledger/activity_lines.dart';
 import '../ledger/ledger_entry.dart';
+import '../ledger/ledger_queries.dart';
 import '../ledger/ledger_totals.dart';
 import '../time/calendar.dart';
 import '../time/week_start.dart';
@@ -81,6 +82,13 @@ class InOut {
       feesMinor: totals.feesMinor,
     );
   }
+
+  /// Money in and out of [totals].
+  factory InOut.ofTotals(LedgerTotals totals) => InOut(
+    inMinor: totals.moneyInMinor,
+    outMinor: totals.spendingMinor + totals.feesMinor,
+    feesMinor: totals.feesMinor,
+  );
 
   /// Money in ([LedgerTotals.moneyInMinor]).
   final int inMinor;
@@ -165,6 +173,72 @@ class HomePeriodView {
               DateSpan(day.date, day.date),
               currency: currency,
               journal: journal,
+            ),
+          ),
+      ],
+      hasRecords: anyRecords ?? all.isNotEmpty,
+      payday: payday != null && !payday.isAfter(today) ? payday : null,
+    );
+  }
+
+  /// [period] on [today] read through the query layer (doc 20 §7): the
+  /// period's money in and out are the whole space's ([AccountScope.all]),
+  /// the journal's adjustment entries counted once (DB-16); each day's are
+  /// the sums of its lines, on the space's accounts
+  /// ([AccountScope.everyAccount]), as Activity's. [listed] are the
+  /// entries that may show in the days (Fuliza's are left out while it is
+  /// not tracked); [history] reaches back before the period.
+  factory HomePeriodView.read(
+    LedgerQueries queries,
+    Iterable<LedgerEntry> history, {
+    required String spaceId,
+    required HomePeriod period,
+    required CalendarDate today,
+    int? weekStartsOn,
+    String? currency,
+    bool Function(LedgerEntry)? listed,
+    bool? anyRecords,
+    CalendarDate? payday,
+  }) {
+    final span = payday != null && !payday.isAfter(today)
+        ? DateSpan(payday, today)
+        : period.spanOn(today, weekStartsOn: weekStartsOn);
+    FinancialScope scope(DateSpan days, AccountScope accounts) =>
+        FinancialScope.days(
+          spaceId,
+          days.first,
+          days.last,
+          currency: currency,
+          accounts: accounts,
+        );
+    final all = history.toList();
+    final inSpan = [
+      for (final e in all)
+        if (span.contains(e.date) &&
+            !e.isOffAccount &&
+            !e.isOutsidePayment &&
+            (listed == null || listed(e)))
+          e,
+    ];
+    final feed = buildActivityFeed(inSpan, all: all);
+    return HomePeriodView(
+      period: period,
+      span: span,
+      sums: InOut.ofTotals(queries.totals(scope(span, AccountScope.all)).value),
+      days: [
+        for (final day in feed.take(homeDaysShown))
+          HomeDay(
+            date: day.date,
+            lines: day.lines,
+            sums: InOut.ofTotals(
+              queries
+                  .totals(
+                    scope(
+                      DateSpan(day.date, day.date),
+                      AccountScope.everyAccount,
+                    ),
+                  )
+                  .value,
             ),
           ),
       ],

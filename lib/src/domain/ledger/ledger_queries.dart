@@ -196,9 +196,12 @@ class LedgerQueries {
     FinancialScope scope,
   ) {
     final picked = scope.accounts.pick(accounts, untracked: untracked);
+    final every = scope.accounts == AccountScope.everyAccount;
     final admitted = [
       for (final e in _history)
-        if (scope.recon.admits(e)) e,
+        if (scope.recon.admits(e) &&
+            !(every && (e.isOffAccount || e.isOutsidePayment)))
+          e,
     ];
     if (picked == null) return (admitted, journal, null);
     final shown = entriesOnAccounts(admitted, picked);
@@ -257,7 +260,8 @@ class LedgerQueries {
       currency: scope.currency,
       journal: view,
     );
-    if (picked == null && scope.recon != ReconFilter.verifiedOnly) {
+    if (scope.accounts == AccountScope.all &&
+        scope.recon != ReconFilter.verifiedOnly) {
       totals = totals.plus(
         journal.adjustmentsIn(
           currency: scope.currency,

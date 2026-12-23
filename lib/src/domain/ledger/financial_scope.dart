@@ -20,6 +20,10 @@ sealed class AccountScope {
   /// The whole space: every account, and what is on none.
   static const all = _All();
 
+  /// Every money account of the space, and nothing on no account: what
+  /// the lines of a list add up to.
+  static const everyAccount = _EveryAccount();
+
   /// Every account still tracked (not set aside as untracked).
   static const tracked = _Kind(_KindOf.tracked);
 
@@ -51,6 +55,19 @@ final class _All extends AccountScope {
 
   @override
   String toString() => 'AccountScope.all';
+}
+
+final class _EveryAccount extends AccountScope {
+  const _EveryAccount();
+
+  @override
+  Set<int>? pick(
+    Iterable<AccountOpening> accounts, {
+    Set<int> untracked = const {},
+  }) => null;
+
+  @override
+  String toString() => 'AccountScope.everyAccount';
 }
 
 enum _KindOf { tracked, dayToDay, savings, excludeBetweenSpaces }

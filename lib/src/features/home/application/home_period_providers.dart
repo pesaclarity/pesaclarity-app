@@ -3,12 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/fuliza_tracking.dart';
-import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/home/home_period.dart';
 import '../../../domain/time/calendar.dart';
-import '../../activity/application/activity_providers.dart';
 import '../../income/application/income_providers.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 import '../../settings/application/week_start_provider.dart';
 
 /// Days before a period's first day that are read too, so Fuliza
@@ -41,29 +40,22 @@ Future<HomePeriodView> _viewOf(
       : period.spanOn(today, weekStartsOn: weekStartsOn);
   final from = span.first.addDays(-_lookBackDays).startInstant;
   final to = span.last.addDays(1).startInstant;
-  final db = ref.watch(appDatabaseProvider);
-  final entries = [
-    ...await ref
-        .watch(transactionsRepositoryProvider)
-        .ledgerEntries(from: from, to: to),
-    // Interest paid by hand, and interest a lender added to a loan, are
-    // spending on no account: they count in the period's money out and are
-    // never a line.
-    ...await offAccountCosts(db, from: from, to: to),
-    // So is a bill marked paid from outside the app (L1-3).
-    ...await ref
-        .watch(planPaymentsRepositoryProvider)
-        .outsidePayments(from: from, to: to),
-  ];
-  final journal = await ref.watch(activityJournalProvider.future);
+  // The days' lines; the figures come from the query layer, which counts
+  // interest on no account and bills paid from outside the app from the
+  // journal, once (DB-16).
+  final entries = await ref
+      .watch(transactionsRepositoryProvider)
+      .ledgerEntries(from: from, to: to);
+  final queries = await ref.watch(ledgerQueriesProvider.future);
   // As Activity: with Fuliza not tracked, its rows leave the days.
   final fulizaRows = ref.watch(fulizaTrackingProvider).value?.shown ?? true;
-  return HomePeriodView.of(
+  return HomePeriodView.read(
+    queries,
     entries,
+    spaceId: ref.watch(activeSpaceIdProvider),
     period: period,
     today: today,
     weekStartsOn: weekStartsOn,
-    journal: journal,
     anyRecords: await ref.watch(_anyRecordsProvider.future),
     listed: fulizaRows ? null : (e) => !isFulizaKind(e.kind),
     payday: payday,
