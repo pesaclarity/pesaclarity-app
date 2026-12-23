@@ -324,6 +324,12 @@ class JournalRepository {
 
   static const _linkedPostedKey = 'journal.consultingLinked';
 
+  /// The rule the linked receipts were posted by: 2 takes the allocated
+  /// part off whatever the receipt's category posted against, not its
+  /// income only (DB-4). A change reposts each linked receipt once, by
+  /// reversal and a new entry; nothing is deleted.
+  static const _linkedRule = 2;
+
   /// Whether consulting billing changed since it was last posted here.
   /// Marks the accounts of transactions whose linked receipts changed, so
   /// their income is replaced, or given back, once.
@@ -340,7 +346,8 @@ class JournalRepository {
         int.parse(key): '$value',
     };
     final now = <int, String>{
-      for (final MapEntry(:key, value: (m, c)) in linked.entries) key: '$m $c',
+      for (final MapEntry(:key, value: (m, c)) in linked.entries)
+        key: '$m $c $_linkedRule',
     };
     final changed = {
       for (final id in {...before.keys, ...now.keys})
