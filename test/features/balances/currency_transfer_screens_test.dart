@@ -93,10 +93,16 @@ void main() {
   });
 
   /// KES 13,050 out of KCB ···4321 at 09:00 and USD 100.00 into [to] at
-  /// 09:02, as they arrive.
-  Future<void> exchange(int to) async {
+  /// 09:02, as they arrive; [named] when the person said where it went.
+  Future<void> exchange(int to, {bool named = false}) async {
     final transactions = DriftTransactionsRepository(db);
-    await transactions.addNew([tx(shillings, eat(2026, 11, 14, 9), 1305000)]);
+    await transactions.addNew([
+      tx(
+        shillings,
+        eat(2026, 11, 14, 9),
+        1305000,
+      ).copyWith(transferAccountId: Value(named ? to : null)),
+    ]);
     await transactions.addNew([
       tx(to, eat(2026, 11, 14, 9, 2), 10000, currency: 'USD', inflow: true),
     ]);
@@ -105,7 +111,8 @@ void main() {
   testAppWidgets('Activity: the transfer as one line, the money in under '
       'the money out; its sheet has the rate got, the day\'s rate and the '
       'cost', (tester) async {
-    await tester.runAsync(() => exchange(dollars));
+    // Named by the person: one bank alone never pairs (audit C8).
+    await tester.runAsync(() => exchange(dollars, named: true));
     await pumpBalances(tester, db, AppRoutes.activity);
 
     expect(find.text('KCB ···4321 → KCB ···8765'), findsOneWidget);
@@ -144,12 +151,11 @@ void main() {
       // USD 100.00 out of KCB ···8765 with a USD 1.00 fee, and KES 12,800
       // into KCB ···4321: KES 120 under the day's 129.20.
       await transactions.addNew([
-        tx(
-          dollars,
-          eat(2026, 11, 14, 9),
-          10000,
-          currency: 'USD',
-        ).copyWith(feeMinor: const Value(100)),
+        tx(dollars, eat(2026, 11, 14, 9), 10000, currency: 'USD').copyWith(
+          feeMinor: const Value(100),
+          // Named by the person: one bank alone never pairs (audit C8).
+          transferAccountId: Value(shillings),
+        ),
       ]);
       await transactions.addNew([
         tx(shillings, eat(2026, 11, 14, 9, 2), 1280000, inflow: true),

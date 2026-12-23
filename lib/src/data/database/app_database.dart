@@ -17,6 +17,7 @@ import '../repositories/journal_guard.dart';
 import '../repositories/journal_repository.dart';
 import '../repositories/sacco_links.dart';
 import '../repositories/share_triggers.dart';
+import 'integrity_triggers.dart';
 import 'tables.dart';
 import 'upgrade_guard.dart';
 
@@ -151,13 +152,15 @@ part 'app_database.g.dart';
     BudgetArchives,
     BudgetRollovers,
     CorrectionTrail,
+    TransferEvidence,
+    Tombstones,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 99;
+  static const latestSchemaVersion = 100;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -187,6 +190,7 @@ class AppDatabase extends _$AppDatabase {
       await createBillingTriggers(this);
       // A new file has no journal to check, so no report either.
       await createJournalGuard(this);
+      await createIntegrityTriggers(this);
     },
     onUpgrade: (m, from, to) async {
       // All or nothing: drift does not wrap the steps in a transaction, so
@@ -975,6 +979,14 @@ class AppDatabase extends _$AppDatabase {
               );
             });
           }
+          // How each own-transfer pair was proven (audits C1, C8): pairs
+          // kept so far are legacy, none unpaired, a guess among them still
+          // asked about. What the person deleted, so a rescan never brings
+          // it back (A13), from what Recently deleted keeps. And the rules
+          // the money tables keep themselves (T1), on new writes only.
+          if (from < 100 && _at(100)) {
+            await transaction(() => _addEvidenceAndTombstones(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1002,6 +1014,48 @@ class AppDatabase extends _$AppDatabase {
       await upgradeGuard?.opened(this, details);
     },
   );
+
+  /// Version 100: [transferEvidence] filled with every pair stored so far
+  /// as [PairEvidence.legacy], [tombstones] from what Recently deleted
+  /// keeps, and [createIntegrityTriggers] (with Plan's rules: one
+  /// Uncategorised snapshot a month, one live payment per bill and due
+  /// date, one per matched transaction). Nothing stored changes. Safe to
+  /// run more than once.
+  Future<void> _addEvidenceAndTombstones(Migrator m) async {
+    await _createTablesIfMissing(m, [transferEvidence, tombstones]);
+    for (final index in [
+      tombstonesMessage,
+      tombstonesTwin,
+      tombstonesReceipt,
+      transactionsTransferPair,
+    ]) {
+      await _createIndexIfMissing(m, index);
+    }
+    await customStatement(
+      'INSERT OR IGNORE INTO transfer_evidence (outflow_id, inflow_id, '
+      "evidence, recorded_at) SELECT o.id, i.id, 'legacy', "
+      "CAST(strftime('%s', 'now') AS INTEGER) FROM transactions o JOIN "
+      'transactions i ON i.id = o.transfer_pair_id AND i.transfer_pair_id = '
+      "o.id WHERE o.direction = 'outflow' AND i.direction = 'inflow'",
+    );
+    String field(String name) => "json_extract(snapshot, '\$.row.$name')";
+    await customStatement(
+      'INSERT OR IGNORE INTO tombstones (transaction_id, account_id, '
+      'message_hash, twin_message_hash, receipt_no, amount_minor, '
+      'direction, kind, occurred_at, deleted_at) SELECT transaction_id, '
+      "${field('accountId')}, ${field('messageHash')}, "
+      "${field('twinMessageHash')}, ${field('receiptNo')}, "
+      "${field('amountMinor')}, ${field('direction')}, ${field('kind')}, "
+      'occurred_at, deleted_at FROM deleted_transactions WHERE '
+      "json_valid(snapshot) AND ${field('source')} <> 'manual' AND "
+      "${field('accountId')} IS NOT NULL AND "
+      "${field('amountMinor')} IS NOT NULL AND ${field('direction')} IS NOT "
+      "NULL AND (${field('messageHash')} IS NOT NULL OR "
+      "${field('twinMessageHash')} IS NOT NULL OR "
+      "TRIM(COALESCE(${field('receiptNo')}, '')) <> '')",
+    );
+    await createIntegrityTriggers(this);
+  }
 
   /// Debt balances, payees, custom order and family instalments.
   ///

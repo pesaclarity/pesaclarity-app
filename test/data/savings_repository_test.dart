@@ -11,6 +11,7 @@ import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
+import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 import 'package:pesaclarity/src/domain/payees/payee_identifier.dart';
 import 'package:pesaclarity/src/domain/savings/savings_account.dart';
 import 'package:pesaclarity/src/domain/savings/savings_product.dart';
@@ -537,8 +538,9 @@ void main() {
               openingDate: eat(2026, 7, 1),
             ),
           );
-      // Money into the bank the minute the paybill was paid: pairing takes
-      // the two for one transfer.
+      // Money into the bank the minute the paybill was paid: an older
+      // version's guess took the two for one transfer (guesses no longer
+      // pair by themselves, audit C1, so the pair is stored as it kept it).
       await transactions.addNew([
         paid(eat(2026, 10, 2, 9), 1500, code: 'CH67890'),
         TransactionsCompanion.insert(
@@ -551,6 +553,12 @@ void main() {
           messageHash: const Value('hash-bank-credit'),
         ),
       ]);
+      await transactions.saveTransferPairs([
+        TransferPair(
+          (await rowsOn(mpesa)).single.id,
+          (await rowsOn(kcb)).single.id,
+        ),
+      ], evidence: PairEvidence.legacy);
       final payment = (await rowsOn(mpesa)).single;
       final credit = (await rowsOn(kcb)).single;
       expect(payment.transferPairId, credit.id);
@@ -1377,6 +1385,39 @@ void main() {
       await savings.undoUpdate(accountId, second);
       expect((await summary()).interestMinor, kes(85));
       expect((await summary()).balanceSetAt, _moment(typedAt));
+    });
+
+    test('a fall takes back interest shown before, as a dated reversal '
+        '(E2)', () async {
+      await firstBalances();
+      await savings.updateBalances(
+        accountId,
+        balanceByPocket: {christmas: kes(3200)},
+        at: typedAt,
+      );
+      expect((await totals()).incomeMinor, kes(85));
+      await savings.updateBalances(
+        accountId,
+        balanceByPocket: {christmas: kes(3115)},
+        at: eat(2026, 12, 21),
+      );
+      final [(_, rise), (entry, fall)] = await derived();
+      // The interest first shown stays as it was.
+      expect(rise.amountMinor, kes(85));
+      expect(rise.direction, TransactionDirection.inflow);
+      expect(entry.kind, SavingsEntryKind.interest);
+      expect(fall.amountMinor, kes(85));
+      expect(fall.direction, TransactionDirection.outflow);
+      expect(fall.kind, TransactionKind.reversal);
+      final account = await summary();
+      expect(account.interestMinor, 0);
+      expect(account.balanceMinor, kes(4615));
+      final sums = await totals();
+      expect(sums.incomeMinor, 0);
+      expect(sums.spendingMinor, 0);
+      await journal.sync();
+      expect(await held(BookAccount.money(accountId)), kes(4615));
+      expect(await journal.unbalanced(), isEmpty);
     });
 
     test('undoing a correction it showed removes that balance', () async {

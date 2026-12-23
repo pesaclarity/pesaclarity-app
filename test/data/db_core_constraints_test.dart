@@ -9,8 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
 
-import '../test/domain/fixtures.dart';
-import '../test/helpers/test_app.dart';
+import '../domain/fixtures.dart';
+import '../helpers/test_app.dart';
 
 Future<int> _cash(AppDatabase db) => db
     .into(db.accounts)

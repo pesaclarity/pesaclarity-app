@@ -156,7 +156,7 @@ List<Finding> findingsFor(
     }
     for (final (key, amount)
         in moneyIn
-            ? incomePartsOf(entry)
+            ? moneyInPartsOf(entry)
             : spendingPartsOf(entry, fuliza, journal: journal)) {
       bucket[key] = (bucket[key] ?? 0) + amount;
     }

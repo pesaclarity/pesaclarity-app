@@ -23,7 +23,7 @@ import 'package:pesaclarity/src/domain/savings/savings_product.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/accounts/application/mpesa_family_providers.dart';
 
-import '../test/helpers/test_app.dart';
+import '../helpers/test_app.dart';
 
 void main() {
   final november = YearMonth(2026, 11);

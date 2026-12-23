@@ -120,6 +120,7 @@ void main() {
       String currency = 'KES',
       bool inflow = false,
       TransactionKind kind = TransactionKind.bank,
+      String? toNumber,
     }) async {
       await transactions.addNew([
         TransactionsCompanion.insert(
@@ -127,6 +128,10 @@ void main() {
           occurredAt: at,
           amountMinor: amount,
           currency: Value(currency),
+          counterpartyKind: Value(
+            toNumber == null ? null : PayeeIdentifierKind.account,
+          ),
+          counterpartyValue: Value(toNumber),
           direction: inflow
               ? TransactionDirection.inflow
               : TransactionDirection.outflow,
@@ -156,12 +161,15 @@ void main() {
       balance: kes(6560),
     );
 
-    // 10 Nov: KES to USD at one bank, two minutes apart: pairs by itself.
+    // 10 Nov: KES to USD at one bank, two minutes apart, the debit printing
+    // the dollar account's number: pairs by itself. One bank alone would
+    // only be offered (audit C8).
     final out1 = await arrives(
       shillings,
       eat(2026, 11, 10, 10),
       kes(13050),
       balance: kes(36950),
+      toNumber: '1100****8765',
     );
     final in1 = await arrives(
       dollars,
@@ -224,6 +232,7 @@ void main() {
       eat(2026, 11, 19, 10),
       kes(12800),
       balance: kes(3650),
+      toNumber: '1100****8765',
     );
     final in4 = await arrives(
       dollars,

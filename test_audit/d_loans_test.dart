@@ -66,17 +66,22 @@ void main() {
           h.mpesa,
         ], entries).withFuliza(shown: seen /* && tracked (on) */);
         final at = h.eat(2026, 10, 17);
+        // Owner decision (20 Dec 2026): Fuliza is tracked only with a draw
+        // or repayment in the last 3 months of records. Here there is none,
+        // so no Fuliza owed is worked out from the balances, and M-Pesa is
+        // worth what its wallet holds. The reviewer expected 141.40 owed
+        // and M-Pesa worth -141.40.
         expect(
           JournalBalances.ofRecords([
             h.mpesa,
           ], entries).fulizaOwedAt(h.mpesa, at: at),
-          14140,
-          reason: 'the postings do hold the debt',
+          0,
+          reason: 'no Fuliza message, so Fuliza is not tracked',
         );
         expect(
           journal.heldAt(h.mpesa, at: at),
-          -14140,
-          reason: 'M-Pesa is worth 141.40 below zero',
+          0,
+          reason: 'M-Pesa is worth what its wallet holds',
         );
       },
     );

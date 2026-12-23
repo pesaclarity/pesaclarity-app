@@ -7,7 +7,7 @@ Run: `flutter test --no-pub test_audit/<file>_test.dart`
 
 | File | Result at time of audit |
 |---|---|
-| `test_audit/journal_domain_test.dart` | 4 fail (B2, B3, B6, B9), 1 pass (invariant control) |
+| `test/domain/books/journal_domain_audit_test.dart` | 4 fail (B2, B3, B6, B9), 1 pass (invariant control) |
 | `test_audit/reconciliation_repo_test.dart` | 6 fail (B1 ×2, B4, B5, B7, B8) |
 | `test_audit/explanations_test.dart` | 3 fail (B10, B11, B12) |
 | `test_audit/journal_property_test.dart` | P1 pass, P3b pass (controls); P2 fail 101/300 seeds, P3 fail 101/300, P4 fail 64/300 |
@@ -31,7 +31,7 @@ What holds (verified, good news): every entry `postJournal` produces balances pe
 ### B2 — The first reported balance silently replaces the opening balance (typed, statement or bank-set)
 - **Severity:** High. Any amount of missing history before the first balance-bearing message is absorbed into Opening balances with no gap, no item and no flag, even when the person typed the opening.
 - **Location:** `lib/src/domain/books/journal.dart:249-256` (`start = walk.checkpoints[first] - upToFirst`, regardless of `account.openingSource`); `lib/src/domain/ledger/balance_check.dart:235` (`previous != null` — the first checkpoint is never compared with the opening). `AccountOpening.openingSource` exists (balances.dart:34) but neither reads it.
-- **Tests:** `test_audit/journal_domain_test.dart` "B2" → **FAIL** (opening posted 13,000 instead of typed 10,000; no Not yet sorted; no gap). Property P2 in `journal_property_test.dart` → **FAIL in 101/300 random histories**; P3 fails on exactly the same seeds while the control P3b (segments after the first balance) passes — the defect is isolated to the opening.
+- **Tests:** `test/domain/books/journal_domain_audit_test.dart` "B2" → **FAIL** (opening posted 13,000 instead of typed 10,000; no Not yet sorted; no gap). Property P2 in `journal_property_test.dart` → **FAIL in 101/300 random histories**; P3 fails on exactly the same seeds while the control P3b (segments after the first balance) passes — the defect is isolated to the opening.
 - **Example:** opening typed 10,000 on 1 Nov (`userSet`); 5 Nov payment 1,000, bank says 12,000. Expected: opening 10,000; unexplained +3,000 (Not yet sorted) shown in the balance check. Actual: opening 13,000; Not yet sorted 0; `checkAccount(...).gaps` empty.
 - **Root cause:** design choice "the first reported balance says what the account started from" applied unconditionally; no distinction between *known* and *derived* openings.
 - **Affected:** Opening balances equity, income/expense completeness, Not yet sorted, Books, balance check, Financial health. Displayed balances/net worth are not wrong (they follow the bank) — the *explanation* is invented. Note the test oracle `test/helpers/balance_oracle.dart:41-48` walks back from the first checkpoint too, so the existing suite agrees with itself.

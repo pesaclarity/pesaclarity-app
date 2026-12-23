@@ -11,6 +11,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/balances_repository.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
+import 'package:pesaclarity/src/data/repositories/own_moves.dart';
 import 'package:pesaclarity/src/data/repositories/space_move_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
@@ -698,7 +699,10 @@ void main() {
       expect(await of(BookAccount.money(kcb)), kes(20000 - 2050));
     });
 
+    // Amount and time alone never pair (audit C1): the person said Yes for
+    // moves between these two accounts.
     test('messages pair as they arrive, and clear', () async {
+      await rememberOwnMoveAnswer(db, 'accounts:$kcb>$mpesa', yes: true);
       await transactions.addNew([
         tx(kcb, eat(2026, 11, 3, 10), kes(5040), kind: TransactionKind.bank),
       ]);

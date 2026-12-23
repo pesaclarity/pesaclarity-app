@@ -10,7 +10,7 @@ import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/consulting/application/home_providers.dart';
 import 'package:pesaclarity/src/features/consulting/application/invoice_providers.dart';
 
-import 'lin_biz_helpers.dart';
+import '../test/helpers/lin_biz_helpers.dart';
 
 void main() {
   test('an invoice paid this month shows in Home Received', () async {

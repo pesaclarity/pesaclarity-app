@@ -10,7 +10,7 @@ import 'package:pesaclarity/src/domain/ledger/balances.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 
-import '../test/domain/fixtures.dart';
+import '../fixtures.dart';
 
 const bank = 1;
 const mpesa = 2;
@@ -56,7 +56,7 @@ int sumOn(List<JournalEntry> entries, BookAccount a, {JournalSource? source}) {
 
 void main() {
   group('B6 transfer difference becomes a fee', () {
-    test('an automatically paired transfer whose amounts differ (no fee '
+    test('a confirmed transfer whose amounts differ (no fee '
         'printed) does not invent a fee', () {
       final accounts = [
         AccountOpening(
@@ -73,7 +73,8 @@ void main() {
         ),
       ];
       // 20,400 leaves the bank; 20,000 arrives on M-Pesa two minutes later.
-      // Neither message prints a fee. 400 is 2%: the matcher pairs them.
+      // Neither message prints a fee. Amount and time alone no longer pair
+      // them (C1): they pair once the person says Yes, as below.
       final out = tx(
         1,
         eat(2026, 11, 14, 10),
@@ -89,7 +90,10 @@ void main() {
         kind: TransactionKind.received,
       );
       final pairs = findOwnTransfers([out, into]);
-      expect(pairs, [const TransferPair(1, 2)], reason: 'auto-paired');
+      // C1 (owner-approved schema plan, 23 Dec 2026): this precondition
+      // encoded the amount-and-time guess C1 removes; the pair below is the
+      // person's Yes.
+      expect(pairs, isEmpty, reason: 'a guess is only a suggestion');
       final history = [
         out.copyWith(transferPairId: 2),
         into.copyWith(transferPairId: 1),

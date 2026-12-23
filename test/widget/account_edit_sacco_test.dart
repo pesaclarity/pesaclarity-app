@@ -184,9 +184,11 @@ void main() {
     expect(find.text('104,000'), findsOneWidget);
     expect(find.text('Deposits 84,000 · shares 20,000'), findsOneWidget);
     expect(find.byKey(const Key('sacco-loan-row')), findsOneWidget);
-    // 28 Oct's check-off came off the loan.
-    expect(find.text('143,500'), findsOneWidget);
-    expect(find.textContaining('check-off from salary'), findsOneWidget);
+    // Owner decision (23 Dec 2026, L6): a check-off writes no repayment
+    // from the schedule, so the loan stays as entered until a statement or
+    // a typed balance says otherwise (it read 143,500 after 28 Oct's).
+    expect(find.text('150,000'), findsOneWidget);
+    expect(find.textContaining('check-off from salary'), findsNothing);
     expect(find.byKey(const Key('sacco-can-borrow')), findsOneWidget);
   });
 

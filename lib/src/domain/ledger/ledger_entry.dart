@@ -10,6 +10,21 @@ const handInterestIdBase = 1 << 40;
 /// The id of the entry for the interest of hand payment [paymentId].
 int handInterestEntryId(int paymentId) => -(handInterestIdBase + paymentId);
 
+/// Where the ids of bills paid outside the app start, below zero, between
+/// balance records' (`-id`) and hand payment interest's.
+const outsidePaymentIdBase = 1 << 39;
+
+/// The id of the entry for bill [paymentId] marked paid outside the app.
+int outsidePaymentEntryId(int paymentId) => -(outsidePaymentIdBase + paymentId);
+
+/// Where the ids of loan interest adjustment entries start, below the hand
+/// payment interest ones.
+const interestAdjustmentIdBase = 1 << 41;
+
+/// The id of the entry for loan interest adjustment [adjustmentId].
+int interestAdjustmentEntryId(int adjustmentId) =>
+    -(interestAdjustmentIdBase + adjustmentId);
+
 /// One transaction as the ledger rules see it: immutable, amounts in integer
 /// minor units, with its payee's category already resolved.
 class LedgerEntry {
@@ -60,6 +75,7 @@ class LedgerEntry {
     this.reversedPair = false,
     this.unpairedReversal = false,
     this.customerPaidMinor,
+    this.lentRepaidMinor,
     this.loanPartMinor,
     this.interestPartMinor,
     this.inPersonalSpace = false,
@@ -238,6 +254,11 @@ class LedgerEntry {
   /// it. Null when no customer is named on it.
   final int? customerPaidMinor;
 
+  /// For money in linked to a loan the person lent, what of it paid the
+  /// loan off, as Lent and borrowed counts it; anything beyond it waits to
+  /// be named. Null when all of it did, or it is no such money.
+  final int? lentRepaidMinor;
+
   /// For a payment into a SACCO, the part of it that repaid the SACCO's
   /// loan: it left the SACCO again, so it is not saved
   /// (`savedByTransferOf`). Null for any other entry.
@@ -292,11 +313,36 @@ class LedgerEntry {
   /// Whether this is the interest part of a loan payment recorded by hand
   /// (see [handInterestEntryId]): spending under Loan interest on no
   /// account, read only where totals are worked out.
-  bool get isHandPaymentInterest => id <= -handInterestIdBase;
+  bool get isHandPaymentInterest =>
+      id <= -handInterestIdBase && id > -interestAdjustmentIdBase;
 
   /// The hand payment's own id, for hand payment interest.
   int? get handPaymentId =>
       isHandPaymentInterest ? -id - handInterestIdBase : null;
+
+  /// Whether this is a bill marked paid with no transaction found for it
+  /// (see [outsidePaymentEntryId]): spending paid from outside the app, on
+  /// no account, read only where totals are worked out.
+  bool get isOutsidePayment =>
+      id <= -outsidePaymentIdBase && id > -handInterestIdBase;
+
+  /// The plan payment's own id, for a bill paid outside the app.
+  int? get outsidePaymentId =>
+      isOutsidePayment ? -id - outsidePaymentIdBase : null;
+
+  /// Whether this is a loan's dated interest adjustment (see
+  /// [interestAdjustmentEntryId]): interest the lender added that raised
+  /// what is owed, spending under Loan interest on no account.
+  bool get isInterestAdjustment => id <= -interestAdjustmentIdBase;
+
+  /// The adjustment's own id, for a loan interest adjustment.
+  int? get interestAdjustmentId =>
+      isInterestAdjustment ? -id - interestAdjustmentIdBase : null;
+
+  /// Whether this is a cost on no account ([isHandPaymentInterest] or
+  /// [isInterestAdjustment]): read only where totals are worked out, never
+  /// listed and never moving a balance.
+  bool get isOffAccount => id <= -handInterestIdBase;
 
   bool get isInflow => direction == TransactionDirection.inflow;
 
@@ -487,6 +533,7 @@ class LedgerEntry {
       reversedPair: reversedPair,
       unpairedReversal: unpairedReversal,
       customerPaidMinor: customerPaidMinor,
+      lentRepaidMinor: lentRepaidMinor,
       loanPartMinor: loanPartMinor,
       interestPartMinor: keep(interestPartMinor, this.interestPartMinor),
       inPersonalSpace: inPersonalSpace,

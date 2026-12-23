@@ -208,11 +208,7 @@ Future<int> addOwnMoveSide(
       categoryId: null,
     ),
   );
-  await transactions.match(
-    out ? id : other.id,
-    out ? other.id : id,
-    remember: false,
-  );
+  await transactions.match(out ? id : other.id, out ? other.id : id);
   return id;
 }
 
@@ -254,7 +250,7 @@ Future<List<int>> addCashWithdrawal(
       categoryId: null,
     ),
   );
-  await transactions.match(out, into, remember: false);
+  await transactions.match(out, into);
   await _linkToGap(ref, gap, currency, out);
   return [out, into];
 }

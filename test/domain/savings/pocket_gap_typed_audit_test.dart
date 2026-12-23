@@ -4,7 +4,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/savings/savings_pockets.dart';
 
-import '../test/domain/fixtures.dart';
+import '../fixtures.dart';
 
 PocketFlow _in(DateTime at, int sh) => PocketFlow(at, kes(sh));
 PocketFlow _out(DateTime at, int sh) => PocketFlow(at, -kes(sh));

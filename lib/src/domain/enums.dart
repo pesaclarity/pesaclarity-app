@@ -77,6 +77,25 @@ enum TransactionKind {
 /// Where a transaction came from.
 enum TransactionSource { sms, statement, manual }
 
+/// What proves two transactions are one move between the person's own
+/// accounts (audits C1, C8): kept with each pair (`transfer_evidence`).
+/// Amount and time alone never make a pair.
+enum PairEvidence {
+  /// Both sides print one transaction code.
+  code,
+
+  /// A side prints the other's account or phone number, or names one of
+  /// the person's own accounts.
+  number,
+
+  /// The person matched the two, named the other account, or said Yes.
+  person,
+
+  /// Paired before the app kept how, possibly by amount and time alone: a
+  /// guess among them is still asked about.
+  legacy,
+}
+
 /// Where an account's opening balance, or a checkpoint, came from. Only an
 /// opening's is stored (`accounts.opening_balance_source`): a checkpoint's
 /// follows from its transaction (see `checkpointSource`), and an opening

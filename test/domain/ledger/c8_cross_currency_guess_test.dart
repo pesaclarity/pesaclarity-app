@@ -12,7 +12,7 @@ import 'package:pesaclarity/src/domain/ledger/cross_currency_transfers.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 
-import '../test/domain/fixtures.dart';
+import '../fixtures.dart';
 
 const kesAcct = 1;
 const usdAcct = 2;

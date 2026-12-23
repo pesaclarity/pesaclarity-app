@@ -4,8 +4,10 @@
 // `withFuliza(shown: ...)`, journal_balances.dart:207-214). D12 reported net
 // worth and On hand; this checks every personal page that reads it.
 //
-// Correct behaviour (invariant I12): a presentation switch never changes an
-// accounting result. Hiding Fuliza may hide rows, never the 1,010 owed.
+// The reviewer's invariant (I12) was that a presentation switch never
+// changes an accounting result. The owner chose otherwise (20 Dec 2026, D12
+// split): net worth and Debts always count recent Fuliza owed; On hand,
+// Balances and the M-Pesa family follow the switch.
 //
 // Synthetic: M-Pesa from 1 Dec 2026; 2,000 in, a 3,000 payment funded by a
 // 1,000 Fuliza draw (+10 access fee). On 20 Dec 1,010 is owed, wallet 0.
@@ -23,8 +25,8 @@ import 'package:pesaclarity/src/features/debts/application/debts_overview_provid
 import 'package:pesaclarity/src/features/goals/application/goals_overview_provider.dart';
 import 'package:pesaclarity/src/features/home/application/home_period_providers.dart';
 
-import '../test/domain/fixtures.dart';
-import '../test/helpers/test_app.dart';
+import '../../domain/fixtures.dart';
+import '../../helpers/test_app.dart';
 
 final _now = DateTime.utc(2026, 12, 20, 7);
 
@@ -148,29 +150,35 @@ void main() {
     expect(shown.netWorth, -kes(1010));
   });
 
-  // Not adopted (owner, 20 Dec 2026, D12 split): net worth always counts
-  // recent Fuliza owed; On hand, Balances and Safe to spend follow the
-  // "Track Fuliza" switch. Kept as the reviewer wrote it.
-  test('On hand (Home) does not change with Track Fuliza', () {
-    expect(hidden.onHand, shown.onHand, reason: 'On hand $shown -> $hidden');
+  // Owner decision (20 Dec 2026, D12 split): net worth always counts recent
+  // Fuliza owed; On hand, Balances and Safe to spend follow the "Track
+  // Fuliza" switch. The reviewer expected no change; with the switch off
+  // this figure leaves the 1,010 out.
+  test('On hand (Home) follows Track Fuliza', () {
+    expect(shown.onHand, -kes(1010));
+    expect(hidden.onHand, 0);
   });
 
   test('Net worth (Goals) does not change with Track Fuliza', () {
     expect(hidden.netWorth, shown.netWorth);
   });
 
-  // Not adopted (owner, 20 Dec 2026, D12 split): net worth always counts
-  // recent Fuliza owed; On hand, Balances and Safe to spend follow the
-  // "Track Fuliza" switch. Kept as the reviewer wrote it.
-  test("Balances: M-Pesa's held figure does not change", () {
-    expect(hidden.mpesaHeld, shown.mpesaHeld);
+  // Owner decision (20 Dec 2026, D12 split): net worth always counts recent
+  // Fuliza owed; On hand, Balances and Safe to spend follow the "Track
+  // Fuliza" switch. The reviewer expected no change; with the switch off
+  // this figure leaves the 1,010 out.
+  test("Balances: M-Pesa's held figure follows Track Fuliza", () {
+    expect(shown.mpesaHeld, -kes(1010));
+    expect(hidden.mpesaHeld, 0);
   });
 
-  // Not adopted (owner, 20 Dec 2026, D12 split): net worth always counts
-  // recent Fuliza owed; On hand, Balances and Safe to spend follow the
-  // "Track Fuliza" switch. Kept as the reviewer wrote it.
-  test('M-Pesa family "after debts" does not change', () {
-    expect(hidden.familyAfterDebts, shown.familyAfterDebts);
+  // Owner decision (20 Dec 2026, D12 split): net worth always counts recent
+  // Fuliza owed; On hand, Balances and Safe to spend follow the "Track
+  // Fuliza" switch. The reviewer expected no change; with the switch off
+  // this figure leaves the 1,010 out.
+  test('M-Pesa family "after debts" follows Track Fuliza', () {
+    expect(shown.familyAfterDebts, -kes(1010));
+    expect(hidden.familyAfterDebts, 0);
   });
 
   test('control: Home money out keeps the Fuliza access fee either way (so the '

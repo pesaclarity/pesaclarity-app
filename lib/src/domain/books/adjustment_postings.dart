@@ -7,8 +7,8 @@ import 'books.dart';
 
 /// The sources the journal posts from records other than a transaction's
 /// own entry (stock bought to sell, interest paid by hand, what was owed
-/// before the records, credit sales, credit purchases, stock, withheld tax
-/// and loan interest adjustments). They used to be added to the Books at read time; they
+/// before the records, credit sales, credit purchases, stock, withheld tax,
+/// loan interest adjustments and bills paid from outside the app). They used to be added to the Books at read time; they
 /// are journal entries now, each with a deterministic identity in its
 /// memo ([adjustmentIdentity]), posted once through the journal's writes
 /// so closed months, the duplicate guard and reversals apply to them as
@@ -22,6 +22,7 @@ const adjustmentSources = {
   JournalSource.stock,
   JournalSource.withheld,
   JournalSource.interestAdjustment,
+  JournalSource.outsidePayment,
 };
 
 /// An adjustment entry's identity, in the style of the consulting ones:
@@ -32,6 +33,25 @@ String adjustmentIdentity(
   String event,
   String currency,
 ) => '${source.name}/$id/$event/$currency';
+
+/// The principal of a loan repayment recorded by hand (no message shows
+/// it, so no account the app keeps moved): off what the person owes
+/// ([toYou] false) or off what they are owed ([toYou] true).
+class HandRepayment {
+  const HandRepayment({
+    required this.paymentId,
+    required this.at,
+    required this.currency,
+    required this.amountMinor,
+    required this.toYou,
+  });
+
+  final int paymentId;
+  final DateTime at;
+  final String currency;
+  final int amountMinor;
+  final bool toYou;
+}
 
 /// The journal entries of the given records, in a fixed order: the same
 /// lines the Books used to add at read time.
@@ -44,7 +64,9 @@ List<JournalEntry> adjustmentEntries({
   Iterable<LoanInterestPosting> interestAdjustments = const [],
   Iterable<LedgerEntry> restocks = const [],
   Iterable<LedgerEntry> handInterest = const [],
+  Iterable<HandRepayment> handRepayments = const [],
   Iterable<OwedBefore> owedBefore = const [],
+  Iterable<LedgerEntry> outsidePayments = const [],
 }) {
   JournalEntry entry(
     JournalSource source,
@@ -95,6 +117,55 @@ List<JournalEntry> adjustmentEntries({
           BookAccount.openingBalances,
           e.amountMinor,
         ),
+    // Bills paid from outside the app (L1-3): posted as a payment of
+    // theirs would be, with money from outside the app in place of an
+    // account, so none of the person's accounts moves.
+    for (final e in outsidePayments)
+      if (e.outsidePaymentId case final id? when e.amountMinor > 0)
+        JournalEntry(
+          source: JournalSource.outsidePayment,
+          sourceId: id,
+          at: e.occurredAt,
+          currency: e.currency,
+          memo: adjustmentIdentity(
+            JournalSource.outsidePayment,
+            id,
+            'paid',
+            e.currency,
+          ),
+          lines: [
+            for (final l in postEntry(e, categories: categories).lines)
+              l.account == BookAccount.money(e.accountId)
+                  ? JournalLine(BookAccount.outsideTheApp, l.amountMinor)
+                  : l,
+          ],
+        ),
+    // A repayment by hand, from or into money outside the books, which
+    // comes and goes as the person's own, as an opening does: it moves
+    // Borrowed or Owed to you as it moves the register (L1, L2).
+    for (final r in handRepayments)
+      if (r.amountMinor > 0)
+        r.toYou
+            ? entry(
+                JournalSource.handPayment,
+                r.paymentId,
+                'repaidToYou',
+                r.at,
+                r.currency,
+                BookAccount.openingBalances,
+                BookAccount.owedToYou,
+                r.amountMinor,
+              )
+            : entry(
+                JournalSource.handPayment,
+                r.paymentId,
+                'principal',
+                r.at,
+                r.currency,
+                BookAccount.borrowed,
+                BookAccount.openingBalances,
+                r.amountMinor,
+              ),
     // Owed from before the records: opens with the books.
     for (final o in owedBefore)
       o.toYou

@@ -24,8 +24,8 @@ import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/books/application/books_providers.dart';
 import 'package:pesaclarity/src/features/consulting/application/invoice_providers.dart';
 
-import '../test/helpers/test_app.dart';
-import 'lin_biz_helpers.dart';
+import '../../helpers/lin_biz_helpers.dart';
+import '../../helpers/test_app.dart';
 
 /// Whether an insert into [table] (what forfeit, credit and expense writes
 /// do) reaches [stream] within a short wait. A delete can reach it

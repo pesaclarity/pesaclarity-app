@@ -95,7 +95,8 @@ abstract interface class QuickRecordsRepository {
   Future<Set<int>> linkedTransactions();
 
   /// Links waiting record [recordId] to the message [transactionId] that
-  /// paid it, and applies it.
+  /// paid it, and applies it. A message that already settles a record
+  /// settles no other: the record keeps waiting.
   Future<void> link(int recordId, int transactionId);
 
   /// A waiting record was paid in cash after all.
@@ -469,6 +470,12 @@ class DriftQuickRecordsRepository implements QuickRecordsRepository {
       _db.transaction(() async {
         final r = await _record(recordId);
         if (r == null || r.transactionId != null) return;
+        // One payment settles one record: a second would take the same
+        // money off what a customer owes twice.
+        final taken = await (_db.select(
+          _db.quickRecords,
+        )..where((q) => q.transactionId.equals(transactionId))).get();
+        if (taken.isNotEmpty) return;
         await _apply(r, transactionId);
       });
 

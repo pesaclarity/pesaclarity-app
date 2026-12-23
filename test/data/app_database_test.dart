@@ -18,6 +18,7 @@ import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../helpers/balance_oracle.dart';
+import 'evidence_tombstones_schema_test.dart' show v100Downgrades;
 
 void main() {
   group('SQLCipher', () {
@@ -145,6 +146,7 @@ void main() {
           TransactionDirection direction,
           TransactionKind kind, {
           int? payeeId,
+          int? to,
         }) => transactions.add(
           TransactionsCompanion.insert(
             accountId: account,
@@ -153,6 +155,7 @@ void main() {
             direction: direction,
             kind: Value(kind),
             payeeId: Value(payeeId),
+            transferAccountId: Value(to),
             source: TransactionSource.sms,
           ),
         );
@@ -163,6 +166,8 @@ void main() {
           500000,
           TransactionDirection.outflow,
           TransactionKind.bank,
+          // Named by the person: amount and time alone never pair (C1).
+          to: mpesa,
         );
         final into = await add(
           mpesa,
@@ -230,6 +235,9 @@ void main() {
     /// Fuliza and snacks had their own categories.
     Future<AppDatabase> version11() async {
       final old = AppDatabase(NativeDatabase(file));
+      for (final s in v100Downgrades) {
+        await old.customStatement(s);
+      }
       await old.customStatement(
         "DELETE FROM categories WHERE key IN ('fuliza_repayment', 'snacks')",
       );
@@ -923,6 +931,9 @@ void main() {
     /// Takes the current schema in [old] back to version 45, before money
     /// lent from a transaction.
     Future<void> toVersion45(AppDatabase old) async {
+      for (final s in v100Downgrades) {
+        await old.customStatement(s);
+      }
       await old.customStatement(
         'ALTER TABLE transactions DROP COLUMN lent_loan_id',
       );

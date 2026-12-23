@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/fuliza_tracking.dart';
+import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/home/home_period.dart';
 import '../../../domain/time/calendar.dart';
@@ -45,9 +46,14 @@ Future<HomePeriodView> _viewOf(
     ...await ref
         .watch(transactionsRepositoryProvider)
         .ledgerEntries(from: from, to: to),
-    // Interest paid by hand is spending on no account: it counts in the
-    // period's money out and is never a line.
-    ...await handPaymentInterest(db, from: from, to: to),
+    // Interest paid by hand, and interest a lender added to a loan, are
+    // spending on no account: they count in the period's money out and are
+    // never a line.
+    ...await offAccountCosts(db, from: from, to: to),
+    // So is a bill marked paid from outside the app (L1-3).
+    ...await ref
+        .watch(planPaymentsRepositoryProvider)
+        .outsidePayments(from: from, to: to),
   ];
   final journal = await ref.watch(activityJournalProvider.future);
   // As Activity: with Fuliza not tracked, its rows leave the days.

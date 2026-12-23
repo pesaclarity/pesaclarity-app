@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 
 import '../../domain/accounts/sacco.dart';
-import '../../domain/debts/check_off.dart';
-import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 
 export '../../domain/accounts/sacco.dart' show saccoPaybill;
@@ -173,6 +171,75 @@ bool paysSacco(TransactionRecord row, Account account, String? paybill) {
     if (key.isNotEmpty && key == saccoNameKey(account.name)) return true;
   }
   return false;
+}
+
+/// The payments into a SACCO made before it was added, by id: its deposits
+/// already hold them, so they are not mirrored as moves, and they are
+/// money put into savings, never spending (E11). Payments the person
+/// linked to something else, or unmatched from a SACCO, are left out.
+Future<Set<int>> saccoPaymentsBeforeAdded(AppDatabase db) async {
+  final saccos = await db.select(db.accounts).join([
+    innerJoin(
+      db.saccoDetails,
+      db.saccoDetails.accountId.equalsExp(db.accounts.id),
+    ),
+  ]).get();
+  if (saccos.isEmpty) return const {};
+  final latest = saccos
+      .map((r) => r.readTable(db.accounts).openingDate)
+      .reduce((a, b) => a.isAfter(b) ? a : b);
+  final t = db.transactions;
+  final candidates =
+      await (db.select(t)..where(
+            (t) =>
+                t.direction.equalsValue(TransactionDirection.outflow) &
+                t.kind.isInValues([
+                  TransactionKind.paybill,
+                  TransactionKind.sent,
+                ]) &
+                t.occurredAt.isSmallerThanValue(latest) &
+                t.transferPairId.isNull() &
+                t.transferAccountId.isNull() &
+                t.debtId.isNull() &
+                t.lentLoanId.isNull() &
+                t.linkedSpaceId.isNull(),
+          ))
+          .get();
+  if (candidates.isEmpty) return const {};
+  final out = <int>{};
+  for (final row in saccos) {
+    final account = row.readTable(db.accounts);
+    final paybill = saccoPaybill(row.readTable(db.saccoDetails).paybill);
+    final notMoves = await _notMoves(db, account.id);
+    for (final c in candidates) {
+      if (c.occurredAt.isBefore(account.openingDate) &&
+          !notMoves.contains(c.id) &&
+          paysSacco(c, account, paybill)) {
+        out.add(c.id);
+      }
+    }
+  }
+  return out;
+}
+
+/// Marks the accounts of the payments [ids] to be posted again at the
+/// journal's next sync: adding or changing a SACCO changes what its
+/// payments from before it was added mean (see
+/// [saccoPaymentsBeforeAdded]), though no transaction changed.
+Future<void> repostPaymentAccounts(AppDatabase db, Set<int> ids) async {
+  if (ids.isEmpty) return;
+  final t = db.transactions;
+  final accounts =
+      await (db.selectOnly(t, distinct: true)
+            ..addColumns([t.accountId])
+            ..where(t.id.isIn(ids)))
+          .map((row) => row.read(t.accountId)!)
+          .get();
+  for (final id in accounts) {
+    await db
+        .into(db.journalDirty)
+        .insertOnConflictUpdate(JournalDirtyCompanion(accountId: Value(id)));
+  }
 }
 
 /// Brings every SACCO in step with the payments, or only those concerning
@@ -366,95 +433,9 @@ Future<Set<int>> _syncOne(
   return linked;
 }
 
-/// The offsets furthest ahead of and behind UTC that a day can start at.
-const _latestOffset = Duration(hours: 14);
-const _earliestOffset = Duration(hours: -12);
-
-/// Takes each check-off loan's instalment off by itself on every payday
-/// since it was set up, up to [today], as a payment recorded by hand (no
-/// message shows it), never more than is owed. Safe to run any time: a
-/// payday that has its payment already gets none.
-Future<int> takeCheckOffs(AppDatabase db, CalendarDate today) =>
-    db.transaction(() async {
-      var taken = 0;
-      final rows = await (db.select(
-        db.saccoDetails,
-      )..where((s) => s.checkOff & s.loanDebtId.isNotNull())).get();
-      for (final s in rows) {
-        final day = s.checkOffDay;
-        final from = s.checkOffFrom;
-        if (day == null || from == null) continue;
-        final debt = await (db.select(
-          db.debts,
-        )..where((d) => d.id.equals(s.loanDebtId!))).getSingleOrNull();
-        final instalment = debt?.minimumPaymentMinor ?? 0;
-        if (debt == null || instalment <= 0) continue;
-        for (final payday in checkOffDays(
-          day: day,
-          from: CalendarDate.local(from),
-          today: today,
-        )) {
-          final start = payday.startInstant;
-          // The payday at any offset it may have been taken at: the time
-          // zone can change between sessions, and paydays are a month
-          // apart, so this never reaches another one.
-          final done =
-              await (db.select(db.loanPayments)..where(
-                    (p) =>
-                        p.debtId.equals(debt.id) &
-                        p.paidOn.isBiggerOrEqualValue(
-                          payday.startInstantAt(_latestOffset),
-                        ) &
-                        p.paidOn.isSmallerThanValue(
-                          payday.addDays(1).startInstantAt(_earliestOffset),
-                        ),
-                  ))
-                  .get();
-          if (done.isNotEmpty) continue;
-          final owed = await owedOn(db, debt, start);
-          if (owed <= 0) break;
-          await db
-              .into(db.loanPayments)
-              .insert(
-                LoanPaymentsCompanion.insert(
-                  debtId: Value(debt.id),
-                  paidOn: start,
-                  amountMinor: owed < instalment ? owed : instalment,
-                ),
-              );
-          taken++;
-        }
-      }
-      return taken;
-    });
-
-/// What [debt] owed just before [at]: its confirmed balance, or else its
-/// starting balance, less what was repaid since.
-Future<int> owedOn(AppDatabase db, DebtRecord debt, DateTime at) async {
-  final asOf = debt.balanceAsOf;
-  var owed = debt.balanceMinor ?? debt.startingBalanceMinor;
-  final t = db.transactions;
-  for (final r
-      in await (db.select(t)..where(
-            (t) =>
-                t.debtId.equals(debt.id) &
-                t.direction.equalsValue(TransactionDirection.outflow) &
-                t.occurredAt.isSmallerThanValue(at),
-          ))
-          .get()) {
-    if (asOf == null || !r.occurredAt.isBefore(asOf)) owed -= r.amountMinor;
-  }
-  for (final p
-      in await (db.select(db.loanPayments)..where(
-            (p) => p.debtId.equals(debt.id) & p.paidOn.isSmallerThanValue(at),
-          ))
-          .get()) {
-    if (asOf == null || !p.paidOn.isBefore(asOf)) owed -= p.amountMinor;
-  }
-  return owed;
-}
-
-/// The payday each check-off loan is taken on, by debt id.
+/// The payday each check-off loan is taken on, by debt id. Nothing is
+/// written for it: a check-off leaves no message, so its repayments come
+/// from a statement or a typed balance (owner, 23 Dec 2026, L6).
 Future<Map<int, int>> checkOffDaysByDebt(AppDatabase db) async => {
   for (final s in await (db.select(
     db.saccoDetails,

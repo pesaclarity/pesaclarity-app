@@ -12,9 +12,9 @@ import 'package:pesaclarity/src/features/accounts/domain/institution.dart';
 import 'package:pesaclarity/src/features/statements/application/statement_importer.dart';
 import 'package:ujumbe/ujumbe.dart';
 
-import '../test/domain/fixtures.dart';
-import '../test/helpers/statement_samples.dart';
-import '../test/helpers/test_app.dart';
+import '../domain/fixtures.dart';
+import '../helpers/statement_samples.dart';
+import '../helpers/test_app.dart';
 
 void main() {
   late AppDatabase db;

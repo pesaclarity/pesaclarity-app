@@ -18,7 +18,7 @@ import 'package:pesaclarity/src/domain/insights/spending_charts.dart';
 import 'package:pesaclarity/src/domain/ledger/balances.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
-import '../test/domain/fixtures.dart';
+import '../fixtures.dart';
 
 void main() {
   final mpesa = AccountOpening(
