@@ -399,7 +399,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         onNotification: (n) => tabRoot ? _onScroll(n, still: still) : false,
         child: body,
       ),
-      // The one main action sits beside the bar, never over the list.
+      // The one main action sits in or beside the bar, never over the list.
       bottomNavigationBar: SafeArea(
         minimum: iPhone
             ? const EdgeInsets.fromLTRB(
@@ -420,41 +420,19 @@ class _AppShellState extends ConsumerState<AppShell> {
           children: [
             // The goal being saved for, as a player shows what is playing.
             if (kind == SpaceKind.personal) const GoalMiniBar(),
-            // Always the full bar's height, so the screen above never
-            // changes size as the bar goes small and back.
-            SizedBox(
-              height: PillNavigationBar.height,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: PillNavigationBar(
-                      destinations: tabs,
-                      selectedIndex: selected,
-                      glass: glass,
-                      compact: compact,
-                      onSelected: select,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // Centred on the bar at either size.
-                  AnimatedPadding(
-                    duration: still ? Duration.zero : PillNavigationBar.resize,
-                    curve: Curves.easeOut,
-                    padding: EdgeInsets.only(
-                      bottom: compact
-                          ? (PillNavigationBar.compactHeight -
-                                    MainAddButton.compactSize) /
-                                2
-                          : (PillNavigationBar.height - MainAddButton.size) / 2,
-                    ),
-                    child: MainAddButton(
-                      compact: compact,
-                      tab: branch.name,
-                      tabName: tabName,
-                    ),
-                  ),
-                ],
+            TabBarWithAdd(
+              tabs: tabs,
+              selectedIndex: selected,
+              glass: glass,
+              compact: compact,
+              onSelected: select,
+              // Personal: inside the bar at its centre. A business: beside
+              // the bar on the right.
+              centred: kind == SpaceKind.personal,
+              add: MainAddButton(
+                compact: compact,
+                tab: branch.name,
+                tabName: tabName,
               ),
             ),
           ],
@@ -469,6 +447,75 @@ class _AppShellState extends ConsumerState<AppShell> {
         if (!didPop) _back.back(navigationShell);
       },
       child: scaffold,
+    );
+  }
+}
+
+/// The tab bar with the one main action, [add]. [centred] (Personal) puts
+/// it inside the bar at its centre, the first half of the tabs to its left
+/// and the rest to its right; otherwise (a business) it sits beside the bar
+/// on the right. Always the full bar's height, so the screen above never
+/// changes size as the bar goes small and back.
+class TabBarWithAdd extends StatelessWidget {
+  const TabBarWithAdd({
+    required this.tabs,
+    required this.selectedIndex,
+    required this.onSelected,
+    required this.add,
+    this.centred = false,
+    this.glass = false,
+    this.compact = false,
+    super.key,
+  });
+
+  final List<PillDestination> tabs;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+  final Widget add;
+  final bool centred;
+  final bool glass;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final bar = PillNavigationBar(
+      destinations: tabs,
+      selectedIndex: selectedIndex,
+      glass: glass,
+      compact: compact,
+      onSelected: onSelected,
+      centre: centred ? add : null,
+    );
+    if (centred) {
+      return SizedBox(
+        height: PillNavigationBar.height,
+        child: Align(alignment: Alignment.bottomCenter, child: bar),
+      );
+    }
+    return SizedBox(
+      height: PillNavigationBar.height,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(child: bar),
+          const SizedBox(width: 12),
+          // Centred on the bar at either size.
+          AnimatedPadding(
+            duration: reduceMotion(context)
+                ? Duration.zero
+                : PillNavigationBar.resize,
+            curve: Curves.easeOut,
+            padding: EdgeInsets.only(
+              bottom: compact
+                  ? (PillNavigationBar.compactHeight -
+                            MainAddButton.compactSize) /
+                        2
+                  : (PillNavigationBar.height - MainAddButton.size) / 2,
+            ),
+            child: add,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -554,10 +601,15 @@ class PillNavigationBar extends StatelessWidget {
     required this.onSelected,
     this.glass = false,
     this.compact = false,
+    this.centre,
     super.key,
   });
 
   static const height = 68.0;
+
+  /// The room [centre] takes at the bar's middle: the round add button and
+  /// a little space each side of it.
+  static const centreWidth = MainAddButton.size + 8;
 
   /// Icons only, while a tab's list scrolls on.
   static const compactHeight = 48.0;
@@ -583,24 +635,45 @@ class PillNavigationBar extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onSelected;
 
-  /// The text size for every tab's label: the phone's, or smaller when the
-  /// widest label, in bold as when chosen, would not fit [width] at it.
+  /// Shown at the bar's exact middle, [centreWidth] wide, between the first
+  /// half of [destinations] and the rest, each half's tabs sharing its side
+  /// evenly: Personal's add button, between Activity and Plan.
+  final Widget? centre;
+
+  /// How many tabs sit left of [centre].
+  int get _before => destinations.length ~/ 2;
+
+  /// Each tab's width in a bar [width] wide.
+  List<double> tabWidths(double width) {
+    final count = destinations.length;
+    if (centre == null) return List.filled(count, width / count);
+    final side = math.max(0.0, width - centreWidth) / 2;
+    return [
+      for (var i = 0; i < count; i++)
+        i < _before ? side / _before : side / (count - _before),
+    ];
+  }
+
+  /// The text size for every tab's label: the phone's, or smaller when a
+  /// label, in bold as when chosen, would not fit its tab's [widths] at it.
   /// Never smaller than the usual size if that fits.
-  TextScaler labelScaler(BuildContext context, double width) {
+  TextScaler labelScaler(BuildContext context, List<double> widths) {
     final style = _PillItem.labelStyle(context, selected: true);
-    double widest(TextScaler scaler) {
-      var widest = 0.0;
-      for (final d in destinations) {
+    // The share of its room the tightest label would take at [scaler].
+    double fill(TextScaler scaler) {
+      var fill = 0.0;
+      for (final (i, d) in destinations.indexed) {
         final painter = TextPainter(
           text: TextSpan(text: d.label, style: style),
           textDirection: Directionality.of(context),
           textScaler: scaler,
           maxLines: 1,
         )..layout();
-        widest = math.max(widest, painter.width);
+        final room = widths[i] - 2 * _PillItem.labelPadding;
+        fill = math.max(fill, room <= 0 ? 0 : painter.width / room);
         painter.dispose();
       }
-      return widest;
+      return fill;
     }
 
     final base = MediaQuery.textScalerOf(context);
@@ -609,9 +682,9 @@ class PillNavigationBar extends StatelessWidget {
     // Width is not quite in proportion to size (letter spacing does not
     // grow), so narrow it down in a few steps.
     for (var i = 0; i < 4; i++) {
-      final w = widest(scaler);
-      if (w <= width || w == 0) return scaler;
-      scaler = TextScaler.linear(scaler.scale(size) / size * width / w * 0.99);
+      final f = fill(scaler);
+      if (f <= 1 || f == 0) return scaler;
+      scaler = TextScaler.linear(scaler.scale(size) / size / f * 0.99);
     }
     return scaler;
   }
@@ -629,8 +702,13 @@ class PillNavigationBar extends StatelessWidget {
         color: glass
             ? colors.floating.withValues(alpha: 0.72)
             : colors.floating,
-        shape: StadiumBorder(side: BorderSide(color: colors.border)),
+        shape: shape,
         shadows: colors.floatingShadow,
+      ),
+      // The outline drawn over the tabs rather than taking room from them,
+      // so the add button fits the small bar's full height.
+      foregroundDecoration: ShapeDecoration(
+        shape: StadiumBorder(side: BorderSide(color: colors.border)),
       ),
       child: Material(
         type: MaterialType.transparency,
@@ -641,29 +719,57 @@ class PillNavigationBar extends StatelessWidget {
         // which it does, so no label ends in "..." and none looks smaller
         // than the others.
         child: LayoutBuilder(
-          builder: (context, constraints) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: labelScaler(
-                context,
-                constraints.maxWidth / destinations.length -
-                    2 * _PillItem.labelPadding,
+          builder: (context, constraints) {
+            Widget item(int index) => Expanded(
+              child: _PillItem(
+                destination: destinations[index],
+                selected: index == selectedIndex,
+                compact: compact,
+                position: '${index + 1} of ${destinations.length}',
+                onTap: () => onSelected(index),
               ),
-            ),
-            child: Row(
-              children: [
-                for (final (index, destination) in destinations.indexed)
-                  Expanded(
-                    child: _PillItem(
-                      destination: destination,
-                      selected: index == selectedIndex,
-                      compact: compact,
-                      position: '${index + 1} of ${destinations.length}',
-                      onTap: () => onSelected(index),
+            );
+            final count = destinations.length;
+            final centre = this.centre;
+            return MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: labelScaler(
+                  context,
+                  tabWidths(constraints.maxWidth),
+                ),
+              ),
+              child: centre == null
+                  ? Row(children: [for (var i = 0; i < count; i++) item(i)])
+                  : Row(
+                      children: [
+                        // Two equal sides, so [centre] is at the middle.
+                        Expanded(
+                          child: Row(
+                            children: [
+                              for (var i = 0; i < _before; i++) item(i),
+                            ],
+                          ),
+                        ),
+                        SizedBox(
+                          width: centreWidth,
+                          // Back to the phone's text size: the button's
+                          // tooltip is not a tab label.
+                          child: MediaQuery(
+                            data: MediaQuery.of(context),
+                            child: Center(child: centre),
+                          ),
+                        ),
+                        Expanded(
+                          child: Row(
+                            children: [
+                              for (var i = _before; i < count; i++) item(i),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-              ],
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
