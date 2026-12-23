@@ -24,6 +24,7 @@ import '../../../domain/time/calendar.dart';
 import '../../debts/application/debts_overview_provider.dart';
 import '../../home/application/cash_flow_forecast_provider.dart';
 import '../../home/application/safe_to_spend_provider.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 import 'month_close.dart';
 
 /// Today's month in Nairobi.
@@ -209,25 +210,17 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
   final repository = ref.watch(planRepositoryProvider);
   final today = CalendarDate.local(ref.watch(clockProvider)());
   final plan = await repository.monthPlan(month);
-  final entries = await ref
-      .watch(transactionsRepositoryProvider)
-      .categoryEntries(from: month.startInstant, to: month.endInstant);
   // Bills marked paid: a payment whose message has come counts once, as
   // that transaction, matched or still to be matched by `LedgerJobs`.
   // Reading Plan matches nothing (DB-17).
   final payments = ref.watch(planPaymentsRepositoryProvider);
   final (matches: _, :duplicates) = await payments.lookWaiting();
   final marked = await payments.inMonth(month);
-  // Only a match on proof takes a mark's place: while a likely duplicate's
-  // question is open the mark counts and the guess is held out (DB-20).
-  final markedPaid = await payments.markedPaid(plan);
-  final review = MonthReview.of(
-    plan,
-    entries,
-    journal: await readJournal(ref),
-    markedPaidMinor: markedPaid.byCategory,
-    heldOut: markedPaid.heldOut,
-  );
+  // Each category's actual from the query layer, as the notifications and
+  // Health read it (DB-22): only a match on proof takes a mark's place;
+  // while a likely duplicate's question is open the mark counts and the
+  // guess is held out (DB-20).
+  final review = (await readBudgetActuals(ref, month)).value;
   final debts = await ref.watch(debtsRepositoryProvider).debts(today: today);
   final hasDebt =
       debts.any((d) => d.balanceMinor > 0) ||

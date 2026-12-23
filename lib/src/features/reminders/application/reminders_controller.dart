@@ -7,23 +7,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../core/time/clock.dart';
-import '../../../data/currency/currency_service.dart'
-    show currencyConverterProvider;
 import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/contracts_repository.dart';
-import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/lending_repository.dart';
-import '../../../data/repositories/plan_payments_repository.dart';
-import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/subscriptions_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/budget/budget_alerts.dart';
 import '../../../domain/habits/check_in_reminder.dart';
 import '../../../domain/hours/hours.dart';
 import '../../../domain/people/people.dart';
-import '../../../domain/plan/month_plan.dart';
 import '../../../domain/reminders/daily_amount_reminders.dart';
 import '../../../domain/reminders/recurring_charges.dart';
 import '../../../domain/reminders/reminder_schedule.dart';
@@ -36,6 +30,7 @@ import '../../../domain/time/date_formats.dart';
 import '../../habits/application/habits_providers.dart';
 import '../../home/application/safe_to_spend_provider.dart';
 import '../../income/application/income_providers.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 import '../../security/application/app_lock_controller.dart';
 import '../../settings/application/week_start_provider.dart';
 import '../../spaces/application/spaces_providers.dart';
@@ -172,25 +167,11 @@ class ReminderSync {
     if (!settings.budgetAlerts) return;
     final today = CalendarDate.local(_ref.read(clockProvider)());
     final month = today.yearMonth;
-    // The same inputs as Plan's (DB-22): the month's entries, the journal
-    // they posted, and the bills marked paid with no transaction found.
-    // Read only: matching marked bills is Plan's to do.
-    final plan = await _ref.read(planRepositoryProvider).monthPlan(month);
-    final journal = _ref.read(journalRepositoryProvider);
-    final marked = await _ref
-        .read(planPaymentsRepositoryProvider)
-        .markedPaid(plan);
-    final review = MonthReview.of(
-      plan,
-      await _ref
-          .read(transactionsRepositoryProvider)
-          .categoryEntries(from: month.startInstant, to: month.endInstant),
-      journal: await journal.read(
-        converter: _ref.read(currencyConverterProvider),
-      ),
-      markedPaidMinor: marked.byCategory,
-      heldOut: marked.heldOut,
-    );
+    // Plan's budget actuals, from the query layer (DB-22): the month's
+    // entries, the journal they posted, and the bills marked paid with no
+    // transaction found, guesses held out (DB-20). Read only: matching
+    // marked bills is Plan's to do.
+    final review = (await readBudgetActualsNow(_ref.read, month)).value;
     final names = {
       for (final c
           in await _ref.read(categoriesRepositoryProvider).watchAll().first)
@@ -237,7 +218,6 @@ class ReminderSync {
     final now = _ref.read(clockProvider)();
     final today = CalendarDate.local(now);
     final month = today.yearMonth;
-    final plans = _ref.read(planRepositoryProvider);
     final entries = await _ref
         .read(transactionsRepositoryProvider)
         .categoryEntries(
@@ -245,25 +225,11 @@ class ReminderSync {
           to: today.addDays(1).startInstant,
         );
 
-    // A bill marked paid without a transaction is not due.
-    final payments = _ref.read(planPaymentsRepositoryProvider);
-    final thisMonth = await plans.monthPlan(month);
-    final nextMonth = await plans.monthPlan(month.next);
-    final markedNow = await payments.markedPaid(thisMonth);
-    final markedNext = await payments.markedPaid(nextMonth);
+    // Which bills are paid, from Plan's budget actuals (the query layer):
+    // a bill marked paid without a transaction is not due.
     final reviews = [
-      MonthReview.of(
-        thisMonth,
-        entries,
-        markedPaidMinor: markedNow.byCategory,
-        heldOut: markedNow.heldOut,
-      ),
-      MonthReview.of(
-        nextMonth,
-        const [],
-        markedPaidMinor: markedNext.byCategory,
-        heldOut: markedNext.heldOut,
-      ),
+      for (final m in [month, month.next])
+        (await readBudgetActualsNow(_ref.read, m)).value,
     ];
     final bills = <DuePayment>[];
     final paydays = <DuePayment>[];
