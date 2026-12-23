@@ -12,6 +12,7 @@ import '../../domain/consulting/billing/ledger.dart';
 import '../../domain/consulting/billing/legacy_report.dart';
 import '../../domain/money/amount_checks.dart';
 import '../../domain/time/calendar.dart';
+import '../../domain/time/calendar_colour.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 
@@ -1892,6 +1893,17 @@ class ConsultingBillingRepository {
       ),
     );
   });
+
+  /// The colour entries [ids] show in on the Work calendar, as a palette
+  /// key (see `checkCalendarColour`), or null for the default. Billed and
+  /// settled entries take one too: a colour is no part of what was billed.
+  /// Throws an [ArgumentError] for anything but a palette key.
+  Future<void> setEntryColour(List<int> ids, String? colour) async {
+    checkCalendarColour(colour);
+    await (_db.update(_db.hourEntries)..where((h) => h.id.isIn(ids))).write(
+      HourEntriesCompanion(colour: Value(colour)),
+    );
+  }
 
   /// Removes unbilled entries [ids].
   Future<void> deleteEntries(List<int> ids) => _db.transaction(() async {

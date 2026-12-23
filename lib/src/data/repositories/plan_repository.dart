@@ -9,6 +9,7 @@ import '../../domain/plan/month_snapshot.dart';
 import '../../domain/plan/plan_inputs.dart' as plan;
 import '../../domain/plan/surplus_split.dart';
 import '../../domain/time/calendar.dart';
+import '../../domain/time/calendar_colour.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import 'debt_cascade.dart';
@@ -141,6 +142,12 @@ abstract interface class PlanRepository {
   Future<int> surplusDebtShareBasisPoints();
 
   Future<void> setSurplusDebtShareBasisPoints(int basisPoints);
+
+  /// The colour recurring bill [id] shows in on the bills calendar, as a
+  /// palette key (see `checkCalendarColour`), or null for the default.
+  /// Throws an [ArgumentError] for anything but a palette key, and a
+  /// [StateError] for a bill that is not there.
+  Future<void> setRecurringColour(int id, String? colour);
 }
 
 class DriftPlanRepository implements PlanRepository {
@@ -874,6 +881,16 @@ class DriftPlanRepository implements PlanRepository {
       return defaultDebtShareBasisPoints;
     }
     return value;
+  }
+
+  @override
+  Future<void> setRecurringColour(int id, String? colour) async {
+    checkCalendarColour(colour);
+    final changed =
+        await (_db.update(_db.recurring)..where((r) => r.id.equals(id))).write(
+          RecurringCompanion(colour: Value(colour)),
+        );
+    if (changed == 0) throw StateError('No recurring bill $id');
   }
 
   @override
