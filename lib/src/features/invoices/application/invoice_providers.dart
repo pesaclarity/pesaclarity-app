@@ -376,6 +376,11 @@ class InvoicesController {
               person: i.client,
               amountMinor: i.totals.withheldMinor,
               at: match.occurredAt,
+              lentLoanId: i.saleId == null
+                  ? null
+                  : await _ref
+                        .read(invoicesRepositoryProvider)
+                        .creditLoanOf(i.saleId!),
             );
       }
       settled++;

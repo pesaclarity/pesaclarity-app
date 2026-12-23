@@ -660,6 +660,39 @@ final quickRecordsRepositoryProvider = Provider<QuickRecordsRepository>(
   (ref) => DriftQuickRecordsRepository(ref.watch(appDatabaseProvider)),
 );
 
+/// Records up to [amountMinor] against what loan [loanId] still owes in
+/// [db], and never against another debt (DB-33). Returns what it took.
+Future<int> takeOffLoan(
+  AppDatabase db,
+  int loanId,
+  int amountMinor,
+  DateTime at,
+) async {
+  final loan = await (db.select(
+    db.lentLoans,
+  )..where((l) => l.id.equals(loanId))).getSingleOrNull();
+  if (loan == null || amountMinor <= 0) return 0;
+  var paid = 0;
+  for (final p in await (db.select(
+    db.loanPayments,
+  )..where((p) => p.lentLoanId.equals(loanId))).get()) {
+    paid += p.amountMinor;
+  }
+  final owed = loan.amountMinor - paid;
+  final part = owed < amountMinor ? owed : amountMinor;
+  if (part <= 0) return 0;
+  await db
+      .into(db.loanPayments)
+      .insert(
+        LoanPaymentsCompanion.insert(
+          lentLoanId: Value(loanId),
+          paidOn: at,
+          amountMinor: part,
+        ),
+      );
+  return part;
+}
+
 /// Records [amountMinor] against what [customer] owes in [db], oldest
 /// credit first.
 Future<void> takeOffOwed(

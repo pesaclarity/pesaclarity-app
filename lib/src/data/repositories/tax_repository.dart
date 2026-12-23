@@ -12,13 +12,16 @@ import 'quick_records_repository.dart';
 
 /// Withholding tax kept back by clients, with its certificates.
 abstract interface class TaxRepository {
-  /// [person] kept back [amountMinor] of what they owed and paid it to KRA;
-  /// it comes off what they owe, oldest credit first.
+  /// [person] kept back [amountMinor] of what they owed and paid it to KRA.
+  /// It comes off loan [lentLoanId], the debt it was withheld from, and
+  /// off no other (DB-33); with none named, no debt is relieved and the
+  /// person matches it by hand.
   Future<int> withhold({
     required String person,
     required int amountMinor,
     required DateTime at,
     String? certificate,
+    int? lentLoanId,
   });
 
   /// Everything withheld, oldest first, consulting withholding included
@@ -70,6 +73,7 @@ class DriftTaxRepository implements TaxRepository {
     required int amountMinor,
     required DateTime at,
     String? certificate,
+    int? lentLoanId,
   }) => _db.transaction(() async {
     final id = await _db
         .into(_db.withheldTaxes)
@@ -82,7 +86,9 @@ class DriftTaxRepository implements TaxRepository {
             certificate: Value(certificate),
           ),
         );
-    await takeOffOwed(_db, person, amountMinor, at);
+    if (lentLoanId != null) {
+      await takeOffLoan(_db, lentLoanId, amountMinor, at);
+    }
     return id;
   });
 

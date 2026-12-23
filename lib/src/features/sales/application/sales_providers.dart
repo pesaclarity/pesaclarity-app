@@ -294,7 +294,7 @@ class SalesController {
               .trim()
         : null;
     if (client != null) credit = CreditTerms(customer: client);
-    await _sales.settle(
+    final owed = await _sales.settle(
       w.id,
       [for (final e in chosen) (id: e.id, amountMinor: e.amountMinor)],
       salesCategoryId: w.categoryId,
@@ -312,6 +312,7 @@ class SalesController {
             amountMinor: w.amountMinor - paid,
             at: _now(),
             certificate: certificate,
+            lentLoanId: owed,
           );
     }
     final extra = paid - w.amountMinor;

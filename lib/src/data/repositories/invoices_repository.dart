@@ -90,6 +90,10 @@ abstract interface class InvoicesRepository {
   /// What has been paid on each sale's credit, by sale id.
   Future<Map<int, int>> paidBySale();
 
+  /// The loan that holds what is owed on sale [saleId]'s credit; null
+  /// when it has none.
+  Future<int?> creditLoanOf(int saleId);
+
   /// Every live invoice payment, oldest first: a reversed payment and its
   /// reversal both drop out (DB-6).
   Future<List<InvoicePayment>> payments();
@@ -244,6 +248,17 @@ class DriftInvoicesRepository implements InvoicesRepository {
         _invoice(r, lines[r.id] ?? const []),
     ];
   }
+
+  @override
+  Future<int?> creditLoanOf(int saleId) async =>
+      (await (_db.select(_db.salePayments)
+                ..where(
+                  (p) => p.saleId.equals(saleId) & p.lentLoanId.isNotNull(),
+                )
+                ..orderBy([(p) => OrderingTerm.asc(p.id)])
+                ..limit(1))
+              .getSingleOrNull())
+          ?.lentLoanId;
 
   @override
   Future<Map<int, int>> paidBySale() async {

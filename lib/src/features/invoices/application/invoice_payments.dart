@@ -374,6 +374,11 @@ class InvoicePaymentsController {
             rate: rate,
           ),
           at: day.startInstant,
+          lentLoanId: i.saleId == null
+              ? null
+              : await _ref
+                    .read(invoicesRepositoryProvider)
+                    .creditLoanOf(i.saleId!),
         );
   }
 
