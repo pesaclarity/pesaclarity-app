@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
+import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
@@ -23,6 +24,7 @@ import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/ledger/ledger_totals.dart';
 import '../../../domain/priorities/spending_priorities.dart';
 import '../../../domain/time/calendar.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 import '../../settings/application/week_start_provider.dart';
 import '../../sms/application/scan_range_provider.dart';
 
@@ -138,6 +140,9 @@ final insightsSummaryProvider = FutureProvider<InsightsSummary>((ref) async {
   final last = ref.watch(insightsWindowProvider).now.end.addDays(-1);
   // A time that runs past today ends, for the trend, this month.
   final month = (last.isAfter(today) ? today : last).yearMonth;
+  // Each month's totals from the query layer (doc 20 §7), on the accounts
+  // the filter picked; read first, so what follows reads the same journal.
+  final queries = await readLedgerQueries(ref);
   // A month before the trend's first month lets Fuliza repayments find their
   // draws.
   final (entries, journal) = await _filtered(
@@ -145,6 +150,8 @@ final insightsSummaryProvider = FutureProvider<InsightsSummary>((ref) async {
     from: month.addMonths(-6).startInstant,
     to: month.endInstant,
   );
+  final picked = ref.watch(insightsFilterProvider).accountScope;
+  final spaceId = ref.watch(activeSpaceIdProvider);
   // What the rules find is recorded as potential by `raiseLeakage`, a job
   // (DB-17); potential leakage counts nothing, so reading writes nothing.
   return InsightsSummary.of(
@@ -153,6 +160,9 @@ final insightsSummaryProvider = FutureProvider<InsightsSummary>((ref) async {
     journal: journal,
     // Confirmed leakage only counts (D-L).
     leakageAssessments: await ref.watch(leakageRepositoryProvider).all(),
+    totalsOf: (m) => queries
+        .totals(FinancialScope.month(spaceId, m, accounts: picked))
+        .value,
   );
 });
 
@@ -163,17 +173,18 @@ final insightsSummaryProvider = FutureProvider<InsightsSummary>((ref) async {
 final insightsWindowTotalsProvider = FutureProvider<LedgerTotals>((ref) async {
   ref.watch(ledgerChangesProvider);
   final window = ref.watch(insightsWindowProvider).now;
-  final (entries, journal) = await _filtered(
-    ref,
-    from: window.start.yearMonth.addMonths(-6).startInstant,
-    to: window.end.startInstant,
-  );
-  return LedgerTotals.of(
-    entries,
-    from: window.start.startInstant,
-    to: window.end.startInstant,
-    journal: journal,
-  );
+  final queries = await readLedgerQueries(ref);
+  return queries
+      .totals(
+        FinancialScope(
+          spaceId: ref.watch(activeSpaceIdProvider),
+          from: window.start.startInstant,
+          to: window.end.startInstant,
+          asOf: window.end.startInstant,
+          accounts: ref.watch(insightsFilterProvider).accountScope,
+        ),
+      )
+      .value;
 });
 
 /// Tag names by id.

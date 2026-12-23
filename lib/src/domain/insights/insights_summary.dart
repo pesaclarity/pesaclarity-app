@@ -43,7 +43,8 @@ class InsightsSummary {
 
   /// Works out [month] and the months before it from [history], which should
   /// start a month before the earliest trend month so Fuliza repayments find
-  /// their draws.
+  /// their draws. Each month's totals are [totalsOf]'s where given: the
+  /// query layer's, which the app reads (doc 20 §7).
   factory InsightsSummary.of(
     Iterable<LedgerEntry> history, {
     required YearMonth month,
@@ -51,6 +52,7 @@ class InsightsSummary {
     String? currency,
     JournalBalances? journal,
     Iterable<LeakageAssessment> leakageAssessments = const [],
+    LedgerTotals Function(YearMonth month)? totalsOf,
   }) {
     currency ??= BaseCurrency.code;
     final every = history.toList();
@@ -68,6 +70,7 @@ class InsightsSummary {
             journal,
             counted: every,
             assessments: leakageAssessments,
+            totalsOf: totalsOf,
           ),
       ],
     );
@@ -100,6 +103,7 @@ MonthInsight _monthOf(
   JournalBalances? journal, {
   required Iterable<LedgerEntry> counted,
   Iterable<LeakageAssessment> assessments = const [],
+  LedgerTotals Function(YearMonth month)? totalsOf,
 }) {
   final from = month.startInstant;
   final to = month.endInstant;
@@ -112,13 +116,15 @@ MonthInsight _monthOf(
   }
   return MonthInsight(
     month: month,
-    totals: LedgerTotals.of(
-      all,
-      from: from,
-      to: to,
-      currency: currency,
-      journal: journal,
-    ),
+    totals:
+        totalsOf?.call(month) ??
+        LedgerTotals.of(
+          all,
+          from: from,
+          to: to,
+          currency: currency,
+          journal: journal,
+        ),
     leakage: LeakageBreakdown.of(
       all,
       from: from,
