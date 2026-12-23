@@ -109,8 +109,15 @@ void main() {
     expect(match([waiting(1)], [paid(100)], linked: {100}), isEmpty);
     expect(match([waiting(1)], [paid(100, pair: 5)]), isEmpty);
     expect(match([waiting(1)], [paid(100, categoryId: 3)]), isEmpty);
-    // A guess from the categoriser, or Sales already, is fine.
-    expect(match([waiting(1)], [paid(100, categoryId: 3, auto: true)]), {
+    // Encoded the defect (DB-19): a categoriser's guess of another
+    // category was matched on amount and time; the app reads it as
+    // something else, so it is a suggestion only. A guess of Sales, or
+    // Sales already, is fine.
+    expect(
+      match([waiting(1)], [paid(100, categoryId: 3, auto: true)]),
+      isEmpty,
+    );
+    expect(match([waiting(1)], [paid(100, categoryId: sales, auto: true)]), {
       1: 100,
     });
     expect(match([waiting(1)], [paid(100, categoryId: sales)]), {1: 100});
