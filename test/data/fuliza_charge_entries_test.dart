@@ -8,9 +8,11 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
+import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
 
 import '../domain/fixtures.dart';
+import '../helpers/fuliza_rules.dart';
 import '../helpers/test_app.dart';
 
 void main() {
@@ -67,7 +69,13 @@ void main() {
     () async {
       final db = openTestDatabase();
       addTearDown(db.close);
-      final journal = JournalRepository(db, clock: () => eat(2026, 12, 1));
+      // How a day's charge posts once a verified price list is in force
+      // (D2): the app's own list is not verified and books none.
+      final journal = JournalRepository(
+        db,
+        clock: () => eat(2026, 12, 1),
+        fulizaRules: verifiedTestRules,
+      );
       final mpesa = await account(db, 'M-Pesa', AccountType.mpesa);
       await add(db, mpesa, eat(2026, 10, 30, 9), kes(1000), balance: 0);
       await add(
@@ -125,6 +133,50 @@ void main() {
       );
     },
   );
+
+  test('with no verified price list, the 30 the totals show is no charge '
+      'and stays unexplained (D2, D8)', () async {
+    // Owed 1,010 after the first draw (1,000 and its printed 10), 1,141
+    // after the second (100 and its printed 1): 1,141 - 1,010 - 101 = 30
+    // nobody's message explains.
+    final db = openTestDatabase();
+    addTearDown(db.close);
+    final journal = JournalRepository(db, clock: () => eat(2026, 12, 1));
+    final mpesa = await account(db, 'M-Pesa', AccountType.mpesa);
+    await add(db, mpesa, eat(2026, 10, 30, 9), kes(1000), balance: 0);
+    await add(
+      db,
+      mpesa,
+      eat(2026, 10, 30, 9).add(const Duration(seconds: 20)),
+      kes(1000),
+      kind: TransactionKind.fulizaDraw,
+      direction: TransactionDirection.inflow,
+      fee: kes(10),
+      owed: kes(1010),
+    );
+    await add(db, mpesa, eat(2026, 11, 2, 9), kes(100), balance: 0);
+    await add(
+      db,
+      mpesa,
+      eat(2026, 11, 2, 9).add(const Duration(seconds: 20)),
+      kes(100),
+      kind: TransactionKind.fulizaDraw,
+      direction: TransactionDirection.inflow,
+      fee: kes(1),
+      owed: kes(1141),
+    );
+    await journal.sync();
+    expect([
+      for (final e in await live(db))
+        if (e.sourceKind == JournalSource.fulizaCharge) e,
+    ], isEmpty);
+    final balances = await journal.balances();
+    expect(balances[(BookAccount.fulizaOwed(mpesa), 'KES')]?.abs(), kes(1141));
+    expect(balances[(BookAccount.notYetSorted, 'KES')]?.abs(), kes(30));
+    // Only the access fees the draws printed (10 + 1) are charges.
+    expect(balances[(BookAccount.fulizaCharges, 'KES')]?.abs(), kes(11));
+    expect((await journal.rebuild()).posted, 0);
+  });
 
   test('version 97 posts M-Pesa accounts again, and deletes nothing', () async {
     final dir = Directory.systemTemp.createTempSync('v97');
