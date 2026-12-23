@@ -82,8 +82,19 @@ class _Synthetic {
             ),
           );
         // Encoded the defect (D2, D8): the excess counted as daily
-        // charges by an unverified 1%-a-day rule. With no verified price
-        // list it stays unexplained, never a Fuliza fee or spending.
+        // charges by an unverified 1%-a-day rule.
+        // Owner decision (23 Dec 2026, D2/D8): Safaricom's tariff explains
+        // part of it. Owed over the next two midnights: up to 1,000 those
+        // are free days; 1,001-1,500 costs 21.60 a day, 1,501-2,500 24.00
+        // a day. The rest stays unexplained.
+        final perDay = draw <= kes(1000)
+            ? 0
+            : draw <= kes(1500)
+            ? 2160
+            : 2400;
+        final charged = min(fee, 2 * perDay);
+        fulizaFees += charged;
+        spending += charged;
         fulizaDays++;
       }
       // Own transfers count nowhere.
@@ -163,13 +174,15 @@ void main() {
     expect(insight.incomeMinor, kes(90000));
     // Encoded the defect (D2, D8): 30 of the 80 the repayment paid beyond
     // the draws counted as daily charges by an unverified 1%-a-day rule.
-    // With no verified price list all 80 stay unexplained, not a fee.
-    expect(insight.spendingMinor, kes(3000 + 30 + 20000));
+    // Owner decision (23 Dec 2026, D2/D8): under Safaricom's tariff 1,500
+    // owed over 2 and 3 Oct is 21.60 a day: 43.20 of the 80 is Fuliza
+    // fees, 36.80 stays unexplained.
+    expect(insight.spendingMinor, kes(3000 + 30 + 20000) + 4320);
     // D-L: the 3,000 leak-type payment and the fees are not leakage; the
-    // 30 fee is a financial cost.
+    // 30 fee and the Fuliza fees are financial costs.
     expect(insight.leakageMinor, 0);
-    expect(insight.leakage.costsMinor, kes(30));
-    expect(insight.fulizaFeesMinor, 0);
+    expect(insight.leakage.costsMinor, kes(30) + 4320);
+    expect(insight.fulizaFeesMinor, 4320);
     expect(insight.fulizaDays, 1);
     expect(insight.leakageShareBasisPoints, 0);
   });

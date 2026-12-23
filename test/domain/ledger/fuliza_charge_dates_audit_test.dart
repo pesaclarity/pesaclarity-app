@@ -145,7 +145,8 @@ void main() {
     ];
 
     test('the 30 is not a charge: it waits in Not yet sorted', () {
-      final j = journal(draws);
+      // Only the unverified version 1 in force, as before 1 October 2022.
+      final j = journal(draws, rules: unverifiedTestRules);
       expect(owedIn(j), kes(1141));
       expect(chargesIn(j), kes(10 + 1));
       expect(notYetSortedIn(j), kes(30));
@@ -153,7 +154,20 @@ void main() {
         for (final e in j)
           if (e.source == JournalSource.fulizaCharge) e,
       ], isEmpty);
-      expect(FulizaDebt.of(draws).charges, isEmpty);
+      expect(FulizaDebt.of(draws, rules: unverifiedTestRules).charges, isEmpty);
+    });
+
+    test("under Safaricom's tariff the 30 is daily charges", () {
+      // 1,010 owed is in the 1,001-1,500 band: 21.60 a day for 31 Oct, 1
+      // and 2 Nov allows 64.80, so all 30 is charges, 10 a day.
+      final j = journal(draws);
+      expect(chargesIn(j), kes(10 + 1 + 30));
+      expect(notYetSortedIn(j), 0);
+      expect(FulizaDebt.of(draws).charges, [
+        FulizaDailyCharge(CalendarDate(2026, 10, 31), kes(10)),
+        FulizaDailyCharge(CalendarDate(2026, 11, 1), kes(10)),
+        FulizaDailyCharge(CalendarDate(2026, 11, 2), kes(10)),
+      ]);
     });
   });
 }

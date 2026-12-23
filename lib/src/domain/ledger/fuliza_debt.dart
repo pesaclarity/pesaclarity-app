@@ -153,10 +153,25 @@ class FulizaBook {
   }
 
   /// Daily charges of [minor] on entry [entryId], accrued over the days
-  /// after [from] up to [to].
-  void _daily(int entryId, int minor, CalendarDate from, CalendarDate to) {
+  /// after [from] up to [to] while [owedMinor] was owed: each day's share
+  /// follows what the price list allows on it, so a free day carries none.
+  void _daily(
+    int entryId,
+    int minor,
+    CalendarDate from,
+    CalendarDate to,
+    int owedMinor,
+  ) {
     if (minor <= 0) return;
-    final spread = _spread(minor, from, to);
+    final days = from.daysUntil(to);
+    final spread = _spread(
+      minor,
+      from,
+      to,
+      days <= 0
+          ? const []
+          : _rules.dailyAllowances(owedMinor, days, day: to, debtSince: _since),
+    );
     _charges.addAll(spread);
     _on(_chargesOn, entryId, minor);
     final list = _dailyOn[entryId] ??= [];
@@ -196,7 +211,12 @@ class FulizaBook {
   int _allowance(int owedMinor, CalendarDate day) {
     final from = _accruingFrom;
     if (from == null || owedMinor <= 0) return 0;
-    return _rules.chargeAllowance(owedMinor, from.daysUntil(day), day: day);
+    return _rules.chargeAllowance(
+      owedMinor,
+      from.daysUntil(day),
+      day: day,
+      debtSince: _since,
+    );
   }
 
   /// A Fuliza draw message. Its access fee is a charge. What its total
@@ -220,7 +240,13 @@ class FulizaBook {
         } else if (since != null) {
           final charged = _lessLost(extra);
           final allowed = _allowance(before, e.date);
-          _daily(e.id, charged < allowed ? charged : allowed, since, e.date);
+          _daily(
+            e.id,
+            charged < allowed ? charged : allowed,
+            since,
+            e.date,
+            before,
+          );
         }
       }
       _owed = total;
@@ -250,9 +276,10 @@ class FulizaBook {
       stated: r.owedAfterMinor != null,
       manual: r.source == TransactionSource.manual,
       day: r.date,
+      debtSince: _since,
     );
     // Charges need days to accrue over, so [from] is known here.
-    if (from != null) _daily(atId, charges, from, r.date);
+    if (from != null) _daily(atId, charges, from, r.date, _owed);
     _seen = true;
     if (r.amountMinor >= _owed) {
       _clear(r.date);
@@ -464,15 +491,29 @@ Map<int, int> fulizaAutoRepaid(Iterable<LedgerEntry> entries) {
   return repaid;
 }
 
-/// [extra] spread over the days after [from] up to and including [to]; all
-/// on [to] when they are the same day.
-List<FulizaDailyCharge> _spread(int extra, CalendarDate from, CalendarDate to) {
+/// [extra] spread over the days after [from] up to and including [to],
+/// each day's share in proportion to what [allowed] says it allows
+/// (oldest first), the rounding on the last day that allows any; a day
+/// that allows nothing (a free day) is left out. Evenly when [allowed]
+/// gives no weights; all on [to] when they are the same day.
+List<FulizaDailyCharge> _spread(
+  int extra,
+  CalendarDate from,
+  CalendarDate to,
+  List<int> allowed,
+) {
   final days = from.daysUntil(to);
   if (days <= 0) return [FulizaDailyCharge(to, extra)];
-  final each = extra ~/ days;
-  final rest = extra - each * days;
+  final total = allowed.fold(0, (sum, a) => sum + a);
+  final byAllowance = total > 0 && allowed.length == days;
+  final weights = byAllowance ? allowed : List.filled(days, 1);
+  final weightSum = byAllowance ? total : days;
+  final last = weights.lastIndexWhere((w) => w > 0);
+  final shares = [for (final w in weights) extra * w ~/ weightSum];
+  shares[last] += extra - shares.fold(0, (sum, s) => sum + s);
   return [
     for (var d = 1; d <= days; d++)
-      FulizaDailyCharge(from.addDays(d), each + (d == days ? rest : 0)),
+      if (!byAllowance || weights[d - 1] > 0)
+        FulizaDailyCharge(from.addDays(d), shares[d - 1]),
   ];
 }

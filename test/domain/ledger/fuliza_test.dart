@@ -46,10 +46,11 @@ void main() {
 
   test('with no verified price list, what a repayment paid beyond the '
       'draws is no fee', () {
-    // Audit D2, D8: version 1 of the price list is not verified.
+    // Audit D2, D8: version 1 of the price list is not verified; only it
+    // is in force here, as before 1 October 2022.
     final r = repay(eat(2026, 10, 6), kes(1010));
     final entries = [draw(eat(2026, 10, 5), kes(1000)), r];
-    final ledger = FulizaLedger.of(entries);
+    final ledger = FulizaLedger.of(entries, rules: unverifiedTestRules);
     expect(ledger.month(entries, YearMonth(2026, 10)).feesMinor, 0);
     expect(ledger.dailyCharges, isEmpty);
     expect(ledger.feeOf(r), 0);
@@ -153,9 +154,12 @@ void main() {
       to: YearMonth(2026, 10).endInstant,
     );
     // Encoded the defect (D2, D8): the 15 and 3 the repayments paid beyond
-    // the draws counted as fees (18) by an unverified 1%-a-day rule. With
-    // no verified price list they stay unexplained.
-    expect(totals.feesMinor, 0);
+    // the draws counted as fees (18) by an unverified 1%-a-day rule.
+    // Owner decision (23 Dec 2026, D2/D8): Safaricom's tariff now explains
+    // part. 1,000 owed from 28 Sep: 29 and 30 Sep and 1 Oct are free, 2 Oct
+    // costs 6.00, so 6 of the 15 is a fee and 9 stays unexplained. 300
+    // owed from 10 Oct: 11 and 12 Oct are free, so none of the 3 is.
+    expect(totals.feesMinor, kes(6));
     expect(totals.debtRepaymentMinor, kes(1300));
     expect(totals.borrowingMinor, kes(300));
     expect(totals.spendingMinor, 0);

@@ -12,5 +12,11 @@ final verifiedTestRules = FulizaRules([
     bands: fulizaRules.versions.first.bands,
     source: 'Test only: synthetic, no provider document.',
     verified: true,
+    atLeastOneDay: true,
   ),
 ]);
+
+/// The app's price lists with only version 1, the unverified one: how
+/// Fuliza reads on days no verified list covers (before 1 October 2022),
+/// for tests dated later (audit D2, D8).
+final unverifiedTestRules = FulizaRules([fulizaRules.versions.first]);

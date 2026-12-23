@@ -136,7 +136,12 @@ void main() {
     test('charges stay at the evidenced access fees (+ at most a bounded '
         'daily charge); the rest is unexplained', () {
       final j = journal(entries);
-      expect(chargesIn(j), lessThanOrEqualTo(kes(11) + kes(20.20)));
+      // Owner decision (23 Dec 2026, D2/D8): the bound was the unverified
+      // 1%/day (2 x 10.10). Under Safaricom's tariff 1,010 owed costs at
+      // most 21.60 a day: 2 x 21.60 = 43.20 of the 505 can be charges,
+      // the other 461.80 stays unexplained.
+      expect(chargesIn(j), kes(11) + 4320);
+      expect(notYetSortedIn(j), kes(505) - 4320);
       expect(owedIn(j), kes(1616), reason: 'the total is M-Pesa\'s figure');
     });
   });
