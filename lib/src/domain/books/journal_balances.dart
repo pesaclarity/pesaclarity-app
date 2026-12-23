@@ -98,13 +98,16 @@ class JournalBalances {
   JournalBalances(Iterable<JournalEntry> entries, {Set<int> posted = const {}})
     : _data = _JournalData({...posted}),
       fulizaShown = true,
-      fulizaCounted = true {
+      fulizaCounted = true,
+      accounts = null,
+      _readAlone = const {} {
     final _JournalData(
       :_posted,
       :_byTransaction,
       :_lines,
       :_running,
       :_charges,
+      :_chargesOn,
       :_entriesOf,
       :_dated,
     ) = _data;
@@ -114,6 +117,10 @@ class JournalBalances {
         for (final l in e.lines) {
           if (l.account.kind == BookAccountKind.fulizaCharges) {
             (_charges[e.currency] ??= []).add((e.at, l.amountMinor));
+            (_chargesOn[(e.currency, e.accountId)] ??= []).add((
+              e.at,
+              l.amountMinor,
+            ));
           }
         }
       }
@@ -157,6 +164,8 @@ class JournalBalances {
     this._data, {
     required this.fulizaShown,
     required this.fulizaCounted,
+    required this.accounts,
+    required this._readAlone,
   });
 
   /// The postings, shared by every view of them ([withFuliza]).
@@ -174,6 +183,14 @@ class JournalBalances {
   /// is not tracked in any way.
   final bool fulizaCounted;
 
+  /// The money accounts a view reads daily Fuliza charges on
+  /// ([onAccounts]); every account when null.
+  final Set<int>? accounts;
+
+  /// Transactions a view reads as their records say, not by their postings
+  /// ([onAccounts]).
+  final Set<int> _readAlone;
+
   /// These balances with Fuliza [shown] or hidden, and owed [counted] in
   /// net worth or not, read from the same postings.
   JournalBalances withFuliza({required bool shown, bool counted = true}) =>
@@ -183,7 +200,26 @@ class JournalBalances {
           _data,
           fulizaShown: shown,
           fulizaCounted: counted,
+          accounts: accounts,
+          readAlone: _readAlone,
         );
+
+  /// These postings for a view of some money accounts (all when [picked]
+  /// is null), so picking accounts picks records, never other rules (L1-1):
+  /// daily Fuliza charges count on the accounts [picked] only, and the
+  /// transactions in [readAlone], which the view recasts (an own transfer
+  /// to an account not picked reads as money out or in), read as their
+  /// records say.
+  JournalBalances onAccounts(
+    Set<int>? picked, {
+    Set<int> readAlone = const {},
+  }) => JournalBalances._view(
+    _data,
+    fulizaShown: fulizaShown,
+    fulizaCounted: fulizaCounted,
+    accounts: picked == null ? null : {...picked},
+    readAlone: {...readAlone},
+  );
 
   /// What transaction [e] did by its entry's postings, in [e]'s currency;
   /// null when the journal has no entry for it (not posted yet, or a
@@ -193,7 +229,10 @@ class JournalBalances {
   /// amount: the entry posted the whole payment.
   PostedParts? partsOf(LedgerEntry e) {
     final data = _data;
-    if (e.isBalanceRecord || e.isSplitPart || !data._posted.contains(e.id)) {
+    if (e.isBalanceRecord ||
+        e.isSplitPart ||
+        !data._posted.contains(e.id) ||
+        _readAlone.contains(e.id)) {
       return null;
     }
     final key = (e.id, e.currency);
@@ -239,6 +278,7 @@ class JournalBalances {
   /// Whether transaction [e] posted on another date than its own: on more
   /// than one date, or forward into the open month (see [partsIn]).
   bool isPostedApart(LedgerEntry e) {
+    if (_readAlone.contains(e.id)) return false;
     final key = (e.id, e.currency);
     if (_data._dated.contains(key)) return true;
     final at = _data._entriesOf[key]?.firstOrNull?.at;
@@ -247,9 +287,14 @@ class JournalBalances {
 
   /// Daily Fuliza charges in [currency], each posted on the day it accrued
   /// rather than with a transaction (audit D6), so [partsOf] has none of
-  /// them: when, and how much.
-  List<(DateTime, int)> fulizaChargesApart(String currency) =>
-      _data._charges[currency] ?? const [];
+  /// them: when, and how much. A view of some accounts ([onAccounts])
+  /// has those posted on them.
+  List<(DateTime, int)> fulizaChargesApart(String currency) {
+    final picked = accounts;
+    if (picked == null) return _data._charges[currency] ?? const [];
+    return [for (final id in picked) ...?_data._chargesOn[(currency, id)]]
+      ..sort((a, b) => a.$1.compareTo(b.$1));
+  }
 
   /// The daily Fuliza charges in [currency] posted in `[from, to)` (see
   /// [fulizaChargesApart]).
@@ -387,4 +432,7 @@ class _JournalData {
   /// Daily Fuliza charges posted on their own days (audit D6), by
   /// currency: when, and how much.
   final _charges = <String, List<(DateTime, int)>>{};
+
+  /// The same charges by currency and the money account they post on.
+  final _chargesOn = <(String, int?), List<(DateTime, int)>>{};
 }

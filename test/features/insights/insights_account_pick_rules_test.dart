@@ -19,8 +19,8 @@ import 'package:pesaclarity/src/domain/insights/insights_filter.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/insights/application/insights_providers.dart';
 
-import '../test/domain/fixtures.dart';
-import '../test/helpers/test_app.dart';
+import '../../domain/fixtures.dart';
+import '../../helpers/test_app.dart';
 
 final _now = DateTime.utc(2026, 12, 20, 7);
 final _november = YearMonth(2026, 11);

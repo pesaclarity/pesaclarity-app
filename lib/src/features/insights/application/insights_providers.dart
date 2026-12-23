@@ -77,8 +77,10 @@ final insightsWindowProvider =
     });
 
 /// The entries from [from] to [to] on the accounts the filter picked (see
-/// [InsightsFilter.onPicked]), with the journal to read them by. A journal
-/// posts both sides of a move, so it is left out once accounts are picked.
+/// [InsightsFilter.onPicked]), with the journal to read them by. Picking
+/// accounts picks records, never other rules (L1-1): the journal stays,
+/// with daily Fuliza charges on the accounts picked, and a move the pick
+/// recasts as money out or in reads as its record says.
 Future<(List<LedgerEntry>, JournalBalances?)> _filtered(
   Ref ref, {
   required DateTime from,
@@ -88,8 +90,21 @@ Future<(List<LedgerEntry>, JournalBalances?)> _filtered(
   final entries = await ref
       .watch(transactionsRepositoryProvider)
       .categoryEntries(from: from, to: to);
-  if (filter.accountIds == null) return (entries, await readJournal(ref));
-  return (filter.onPicked(entries), null);
+  final journal = await readJournal(ref);
+  final picked = filter.accountIds;
+  if (picked == null) return (entries, journal);
+  final shown = filter.onPicked(entries);
+  final kept = Set<LedgerEntry>.identity()..addAll(entries);
+  return (
+    shown,
+    journal.onAccounts(
+      picked,
+      readAlone: {
+        for (final e in shown)
+          if (!kept.contains(e)) e.id,
+      },
+    ),
+  );
 }
 
 /// The month the filter ends in (this month at the latest): its leakages, its change on the month

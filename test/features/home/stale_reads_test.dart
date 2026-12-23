@@ -27,7 +27,7 @@ import 'package:pesaclarity/src/features/goals/application/goals_overview_provid
 import 'package:pesaclarity/src/features/home/application/safe_to_spend_provider.dart';
 import 'package:pesaclarity/src/features/income/application/income_providers.dart';
 
-import '../test/helpers/test_app.dart';
+import '../../helpers/test_app.dart';
 
 /// Lets the database's change notices reach the providers.
 Future<void> _settle() async {
