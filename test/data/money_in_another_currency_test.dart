@@ -30,6 +30,7 @@ import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/accounts/domain/institution.dart';
 import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
+import 'package:pesaclarity/src/features/review/application/skip_providers.dart';
 import 'package:pesaclarity/src/features/sms/application/sms_ingestor.dart';
 import 'package:pesaclarity/src/features/statements/application/statement_importer.dart';
 import 'package:ujumbe/ujumbe.dart';
@@ -362,16 +363,23 @@ void main() {
       await expectBooksBalance();
     });
 
-    test('a statement line for what the bank took becomes the rate the '
-        'person got', () async {
-      // The day's rate gives KES 1,300 for USD 10.00; the bank took 1,250.
+    test('a statement line for what the bank took, close to the day\'s '
+        'rate but not it, is added and asked about (A12)', () async {
+      // Encoded the defect (A12): this test expected the KES 1,250 line to
+      // merge into the USD 10.00 payment (KES 1,300 at the day's rate, 3.8%
+      // off) and set the rate got from it. Two amounts that only roughly
+      // agree are no longer taken as one payment: the line is added, no
+      // rate is set, and Not yet sorted asks whether they are one.
       await keepRate(11, 10, 130);
       final converter = await CurrencyController.storedConverter(db);
       final kcb = await account('KCB', 'KES', kes(20000));
-      await DriftTransactionsRepository(
+      final transactions = DriftTransactionsRepository(
         db,
         converter: converter,
-      ).addNew([tx(kcb, eat(2026, 11, 10, 9), usd(10), currency: 'USD')]);
+      );
+      await transactions.addNew([
+        tx(kcb, eat(2026, 11, 10, 9), usd(10), currency: 'USD'),
+      ]);
 
       final outcome = await kcbStatement(
         [
@@ -383,20 +391,22 @@ void main() {
         converter: converter,
       ).importPdf(fakePdf('kcb'));
       final summary = (outcome as StatementImported).summary;
-      expect((summary.addedCount, summary.duplicateCount), (1, 1));
-      expect(summary.gapMinor, 0);
+      expect((summary.addedCount, summary.duplicateCount), (2, 0));
       final card = await (db.select(
         db.transactions,
       )..where((t) => t.currency.equals('USD'))).getSingle();
-      // One shilling bought USD 0.008.
-      expect((card.fxRateCurrency, card.fxRateMicros), ('KES', 8000));
-
-      final shown = (await balancesAt(eat(2026, 12, 1, 9))).accounts.single;
-      expect(shown.heldMinor, kes(18550));
-      expect(shown.check.gaps, isEmpty);
-      final november = await totals(eat(2026, 11, 1, 0), eat(2026, 12, 1, 0));
-      expect(november.spendingMinor, kes(1250 + 200));
-      await expectBooksBalance();
+      expect(card.fxRateMicros, isNull);
+      final line = await (db.select(
+        db.transactions,
+      )..where((t) => t.amountMinor.equals(kes(1250)))).getSingle();
+      final entries = await transactions.ledgerEntries(
+        from: DateTime.utc(2026, 11),
+        to: DateTime.utc(2026, 12),
+      );
+      expect(likelyDuplicates(entries, const {}), {
+        card.id: line.id,
+        line.id: card.id,
+      });
     });
 
     test('with a purchase in shillings that day as close, the statement '

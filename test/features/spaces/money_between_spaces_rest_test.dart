@@ -522,12 +522,40 @@ void main() {
       );
     });
 
+    Future<void> keptAsDatedCorrection() async {
+      // Encoded the defect (I4): this test expected no transactions left
+      // because the 650 went into the account's opening. It is now one
+      // correction dated when the cleared payment was (18 Nov, 14:06), and
+      // the opening stays what it was.
+      final owners = await (business.select(
+        business.accounts,
+      )..where((a) => a.type.equalsValue(AccountType.ownersAccount))).get();
+      expect(owners, hasLength(1));
+      expect(owners.single.openingBalanceMinor ?? 0, 0);
+      final left = await business.select(business.transactions).get();
+      expect(left, hasLength(1));
+      expect(left.single.accountId, owners.single.id);
+      expect(left.single.kind, TransactionKind.correction);
+      expect(left.single.direction, TransactionDirection.inflow);
+      expect(left.single.amountMinor, _kes(650));
+      expect(
+        left.single.occurredAt.isAtSameMomentAs(
+          DateTime.utc(2026, 11, 18, 14, 6),
+        ),
+        isTrue,
+      );
+    }
+
     test('"Keep it apart": the cleared stall keeps On your M-Pesa 650 as '
-        'its opening amount, so both sides agree', () async {
+        'a correction dated with the payment, so both sides agree', () async {
+      final before = await (business.select(
+        business.accounts,
+      )..where((a) => a.type.equalsValue(AccountType.ownersAccount))).get();
+      expect(before.single.openingBalanceMinor ?? 0, 0, reason: 'setup');
       await c
           .read(spaceManagerProvider)
           .clear(_stall, keep: false, held: HeldOnClear.apart);
-      expect(await business.select(business.transactions).get(), isEmpty);
+      await keptAsDatedCorrection();
       await JournalRepository(business).sync();
       expect(
         (await _between(business)).onAccountsOf(personalSpaceId),
@@ -582,6 +610,7 @@ void main() {
               from: DateTime.utc(2026, 11, 18),
               to: DateTime.utc(2026, 11, 19),
             );
+        await keptAsDatedCorrection();
         await JournalRepository(business).sync();
         expect(
           (await _between(business)).onAccountsOf(personalSpaceId),

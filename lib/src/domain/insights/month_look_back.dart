@@ -76,7 +76,7 @@ class MonthLookBack {
     }
     // Daily Fuliza charges posted on their own days (audit D6) are money
     // out, but a day with only a charge is still a day nothing was spent.
-    for (final (date, minor) in fulizaChargesByDay(journal, currency)) {
+    for (final (date, minor) in fulizaChargesByDay(journal, currency, fuliza)) {
       if (month.contains(date)) {
         spent += minor;
       } else if (before.contains(date)) {

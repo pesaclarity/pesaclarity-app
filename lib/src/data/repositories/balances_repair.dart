@@ -359,8 +359,9 @@ Future<int> removeMessageCopies(AppDatabase db) async {
 /// way on the same account, in the account's currency, with no reference
 /// of the same kind that differs, whose amount is what the payment took:
 /// what the rate the person got gives, when the payment has one against
-/// the account's currency, else an amount that agrees with it as a card
-/// payment and its account's debit do ([cardAmountsAgree]). A payment with
+/// the account's currency, else exactly its amount at the day's rate
+/// ([cardAmountsAgree]); a line only close to it stays, asked about as a
+/// likely duplicate (A12). A payment with
 /// more than one such line, or a line such for more than one payment, is
 /// left as it is: either could be a real purchase. The payment stays,
 /// taking what the person set on the line, and the line's amount as the

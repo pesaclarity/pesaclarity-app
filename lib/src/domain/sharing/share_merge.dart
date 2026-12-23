@@ -1,3 +1,4 @@
+import '../enums.dart';
 import '../spaces/space.dart';
 import 'hlc.dart';
 import 'share_model.dart';
@@ -473,4 +474,29 @@ class ShareRefused implements Exception {
 
   @override
   String toString() => 'ShareRefused: $message';
+}
+
+/// Where shared account [uid]'s opening came from, as its [fields] in
+/// [log] carry it (a `BalanceSource` name), or null when that is not
+/// known: a record from an older version, which never sends it, or an
+/// opening amount or date an older version changed after the source was
+/// last set, so the source no longer speaks for them (audit I4).
+String? accountOpeningSource(
+  ShareLog log,
+  String uid,
+  Map<String, Object?> fields,
+) {
+  final source = fields[openingSourceField];
+  if (source is! String || !BalanceSource.values.any((s) => s.name == source)) {
+    return null;
+  }
+  final insert = log.latest(ShareEntity.account, uid, insertField)?.hlc;
+  if (insert == null) return null;
+  Hlc setAt(String field) {
+    final at = log.latest(ShareEntity.account, uid, field)?.hlc;
+    return at == null || insert > at ? insert : at;
+  }
+
+  final at = setAt(openingSourceField);
+  return setAt('opening') > at || setAt('since') > at ? null : source;
 }

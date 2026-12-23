@@ -252,12 +252,15 @@ void main() {
       );
 
       test("matches the line for it in the account's currency", () {
+        // Encoded the defect (A12): the line was KES 1,290, 0.8% from the
+        // day's KES 1,300, and matched within the old 10%. Only the day's
+        // amount to the cent matches now.
         expect(
           matchStatementLines(
             [
               _fields(
                 at: day,
-                amount: 129000,
+                amount: 130000,
                 receipt: 'FT26245AAA02',
                 dayOnly: true,
               ),
@@ -267,6 +270,17 @@ void main() {
           ),
           [3],
         );
+      });
+
+      test('a line only close to it is its own (A12)', () {
+        // KES 1,290 for about KES 1,300, and KES 1,300.01: neither is the
+        // day's amount, so the line is added and asked about.
+        for (final amount in [129000, 130001]) {
+          expect(
+            match(_fields(at: day, amount: amount, dayOnly: true), card()),
+            [null],
+          );
+        }
       });
 
       test('matches none when two lines could be it', () {
@@ -294,11 +308,13 @@ void main() {
           [null, null],
         );
         // Two lines of one amount: either is the same money.
+        // Encoded the defect (A12): these lines were KES 1,290, matched
+        // within the old 10%; they are now the day's KES 1,300.
         expect(
           matchStatementLines(
             [
-              _fields(at: day, amount: 129000, dayOnly: true),
-              _fields(at: day, amount: 129000, dayOnly: true),
+              _fields(at: day, amount: 130000, dayOnly: true),
+              _fields(at: day, amount: 130000, dayOnly: true),
             ],
             [LedgerCandidate(3, card())],
             dayOffset: eat,

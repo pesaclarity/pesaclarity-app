@@ -1,6 +1,7 @@
 import '../enums.dart';
 import '../ledger/fuliza.dart';
 import '../ledger/fuliza_debt.dart';
+import '../ledger/fuliza_terms.dart';
 import '../ledger/ledger_entry.dart';
 import '../time/calendar.dart';
 
@@ -12,7 +13,7 @@ class FulizaTrackerMonth {
     required this.isClimbing,
   });
 
-  /// Draws, repayments and fees, from [FulizaLedger].
+  /// Draws, repayments and Fuliza's charges, from [FulizaLedger].
   final FulizaMonth usage;
 
   /// Nairobi days on which some Fuliza was owed, even for an hour.
@@ -30,8 +31,9 @@ class FulizaTrackerMonth {
 /// What is owed, and so the days overdrawn, comes from walking each M-Pesa
 /// wallet ([WalletWalk]): M-Pesa repays Fuliza from money coming in, often
 /// with no repayment message, and only the wallet's balances show it
-/// (audit D5). Draws, repayments and fees per month come from Fuliza's own
-/// messages ([FulizaLedger]).
+/// (audit D5). Draws and repayments per month come from Fuliza's own
+/// messages; its charges from the same walks, as the journal posts them
+/// ([FulizaLedger], audit D6).
 class FulizaTracker {
   FulizaTracker._(
     this._entries,
@@ -44,16 +46,20 @@ class FulizaTracker {
   /// repayment, each as if it opened with nothing just before its first
   /// entry. Fuliza still owed after the last entry counts as owed up to
   /// [asOf] (the last Fuliza entry's day when not given).
+  ///
+  /// [rules] are Fuliza's price lists ([fulizaRules] when not given), as
+  /// the journal reads them.
   factory FulizaTracker.of(
     Iterable<LedgerEntry> entries, {
     CalendarDate? asOf,
+    FulizaRules? rules,
   }) {
     final all = entries.toList();
     final fuliza = all.where(_isFuliza).toList()..sort(compareFulizaEntries);
 
     final days = <CalendarDate>{};
     var outstanding = 0;
-    for (final walk in fulizaWalks(all)) {
+    for (final walk in fulizaWalks(all, rules: rules)) {
       CalendarDate? owedSince;
       for (final e in walk.entries) {
         final owed = walk.owedAfter(e);
@@ -71,7 +77,12 @@ class FulizaTracker {
       outstanding += walk.fuliza.owedMinor;
     }
 
-    return FulizaTracker._(fuliza, FulizaLedger.of(fuliza), days, outstanding);
+    return FulizaTracker._(
+      fuliza,
+      FulizaLedger.of(all, rules: rules),
+      days,
+      outstanding,
+    );
   }
 
   final List<LedgerEntry> _entries;

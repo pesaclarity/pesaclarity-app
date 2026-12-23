@@ -74,9 +74,9 @@ const defaultDedupeWindow = Duration(minutes: 10);
 /// ([DedupeFields.inLineCurrencyMinor]), such as a card payment abroad,
 /// never matches by its amount: last, it matches a line the same way
 /// within [window] (the same day for a line with only a date), with no
-/// receipt that rules it out as above, whose amount it agrees with as a
-/// card payment and its account's debit do ([cardAmountsAgree]), the
-/// closest first. A transaction two such lines of different amounts fit,
+/// receipt that rules it out as above, whose amount is exactly its amount
+/// at the day's rate ([cardAmountsAgree]); a line only close to it is
+/// added and asked about as a likely duplicate (A12). A transaction two such lines of different amounts fit,
 /// or a line two such transactions of different amounts fit, matches
 /// none: it could be either, such as the bank's debit for a card payment
 /// and a purchase in the account's currency that day.

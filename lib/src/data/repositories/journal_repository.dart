@@ -15,6 +15,7 @@ import '../../domain/books/journal_balances.dart';
 import '../../domain/consulting/billing/books_journal.dart';
 import '../../domain/ledger/balances.dart';
 import '../../domain/ledger/cross_currency_transfers.dart';
+import '../../domain/ledger/fuliza_terms.dart';
 import '../../domain/ledger/ledger_entry.dart';
 import '../../domain/ledger/period_close.dart';
 import '../../domain/split/split_payment.dart';
@@ -85,11 +86,19 @@ typedef OpenGapItem = ({
 /// at the rates kept with the space; when those change, the accounts of
 /// transfers across currencies are reposted.
 class JournalRepository {
-  JournalRepository(this._db, {DateTime Function()? clock, this._changes})
-    : _clock = clock ?? DateTime.now;
+  JournalRepository(
+    this._db, {
+    DateTime Function()? clock,
+    this._changes,
+    this._fulizaRules,
+  }) : _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
   final DateTime Function() _clock;
+
+  /// Fuliza's price list, versioned; the app's own ([fulizaRules]) when
+  /// null. Tests give a verified one to check how charges post (D2).
+  final FulizaRules? _fulizaRules;
 
   /// The ledger's changes, the same updates `ledgerChangesProvider` counts.
   final Stream<void>? _changes;
@@ -613,6 +622,7 @@ class JournalRepository {
           moved: r.moved,
           rateOn: acrossCurrencies ? dayRatesOf(converter) : null,
           borrowedBefore: false,
+          fulizaRules: _fulizaRules,
         ).map((e) {
           // A receipt linked to a consulting invoice settles the receivable;
           // its own income is replaced, never counted again (doc 18 §7.3).

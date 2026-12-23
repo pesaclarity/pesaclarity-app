@@ -84,10 +84,15 @@ class FulizaAuto {
 /// Charges come only from evidence (audit D1, D2, D7, D8): a draw message's
 /// access fee, and daily charges between two figures M-Pesa printed (a
 /// draw's total, or a repayment that says what is left), never more than
-/// the daily charges the terms allow for those days. A Fuliza debt the
-/// first message shows from before the records is an opening debt. Any
-/// other difference is left unexplained, for the person to sort.
+/// a verified price list ([FulizaRules.verifiedOn]) allows for those days.
+/// With no verified price list in force, no difference is a daily charge.
+/// A Fuliza debt the first message shows from before the records is an
+/// opening debt. Any other difference is left unexplained, for the person
+/// to sort.
 class FulizaBook {
+  FulizaBook([FulizaRules? rules]) : _rules = rules ?? fulizaRules;
+
+  final FulizaRules _rules;
   var _owed = 0;
 
   /// Whether any Fuliza debt was seen yet: before it, a repayment or a
@@ -111,6 +116,18 @@ class FulizaBook {
 
   /// The day the debt started, since it was last clear.
   CalendarDate? _since;
+
+  /// The day daily charges accrue from: the later of the day the debt was
+  /// last known and the day it started, so none accrue on days nothing
+  /// was owed.
+  CalendarDate? get _accruingFrom {
+    final known = _known;
+    final since = _since;
+    if (known == null) return since;
+    if (since == null) return known;
+    return since.isAfter(known) ? since : known;
+  }
+
   final _charges = <FulizaDailyCharge>[];
   final _auto = <FulizaAuto>[];
 
@@ -177,28 +194,30 @@ class FulizaBook {
     return extra - lost;
   }
 
-  /// The daily charges the terms allow on [owedMinor] from when the debt
-  /// was last known up to [day]; none when it never was.
+  /// The daily charges a verified price list allows on [owedMinor] from
+  /// when the debt was last known up to [day]; none when it never was, or
+  /// when no verified list is in force on [day].
   int _allowance(int owedMinor, CalendarDate day) {
-    final from = _known ?? _since;
-    if (from == null) return 0;
-    return fulizaTerms.chargeAllowance(owedMinor, from.daysUntil(day));
+    final from = _accruingFrom;
+    if (from == null || owedMinor <= 0) return 0;
+    return _rules.chargeAllowance(owedMinor, from.daysUntil(day), day: day);
   }
 
   /// A Fuliza draw message. Its access fee is a charge. What its total
   /// holds beyond the debt worked out is daily charges since the last
-  /// known figure, up to what the terms allow; with no Fuliza seen before,
+  /// known figure, up to what a verified price list allows; with no Fuliza
+  /// seen before,
   /// it is debt from before the records. Anything more is unexplained.
   void draw(LedgerEntry e) {
     final before = _owed;
     final first = !_seen;
+    final since = _accruingFrom;
     _seen = true;
     _add(e.amountMinor + e.feeMinor, e.date);
     _on(_chargesOn, e.id, e.feeMinor);
     final total = e.owedAfterMinor;
     if (total != null) {
       final extra = total - _owed;
-      final since = _known;
       if (extra > 0) {
         if (first) {
           _on(_beforeOn, e.id, extra);
@@ -221,19 +240,20 @@ class FulizaBook {
   ///
   /// What it pays beyond the debt: with no Fuliza seen before, debt from
   /// before the records; when its message says what is left, daily
-  /// charges up to what the terms allow (never for one added by hand);
-  /// otherwise unexplained.
+  /// charges up to what a verified price list allows (never for one added
+  /// by hand); otherwise unexplained.
   void repay(LedgerEntry r, {required int atId}) {
     final excess = r.amountMinor - _owed;
     if (excess > 0 && !_seen) _on(_beforeOn, atId, excess);
-    final from = _known ?? _since;
-    final charges = fulizaTerms.repaymentCharges(
+    final from = _accruingFrom;
+    final charges = _rules.repaymentCharges(
       excessMinor: _seen ? _lessLost(excess) : excess,
       owedMinor: _owed,
       days: from?.daysUntil(r.date),
       seen: _seen,
       stated: r.owedAfterMinor != null,
       manual: r.source == TransactionSource.manual,
+      day: r.date,
     );
     // Charges need days to accrue over, so [from] is known here.
     if (from != null) _daily(atId, charges, from, r.date);
@@ -318,10 +338,11 @@ class FulizaBook {
 /// [FulizaBook] for how it is kept.
 class FulizaDebt {
   /// Reads one M-Pesa account's [entries] (all from the same account) as
-  /// if the account opened with nothing just before the first.
-  factory FulizaDebt.of(Iterable<LedgerEntry> entries) {
+  /// if the account opened with nothing just before the first, by Fuliza's
+  /// price lists [rules] ([fulizaRules] when not given).
+  factory FulizaDebt.of(Iterable<LedgerEntry> entries, {FulizaRules? rules}) {
     final list = entries.toList();
-    if (list.isEmpty) return FulizaBook().result();
+    if (list.isEmpty) return FulizaBook(rules).result();
     var first = list.first.occurredAt;
     for (final e in list) {
       if (e.occurredAt.isBefore(first)) first = e.occurredAt;
@@ -335,6 +356,7 @@ class FulizaDebt {
         currency: list.first.currency,
       ),
       list,
+      rules: rules,
     ).fuliza;
   }
   FulizaDebt._(
@@ -395,7 +417,10 @@ class FulizaDebt {
 /// A walk of each M-Pesa wallet in [entries] that shows a Fuliza draw or
 /// repayment, each as if it opened with nothing just before its first
 /// entry (as [FulizaDebt.of] reads one).
-List<WalletWalk> fulizaWalks(Iterable<LedgerEntry> entries) {
+List<WalletWalk> fulizaWalks(
+  Iterable<LedgerEntry> entries, {
+  FulizaRules? rules,
+}) {
   final byAccount = <int, List<LedgerEntry>>{};
   final shows = <int>{};
   for (final e in entries) {
@@ -422,6 +447,7 @@ List<WalletWalk> fulizaWalks(Iterable<LedgerEntry> entries) {
           currency: own.first.currency,
         ),
         own,
+        rules: rules,
       ),
     );
   }
