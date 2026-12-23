@@ -127,10 +127,15 @@ void main() {
       expect(auto.entry.id, 4);
     });
 
-    test('a later positive balance clears it with no repayment at all', () {
+    test('a later positive balance alone leaves it owed', () {
+      // Owner decision (23 Dec 2026, D-wallet): this expected the 490.07
+      // cleared because a payment message showed 6,000 left. Money in the
+      // wallet alone proves no repayment: no repayment message, no message
+      // saying nothing is owed, and no money in whose balance shows M-Pesa
+      // kept it. It stays owed; the balance check shows the 6,050 the
+      // wallet gained from nowhere as a gap to sort.
       final entries = [
         ...base().take(3),
-        // A payment message with money left: the repayment happened.
         entry(
           id: 6,
           at: eat(2026, 11, 15, 9),
@@ -139,11 +144,49 @@ void main() {
         ),
       ];
       expect(fulizaOwedAt(mp, entries, at: eat(2026, 11, 14)), 49007);
-      expect(fulizaOwedAt(mp, entries, at: later), 0);
+      expect(fulizaOwedAt(mp, entries, at: later), 49007);
+      expect(fulizaDebtAt(mp, entries, at: later).auto, isEmpty);
       expect(
-        fulizaDebtAt(mp, entries, at: later).auto.single.kind,
-        FulizaAutoKind.cleared,
+        [for (final g in checkAccount(mp, entries).gaps) g.gapMinor],
+        [kes(6050)],
       );
+    });
+
+    test('a message saying nothing is owed clears it', () {
+      // The same payment, its message also saying Fuliza is at 0.
+      final entries = [
+        ...base().take(3),
+        LedgerEntry(
+          id: 6,
+          accountId: mpesa,
+          occurredAt: eat(2026, 11, 15, 9),
+          amountMinor: kes(50),
+          direction: TransactionDirection.outflow,
+          kind: TransactionKind.paybill,
+          balanceAfterMinor: kes(6000),
+          owedAfterMinor: 0,
+        ),
+      ];
+      expect(fulizaOwedAt(mp, entries, at: eat(2026, 11, 15, 8)), 49007);
+      expect(fulizaOwedAt(mp, entries, at: later), 0);
+      expect(fulizaDebtAt(mp, entries, at: later).auto, isEmpty);
+    });
+
+    test('a message saying more is owed does not clear it', () {
+      final entries = [
+        ...base().take(3),
+        LedgerEntry(
+          id: 6,
+          accountId: mpesa,
+          occurredAt: eat(2026, 11, 15, 9),
+          amountMinor: kes(50),
+          direction: TransactionDirection.outflow,
+          kind: TransactionKind.paybill,
+          balanceAfterMinor: kes(6000),
+          owedAfterMinor: 49007,
+        ),
+      ];
+      expect(fulizaOwedAt(mp, entries, at: later), 49007);
     });
 
     test('a newer draw after the positive balance is still owed', () {

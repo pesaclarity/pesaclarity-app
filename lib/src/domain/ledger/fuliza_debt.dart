@@ -35,10 +35,6 @@ enum FulizaAutoKind {
   /// Money came in and M-Pesa kept part of it to repay Fuliza: the
   /// message's balance is lower than the wallet plus the amount.
   repaid,
-
-  /// M-Pesa reported money in the wallet while Fuliza was owed. It only
-  /// credits the wallet once Fuliza is clear, so the debt was repaid.
-  cleared,
 }
 
 /// Fuliza activity worked out from an M-Pesa [entry]'s balance. Never a
@@ -295,12 +291,10 @@ class FulizaBook {
     }
   }
 
-  /// [e] reported money in the wallet: anything still owed was repaid.
-  void walletHasMoney(LedgerEntry e) {
-    if (_owed <= 0) return;
-    _auto.add(
-      FulizaAuto(kind: FulizaAutoKind.cleared, entry: e, amountMinor: _owed),
-    );
+  /// [e]'s message says nothing is owed to Fuliza after it: M-Pesa's own
+  /// statement, so what the book held was repaid.
+  void statedNothingOwed(LedgerEntry e) {
+    if (e.owedAfterMinor != 0 || _owed <= 0) return;
     _clear(e.date);
   }
 

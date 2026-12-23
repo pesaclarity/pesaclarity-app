@@ -225,9 +225,6 @@ abstract final class BalanceText {
         FulizaAutoKind.repaid =>
           'Fuliza repaid automatically: $amount kept from this money'
               '${fee.isEmpty ? '' : ', $fee of it daily charges'}',
-        FulizaAutoKind.cleared =>
-          'Fuliza cleared: M-Pesa shows money in the wallet, so the $amount '
-              'owed was repaid',
       };
   static const fulizaAutoNote =
       'A debt repayment, not spending. Worked out from the balance M-Pesa '

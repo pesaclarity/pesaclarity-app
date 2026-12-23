@@ -165,8 +165,10 @@ class WalletWalk {
   /// * A payment that leaves the wallet at 0 though it took more than the
   ///   wallet held, with no Fuliza draw message, is not taken for a draw:
   ///   nothing says it was Fuliza, so its gap stays to be sorted (D8).
-  /// * Any reported balance above 0: M-Pesa only credits the wallet once
-  ///   Fuliza is clear, so nothing is owed after it.
+  /// * A message saying nothing is owed to Fuliza clears what is owed.
+  ///   A reported balance above 0 alone never does (owner decision, 23
+  ///   Dec 2026, D-wallet): what is owed stays, and the balance check
+  ///   shows whatever the wallet gained from nowhere as a gap.
   ///
   /// [rules] are Fuliza's price lists ([fulizaRules] when not given).
   factory WalletWalk.of(
@@ -343,19 +345,23 @@ class WalletWalk {
         }
         running = wallet;
         walk.checkpoints[e.id] = running;
-        if (fuliza) {
-          if (e.isCorrection) {
-            book.correction(e);
-          } else if (running > 0 &&
-              e.kind != TransactionKind.fulizaDraw &&
-              !_repaymentFollows(e, own, repaying)) {
-            book.walletHasMoney(e);
-          }
-        }
+        // Money in the wallet alone never clears Fuliza (owner decision,
+        // 23 Dec 2026, D-wallet): what is owed comes off only on a
+        // repayment message, a message saying nothing is owed, or a
+        // balance showing M-Pesa kept exactly that from money in
+        // ([FulizaBook.repaidFrom]).
+        if (fuliza && e.isCorrection) book.correction(e);
       } else if (e.claimedBalanceMinor case final claimed?
           when e.balanceAfterMinor == null && claimed == running) {
         running = claimed;
         walk.checkpoints[e.id] = claimed;
+      }
+      if (fuliza &&
+          !e.isCorrection &&
+          e.kind != TransactionKind.fulizaDraw &&
+          e.kind != TransactionKind.fulizaRepayment &&
+          e.owedAfterMinor == 0) {
+        book.statedNothingOwed(e);
       }
       walk._owedAfter[e.id] = book.owedMinor;
     }
@@ -442,18 +448,6 @@ bool _mayRepayFuliza(LedgerEntry e) =>
 
 /// Whether a repayment message of its own comes just after [e], as on a
 /// statement, where the money in shows the balance before the repayment.
-bool _repaymentFollows(
-  LedgerEntry e,
-  List<LedgerEntry> own,
-  Map<int, LedgerEntry> repaying,
-) => own.any(
-  (r) =>
-      r.kind == TransactionKind.fulizaRepayment &&
-      !repaying.containsKey(r.id) &&
-      _chronological(r, e) > 0 &&
-      r.occurredAt.difference(e.occurredAt) <= fulizaWindows.repaidWithin,
-);
-
 String? _codeOf(LedgerEntry e) {
   final code = e.receiptNo?.trim().toUpperCase();
   return (code?.isEmpty ?? true) ? null : code;
