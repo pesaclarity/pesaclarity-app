@@ -56,8 +56,12 @@ class AccountBalance {
   final Account account;
   final AccountOpening opening;
 
-  /// What it is really worth now: the wallet less Fuliza owed.
+  /// What it is confirmed to be worth now, from the journal: the wallet
+  /// less Fuliza owed. Money on its way ([onItsWayMinor]) is not in it
+  /// (C4, I9).
   final int heldMinor;
+
+  /// The confirmed wallet, from the journal.
   final int walletMinor;
   final int fulizaOwedMinor;
 
@@ -66,6 +70,20 @@ class AccountBalance {
   /// `JournalRepository.entries`). Null when its currency has no rate, so
   /// base totals leave it out.
   final int? inBaseMinor;
+
+  /// Money sent here from another own account whose bank message has not
+  /// come yet ([waiting]): on its way, never in [heldMinor] or any total.
+  int get onItsWayMinor => waiting.fold(0, (sum, e) => sum + e.amountMinor);
+
+  /// What can be spent from it now: the confirmed balance. Money on its
+  /// way is not available until the bank says it arrived, and an unused
+  /// Fuliza limit never is. For display only; no total adds it.
+  int get availableMinor => heldMinor;
+
+  /// What a balance the person states is compared with: the confirmed
+  /// balance with the money on its way, since a balance stated after the
+  /// money left already holds it ([waitingForBank]).
+  int get statedAgainstMinor => heldMinor + onItsWayMinor;
 
   /// Its balance check: every gap still open, however old (B4).
   final AccountCheck check;
@@ -87,7 +105,7 @@ class AccountBalance {
   final bool overdrawn;
 
   /// Money sent here from another own account whose bank message has not
-  /// come yet ([waitingForBank]), already in [heldMinor].
+  /// come yet ([waitingForBank]); not in [heldMinor] ([onItsWayMinor]).
   final List<LedgerEntry> waiting;
 
   /// For an unknown balance: the newest message that printed an available
@@ -349,11 +367,13 @@ final balancesOverviewProvider = FutureProvider<BalancesOverview>((ref) async {
       AccountBalance(
         account: row,
         opening: opening,
-        heldMinor: wallet - owed + waitingMinor,
-        walletMinor: wallet + waitingMinor,
+        // Confirmed, from the journal: money on its way is shown beside
+        // it, never added (C4, I9).
+        heldMinor: wallet - owed,
+        walletMinor: wallet,
         fulizaOwedMinor: owed,
         inBaseMinor: baseOpening.currency == converter.base
-            ? journal.heldAt(baseOpening, at: at) + waitingMinor
+            ? journal.heldAt(baseOpening, at: at)
             : null,
         check: recent,
         state: balanceState(

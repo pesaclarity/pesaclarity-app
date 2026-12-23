@@ -393,6 +393,22 @@ class _AccountRowState extends ConsumerState<_AccountRow> {
                           color: colors.textMuted,
                         ),
                       ),
+                    // Money on its way is shown beside the confirmed
+                    // balance, never added to it (C4).
+                    if (balance.onItsWayMinor > 0)
+                      Text(
+                        BalanceText.onItsWay(
+                          shownMoney(
+                            context,
+                            balance.onItsWayMinor,
+                            currency: balance.opening.currency,
+                          ),
+                        ),
+                        key: Key('balance-on-its-way-${account.id}'),
+                        style: theme.textTheme.bodySmall!.copyWith(
+                          color: colors.textMuted,
+                        ),
+                      ),
                   ],
                 ),
                 end: balance.unknown
