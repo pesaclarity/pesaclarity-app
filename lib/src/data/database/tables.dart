@@ -3453,3 +3453,159 @@ class ReconciliationItems extends Table {
     'CHECK (from_at IS NULL OR from_at < to_at)',
   ];
 }
+
+// ---------------------------------------------------------------------------
+// Version 102, Phase D4 (DB-42, DB-43, C7): money facts held in
+// `app_settings` blobs move into tables of their own. Each setting they
+// came from is still written beside them for one release, so a file taken
+// back to the version before still reads what it always read; nothing reads
+// the settings any more.
+
+/// The one exact, dated store of exchange rates the app fetched (DB-42,
+/// C7): each rate an exact ratio of two integers ([rateNumerator] over
+/// [rateDenominator]), never a float. One [base] unit buys that ratio of
+/// [currency]. A [kind] `day` row is a local day's rates, the first fetched
+/// that day, which amounts from that day convert at (they replace what
+/// `rate_snapshots` kept, which is still written); a `latest` row is the
+/// latest rates fetched on [day] (what the `currency.rates` setting kept),
+/// and the newest day's stand for today. Rows are added, never edited,
+/// except that a later fetch on the same day replaces that day's `latest`.
+@DataClassName('DatedRateRow')
+@TableIndex(
+  name: 'dated_rates_key',
+  columns: {#kind, #day, #base, #currency},
+  unique: true,
+)
+class DatedRates extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// `day` or `latest`.
+  TextColumn get kind => text()();
+
+  /// The local date, as `2026-11-03`.
+  TextColumn get day => text().withLength(min: 10, max: 10)();
+  TextColumn get base => text().withLength(min: 3, max: 3)();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+  IntColumn get rateNumerator => integer()();
+  IntColumn get rateDenominator => integer()();
+  DateTimeColumn get fetchedAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (kind IN ('day', 'latest'))",
+    'CHECK (rate_numerator > 0)',
+    'CHECK (rate_denominator > 0)',
+  ];
+}
+
+/// The rates the person set for a currency (DB-42): one [base] unit buys
+/// [rateNumerator] over [rateDenominator] of [currency], an exact ratio.
+/// They take precedence over fetched rates. What the `currency.settings`
+/// setting kept under `ownRates`, which is still written.
+@DataClassName('OwnRateRow')
+class OwnRates extends Table {
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+  TextColumn get base => text().withLength(min: 3, max: 3)();
+  IntColumn get rateNumerator => integer()();
+  IntColumn get rateDenominator => integer()();
+
+  /// When the person set it; null for one kept from before version 102.
+  DateTimeColumn get setAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {currency};
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (rate_numerator > 0)',
+    'CHECK (rate_denominator > 0)',
+  ];
+}
+
+/// The person's answer to "Was this a move between your accounts?" for
+/// every move from one sender ([senderKey], see `moveSenderKey`): Yes
+/// ([yes] true) or No (DB-43). What the `ledger.ownMoveAnswers` setting
+/// kept, which is still written.
+@DataClassName('OwnMoveAnswerRow')
+class OwnMoveAnswers extends Table {
+  TextColumn get senderKey => text()();
+  BoolColumn get yes => boolean()();
+
+  /// When the person answered; null for one kept from before version 102.
+  DateTimeColumn get answeredAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {senderKey};
+}
+
+/// An unpaid bill a closed month carried into the next one's plan (DB-43),
+/// as Plan tracks it: [frozenMinor], what it was when the month froze or
+/// the person last set it (it never goes above this), and [leftMinor],
+/// what Plan last left it at (0 once taken out, when [budgetItemId] is
+/// null). [position] keeps the order Plan works through them in. What the
+/// `plan.carried_arrears` setting kept as JSON, which is still written.
+@DataClassName('CarriedArrearRow')
+class CarriedArrears extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get position => integer()();
+
+  /// The month whose plan it is in, as `yyyymm`: the one after the closed
+  /// month.
+  IntColumn get month => integer()();
+  TextColumn get name => text()();
+  IntColumn get categoryId => integer().nullable()();
+
+  /// Its plan item; null while Plan has taken it out. Not a foreign key:
+  /// an item the person deleted is told apart from one Plan took out by
+  /// this id staying set.
+  IntColumn get budgetItemId => integer().nullable()();
+  IntColumn get frozenMinor => integer()();
+  IntColumn get leftMinor => integer()();
+}
+
+/// A goal kept aside ("Keep it aside" on the goal), with what the person
+/// answered after a dip (DB-43): [gapMinor], what they chose to leave out
+/// of what is kept aside, and [seenDipMinor], the dip they answered. A note
+/// in the app, never a bank lock. What the `goals.keptAside` setting kept,
+/// which is still written.
+@DataClassName('KeptAsideRow')
+class KeptAsideGoals extends Table {
+  IntColumn get goalId => integer()();
+  IntColumn get gapMinor => integer().withDefault(const Constant(0))();
+  IntColumn get seenDipMinor => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {goalId};
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (gap_minor >= 0)',
+    'CHECK (seen_dip_minor >= 0)',
+  ];
+}
+
+/// A likely match the person said is not the same payment (DB-19, DB-20,
+/// DB-1, DB-2): [kind] `plan_payment` for a bill marked paid and a
+/// transaction ("Same payment?" No), `hand_repayment` for a loan repayment
+/// typed by hand and a transaction ("Same repayment?" No). That pair is
+/// never offered again; both keep counting. What the `plan.notSamePayment`
+/// and `debts.notSameRepayment` settings kept, which are still written.
+@DataClassName('DismissedMatchRow')
+class DismissedMatches extends Table {
+  TextColumn get kind => text()();
+
+  /// The plan payment's or the hand repayment's id.
+  IntColumn get recordId => integer()();
+  IntColumn get transactionId => integer()();
+
+  /// When the person answered; null for one kept from before version 102.
+  DateTimeColumn get answeredAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {kind, recordId, transactionId};
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (kind IN ('plan_payment', 'hand_repayment'))",
+  ];
+}

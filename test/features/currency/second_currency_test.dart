@@ -6,6 +6,7 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
+import 'package:pesaclarity/src/data/repositories/rate_store.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
 
 import '../../helpers/test_app.dart';
@@ -31,13 +32,16 @@ void main() {
     return c;
   }
 
-  Future<void> saveRates() => DriftAppSettingsRepository(db).writeJson(
-    CurrencyController.ratesKey,
-    ExchangeRates.fromJson({
+  Future<void> saveRates() async {
+    final rates = ExchangeRates.fromJson({
       'base': 'USD',
       'rates': {'KES': 129.2, 'EUR': 0.92},
-    }, fetchedAt: now)!.toJson(),
-  );
+    }, fetchedAt: now)!;
+    await DriftAppSettingsRepository(db)
+        .writeJson(CurrencyController.ratesKey, rates.toJson());
+    // Where every reader reads rates since version 102 (D4).
+    await RateStore.copyLatest(db, rates);
+  }
 
   test('setup saves a second currency with the main one', () async {
     final c = container();

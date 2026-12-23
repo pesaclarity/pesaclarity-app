@@ -4,6 +4,7 @@ import 'package:pesaclarity/src/core/money/exchange_rates.dart';
 import 'package:pesaclarity/src/core/money/money.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
+import 'package:pesaclarity/src/data/repositories/rate_store.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
 
 import '../helpers/fake_sms_source.dart';
@@ -23,15 +24,16 @@ void main() {
     'Profile',
     (tester) async {
       final db = openTestDatabase();
-      await tester.runAsync(
-        () => DriftAppSettingsRepository(db).writeJson(
-          CurrencyController.ratesKey,
-          ExchangeRates.fromJson({
-            'base': 'USD',
-            'rates': {'KES': 129.2, 'EUR': 0.92},
-          }, fetchedAt: _now)!.toJson(),
-        ),
-      );
+      final rates = ExchangeRates.fromJson({
+        'base': 'USD',
+        'rates': {'KES': 129.2, 'EUR': 0.92},
+      }, fetchedAt: _now)!;
+      await tester.runAsync(() async {
+        await DriftAppSettingsRepository(db)
+            .writeJson(CurrencyController.ratesKey, rates.toJson());
+        // Where every reader reads rates since version 102 (D4).
+        await RateStore.copyLatest(db, rates);
+      });
       final sms = FakeSmsSource(inbox: [mpesaSent(), mpesaTill()]);
       addTearDown(sms.close);
       await pumpApp(

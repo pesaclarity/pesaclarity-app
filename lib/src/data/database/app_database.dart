@@ -2,21 +2,30 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../../core/money/exchange_rates.dart';
 import '../../core/perf/startup_timeline.dart';
 import '../../domain/books/books.dart';
 import '../../domain/categories/default_categories.dart';
 import '../../domain/categories/system_categories.dart';
 import '../../domain/enums.dart';
 import '../../domain/people/reminder_text.dart';
+import '../../domain/plan/month_snapshot.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
+import '../../domain/time/calendar.dart';
+import '../repositories/app_settings_repository.dart';
 import '../repositories/billing_triggers.dart';
 import '../repositories/debt_cascade.dart';
 import '../repositories/firefly_triggers.dart';
 import '../repositories/journal_guard.dart';
 import '../repositories/journal_repository.dart';
+import '../repositories/ledger_answers.dart';
+import '../repositories/own_moves.dart' show ownMoveAnswersKey;
+import '../repositories/plan_repository.dart';
+import '../repositories/rate_store.dart';
 import '../repositories/sacco_links.dart';
 import '../repositories/share_triggers.dart';
+import '../repositories/stored_currency.dart';
 import '../repositories/withholding_history.dart';
 import 'integrity_triggers.dart';
 import 'tables.dart';
@@ -159,6 +168,12 @@ part 'app_database.g.dart';
     PendingSettlements,
     BalanceObservations,
     ReconciliationItems,
+    DatedRates,
+    OwnRates,
+    OwnMoveAnswers,
+    CarriedArrears,
+    KeptAsideGoals,
+    DismissedMatches,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -1136,8 +1151,97 @@ class AppDatabase extends _$AppDatabase {
   ///   to the Withholding tax credit by a dated correction in the open
   ///   month ([moveLegacyWithholdingToCredit]); closed and filed months
   ///   are never written into.
+  /// - D4 (DB-42, DB-43, C7): money facts held in settings blobs copied
+  ///   into tables of their own ([_copySettingsIntoTables]). The settings
+  ///   stay and are still written for one release.
   Future<void> _consolidatePhaseD(Migrator m) async {
     await moveLegacyWithholdingToCredit(this);
+    await _createTablesIfMissing(m, [
+      datedRates,
+      ownRates,
+      ownMoveAnswers,
+      carriedArrears,
+      keptAsideGoals,
+      dismissedMatches,
+    ]);
+    await _createIndexIfMissing(m, datedRatesKey);
+    await _copySettingsIntoTables();
+  }
+
+  /// D4: each money fact a setting kept, copied as the app read it into
+  /// its table: every day's rates (from `rate_snapshots`), the latest rates
+  /// and the person's own rates, as exact ratios; own-move answers; Plan's
+  /// carried arrears; goals kept aside; and the likely matches the person
+  /// turned down. A table that already holds rows is not copied into
+  /// again, so the step is safe to run more than once; nothing is removed
+  /// from where it came from.
+  Future<void> _copySettingsIntoTables() async {
+    final settings = DriftAppSettingsRepository(this);
+    for (final row in await select(rateSnapshots).get()) {
+      final day = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(row.day);
+      final rates = switch (_decode(row.rates)) {
+        final Map<String, Object?> json => ExchangeRates.fromSaved(json),
+        _ => null,
+      };
+      if (day == null || rates == null) continue;
+      await RateStore.copyDay(
+        this,
+        CalendarDate(
+          int.parse(day[1]!),
+          int.parse(day[2]!),
+          int.parse(day[3]!),
+        ),
+        rates,
+      );
+    }
+    final hasLatest =
+        await (selectOnly(datedRates)
+              ..addColumns([datedRates.id])
+              ..where(datedRates.kind.equals('latest'))
+              ..limit(1))
+            .getSingleOrNull();
+    if (hasLatest == null) {
+      if (await settings.readJson(currencyRatesKey) case final json?) {
+        if (ExchangeRates.fromSaved(json) case final rates?) {
+          await RateStore.copyLatest(this, rates);
+        }
+      }
+    }
+    final currency = await settings.readJson(currencySettingsKey);
+    if ((await select(ownRates).get()).isEmpty) {
+      await RateStore.setOwn(
+        this,
+        savedBaseCurrency(currency),
+        savedOwnRates(currency),
+      );
+    }
+    await customStatement(
+      'INSERT OR IGNORE INTO own_move_answers (sender_key, yes) SELECT '
+      'j.key, j.value FROM app_settings s, json_each(s.value) j WHERE '
+      "s.key = ? AND json_valid(s.value) AND j.type IN ('true', 'false')",
+      [ownMoveAnswersKey],
+    );
+    if ((await select(carriedArrears).get()).isEmpty) {
+      final row =
+          await (select(appSettings)..where(
+                (s) => s.key.equals(DriftPlanRepository.carriedArrearsKey),
+              ))
+              .getSingleOrNull();
+      if (_decode(row?.value ?? '') case final List<Object?> list) {
+        await writeCarriedArrears(this, [
+          for (final json in list) ?CarriedArrear.fromJson(json),
+        ]);
+      }
+    }
+    await LedgerAnswers.copyFromSettings(this);
+  }
+
+  static Object? _decode(String text) {
+    try {
+      return jsonDecode(text);
+    } on FormatException {
+      return null;
+    }
   }
 
   /// Debt balances, payees, custom order and family instalments.

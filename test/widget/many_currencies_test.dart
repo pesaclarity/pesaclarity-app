@@ -8,6 +8,7 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
+import 'package:pesaclarity/src/data/repositories/rate_store.dart';
 import 'package:pesaclarity/src/features/activity/presentation/activity_screen.dart';
 import 'package:pesaclarity/src/features/activity/presentation/add_transaction_sheet.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
@@ -39,6 +40,8 @@ void main() {
       'ownRates': <String, Object?>{},
     });
     await settings.writeJson(CurrencyController.ratesKey, rates.toJson());
+    // Where every reader reads rates since version 102 (D4).
+    await RateStore.copyLatest(db, rates);
     final mpesa = mpesaId = await db
         .into(db.accounts)
         .insert(

@@ -7,7 +7,7 @@ import '../../core/money/money.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import 'app_settings_repository.dart';
-import 'rate_history_repository.dart';
+import 'rate_store.dart';
 
 /// Where a space's settings keep the person's currency choices: the base
 /// they count in, a second currency and their own rates.
@@ -58,38 +58,54 @@ final _stored = Expando<(String, CurrencyConverter)>();
 /// a day's rates written again (from a backup, another member or a repair)
 /// changes it, so the journal posts its exchanges again.
 Future<String> storedRatesSignature(AppDatabase db) async {
+  // The exact rate store (version 102, DB-42): every rate row, the
+  // person's own rates with them.
   final rows = await db
       .customSelect(
-        'SELECT day, rates FROM rate_snapshots ORDER BY day, rowid',
-        readsFrom: {db.rateSnapshots},
+        'SELECT kind, day, base, currency, rate_numerator, '
+        'rate_denominator, fetched_at FROM dated_rates ORDER BY kind, day, '
+        'base, currency',
+        readsFrom: {db.datedRates},
+      )
+      .get();
+  final own = await db
+      .customSelect(
+        'SELECT currency, base, rate_numerator, rate_denominator FROM '
+        'own_rates ORDER BY currency',
+        readsFrom: {db.ownRates},
       )
       .get();
   final kept = StringBuffer();
-  for (final row in rows) {
-    kept
-      ..write(row.read<String>('day'))
-      ..write('\u0000')
-      ..write(row.read<String>('rates'))
-      ..write('\u0000');
+  for (final row in [...rows, ...own]) {
+    for (final value in row.data.values) {
+      kept
+        ..write(value)
+        ..write('\u0000');
+    }
+    kept.write('\n');
   }
-  Future<String> setting(String key) async =>
-      (await (db.select(
-        db.appSettings,
-      )..where((s) => s.key.equals(key))).getSingleOrNull())?.value ??
-      '';
-  final saved = await setting(currencySettingsKey);
-  return '${rows.length}|'
+  final saved = (await (db.select(
+    db.appSettings,
+  )..where((s) => s.key.equals(currencySettingsKey))).getSingleOrNull())?.value;
+  return '${rows.length}|${own.length}|'
       '${sha256.convert(utf8.encode(kept.toString()))}|'
-      // With nothing saved, the base is the app's default.
-      '${saved.isEmpty ? BaseCurrency.code : saved}|'
-      '${rows.isEmpty ? await setting(currencyRatesKey) : ''}';
+      // The base currency; with nothing saved, the app's default.
+      '${savedBaseCurrency(saved == null ? null : _json(saved))}';
+}
+
+Map<String, Object?>? _json(String text) {
+  try {
+    final json = jsonDecode(text);
+    return json is Map<String, Object?> ? json : null;
+  } on FormatException {
+    return null;
+  }
 }
 
 Future<CurrencyConverter> _readStoredConverter(AppDatabase db) async {
   final settings = DriftAppSettingsRepository(db);
-  final saved = await settings.readJson(currencyRatesKey);
-  final rates = saved == null ? null : ExchangeRates.fromSaved(saved);
-  var history = await DriftRateHistoryRepository(db).read();
+  final rates = await RateStore.latest(db);
+  var history = await RateStore.days(db);
   // Rates fetched before rates were kept by day count as their day's.
   if (history.isEmpty && rates != null) {
     history = RateHistory([
@@ -100,7 +116,7 @@ Future<CurrencyConverter> _readStoredConverter(AppDatabase db) async {
   return CurrencyConverter(
     base: savedBaseCurrency(json),
     rates: rates,
-    ownRates: savedOwnRates(json),
+    ownRates: await RateStore.own(db),
     history: history,
   );
 }

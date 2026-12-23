@@ -526,6 +526,8 @@ void main() {
     test('only an approximate rate: the cost is not known', () async {
       // The oldest kept rate is a day after the move.
       await db.delete(db.rateSnapshots).go();
+      // The exact rate store every reader reads since version 102 (D4).
+      await db.delete(db.datedRates).go();
       await keepRate(22, 129.2);
       final (out, into) = await exchange();
       await transactions.match(out, into);

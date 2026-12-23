@@ -801,34 +801,44 @@ class DriftPlanRepository implements PlanRepository {
   Future<void> deleteBudgetItem(int id) =>
       (_db.delete(_db.budgetItems)..where((b) => b.id.equals(id))).go();
 
-  /// Where [carriedArrears] are kept, with the app's other settings.
+  /// Where [carriedArrears] were kept as JSON before version 102; still
+  /// written for one release, read no more (DB-43).
   static const carriedArrearsKey = 'plan.carried_arrears';
 
+  /// From [CarriedArrears] (version 102, DB-43), in Plan's order.
   @override
-  Future<List<CarriedArrear>> carriedArrears() async {
-    final row = await (_db.select(
-      _db.appSettings,
-    )..where((t) => t.key.equals(carriedArrearsKey))).getSingleOrNull();
-    if (row == null) return const [];
-    try {
-      return [
-        for (final json in jsonDecode(row.value) as List<Object?>)
-          ?CarriedArrear.fromJson(json),
-      ];
-    } on Object {
-      return const [];
-    }
-  }
+  Future<List<CarriedArrear>> carriedArrears() async => [
+    for (final r in await (_db.select(
+      _db.carriedArrears,
+    )..orderBy([(r) => OrderingTerm.asc(r.position)])).get())
+      CarriedArrear(
+        itemId: r.budgetItemId,
+        month: YearMonth.fromKey(r.month),
+        name: r.name,
+        categoryId: r.categoryId,
+        frozenMinor: r.frozenMinor,
+        leftMinor: r.leftMinor,
+      ),
+  ];
 
+  /// Plan's whole list of carried arrears, as it now stands: into
+  /// [CarriedArrears] in its order, and into the [carriedArrearsKey]
+  /// setting as before, for one release. The list is Plan's working state
+  /// and is written whole, as the setting always was; the closed months'
+  /// frozen figures are in `budget_snapshots` and never change here.
   @override
-  Future<void> saveCarriedArrears(List<CarriedArrear> arrears) => _db
-      .into(_db.appSettings)
-      .insertOnConflictUpdate(
-        AppSettingsCompanion.insert(
-          key: carriedArrearsKey,
-          value: jsonEncode([for (final a in arrears) a.toJson()]),
-        ),
-      );
+  Future<void> saveCarriedArrears(List<CarriedArrear> arrears) =>
+      _db.transaction(() async {
+        await _db
+            .into(_db.appSettings)
+            .insertOnConflictUpdate(
+              AppSettingsCompanion.insert(
+                key: carriedArrearsKey,
+                value: jsonEncode([for (final a in arrears) a.toJson()]),
+              ),
+            );
+        await writeCarriedArrears(_db, arrears);
+      });
 
   /// Where [leftOver] is kept: `yyyymm:categoryId` keys.
   static const leftOverKey = 'plan.left_over';
@@ -927,3 +937,26 @@ final planRepositoryProvider = Provider<PlanRepository>(
     clock: ref.watch(clockProvider),
   ),
 );
+
+/// Makes [arrears] the rows of [CarriedArrears], in their order.
+Future<void> writeCarriedArrears(
+  AppDatabase db,
+  List<CarriedArrear> arrears,
+) async {
+  await db.delete(db.carriedArrears).go();
+  for (final (i, a) in arrears.indexed) {
+    await db
+        .into(db.carriedArrears)
+        .insert(
+          CarriedArrearsCompanion.insert(
+            position: i,
+            month: a.month.key,
+            name: a.name,
+            categoryId: Value(a.categoryId),
+            budgetItemId: Value(a.itemId),
+            frozenMinor: a.frozenMinor,
+            leftMinor: a.leftMinor,
+          ),
+        );
+  }
+}

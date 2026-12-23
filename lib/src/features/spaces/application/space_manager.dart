@@ -40,6 +40,14 @@ const _keptOnClear = {
   'parser_packs',
   'reader_templates',
   'rate_snapshots',
+  // Money facts that lived in app_settings until version 102 (D4), kept as
+  // the settings were.
+  'dated_rates',
+  'own_rates',
+  'own_move_answers',
+  'carried_arrears',
+  'kept_aside_goals',
+  'dismissed_matches',
   // A savings account keeps its goals, as it is kept itself.
   'savings_pockets',
 };

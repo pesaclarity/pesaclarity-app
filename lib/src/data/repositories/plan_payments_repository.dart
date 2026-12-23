@@ -9,7 +9,7 @@ import '../../domain/plan/plan_payment.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
-import 'app_settings_repository.dart';
+import 'ledger_answers.dart';
 
 /// Plan items marked paid without a transaction (mockup 17, schema 81).
 ///
@@ -417,32 +417,16 @@ class PlanPaymentsRepository {
   Future<void> notSamePayment(int id) async {
     final guess = (await openGuesses())[id];
     if (guess == null) return;
-    final pairs = {
-      for (final (p, t) in await _notSame()) '$p:$t',
-      '$id:$guess',
-    }.toList()..sort();
-    await DriftAppSettingsRepository(_db)
-        .writeJson(_notSameKey, {'pairs': pairs});
+    // Kept in `dismissed_matches` (version 102, DB-43), and the
+    // `plan.notSamePayment` setting for one release.
+    await LedgerAnswers.dismiss(_db, LedgerAnswers.planPayment, id, guess);
     // Plan and every reader of marked bills follow the payments table.
     _db.notifyUpdates({TableUpdate.onTable(_db.planPayments)});
   }
 
-  static const _notSameKey = 'plan.notSamePayment';
-
   /// The (payment, transaction) pairs the person said are not the same.
-  Future<List<(int, int)>> _notSame() async {
-    final json = await DriftAppSettingsRepository(_db).readJson(_notSameKey);
-    return [
-      for (final pair in (json?['pairs'] as List?) ?? const [])
-        if (pair is String)
-          if (pair.split(':') case [final p, final t])
-            if ((int.tryParse(p), int.tryParse(t)) case (
-              final payment?,
-              final transaction?,
-            ))
-              (payment, transaction),
-    ];
-  }
+  Future<List<(int, int)>> _notSame() =>
+      LedgerAnswers.dismissed(_db, LedgerAnswers.planPayment);
 
   /// Bills marked paid with no transaction found for them, as spending
   /// paid from outside the app (L1-3), dated in `[from, to)`, oldest
