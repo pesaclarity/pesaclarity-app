@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/time/clock.dart';
+import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/accounts_repository.dart';
-import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/leakage_repository.dart';
 import '../../../data/repositories/ledger_history.dart';
 import '../../../data/repositories/plan_payments_repository.dart';
@@ -13,6 +13,7 @@ import '../../../domain/health/health_inputs.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 
 /// The index for the last full month, and its change on the month before.
 class HealthOnHome {
@@ -31,6 +32,8 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
   final today = CalendarDate.local(ref.watch(clockProvider)());
   final month = today.yearMonth.previous;
   final before = month.previous;
+  // Read first: the figures below come from this one journal snapshot.
+  final queries = await readLedgerQueries(ref);
 
   // A line no longer tracked is not savings: it leaves every total.
   final untracked = await ref.watch(untrackedAccountIdsProvider.future);
@@ -55,12 +58,14 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
     to: month.endInstant,
   );
 
-  final journal = await readJournal(ref);
+  final journal = queries.journal;
+  final spaceId = ref.watch(activeSpaceIdProvider);
   // Confirmed leakage only counts (D-L).
   final assessments = await ref.watch(leakageRepositoryProvider).all();
   Future<HealthIndex?> scoreOf(MonthPlan plan) async {
     if (!entries.any((e) => plan.month.contains(e.date))) return null;
     final markedPaid = await payments.markedPaid(plan);
+    final actuals = await readBudgetActuals(ref, plan.month);
     return HealthIndex.compute(
       HealthInputs.forMonth(
         plan: plan,
@@ -74,6 +79,11 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
         leakageAssessments: assessments,
         markedPaid: markedPaid.bills,
         heldOut: markedPaid.heldOut,
+        // The month's figures as Home, Insights and Plan read them, from
+        // the query layer: split payments by their parts (DB-22), the
+        // journal's adjustment entries counted once (DB-16).
+        totals: queries.totals(FinancialScope.month(spaceId, plan.month)).value,
+        review: actuals.value,
       ),
     );
   }
