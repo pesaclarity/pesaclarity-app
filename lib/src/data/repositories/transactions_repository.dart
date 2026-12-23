@@ -208,13 +208,15 @@ class DriftTransactionsRepository implements TransactionsRepository {
         }
 
         final inserted = <int>[];
+        // Rows this call added, each from another message than the next.
+        final fresh = <int>{};
         // Stored transactions a second message changed.
         final changed = <int>[];
         for (var transaction in transactions) {
           // The same message read again (a catch-up and the live stream,
           // Read messages again, a recheck) is the row it already made,
           // whatever its account read as this time (see isSameMessage).
-          if (await _messageStored(transaction)) continue;
+          if (await _messageStored(transaction, fresh: fresh)) continue;
           var key = transaction.dedupeKey.present
               ? transaction.dedupeKey.value
               : null;
@@ -296,7 +298,9 @@ class DriftTransactionsRepository implements TransactionsRepository {
             touched(card.occurredAt);
             continue;
           }
-          inserted.add(await _db.into(_db.transactions).insert(row));
+          final id = await _db.into(_db.transactions).insert(row);
+          inserted.add(id);
+          fresh.add(id);
           added++;
           touched(row.occurredAt.value);
         }
@@ -394,7 +398,15 @@ class DriftTransactionsRepository implements TransactionsRepository {
 
   /// Whether [transaction]'s message already made a row: one whose own
   /// message it is (see [isSameMessage]).
-  Future<bool> _messageStored(TransactionsCompanion transaction) async {
+  ///
+  /// Rows [fresh] from this same read are other inbox messages: two
+  /// messages read together with one text that prints no code or time,
+  /// minutes apart, are two payments, such as two equal deposits (A5).
+  /// Only one at the very same moment is the same message twice.
+  Future<bool> _messageStored(
+    TransactionsCompanion transaction, {
+    Set<int> fresh = const {},
+  }) async {
     final hash = transaction.messageHash.present
         ? transaction.messageHash.value
         : null;
@@ -406,16 +418,21 @@ class DriftTransactionsRepository implements TransactionsRepository {
     final t = _db.transactions;
     final rows =
         await (_db.selectOnly(t)
-              ..addColumns([t.occurredAt, t.receiptNo])
+              ..addColumns([t.id, t.occurredAt, t.receiptNo])
               ..where(t.messageHash.equals(hash)))
             .get();
-    return rows.any(
-      (r) => isSameMessage(
-        storedAt: r.read(t.occurredAt)!,
+    return rows.any((r) {
+      final storedAt = r.read(t.occurredAt)!;
+      final namesItself = code || printsCode(r.read(t.receiptNo));
+      if (fresh.contains(r.read(t.id))) {
+        return namesItself || storedAt.isAtSameMomentAs(at);
+      }
+      return isSameMessage(
+        storedAt: storedAt,
         at: at,
-        namesItself: code || printsCode(r.read(t.receiptNo)),
-      ),
-    );
+        namesItself: namesItself,
+      );
+    });
   }
 
   /// Whether a stored transaction on [transaction]'s account has [key] and
