@@ -1341,7 +1341,12 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
   }
 
   // The account opens with its first entry: balances leave out anything
-  // dated before an account's opening.
+  // dated before an account's opening. An opening someone gave (the
+  // person, the bank or a statement) is a known balance at a known time
+  // and never moves (audit I4, B2): an entry dated before it posts on its
+  // own day, and the opening entry, which already holds it, nets it out,
+  // so the opening balance still reads as given.
+  if (_givenOpening(account.openingBalanceSource)) return;
   final first =
       await (db.selectOnly(t)
             ..addColumns([t.occurredAt.min()])
@@ -1354,3 +1359,12 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
     );
   }
 }
+
+/// Whether an opening from [source] was given rather than guessed: typed
+/// by the person, reported by the bank or read from a statement.
+bool _givenOpening(BalanceSource? source) => switch (source) {
+  BalanceSource.userSet ||
+  BalanceSource.bankReported ||
+  BalanceSource.statementImported => true,
+  BalanceSource.unknown || null => false,
+};
