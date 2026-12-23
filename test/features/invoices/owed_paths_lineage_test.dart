@@ -19,7 +19,7 @@ import 'package:pesaclarity/src/features/books/application/books_providers.dart'
 import 'package:pesaclarity/src/features/consulting/application/invoice_providers.dart';
 import 'package:pesaclarity/src/features/invoices/application/invoice_providers.dart';
 
-import '../test/helpers/lin_biz_helpers.dart';
+import '../../helpers/lin_biz_helpers.dart';
 
 void main() {
   Future<({int consulting, int books, int legacyLeft, int legacyWaiting})>

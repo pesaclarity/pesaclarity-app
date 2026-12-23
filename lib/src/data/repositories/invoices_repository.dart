@@ -31,6 +31,7 @@ class StoredInvoice {
     this.billsFor,
     this.payToAccountId,
     this.certificateOn,
+    this.consulting = false,
   });
 
   final int id;
@@ -63,6 +64,10 @@ class StoredInvoice {
 
   /// When the client's withholding certificate came; null while waiting.
   final CalendarDate? certificateOn;
+
+  /// Made by consulting billing (it has a request id): only consulting
+  /// records its payments and withholding (DB-5).
+  final bool consulting;
 }
 
 abstract interface class InvoicesRepository {
@@ -76,7 +81,8 @@ abstract interface class InvoicesRepository {
 
   Future<void> setSale(int invoiceId, int saleId);
 
-  /// Every invoice, newest first.
+  /// Every issued invoice, newest first: drafts and void invoices are not
+  /// owed (DB-6).
   Future<List<StoredInvoice>> all();
 
   Future<StoredInvoice?> byId(int id);
@@ -84,7 +90,8 @@ abstract interface class InvoicesRepository {
   /// What has been paid on each sale's credit, by sale id.
   Future<Map<int, int>> paidBySale();
 
-  /// Every invoice payment, oldest first.
+  /// Every live invoice payment, oldest first: a reversed payment and its
+  /// reversal both drop out (DB-6).
   Future<List<InvoicePayment>> payments();
 
   /// Keeps [payments] together.
@@ -139,6 +146,7 @@ class DriftInvoicesRepository implements InvoicesRepository {
         certificateOn: r.certificateOn == null
             ? null
             : CalendarDate.local(r.certificateOn!),
+        consulting: r.requestId != null,
         lines: [
           for (final l in lines)
             InvoiceLine(
@@ -228,9 +236,11 @@ class DriftInvoicesRepository implements InvoicesRepository {
   Future<List<StoredInvoice>> all() async {
     final lines = await _lines();
     return [
-      for (final r in await (_db.select(
-        _db.invoices,
-      )..orderBy([(i) => OrderingTerm.desc(i.id)])).get())
+      for (final r
+          in await (_db.select(_db.invoices)
+                ..where((i) => i.status.equals('issued'))
+                ..orderBy([(i) => OrderingTerm.desc(i.id)]))
+              .get())
         _invoice(r, lines[r.id] ?? const []),
     ];
   }
@@ -264,26 +274,28 @@ class DriftInvoicesRepository implements InvoicesRepository {
               (p) => OrderingTerm.asc(p.id),
             ]))
             .get();
+    final reversed = {for (final r in rows) ?r.reversesId};
     return [
       for (final r in rows)
-        InvoicePayment(
-          id: r.id,
-          invoiceId: r.invoiceId,
-          transactionId: r.transactionId,
-          paidOn: CalendarDate.local(r.paidOn),
-          appliedMinor: r.appliedMinor,
-          onSale: r.onSale,
-          bankCharge: r.bankCharge,
-          breakdown: FxBreakdown(
-            invoiceCurrency: currencies[r.invoiceId] ?? r.receivedCurrency,
-            receivedCurrency: r.receivedCurrency,
-            invoicedMinor: r.invoicedMinor,
-            arrivedMinor: r.arrivedMinor,
-            receivedMinor: r.receivedMinor,
-            bankRate: FxRate(r.bankRateMicros),
-            reference: FxRate(r.referenceRateMicros),
+        if (r.reversesId == null && !reversed.contains(r.id))
+          InvoicePayment(
+            id: r.id,
+            invoiceId: r.invoiceId,
+            transactionId: r.transactionId,
+            paidOn: CalendarDate.local(r.paidOn),
+            appliedMinor: r.appliedMinor,
+            onSale: r.onSale,
+            bankCharge: r.bankCharge,
+            breakdown: FxBreakdown(
+              invoiceCurrency: currencies[r.invoiceId] ?? r.receivedCurrency,
+              receivedCurrency: r.receivedCurrency,
+              invoicedMinor: r.invoicedMinor,
+              arrivedMinor: r.arrivedMinor,
+              receivedMinor: r.receivedMinor,
+              bankRate: FxRate(r.bankRateMicros),
+              reference: FxRate(r.referenceRateMicros),
+            ),
           ),
-        ),
     ];
   }
 

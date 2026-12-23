@@ -83,8 +83,11 @@ final invoicesProvider = FutureProvider<List<InvoiceView>>((ref) async {
         // withheld share is paid as tax, so it counts as paid here too.
         final onSale = paid[i.saleId] ?? 0;
         final own = payments[i.id] ?? const <InvoicePayment>[];
+        // A payment marked as on the sale counts through the sale; with
+        // no sale it counts here (DB-5). Reversed payments are not in
+        // [payments] (DB-6).
         final apart = own
-            .where((p) => !p.onSale)
+            .where((p) => !p.onSale || i.saleId == null)
             .fold(0, (sum, p) => sum + p.appliedMinor);
         final paidMinor = onSale >= i.totals.totalMinor
             ? i.totals.toPayMinor
@@ -298,9 +301,14 @@ class InvoicesController {
   }
 
   Future<int> _match() async {
+    // Consulting invoices are settled only in consulting, where each
+    // payment is the person's (DB-5).
     final open = [
       for (final v in await _ref.read(invoicesProvider.future))
-        if (v.status != InvoiceStatus.paid && v.paidMinor == 0) v,
+        if (!v.invoice.consulting &&
+            v.status != InvoiceStatus.paid &&
+            v.paidMinor == 0)
+          v,
     ];
     if (open.isEmpty) return 0;
     final from = open
@@ -336,14 +344,22 @@ class InvoicesController {
           .firstOrNull;
       if (match == null) continue;
       used.add(match.id);
-      await _ref.read(salesControllerProvider).customerPaidBy(match, i.client);
+      // Only an invoice with a credit sale is paid through that sale; one
+      // without counts its own payment, so it is not settled again by the
+      // next receipt of the same amount (DB-5).
+      final onSale = i.saleId != null;
+      if (onSale) {
+        await _ref
+            .read(salesControllerProvider)
+            .customerPaidBy(match, i.client);
+      }
       await _ref.read(invoicesRepositoryProvider).addPayments([
         InvoicePayment(
           invoiceId: i.id,
           transactionId: match.id,
           paidOn: CalendarDate.local(match.occurredAt),
           appliedMinor: i.totals.toPayMinor,
-          onSale: true,
+          onSale: onSale,
           breakdown: FxBreakdown.of(
             invoiceCurrency: i.currency,
             receivedCurrency: i.currency,
