@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/money/exchange_rates.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/data/repositories/books_adjustments_journal.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/domain/books/adjustment_postings.dart';
@@ -122,6 +123,15 @@ void main() {
     names = {
       for (final c in await db.select(db.categories).get()) c.id: c.name,
     };
+    // Existing data: this withholding was posted as tax before DB-31, and
+    // keeps those postings (owner decision: never rewritten). The app finds
+    // the boundary once from the journal it had; here it is noted as the
+    // earlier app left it.
+    final lastWithheld = (await db.select(db.withheldTaxes).get())
+        .map((w) => w.id)
+        .reduce((a, b) => a > b ? a : b);
+    await DriftAppSettingsRepository(db)
+        .writeJson('books.withheldBookedAsTaxThrough', {'id': lastWithheld});
   });
   tearDown(() => db.close());
 
@@ -188,13 +198,21 @@ void main() {
     expect(await old.spaceKind(), SpaceKind.personal, reason: 'never marked');
     await AdjustmentSeed(old).withheld(d(10, 2), 11500);
     final j = JournalRepository(old, clock: () => DateTime.utc(2026, 12, 2));
-    Future<int> taxPosted() async =>
-        booksOf(await j.entries(live: true))
-            .balanceOf(BookAccount.tax, currency: 'KES');
+    // Owner decision (23 Dec 2026, DB-31): withholding never posted before
+    // posts as a Withholding tax credit (an asset), not as tax.
+    const whtCredit = BookAccount.fixed(BookAccountKind.withholdingTaxCredit);
+    Future<(int, int)> posted() async {
+      final b = booksOf(await j.entries(live: true));
+      return (
+        b.balanceOf(whtCredit, currency: 'KES'),
+        b.balanceOf(BookAccount.tax, currency: 'KES'),
+      );
+    }
+
     await BooksAdjustmentsJournal.noteActiveSpace(old, SpaceKind.business);
-    expect(await taxPosted(), 11500);
+    expect(await posted(), (11500, 0));
     // Marked later: still posted, once.
     await old.becomeSpace(SpaceKind.business);
-    expect(await taxPosted(), 11500);
+    expect(await posted(), (11500, 0));
   });
 }
