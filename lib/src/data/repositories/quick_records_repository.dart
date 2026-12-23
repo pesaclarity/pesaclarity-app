@@ -35,7 +35,8 @@ abstract interface class QuickRecordsRepository {
   Future<Set<int>> restockTransactions();
 
   /// [customer] paid [amountMinor] of what they owe, filed under
-  /// [categoryId] (payments from customers).
+  /// [categoryId] (payments from customers). With [lentLoanId] it comes
+  /// off that loan only (DB-33).
   Future<int> gotPaid({
     required DateTime at,
     required int amountMinor,
@@ -43,6 +44,7 @@ abstract interface class QuickRecordsRepository {
     required String customer,
     required int categoryId,
     required int cashAccountId,
+    int? lentLoanId,
   });
 
   /// The business paid [amountMinor] of debt [debtId], filed under
@@ -238,6 +240,7 @@ class DriftQuickRecordsRepository implements QuickRecordsRepository {
     required String customer,
     required int categoryId,
     required int cashAccountId,
+    int? lentLoanId,
   }) => _db.transaction(() async {
     final id = await _insert(
       QuickRecordsCompanion.insert(
@@ -248,6 +251,7 @@ class DriftQuickRecordsRepository implements QuickRecordsRepository {
         method: method,
         categoryId: Value(categoryId),
         party: Value(customer),
+        lentLoanId: Value(lentLoanId),
       ),
     );
     if (method == SalePaymentMethod.cash) {
@@ -412,16 +416,19 @@ class DriftQuickRecordsRepository implements QuickRecordsRepository {
             : const Value.absent(),
       ),
     );
-    if (r.kind == QuickRecordKind.gotPaid && r.party != null) {
+    if (r.kind == QuickRecordKind.gotPaid &&
+        (r.lentLoanId != null || r.party != null)) {
       final paidAt = (await (_db.select(
         _db.transactions,
       )..where((t) => t.id.equals(transactionId))).getSingle()).occurredAt;
-      await _takeOff(r.party!, r.amountMinor, paidAt);
+      // Off the one loan it names, and never another debt (DB-33).
+      if (r.lentLoanId case final loan?) {
+        await takeOffLoan(_db, loan, r.amountMinor, paidAt);
+      } else {
+        await takeOffOwed(_db, r.party!, r.amountMinor, paidAt);
+      }
     }
   }
-
-  Future<void> _takeOff(String customer, int amountMinor, DateTime at) =>
-      takeOffOwed(_db, customer, amountMinor, at);
 
   @override
   Future<List<WaitingPayment>> waiting() async => [
@@ -660,6 +667,25 @@ final quickRecordsRepositoryProvider = Provider<QuickRecordsRepository>(
   (ref) => DriftQuickRecordsRepository(ref.watch(appDatabaseProvider)),
 );
 
+/// The one loan [customer] still owes on in [db], or null when they owe on
+/// none or on more than one: then the person must say which (DB-33).
+Future<int?> soleOpenLoan(AppDatabase db, String customer) async {
+  final key = customer.trim().toLowerCase();
+  final paid = <int, int>{};
+  for (final p in await (db.select(
+    db.loanPayments,
+  )..where((p) => p.lentLoanId.isNotNull())).get()) {
+    paid[p.lentLoanId!] = (paid[p.lentLoanId!] ?? 0) + p.amountMinor;
+  }
+  final open = [
+    for (final l in await db.select(db.lentLoans).get())
+      if (l.person.trim().toLowerCase() == key &&
+          l.amountMinor - (paid[l.id] ?? 0) > 0)
+        l.id,
+  ];
+  return open.length == 1 ? open.single : null;
+}
+
 /// Records up to [amountMinor] against what loan [loanId] still owes in
 /// [db], and never against another debt (DB-33). Returns what it took.
 Future<int> takeOffLoan(
@@ -694,7 +720,11 @@ Future<int> takeOffLoan(
 }
 
 /// Records [amountMinor] against what [customer] owes in [db], oldest
-/// credit first.
+/// credit first: only for a payment that names no loan while its customer
+/// owes on more than one (records from before loans were named, and Got
+/// paid where the person did not say which). Leaving those unmatched
+/// would count the payment as income while the debt stays; that waits
+/// for the person to pick the loan (DB-33, owner decision).
 Future<void> takeOffOwed(
   AppDatabase db,
   String customer,

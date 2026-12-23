@@ -19,6 +19,7 @@ import '../../home/application/home_safe_provider.dart';
 import '../../insights/application/leakage_review_providers.dart';
 import '../../invoices/application/invoice_providers.dart';
 import '../../plan/application/plan_providers.dart';
+import '../../sales/application/pay_yourself.dart';
 import '../../sales/application/sales_providers.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../../tax/application/tax_providers.dart';
@@ -89,6 +90,7 @@ class LedgerJobs {
     (name: 'closing finished months', run: keepMonthsClosed),
     (name: 'matching invoices', run: matchInvoicePayments),
     (name: 'matching sales', run: matchWaitingSales),
+    (name: 'filing pay from a business', run: matchPayInPersonal),
     (
       name: 'recording leakage',
       run: (read) async {

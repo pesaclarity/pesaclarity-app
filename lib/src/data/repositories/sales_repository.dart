@@ -240,8 +240,29 @@ class DriftSalesRepository implements SalesRepository {
                 ]),
           )
           ..orderBy([OrderingTerm(expression: _db.sales.soldAt)]);
+    final rows = await query.get();
+    // The customer a sale names: the one owing its credit part, if any.
+    final customers = <int, String>{};
+    if (rows.isNotEmpty) {
+      final credit =
+          _db.select(_db.salePayments).join([
+            innerJoin(
+              _db.lentLoans,
+              _db.lentLoans.id.equalsExp(_db.salePayments.lentLoanId),
+            ),
+          ])..where(
+            _db.salePayments.saleId.isIn({
+              for (final r in rows) r.readTable(_db.sales).id,
+            }),
+          );
+      for (final r in await credit.get()) {
+        customers[r.readTable(_db.salePayments).saleId] = r
+            .readTable(_db.lentLoans)
+            .person;
+      }
+    }
     return [
-      for (final row in await query.get())
+      for (final row in rows)
         WaitingPayment(
           id: row.readTable(_db.salePayments).id,
           kind: WaitingKind.sale,
@@ -251,6 +272,7 @@ class DriftSalesRepository implements SalesRepository {
           at: row.readTable(_db.sales).soldAt,
           categoryId: salesCategoryId,
           note: row.readTable(_db.sales).note,
+          party: customers[row.readTable(_db.sales).id],
         ),
     ];
   }

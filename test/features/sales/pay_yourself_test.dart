@@ -6,6 +6,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/spaces/space_categories.dart';
+import 'package:pesaclarity/src/features/auth/application/auth_controller.dart';
 import 'package:pesaclarity/src/features/sales/application/pay_yourself.dart';
 import 'package:pesaclarity/src/features/sales/application/sales_providers.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
@@ -37,6 +38,7 @@ void main() {
             kind: SpaceKind.business,
           ),
         ),
+        displayNameProvider.overrideWithValue('Amina Wanjiru'),
       ],
     );
     addTearDown(c.dispose);
@@ -113,6 +115,11 @@ void main() {
             direction: TransactionDirection.outflow,
             kind: const Value(TransactionKind.sent),
             source: TransactionSource.sms,
+            // Encoded the defect (DB-19): the messages named no one and
+            // were filed on amount and time alone. Owner decision (23 Dec
+            // 2026): the name on the message proves it: sent to the owner,
+            // received from the business.
+            counterpartyName: const Value('AMINA WANJIRU'),
           ),
         );
     await c.read(salesControllerProvider).matchWaiting();
@@ -131,6 +138,7 @@ void main() {
             direction: TransactionDirection.inflow,
             kind: const Value(TransactionKind.received),
             source: TransactionSource.sms,
+            counterpartyName: const Value('AMINA CONSULTING'),
           ),
         );
     expect(await pay.matchInPersonal(), 1);
