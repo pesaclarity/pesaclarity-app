@@ -1055,6 +1055,8 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(3200), school: kes(1500)},
         at: typedAt,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       final account = await summary();
       expect(account.balanceMinor, kes(4700));
@@ -1115,6 +1117,8 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(3200), school: kes(1500)},
         at: typedAt,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       final [(_, tx)] = await derived();
       final category = await (db.select(
@@ -1149,6 +1153,8 @@ void main() {
           accountId,
           balanceByPocket: {christmas: kes(shillings)},
           at: typedAt.add(const Duration(milliseconds: 400)),
+          // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+          gapIsInterest: true,
         );
       }
       // The two first balances, and the one typed twice.
@@ -1222,6 +1228,8 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(3200)},
         at: typedAt,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       final [(_, before)] = await derived();
       expect(before.amountMinor, kes(85));
@@ -1271,6 +1279,8 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(3200)},
         at: typedAt,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
 
       await savings.assignEntry(loose.transactionId, christmas);
@@ -1278,6 +1288,8 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(2910)},
         at: later,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       final account = await summary();
       expect(account.unassigned, isEmpty);
@@ -1369,12 +1381,15 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(3200)},
         at: typedAt,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       final second = eat(2026, 12, 21);
       await savings.updateBalances(
         accountId,
         balanceByPocket: {christmas: kes(3240)},
         at: second,
+        gapIsInterest: true,
       );
       expect((await summary()).interestMinor, kes(125));
       expect((await summary()).updates.map((u) => u.at), [
@@ -1394,6 +1409,8 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(3200)},
         at: typedAt,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       expect((await totals()).incomeMinor, kes(85));
       await savings.updateBalances(

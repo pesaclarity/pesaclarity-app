@@ -70,11 +70,12 @@ abstract interface class SavingsRepository {
 
   /// Records the balances the savings app shows at [at], one for each
   /// pocket in [balanceByPocket] (by pocket id, in the account's minor
-  /// units). What a balance shows above the records is interest, and below
-  /// them a correction; a pocket's first balance is never interest, nor a
-  /// rise in one pocket while another falls in the same update (see
-  /// `settleAccount`). With [gapIsInterest] false, as the person says, none
-  /// of it is interest.
+  /// units). What a balance shows beyond the records is interest only when
+  /// [gapIsInterest] is true, as the person says; false says it is not;
+  /// null, as by default, leaves it a change nothing explains, never
+  /// income, until the person answers with [confirmGap] (E1, E2, DB-25). A
+  /// pocket's first balance is never interest, nor a rise in one pocket
+  /// while another falls in the same update (see `settleAccount`).
   ///
   /// Throws a [StateError] while money in or out from before [at] is in no
   /// pocket (see [SavingsAccountSummary.unassigned]): give each a pocket
@@ -85,8 +86,14 @@ abstract interface class SavingsRepository {
     int accountId, {
     required Map<int, int> balanceByPocket,
     required DateTime at,
-    bool gapIsInterest = true,
+    bool? gapIsInterest,
   });
+
+  /// The person's answer to "Was the +X interest?" for the update typed at
+  /// [at]: [isInterest] true makes what its balances show beyond the
+  /// records interest, false a correction. The balances stay as typed.
+  /// Throws an [ArgumentError] when no balance was typed at [at].
+  Future<void> confirmGap(int accountId, DateTime at, bool isInterest);
 
   /// Undoes the update typed at [at]: its balances go, and the interest and
   /// correction they showed with them.
@@ -222,7 +229,7 @@ class DriftSavingsRepository implements SavingsRepository {
           PocketReading(
             at: r.at,
             balanceMinor: r.balanceMinor,
-            gapIsInterest: r.gapIsInterest ?? true,
+            gapIsInterest: r.gapIsInterest,
             fromMessage: r.fromMessage,
           ),
         );
@@ -494,7 +501,7 @@ class DriftSavingsRepository implements SavingsRepository {
     int accountId, {
     required Map<int, int> balanceByPocket,
     required DateTime at,
-    bool gapIsInterest = true,
+    bool? gapIsInterest,
   }) => _db.transaction(() async {
     await _mustBeKept(accountId);
     // Every payment in first, so the balances are set against all of them.
@@ -548,6 +555,37 @@ class DriftSavingsRepository implements SavingsRepository {
           );
     }
     await settleSavingsReadings(_db, accountId, products: products);
+  });
+
+  @override
+  Future<void> confirmGap(
+    int accountId,
+    DateTime at,
+    bool isInterest,
+  ) => _db.transaction(() async {
+    await _mustBeKept(accountId);
+    final second = wholeSecond(at);
+    final r = _db.savingsReadings;
+    final changed =
+        await (_db.update(r)..where(
+              (r) =>
+                  r.at.isBiggerOrEqualValue(second) &
+                  r.at.isSmallerThanValue(
+                    second.add(const Duration(seconds: 1)),
+                  ) &
+                  r.pocketId.isInQuery(
+                    _db.selectOnly(_db.savingsPockets)
+                      ..addColumns([_db.savingsPockets.id])
+                      ..where(_db.savingsPockets.accountId.equals(accountId)),
+                  ),
+            ))
+            .write(SavingsReadingsCompanion(gapIsInterest: Value(isInterest)));
+    if (changed == 0) {
+      throw ArgumentError.value(at, 'at', 'no balance typed then');
+    }
+    await settleSavingsReadings(_db, accountId, products: products);
+    // A No may move no money: the question still goes.
+    if (!_answers.isClosed) _answers.add(null);
   });
 
   @override
