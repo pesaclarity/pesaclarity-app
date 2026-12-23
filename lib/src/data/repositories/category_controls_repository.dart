@@ -43,6 +43,13 @@ class CategoryControlsRepository {
     ('categories', 'parent_id'),
   ];
 
+  /// [table] as drift knows it, so a raw write to it tells the money views
+  /// and the journal (DB-14).
+  Set<TableInfo<Table, Object?>> _tablesNamed(String table) => {
+    for (final t in _db.allTables)
+      if (t.actualTableName == table) t,
+  };
+
   /// The row id column of [table].
   static String _idOf(String table) =>
       table == 'category_corrections' ? 'rowid' : 'id';
@@ -204,9 +211,10 @@ class CategoryControlsRepository {
                   ),
                 );
           }
-          await _db.customStatement(
+          await _db.customUpdate(
             'UPDATE $table SET $column = ? WHERE $column = ?',
-            [intoId, fromId],
+            variables: [Variable(intoId), Variable(fromId)],
+            updates: _tablesNamed(table),
           );
         }
         await (_db.update(_db.categories)..where((x) => x.id.equals(fromId)))
@@ -228,10 +236,15 @@ class CategoryControlsRepository {
         for (final move in moves) {
           final [table, column] = move.tableName_.split('.');
           if (!_moving.contains((table, column))) continue;
-          await _db.customStatement(
+          await _db.customUpdate(
             'UPDATE $table SET $column = ? '
             'WHERE ${_idOf(table)} = ? AND $column = ?',
-            [m.fromId, move.rowId, m.intoId],
+            variables: [
+              Variable(m.fromId),
+              Variable(move.rowId),
+              Variable(m.intoId),
+            ],
+            updates: _tablesNamed(table),
           );
         }
         await (_db.update(_db.categories)..where((x) => x.id.equals(m.fromId)))
