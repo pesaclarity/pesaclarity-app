@@ -16,6 +16,7 @@ import 'loan_links_repository.dart';
 import 'quiet_account_sides.dart';
 import 'sacco_links.dart';
 import 'savings_links.dart';
+import 'tombstones.dart';
 import 'transactions_repository.dart';
 
 /// A transaction as it was just before Delete, with what pointed at it,
@@ -442,6 +443,8 @@ class TransactionEdits {
       paidDebt: paidDebt,
       reason: reason,
     );
+    // Never read back in from its message or statement line (A13).
+    await keepTombstone(_db, row, at: _clock());
     // Kept for Recently deleted.
     await _db
         .into(_db.deletedTransactions)
@@ -588,6 +591,7 @@ class TransactionEdits {
             ..where((t) => t.id.equals(partner.id)))
           .write(TransactionsCompanion(transferPairId: Value(was.id)));
     }
+    await forgetTombstone(_db, was.id);
     // A correction put back is part of its trail (audit B7).
     if (was.kind == TransactionKind.correction) {
       await keepInTrail(

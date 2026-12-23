@@ -35,6 +35,7 @@ import 'quiet_account_sides.dart';
 import 'sacco_links.dart';
 import 'savings_links.dart';
 import 'split_repository.dart';
+import 'tombstones.dart';
 
 export '../../domain/ledger/transaction_detail.dart';
 export '../../domain/ledger/transaction_info.dart';
@@ -99,29 +100,40 @@ abstract interface class TransactionsRepository {
     bool dayToDayOnly = false,
   });
 
-  /// Stores own-transfer pairs so both halves point at each other.
-  Future<void> saveTransferPairs(Iterable<TransferPair> pairs);
+  /// Stores own-transfer pairs so both halves point at each other, each
+  /// kept with what proves it ([evidence]; by default the person's say). A
+  /// side's earlier pair, and any other row pointing at either side, lets
+  /// go first: one row is the other side of one row only.
+  Future<void> saveTransferPairs(
+    Iterable<TransferPair> pairs, {
+    PairEvidence evidence = PairEvidence.person,
+  });
 
   /// Finds and stores own transfers (see `findOwnTransfers`, then
   /// `findCrossCurrencyTransfers` between currencies, at the rates kept
   /// with the space) among the transactions from [from] to [to], every one
   /// when not given, widened by the time a named transfer waits for its
   /// other side. A pair across currencies whose side the bank reversed is
-  /// unmatched first. Returns how many pairs were made. [addNew] runs it after every new transaction, so
-  /// message scans, new messages, statements and checked messages all pair.
+  /// unmatched first. Returns how many pairs were made. [addNew] runs it
+  /// after every new transaction, so message scans, new messages,
+  /// statements and checked messages all pair. Only a code, a number or the
+  /// person pairs (audits C1, C8): amount and time alone leave a
+  /// suggestion, never a pair.
   Future<int> pairOwnTransfers({DateTime? from, DateTime? to});
 
   /// Pairs [outflowId] and [inflowId] as one own transfer, as the person
-  /// chose. With [remember], the sender is remembered as the person's own
-  /// for later guesses; a side the app added itself (a balance check fix)
-  /// says nothing about who the sender is, so it pairs without it.
+  /// chose: kept as theirs ([PairEvidence.person]). With [remember], the
+  /// sender is remembered as the person's own for later guesses; a side the
+  /// app added itself (a balance check fix) says nothing about who the
+  /// sender is, so it pairs without it.
   Future<void> match(int outflowId, int inflowId, {bool remember = true});
 
   /// Answers "Was this a move between your accounts?" for the guessed own
   /// transfer of [outflowId] and [inflowId] (decision 0030, rule 5). The
-  /// answer is remembered for its sender: Yes keeps it and later guesses
-  /// with that sender pair without asking; No unmatches it, and every other
-  /// guess with that sender, so both sides count as they were.
+  /// answer is remembered for its sender: Yes keeps it as the person's
+  /// ([PairEvidence.person]) and later guesses with that sender pair
+  /// without asking; No unmatches it, and every other guess with that
+  /// sender, so both sides count as they were.
   Future<void> answerOwnMove(int outflowId, int inflowId, {required bool yes});
 
   /// Undoes the own transfer [id] is half of, so both count as they were
@@ -217,6 +229,8 @@ class DriftTransactionsRepository implements TransactionsRepository {
           // Read messages again, a recheck) is the row it already made,
           // whatever its account read as this time (see isSameMessage).
           if (await _messageStored(transaction, fresh: fresh)) continue;
+          // Deleted by the person: a rescan never brings it back (A13).
+          if (await isTombstoned(_db, transaction)) continue;
           var key = transaction.dedupeKey.present
               ? transaction.dedupeKey.value
               : null;
@@ -893,13 +907,42 @@ class DriftTransactionsRepository implements TransactionsRepository {
       );
 
   @override
-  Future<void> saveTransferPairs(Iterable<TransferPair> pairs) =>
+  Future<void> saveTransferPairs(
+    Iterable<TransferPair> pairs, {
+    PairEvidence evidence = PairEvidence.person,
+  }) => _savePairs({for (final pair in pairs) pair: evidence});
+
+  /// Stores each pair of [pairs] with what proves it. A side's earlier
+  /// partner, and any row still pointing at either side, is let go first,
+  /// so no row is left pointing at a side that points elsewhere.
+  Future<void> _savePairs(Map<TransferPair, PairEvidence> pairs) =>
       _db.transaction(() async {
-        for (final pair in pairs) {
+        final t = _db.transactions;
+        for (final MapEntry(key: pair, value: evidence) in pairs.entries) {
+          final ids = [pair.outflowId, pair.inflowId];
+          await (_db.update(t)
+                ..where((t) => t.id.isIn(ids) | t.transferPairId.isIn(ids)))
+              .write(const TransactionsCompanion(transferPairId: Value(null)));
+          await _forgetEvidence(ids);
           await _setPair(pair.outflowId, pair.inflowId);
           await _setPair(pair.inflowId, pair.outflowId);
+          await _db
+              .into(_db.transferEvidence)
+              .insertOnConflictUpdate(
+                TransferEvidenceCompanion.insert(
+                  outflowId: pair.outflowId,
+                  inflowId: pair.inflowId,
+                  evidence: evidence,
+                  recordedAt: DateTime.now(),
+                ),
+              );
         }
       });
+
+  /// Lets go of what proved any pair [ids] were a side of.
+  Future<void> _forgetEvidence(List<int> ids) => (_db.delete(
+    _db.transferEvidence,
+  )..where((e) => e.outflowId.isIn(ids) | e.inflowId.isIn(ids))).go();
 
   @override
   Future<int> pairOwnTransfers({DateTime? from, DateTime? to}) =>
@@ -959,14 +1002,20 @@ class DriftTransactionsRepository implements TransactionsRepository {
         var entries = await own();
         if (await _unmatchReversed(entries)) entries = await own();
         final declined = await declinedTransfers();
+        final references = {for (final a in accounts) a.id: a.reference};
+        final ownAccounts = ownAccountsOf(
+          accounts,
+          linePhones: await readLinePhones(_db),
+        );
+        final answers = await readOwnMoveAnswers(_db);
         final pairs = findOwnTransfers(
           entries,
           declined: declined,
-          references: {for (final a in accounts) a.id: a.reference},
+          references: references,
           receipts: receipts,
           linked: linked,
-          own: ownAccountsOf(accounts, linePhones: await readLinePhones(_db)),
-          answers: await readOwnMoveAnswers(_db),
+          own: ownAccounts,
+          answers: answers,
         );
         // Then between currencies, among what one currency left unpaired, at
         // the rates the app converts with.
@@ -985,9 +1034,30 @@ class DriftTransactionsRepository implements TransactionsRepository {
           rateOn: dayRatesOf(await CurrencyService.storedConverter(_db)),
           declined: declined,
         );
-        final all = [...pairs, for (final t in across) t.pair];
-        await saveTransferPairs(all);
-        return all.length;
+        final byId = {for (final e in entries) e.id: e};
+        await _savePairs({
+          for (final pair in pairs)
+            pair: switch (moveCertainty(
+              byId[pair.outflowId]!,
+              byId[pair.inflowId]!,
+              references: references,
+              receipts: receipts,
+              linked: linked,
+              own: ownAccounts,
+              answers: answers,
+            )) {
+              MoveCertainty.code => PairEvidence.code,
+              MoveCertainty.named => PairEvidence.number,
+              MoveCertainty.person => PairEvidence.person,
+              // Never paired by itself; kept as found if it were.
+              MoveCertainty.guess => PairEvidence.legacy,
+            },
+          for (final t in across)
+            t.pair: t.tie == CrossCurrencyTie.accountNumber
+                ? PairEvidence.number
+                : PairEvidence.person,
+        });
+        return pairs.length + across.length;
       });
 
   /// Unmatches each own transfer in [entries] whose side the bank undid
@@ -1018,9 +1088,9 @@ class DriftTransactionsRepository implements TransactionsRepository {
                   d.outflowId.equals(outflowId) & d.inflowId.equals(inflowId),
             ))
             .go();
+        // Matched by the person: theirs, never asked about again.
         await saveTransferPairs([TransferPair(outflowId, inflowId)]);
         if (!remember) return;
-        // Matched by the person: their own money, never asked about again.
         final key = await _moveSenderKey(outflowId, inflowId);
         if (key != null) await rememberOwnMoveAnswer(_db, key, yes: true);
       });
@@ -1034,7 +1104,10 @@ class DriftTransactionsRepository implements TransactionsRepository {
     final key = await _moveSenderKey(outflowId, inflowId);
     if (key == null) return;
     await rememberOwnMoveAnswer(_db, key, yes: yes);
-    if (yes) return;
+    if (yes) {
+      await saveTransferPairs([TransferPair(outflowId, inflowId)]);
+      return;
+    }
     await unmatch(outflowId);
     // Other guesses with the same sender stay apart from now on.
     final questions = await ownMoveQuestions(_db);
@@ -1083,6 +1156,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
         transferAccountId: Value(null),
       ),
     );
+    await _forgetEvidence([id, partnerId]);
     // A side written on an account that gets no messages goes with it.
     await removeQuietSides(_db, [id, partnerId]);
   });

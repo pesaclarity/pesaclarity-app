@@ -558,7 +558,7 @@ void main() {
           (await rowsOn(mpesa)).single.id,
           (await rowsOn(kcb)).single.id,
         ),
-      ]);
+      ], evidence: PairEvidence.legacy);
       final payment = (await rowsOn(mpesa)).single;
       final credit = (await rowsOn(kcb)).single;
       expect(payment.transferPairId, credit.id);

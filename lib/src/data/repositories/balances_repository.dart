@@ -7,6 +7,7 @@ import '../../core/time/clock.dart';
 import '../../domain/ledger/fuliza_debt.dart' show fulizaPaidNote;
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import '../database/integrity_triggers.dart';
 import 'correction_trail.dart';
 import 'message_reads_repository.dart';
 import 'savings_links.dart';
@@ -363,12 +364,14 @@ class DriftBalancesRepository implements BalancesRepository {
               if (!setAside.contains(h)) h,
           ],
         );
-        for (final table in ['sale_payments', 'quick_records']) {
-          await _db.customStatement(
-            'UPDATE $table SET transaction_id = ? WHERE transaction_id = ?',
-            [keptId, copyId],
-          );
-        }
+        await _db.customStatement(
+          'UPDATE sale_payments SET transaction_id = ? '
+          'WHERE transaction_id = ?',
+          [keptId, copyId],
+        );
+        // One payment settles one quick record: Undo puts back any left
+        // waiting.
+        await _db.customStatement(moveQuickRecordSql, [keptId, copyId]);
         await _db.customStatement(
           'INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) '
           'SELECT ?, tag_id FROM transaction_tags WHERE transaction_id = ?',
@@ -410,9 +413,10 @@ class DriftBalancesRepository implements BalancesRepository {
       ('quick_records', removed.quickRecordIds),
     ]) {
       for (final id in ids) {
+        // A record left waiting (see [moveQuickRecordSql]) comes back too.
         await _db.customStatement(
           'UPDATE $table SET transaction_id = ? '
-          'WHERE id = ? AND transaction_id = ?',
+          'WHERE id = ? AND (transaction_id = ? OR transaction_id IS NULL)',
           [copyId, id, keptId],
         );
       }

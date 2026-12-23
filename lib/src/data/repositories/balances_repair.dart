@@ -7,6 +7,7 @@ import '../../domain/ledger/message_twins.dart';
 import '../../domain/ledger/own_transfers.dart' show statementDateOffset;
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
+import '../database/integrity_triggers.dart';
 import 'app_settings_repository.dart';
 import 'correction_trail.dart';
 import 'fuliza_split_repair.dart';
@@ -505,12 +506,13 @@ Future<void> _removeInto(
       transferAccountId: Value(now.transferAccountId ?? copy.transferAccountId),
     ),
   );
-  for (final table in ['sale_payments', 'quick_records']) {
-    await db.customStatement(
-      'UPDATE $table SET transaction_id = ? WHERE transaction_id = ?',
-      [kept.id, copy.id],
-    );
-  }
+  await db.customStatement(
+    'UPDATE sale_payments SET transaction_id = ? WHERE transaction_id = ?',
+    [kept.id, copy.id],
+  );
+  // One payment settles one quick record: the copy's moves only when
+  // the row kept settles none; any other waits again.
+  await db.customStatement(moveQuickRecordSql, [kept.id, copy.id]);
   await db.customStatement(
     'INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) '
     'SELECT ?, tag_id FROM transaction_tags WHERE transaction_id = ?',

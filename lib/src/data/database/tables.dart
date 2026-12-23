@@ -605,6 +605,8 @@ class LoanPayments extends Table {
 @TableIndex(name: 'transactions_message', columns: {#messageHash})
 // Home, Activity, Plan and Insights read transactions by date alone.
 @TableIndex(name: 'transactions_occurred_at', columns: {#occurredAt})
+// Version 100: who points at a row as its other side (one only).
+@TableIndex(name: 'transactions_transfer_pair', columns: {#transferPairId})
 class Transactions extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get accountId => integer().references(Accounts, #id)();
@@ -886,6 +888,59 @@ class DeclinedTransfers extends Table {
 
   @override
   Set<Column> get primaryKey => {outflowId, inflowId};
+}
+
+/// Version 100: how each own-transfer pair was proven (audits C1, C8), by
+/// its two sides. Only a code both sides print, a number a side prints or
+/// the person makes a pair; a guess from amount and time stays two
+/// ordinary transactions. Pairs from before the app kept this are
+/// [PairEvidence.legacy]: kept as they were, a guess among them still asked
+/// about. A row whose two sides no longer point at each other says
+/// nothing.
+@DataClassName('TransferEvidenceRow')
+class TransferEvidence extends Table {
+  IntColumn get outflowId =>
+      integer().references(Transactions, #id, onDelete: KeyAction.cascade)();
+  IntColumn get inflowId =>
+      integer().references(Transactions, #id, onDelete: KeyAction.cascade)();
+  TextColumn get evidence => textEnum<PairEvidence>()();
+  DateTimeColumn get recordedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {outflowId, inflowId};
+}
+
+/// Version 100: what the person deleted, by the identity of the message or
+/// statement line behind it (audit A13), so reading messages again, a
+/// rescan or another import never brings it back. Kept beyond Recently
+/// deleted, and let go of only when the transaction is put back.
+@DataClassName('TombstoneRow')
+@TableIndex(name: 'tombstones_message', columns: {#messageHash})
+@TableIndex(name: 'tombstones_twin', columns: {#twinMessageHash})
+@TableIndex(name: 'tombstones_receipt', columns: {#accountId, #receiptNo})
+class Tombstones extends Table {
+  /// The id it had (see [DeletedTransactions.transactionId]).
+  IntColumn get transactionId => integer()();
+  IntColumn get accountId => integer()();
+
+  /// The messages behind it, as on the transaction.
+  TextColumn get messageHash => text().nullable()();
+  TextColumn get twinMessageHash => text().nullable()();
+
+  /// The code it printed, its amount, way and kind: with the account, what
+  /// a statement line of the same money also prints.
+  TextColumn get receiptNo => text().nullable()();
+  IntColumn get amountMinor => integer()();
+  TextColumn get direction => textEnum<TransactionDirection>()();
+  TextColumn get kind => textEnum<TransactionKind>().nullable()();
+
+  /// When the money moved, as the transaction said: a message that prints
+  /// no code or time is told apart from the next like it by this.
+  DateTimeColumn get occurredAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {transactionId};
 }
 
 /// One entry of the space's double-entry journal (decision 0018): one money

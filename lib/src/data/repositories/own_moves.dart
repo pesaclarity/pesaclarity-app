@@ -73,6 +73,17 @@ Future<void> rememberOwnMoveAnswer(
   await DriftAppSettingsRepository(db).writeJson(ownMoveAnswersKey, answers);
 }
 
+/// How each pair in [db] was proven ([PairEvidence]), by its two sides.
+/// A row may outlive its pair; readers check the sides still point at each
+/// other.
+Future<Map<TransferPair, PairEvidence>> readPairEvidence(AppDatabase db) async {
+  final e = db.transferEvidence;
+  return {
+    for (final row in await db.select(e).get())
+      TransferPair(row.outflowId, row.inflowId): row.evidence,
+  };
+}
+
 /// [record] as matching sees it: amounts as stored, no category.
 LedgerEntry moveEntryOf(TransactionRecord record) => LedgerEntry(
   id: record.id,
@@ -93,8 +104,11 @@ LedgerEntry moveEntryOf(TransactionRecord record) => LedgerEntry(
 
 /// The paired own transfers in the space that are guesses
 /// ([MoveCertainty.guess]) the person has not answered for, by each
-/// side's id. Pairs with a savings account the app keeps and pairs across
-/// currencies have rules of their own and are never asked about.
+/// side's id. Pairing makes none now (audits C1, C8); these are pairs
+/// kept from before ([PairEvidence.legacy]), never unpaired without the
+/// person. A pair the person made or that a code or number proves is never
+/// asked about, nor one with a savings account the app keeps. A pair across
+/// currencies is asked about when only its time and rate tied it.
 Future<Map<int, OwnMoveQuestion>> ownMoveQuestions(AppDatabase db) async {
   final t = db.transactions;
   final rows = await (db.select(
@@ -106,14 +120,32 @@ Future<Map<int, OwnMoveQuestion>> ownMoveQuestions(AppDatabase db) async {
   final own = ownAccountsOf(accounts, linePhones: await readLinePhones(db));
   final references = {for (final a in accounts) a.id: a.reference};
   final answers = await readOwnMoveAnswers(db);
+  final evidence = await readPairEvidence(db);
+  final transferAccounts = {
+    for (final a in accounts)
+      a.id: TransferAccount(
+        currency: a.currency,
+        reference: a.reference,
+        institutionId: a.institutionId,
+      ),
+  };
   final asked = <int, OwnMoveQuestion>{};
   for (final r in rows) {
     if (r.direction != TransactionDirection.outflow) continue;
     final partner = byId[r.transferPairId];
     if (partner == null || partner.transferPairId != r.id) continue;
+    final proof = evidence[TransferPair(r.id, partner.id)];
+    if (proof != null && proof != PairEvidence.legacy) continue;
     final out = moveEntryOf(r);
     final into = moveEntryOf(partner);
-    if (isCrossCurrencyPair(out, into)) continue;
+    if (isCrossCurrencyPair(out, into)) {
+      if (proof != PairEvidence.legacy) continue;
+      final tie = crossCurrencyTie(out, into, transferAccounts);
+      if (tie == CrossCurrencyTie.accountNumber ||
+          tie == CrossCurrencyTie.named) {
+        continue;
+      }
+    }
     final certainty = moveCertainty(
       out,
       into,
@@ -140,8 +172,8 @@ Future<Map<int, OwnMoveQuestion>> ownMoveQuestions(AppDatabase db) async {
 /// Unmatches every own transfer paired automatically that decision 0030's
 /// rules now rule out ([movesApart]): a side names someone else's number,
 /// prints a code the other side does not have, or the person said No for
-/// its sender. Pairs the person made (an account they named, or a sender
-/// they said Yes for), pairs with a savings account the app keeps and
+/// its sender. Pairs the person made (matched, an account they named, or a
+/// sender they said Yes for), pairs with a savings account the app keeps and
 /// pairs across currencies stay. They are not declined: they count as they
 /// were, and can pair again with their right other side. Returns how many
 /// were unmatched.
@@ -155,12 +187,16 @@ Future<int> unpairRuledOutMoves(AppDatabase db) async {
   final own = ownAccountsOf(accounts, linePhones: await readLinePhones(db));
   final references = {for (final a in accounts) a.id: a.reference};
   final answers = await readOwnMoveAnswers(db);
+  final evidence = await readPairEvidence(db);
   var unpaired = 0;
   for (final r in rows) {
     if (r.direction != TransactionDirection.outflow) continue;
     final partner = byId[r.transferPairId];
     if (partner == null || partner.transferPairId != r.id) continue;
     if (r.transferAccountId != null || partner.transferAccountId != null) {
+      continue;
+    }
+    if (evidence[TransferPair(r.id, partner.id)] == PairEvidence.person) {
       continue;
     }
     final out = moveEntryOf(r);
@@ -198,13 +234,23 @@ Future<int> unpairRuledOutMoves(AppDatabase db) async {
     await (db.update(t)..where((t) => t.id.isIn([r.id, partner.id]))).write(
       const TransactionsCompanion(transferPairId: Value(null)),
     );
+    await (db.delete(db.transferEvidence)..where(
+          (e) => e.outflowId.equals(r.id) & e.inflowId.equals(partner.id),
+        ))
+        .go();
     unpaired++;
   }
   return unpaired;
 }
 
 /// Every change in [db] that can change [ownMoveQuestions]: to the
-/// transactions, the accounts or the settings, where answers are kept.
+/// transactions, the accounts, what proves each pair or the settings,
+/// where answers are kept.
 Stream<void> ownMoveTableUpdates(AppDatabase db) => db.tableUpdates(
-  TableUpdateQuery.onAllTables([db.transactions, db.accounts, db.appSettings]),
+  TableUpdateQuery.onAllTables([
+    db.transactions,
+    db.accounts,
+    db.transferEvidence,
+    db.appSettings,
+  ]),
 );
