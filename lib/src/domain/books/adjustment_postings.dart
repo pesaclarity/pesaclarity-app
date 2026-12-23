@@ -216,7 +216,9 @@ List<JournalEntry> adjustmentEntries({
         p.amountMinor,
       ),
     for (final m in stock) _stockEntry(m),
-    // Tax a client kept back: tax paid, off what they owe.
+    // Tax a client kept back: a Withholding tax credit, off what they
+    // owe, as consulting posts it (DB-31). One already posted as tax
+    // stays as posted.
     for (final w in withheld)
       entry(
         JournalSource.withheld,
@@ -224,7 +226,9 @@ List<JournalEntry> adjustmentEntries({
         'withheld',
         w.at,
         w.currency,
-        BookAccount.tax,
+        w.bookedAsTax
+            ? BookAccount.tax
+            : const BookAccount.fixed(BookAccountKind.withholdingTaxCredit),
         BookAccount.owedToYou,
         w.amountMinor,
       ),

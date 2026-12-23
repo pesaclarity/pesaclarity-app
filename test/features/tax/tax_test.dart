@@ -126,7 +126,16 @@ void main() {
 
     final books = await c.read(booksProvider.future);
     expect(books.unbalanced, isEmpty);
-    expect(books.balanceOf(BookAccount.tax, currency: 'KES'), 200000);
+    // Encoded the defect (DB-31): withholding was booked as a tax expense
+    // (200,000 on Tax); it is a Withholding tax credit, as on consulting.
+    expect(books.balanceOf(BookAccount.tax, currency: 'KES'), 0);
+    expect(
+      books.balanceOf(
+        const BookAccount.fixed(BookAccountKind.withholdingTaxCredit),
+        currency: 'KES',
+      ),
+      200000,
+    );
     expect(books.balanceOf(BookAccount.owedToYou, currency: 'KES'), 0);
     final customers = await c.read(customersProvider.future);
     expect(customers.where((x) => x.owedMinor > 0), isEmpty);
