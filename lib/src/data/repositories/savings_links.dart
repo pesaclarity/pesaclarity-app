@@ -619,6 +619,39 @@ Future<List<SavingsEntryRecord>> savingsEntriesOf(
   return [for (final r in rows) (row: r.readTable(t), entry: r.readTable(e))];
 }
 
+/// The times (seconds since the epoch) of the interest entries among
+/// [entries] that no longer count as income because the person filed them
+/// as something else: under a category that is not income or none, as a
+/// move of their own, or left out of totals. The Savings screen then shows
+/// that interest as another change, as Home and Insights do.
+Future<Set<int>> interestFiledElsewhere(
+  AppDatabase db,
+  Iterable<SavingsEntryRecord> entries,
+) async {
+  final interest = [
+    for (final e in entries)
+      if (e.entry.kind == SavingsEntryKind.interest) e.row,
+  ];
+  if (interest.isEmpty) return const {};
+  final ids = {for (final r in interest) ?r.categoryOverrideId};
+  final income = ids.isEmpty
+      ? const <int>{}
+      : {
+          for (final c in await (db.select(
+            db.categories,
+          )..where((c) => c.id.isIn(ids))).get())
+            if (c.type == CategoryType.income) c.id,
+        };
+  return {
+    for (final r in interest)
+      if (!income.contains(r.categoryOverrideId) ||
+          r.hiddenFromTotals ||
+          r.transferPairId != null ||
+          r.transferAccountId != null)
+        r.occurredAt.millisecondsSinceEpoch ~/ 1000,
+  };
+}
+
 /// Whether an entry is a mirror the app wrote: money in or out that names
 /// the account its other side is on. Money the person typed on the savings
 /// account names none.

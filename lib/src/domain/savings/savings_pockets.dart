@@ -290,9 +290,15 @@ class AccountSettlement {
 /// When one update shows some pockets above their records and others below,
 /// money may simply be in the wrong pocket: none of it is interest, and all
 /// of it is left to explain.
+///
+/// The interest of an update at a time in [interestFiledElsewhereAt]
+/// (seconds since the epoch) is shown as another change: the person filed
+/// the entry it made as something other than income, so no page counts it
+/// as interest.
 AccountSettlement settleAccount({
   required Map<int, List<PocketFlow>> flows,
   required Map<int, List<PocketReading>> readings,
+  Set<int> interestFiledElsewhereAt = const {},
 }) {
   final settled = <int, PocketSettlement>{
     for (final id in {...flows.keys, ...readings.keys})
@@ -315,7 +321,7 @@ AccountSettlement settleAccount({
     for (final MapEntry(key: time, value: set) in signs.entries)
       if (set.length > 1) time,
   };
-  final pockets = mixed.isEmpty
+  final sorted = mixed.isEmpty
       ? settled
       : {
           for (final id in settled.keys)
@@ -323,6 +329,30 @@ AccountSettlement settleAccount({
               flows: flows[id] ?? const [],
               readings: readings[id] ?? const [],
               noInterestAt: mixed,
+            ),
+        };
+  final pockets = interestFiledElsewhereAt.isEmpty
+      ? sorted
+      : {
+          for (final MapEntry(key: id, value: s) in sorted.entries)
+            id: PocketSettlement(
+              outcomes: List.unmodifiable([
+                for (final o in s.outcomes)
+                  interestFiledElsewhereAt.contains(_second(o.at)) &&
+                          o.interestMinor != 0
+                      ? ReadingOutcome(
+                          at: o.at,
+                          balanceMinor: o.balanceMinor,
+                          expectedMinor: o.expectedMinor,
+                          interestMinor: 0,
+                          correctionMinor: o.gapMinor,
+                          isFirst: o.isFirst,
+                        )
+                      : o,
+              ]),
+              balanceMinor: s.balanceMinor,
+              paidInMinor: s.paidInMinor,
+              takenOutMinor: s.takenOutMinor,
             ),
         };
   final byTime = <int, List<(int, ReadingOutcome)>>{};

@@ -167,7 +167,8 @@ class SavingsAccountSummary {
 
   /// Works the account out from its pockets, the money in and out
   /// ([entries], in any order) and the balances typed ([readings], by
-  /// pocket id).
+  /// pocket id). Interest the person filed as something else
+  /// ([interestFiledElsewhereAt], see [settleAccount]) is another change.
   ///
   /// The balance is every pocket's balance and the entries in no pocket
   /// yet, so it always equals what the account's own transactions add up
@@ -182,6 +183,7 @@ class SavingsAccountSummary {
     required Iterable<SavingsEntry> entries,
     required Map<int, List<PocketReading>> readings,
     SavingsProduct? product,
+    Set<int> interestFiledElsewhereAt = const {},
   }) {
     final live = [
       for (final p in pockets)
@@ -205,6 +207,7 @@ class SavingsAccountSummary {
       readings: {
         for (final p in live) p.id: readings[p.id] ?? const <PocketReading>[],
       },
+      interestFiledElsewhereAt: interestFiledElsewhereAt,
     );
     final loose = moves.where((e) => !liveIds.contains(e.pocketId));
     final pocketsTotal = settled.pockets.values.fold(
