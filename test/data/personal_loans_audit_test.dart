@@ -9,13 +9,12 @@ import 'package:pesaclarity/src/data/repositories/debts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/lending_repository.dart';
 import 'package:pesaclarity/src/data/repositories/loan_links_repository.dart';
-import 'package:pesaclarity/src/data/repositories/sacco_links.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
-import '../test/helpers/test_app.dart';
+import '../helpers/test_app.dart';
 
 void main() {
   late AppDatabase db;
@@ -242,10 +241,12 @@ void main() {
               checkOffFrom: Value(DateTime.utc(2026, 9)),
             ),
           );
-      // Run as the Debts screen's provider runs it, on read.
-      final taken = await takeCheckOffs(db, CalendarDate(2026, 12, 1));
-      final rows = await db.select(db.loanPayments).get();
+      // Owner decision (23 Dec 2026): the app no longer writes check-off
+      // repayments from the schedule at all (takeCheckOffs is gone), so the
+      // Debts read writes nothing.
       final register = (await debts.debts(today: today)).single.balanceMinor;
+      final rows = await db.select(db.loanPayments).get();
+      final taken = rows.length;
       expect(
         taken,
         0,

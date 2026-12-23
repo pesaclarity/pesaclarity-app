@@ -47,7 +47,6 @@ final saccoViewProvider = FutureProvider.autoDispose.family<SaccoView?, int>((
   final repository = ref.watch(saccoRepositoryProvider);
   final today = CalendarDate.local(ref.watch(clockProvider)());
   final db = ref.watch(appDatabaseProvider);
-  await takeCheckOffs(db, today);
   final details = (await saccoDetailsOf(db, accountId))?.toDetails();
   final overview = await ref.watch(balancesOverviewProvider.future);
   final balance = overview.byId(accountId);

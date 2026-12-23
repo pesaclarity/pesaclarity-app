@@ -51,9 +51,9 @@ abstract final class SaccoText {
   static String byPaybill(String? paybill) =>
       paybill == null ? 'M-Pesa paybill' : 'M-Pesa paybill ${spaced(paybill)}';
   static const payday = 'Payday';
-  static String checkOffNote(String amount) =>
+  static const checkOffNote =
       'Check-off: your employer pays it before your salary reaches you, so no '
-      'message comes. Pesa Clarity takes $amount off the loan each payday.';
+      'message comes. Update the loan from your SACCO statement.';
   static String add(String name) => 'Add $name';
   static String added(String name) => '$name added.';
   static const saved = 'Saved';
@@ -308,7 +308,6 @@ class _AddSaccoSheetState extends ConsumerState<AddSaccoSheet> {
     final muted = theme.textTheme.bodySmall!.copyWith(
       color: PesaColors.of(context).textMuted,
     );
-    final monthly = AmountField.amountFrom(_monthly.text, currency: currency);
     final paybill = saccoPaybill(_paybill.text);
     return SheetBody(
       title: SaccoText.loanTitle(_named),
@@ -378,17 +377,7 @@ class _AddSaccoSheetState extends ConsumerState<AddSaccoSheet> {
             ),
           ),
           const SizedBox(height: 8),
-          Text(
-            SaccoText.checkOffNote(
-              shownMoney(
-                context,
-                monthly ?? 0,
-                currency: currency,
-                withCurrency: false,
-              ),
-            ),
-            style: muted,
-          ),
+          Text(SaccoText.checkOffNote, style: muted),
         ],
         const SizedBox(height: 16),
         FilledButton(

@@ -2,7 +2,6 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/accounts/sacco.dart';
-import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import 'sacco_links.dart';
@@ -61,7 +60,6 @@ class SaccoRepository {
     });
     await syncSaccos(_db);
     await repostPaymentAccounts(_db, await saccoPaymentsBeforeAdded(_db));
-    await takeCheckOffs(_db, CalendarDate.local(at));
     return id;
   }
 
@@ -166,7 +164,6 @@ class SaccoRepository {
       await _setLoan(accountId, account.name, account.currency, loan, at);
     });
     await syncSaccos(_db);
-    await takeCheckOffs(_db, CalendarDate.local(at));
   }
 
   Future<void> _setLoan(

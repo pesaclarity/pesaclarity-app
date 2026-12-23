@@ -4,11 +4,11 @@
 
 Reviewer T2. Branch `ledger-phase-1`, schema version 95. Scope is 33 tables: categories, payees, debts, lending, savings, goals and Plan. Paths are relative to `lib/src/` unless stated. Nothing under `lib/`, `test/`, `docs/` or `tool/` was changed.
 
-Tests: `test/data/db_personal_plan_test.dart` (13 tests) and `test_audit/db_personal_loans_test.dart` (6 tests). Each test asserts the **correct** behaviour.
+Tests: `test/data/db_personal_plan_test.dart` (13 tests) and `test/data/personal_loans_audit_test.dart` (6 tests). Each test asserts the **correct** behaviour.
 
 - Result on 2026-12-20: **19 tests. 18 fail as designed, and 1 control passes** (P6f: `plan_payments` does refresh the ledger).
 - `flutter analyze --no-pub --fatal-infos --fatal-warnings test_audit/db_personal_*` reports no issues.
-- Run: `flutter test --no-pub test/data/db_personal_plan_test.dart test_audit/db_personal_loans_test.dart`.
+- Run: `flutter test --no-pub test/data/db_personal_plan_test.dart test/data/personal_loans_audit_test.dart`.
 
 Defects already in doc 19 are not re-reported. Where a table here is the root cause of one, its ID is cited: D9, D10, D11, D14, D15, E1, E2, E8, E9, E12, A13.
 

@@ -254,33 +254,12 @@ void main() {
     expect(year.savedMinor, kes(3000 + 3000));
   });
 
-  test('a check-off loan is taken off each payday, once', () async {
-    final id = await saccos.add(
-      name: 'Mwangaza SACCO',
-      currency: 'KES',
-      depositsMinor: kes(84000),
-      sharesMinor: 0,
-      at: eat(2026, 9, 20, 9),
-      loan: SaccoLoanInput(
-        owedMinor: kes(10000),
-        monthlyMinor: kes(6500),
-        checkOffDay: 28,
-      ),
-    );
-    final debtId = (await saccoDetailsOf(db, id))!.loanDebtId!;
-    final today = CalendarDate(2026, 11, 22);
-    await takeCheckOffs(db, today);
-    await takeCheckOffs(db, today);
-    final payments = await db.select(db.loanPayments).get();
-    // 28 Sep and 28 Oct: the second takes only what was left.
-    expect([for (final p in payments) p.amountMinor], [kes(6500), kes(3500)]);
-    expect(await owed(debtId, today), 0);
-  });
-
-  for (final (first, then) in [(3, 0), (0, 3), (3, -5)]) {
-    test('a check-off taken at UTC${first >= 0 ? '+' : ''}$first is not taken '
-        'again at UTC${then >= 0 ? '+' : ''}$then', () async {
-      addTearDown(UserTimeZone.resetToDevice);
+  // Owner decision (23 Dec 2026, L6): a check-off leaves no message, so the
+  // app writes no repayment from the schedule; these two tests expected it
+  // to take the instalment off each payday.
+  test(
+    'a check-off loan gets no repayment written from its schedule',
+    () async {
       final id = await saccos.add(
         name: 'Mwangaza SACCO',
         currency: 'KES',
@@ -288,21 +267,27 @@ void main() {
         sharesMinor: 0,
         at: eat(2026, 9, 20, 9),
         loan: SaccoLoanInput(
-          owedMinor: kes(50000),
+          owedMinor: kes(10000),
           monthlyMinor: kes(6500),
           checkOffDay: 28,
         ),
       );
       final debtId = (await saccoDetailsOf(db, id))!.loanDebtId!;
       final today = CalendarDate(2026, 11, 22);
-      UserTimeZone.set(Duration(hours: first));
-      expect(await takeCheckOffs(db, today), 2);
-      UserTimeZone.set(Duration(hours: then));
-      expect(await takeCheckOffs(db, today), 0);
-      expect(await db.select(db.loanPayments).get(), hasLength(2));
-      expect(await owed(debtId, today), kes(50000 - 6500 * 2));
-    });
-  }
+      // Two paydays have passed; changing the loan used to write both.
+      await saccos.setLoan(
+        id,
+        SaccoLoanInput(
+          owedMinor: kes(10000),
+          monthlyMinor: kes(6500),
+          checkOffDay: 28,
+        ),
+        eat(2026, 11, 22, 9),
+      );
+      expect(await db.select(db.loanPayments).get(), isEmpty);
+      expect(await owed(debtId, today), kes(10000));
+    },
+  );
 
   test('merges SACCO accounts and Sacco loans once', () async {
     final sacco = await db
