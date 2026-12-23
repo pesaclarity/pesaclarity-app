@@ -18,23 +18,45 @@
 // 14,000, and fees 30: money out 14,030.
 // M-Pesa holds 2,000 + 20,000 - 12,000 + 300 - 300 - 800 - 1,200 = 8,000.
 // KCB holds 10,000 + 50,000 - 20,000 - 30 = 39,970. Total 47,970.
+//
+// The agreement matrix (doc 20 §7) adds a bank loan of 100,000 in Debts
+// and a lender's statement on 20 Nov saying 102,000 is owed: 2,000 of
+// interest the app had not recorded (an adjustment entry on no account).
+// - Income 50,000; money in 50,000.
+// - Spending 14,000 + 2,000 interest = 16,000; charges 30; money out
+//   16,030.
+// - Debt 102,000 (Fuliza owes nothing); net worth 47,970 - 102,000 =
+//   -54,030.
+// - Books: income 50,000, costs 16,030, so 33,970 = money in - money out.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pesaclarity/src/core/money/money.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
+import 'package:pesaclarity/src/data/repositories/debts_repository.dart';
+import 'package:pesaclarity/src/domain/ask/periods.dart';
+import 'package:pesaclarity/src/domain/books/business_report.dart';
 import 'package:pesaclarity/src/domain/home/home_period.dart';
 import 'package:pesaclarity/src/domain/insights/insights_filter.dart';
 import 'package:pesaclarity/src/domain/insights/spending_charts.dart';
+import 'package:pesaclarity/src/domain/ledger/activity_feed.dart';
 import 'package:pesaclarity/src/domain/reminders/reminder_schedule.dart';
 import 'package:pesaclarity/src/domain/reminders/reminder_settings.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
+import 'package:pesaclarity/src/features/ask/application/ask_providers.dart';
 import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
+import 'package:pesaclarity/src/features/business_insights/application/business_report_providers.dart';
+import 'package:pesaclarity/src/features/debts/application/debts_overview_provider.dart';
+import 'package:pesaclarity/src/features/export/application/export_service.dart';
+import 'package:pesaclarity/src/features/goals/application/goals_overview_provider.dart';
+import 'package:pesaclarity/src/features/home/application/health_index_provider.dart';
 import 'package:pesaclarity/src/features/home/application/home_period_providers.dart';
 import 'package:pesaclarity/src/features/insights/application/insights_providers.dart';
+import 'package:pesaclarity/src/features/ledger/application/ledger_queries_providers.dart';
 import 'package:pesaclarity/src/features/plan/application/plan_providers.dart';
 import 'package:pesaclarity/src/features/reminders/application/reminders_controller.dart';
 import 'package:pesaclarity/src/features/reminders/data/reminder_notifications.dart';
@@ -244,4 +266,166 @@ void main() {
     expect(overview.totalMinor('KES'), kes(8000 + 39970));
     expect(onHand.accountsMinor, overview.totalMinor('KES'));
   });
+
+  test('the agreement matrix: every surface reads the same month', () async {
+    final debts = DriftDebtsRepository(db);
+    final loan = await debts.add(
+      DebtsCompanion.insert(
+        lender: 'Test bank loan',
+        type: DebtType.bankLoan,
+        startingBalanceMinor: kes(100000),
+        currency: const Value('KES'),
+      ),
+    );
+    await debts.addInterestAdjustment(
+      loan,
+      await debts.loanCheck(
+        loan,
+        lenderBalanceMinor: kes(102000),
+        statementDate: CalendarDate(2026, 11, 20),
+      ),
+      reason: 'Interest the app had not recorded',
+      at: eat(2026, 11, 20),
+    );
+    final income = kes(50000);
+    final spending = kes(14000 + 2000);
+    final charges = kes(30);
+    final moneyOut = spending + charges;
+    final debt = kes(102000);
+    final netWorth = kes(47970) - debt;
+    final today = CalendarDate(2026, 11, 28);
+
+    // The query layer itself.
+    final queries = await read(ledgerQueriesProvider.future);
+    final scope = FinancialScope.month(
+      container.read(activeSpaceIdProvider),
+      month,
+    );
+    expect(queries.income(scope).value, income);
+    expect(queries.moneyIn(scope).value, income);
+    expect(queries.spending(scope).value, spending);
+    expect(queries.charges(scope).value, charges);
+    expect(queries.moneyOut(scope).value, moneyOut);
+
+    // Home: this month's money in and out.
+    final home = await read(
+      homePeriodViewProvider(HomePeriod.thisMonth).future,
+    );
+    expect(home.sums.inMinor, income);
+    expect(home.sums.outMinor, moneyOut);
+    expect(home.sums.feesMinor, charges);
+
+    // Activity: the week of the statement (16 to 22 Nov) counts the
+    // interest, as the screen reads it.
+    final week = WeekInOut.ofTotals(
+      CalendarDate(2026, 11, 16),
+      queries
+          .totals(
+            FinancialScope.days(
+              container.read(activeSpaceIdProvider),
+              CalendarDate(2026, 11, 16),
+              CalendarDate(2026, 11, 22),
+            ),
+          )
+          .value,
+    );
+    expect(week.outMinor, kes(2000));
+
+    // Insights: the month's totals and the totals under its period.
+    final insights = (await read(insightsSummaryProvider.future)).current;
+    expect(insights.totals.moneyInMinor, income);
+    expect(insights.totals.incomeMinor, income);
+    expect(insights.spendingMinor, moneyOut);
+    final window = await read(insightsWindowTotalsProvider.future);
+    expect(window.moneyInMinor, income);
+    expect(window.spendingMinor, spending);
+    expect(window.feesMinor, charges);
+
+    // Plan and the budget alert notification: Food 2,000 of 2,500.
+    final plan = await read(planViewProvider(month).future);
+    expect(
+      plan.review.categories
+          .singleWhere((c) => c.categoryId == food)
+          .actualMinor,
+      kes(2000),
+    );
+    await DriftAppSettingsRepository(db).writeJson(
+      RemindersController.settingsKey,
+      const ReminderSettings()
+          .copyWith(enabled: true, budgetAlertAmountsOnLockScreen: true)
+          .toJson(),
+    );
+    await read(remindersControllerProvider.future);
+    await container.read(reminderSyncProvider).sync();
+    expect(
+      notifications.shown
+          .where((r) => r.kind == ReminderKind.budget)
+          .single
+          .body,
+      startsWith('Test food: KES 2,000 of 2,500 used'),
+    );
+
+    // Ask: with nothing named, its totals are Home's; charges and debts.
+    final ask = container.read(askDataSourceProvider);
+    final asked = (await ask.flowTotals(AskPeriod.thisMonth(today)))!;
+    expect(asked.moneyInMinor, income);
+    expect(asked.spendingMinor, spending);
+    expect(asked.moneyOutMinor, moneyOut);
+    expect(await ask.fees(AskPeriod.thisMonth(today)), charges);
+    expect((await ask.debts()).fold(0, (sum, l) => sum + l.amountMinor), debt);
+
+    // Debts and Goals: what is owed and net worth.
+    expect((await read(debtsOverviewProvider.future)).remainingMinor, debt);
+    final goals = await read(goalsOverviewProvider.future);
+    expect(goals.netWorth.debtsMinor, debt);
+    expect(goals.netWorth.valueMinor, netWorth);
+    expect(queries.debt(scope, registers: _registers(debt)).value, debt);
+
+    // Books: the month's profit and loss is money in less money out.
+    final pnl = await read(
+      businessProfitProvider(
+        ReportPeriod(month.firstDay, month.next.firstDay, 'November'),
+      ).future,
+    );
+    expect(pnl.incomeMinor, income);
+    expect(pnl.costsMinor, moneyOut);
+    expect(pnl.profitMinor, income - moneyOut);
+
+    // Exports: spending by category adds up to the month's spending.
+    final workbook = await container
+        .read(exportServiceProvider)
+        .workbookFor(
+          TransactionsExport(
+            title: 'November',
+            from: month.startInstant,
+            to: month.endInstant,
+          ),
+        );
+    final byCategory = workbook.tables.singleWhere(
+      (t) => t.title == 'Spending by category',
+    );
+    expect((byCategory.rows.last[1]! as Money).minorUnits, spending);
+
+    // Health scores the last full month: read on 5 December, November.
+    final december = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => eat(2026, 12, 5, 7)),
+      ],
+    );
+    addTearDown(december.dispose);
+    december.listen(healthIndexProvider, (_, _) {});
+    final health = (await december.read(healthIndexProvider.future))!;
+    expect(health.index.month, month);
+    expect(health.index.inputs.incomeMinor, income);
+    expect(health.index.inputs.spendingMinor, moneyOut);
+    december.listen(homePeriodViewProvider(HomePeriod.lastMonth), (_, _) {});
+    final lastMonth = await december.read(
+      homePeriodViewProvider(HomePeriod.lastMonth).future,
+    );
+    expect(lastMonth.sums.outMinor, moneyOut);
+  });
 }
+
+/// [debt] owed in Debts, nothing elsewhere, nothing lent.
+LoanRegisters _registers(int debt) => LoanRegisters(debtsOwedMinor: debt);
