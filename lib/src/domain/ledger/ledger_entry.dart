@@ -68,6 +68,7 @@ class LedgerEntry {
     this.reversedPair = false,
     this.unpairedReversal = false,
     this.customerPaidMinor,
+    this.lentRepaidMinor,
     this.loanPartMinor,
     this.interestPartMinor,
     this.inPersonalSpace = false,
@@ -245,6 +246,11 @@ class LedgerEntry {
   /// what that customer owed; anything beyond it is income, as People shows
   /// it. Null when no customer is named on it.
   final int? customerPaidMinor;
+
+  /// For money in linked to a loan the person lent, what of it paid the
+  /// loan off, as Lent and borrowed counts it; anything beyond it waits to
+  /// be named. Null when all of it did, or it is no such money.
+  final int? lentRepaidMinor;
 
   /// For a payment into a SACCO, the part of it that repaid the SACCO's
   /// loan: it left the SACCO again, so it is not saved
@@ -510,6 +516,7 @@ class LedgerEntry {
       reversedPair: reversedPair,
       unpairedReversal: unpairedReversal,
       customerPaidMinor: customerPaidMinor,
+      lentRepaidMinor: lentRepaidMinor,
       loanPartMinor: loanPartMinor,
       interestPartMinor: keep(interestPartMinor, this.interestPartMinor),
       inPersonalSpace: inPersonalSpace,

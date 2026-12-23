@@ -27,6 +27,7 @@ import '../mappers/category_mappers.dart';
 import '../mappers/payee_mappers.dart';
 import '../mappers/transaction_mappers.dart';
 import 'ledger_change_gate.dart';
+import 'lending_repository.dart';
 import 'message_links.dart';
 import 'message_twins_store.dart';
 import 'own_moves.dart';
@@ -614,6 +615,16 @@ class DriftTransactionsRepository implements TransactionsRepository {
         .get();
     final reversed = await _reversedPairs();
     final loanPartOf = await loanParts;
+    // What money in paid off a loan the person lent, read only when some
+    // is here.
+    final lentRepaidOf =
+        rows.any(
+          (r) =>
+              r.data['lent_loan_id'] != null &&
+              r.data['direction'] == TransactionDirection.inflow.name,
+        )
+        ? (await lentRepaid(_db)).byTransaction
+        : const <int, int>{};
     final personal = await kind == SpaceKind.personal;
     final read = _RowReader(_db);
     final records = <int, TransactionRecord>{};
@@ -636,6 +647,10 @@ class DriftTransactionsRepository implements TransactionsRepository {
           repaysFamilyLoan: row.data['repays_family_loan'] == 1,
           reversedPair: reversed.contains(row.data['id']),
           customerPaidMinor: row.data['customer_paid'] as int?,
+          lentRepaidMinor: switch (lentRepaidOf[row.data['id']! as int]) {
+            final part? when part < (row.data['amount_minor']! as int) => part,
+            _ => null,
+          },
           loanPartMinor: loanPartOf[row.data['id']! as int],
           inPersonalSpace: personal,
           into: ownCurrency == null
@@ -1544,6 +1559,7 @@ LedgerEntry _toLedgerEntry(
   bool repaysFamilyLoan = false,
   bool reversedPair = false,
   int? customerPaidMinor,
+  int? lentRepaidMinor,
   int? loanPartMinor,
   bool inPersonalSpace = false,
   String? into,
@@ -1673,6 +1689,7 @@ LedgerEntry _toLedgerEntry(
         record.kind == TransactionKind.reversal &&
         (record.linkedReceiptNo?.trim().isNotEmpty ?? false),
     customerPaidMinor: customerPaidMinor,
+    lentRepaidMinor: inBase(lentRepaidMinor),
     loanPartMinor: inBase(loanPartMinor),
     interestPartMinor: inBase(record.interestPartMinor),
     inPersonalSpace: inPersonalSpace,
