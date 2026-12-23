@@ -94,8 +94,12 @@ void main() {
     expect(months.map((m) => m.usage.drawCount), [1, 1, 3]);
     // Encoded the defect (D2, D8): this read 0, 11 and 6 of fees, what the
     // repayments paid beyond the draws, as daily charges by an unverified
-    // 1%-a-day rule. With no verified price list they stay unexplained.
-    expect(months.map((m) => m.usage.feesMinor), [0, 0, 0]);
+    // 1%-a-day rule.
+    // Owner decision (23 Dec 2026, D2/D8): under Safaricom's tariff, 500
+    // owed from 30 Oct has 31 Oct, 1 and 2 Nov free, so the 10 stays
+    // unexplained; the 100 repaid the same day holds no day; from 1 Dec,
+    // 2-4 Dec are free and 5-8 Dec allow 3.00 a day, so the 6 is fees.
+    expect(months.map((m) => m.usage.feesMinor), [0, 0, kes(6)]);
     expect(months.map((m) => m.daysOverdrawn), [2, 3, 20]);
   });
 

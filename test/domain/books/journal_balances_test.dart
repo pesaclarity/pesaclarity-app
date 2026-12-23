@@ -140,7 +140,9 @@ void main() {
     // 1% (accessFee) from figures no provider document backs. The rules
     // are now a versioned table; version 1 keeps the figures, unverified,
     // and no fee is ever worked out from it.
-    final day = CalendarDate(2026, 11, 1);
+    // Owner decision (23 Dec 2026, D2/D8): Safaricom's tariff is version 2
+    // from 1 October 2022, so version 1 is the one in force before then.
+    final day = CalendarDate(2022, 9, 1);
     final v1 = fulizaRules.on(day)!;
     expect(v1.version, 1);
     expect(v1.verified, isFalse);
@@ -153,6 +155,19 @@ void main() {
     // Unverified, it allows no charge at all.
     expect(fulizaRules.verifiedOn(day), isNull);
     expect(fulizaRules.chargeAllowance(kes(1515), 4, day: day), 0);
+    // From 1 October 2022, version 2: 1,515 owed since 28 Oct 2026 is in
+    // the 1,501-2,500 band, 24.00 a day, so 4 days allow 96.00.
+    final later = CalendarDate(2026, 11, 1);
+    expect(fulizaRules.verifiedOn(later)!.version, 2);
+    expect(
+      fulizaRules.chargeAllowance(
+        kes(1515),
+        4,
+        day: later,
+        debtSince: CalendarDate(2026, 10, 28),
+      ),
+      kes(96),
+    );
   });
 
   test('Insights count Fuliza charges the balances show, from the journal', () {

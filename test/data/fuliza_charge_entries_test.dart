@@ -138,10 +138,15 @@ void main() {
       'and stays unexplained (D2, D8)', () async {
     // Owed 1,010 after the first draw (1,000 and its printed 10), 1,141
     // after the second (100 and its printed 1): 1,141 - 1,010 - 101 = 30
-    // nobody's message explains.
+    // nobody's message explains. Only the unverified version 1 in force,
+    // as before 1 October 2022.
     final db = openTestDatabase();
     addTearDown(db.close);
-    final journal = JournalRepository(db, clock: () => eat(2026, 12, 1));
+    final journal = JournalRepository(
+      db,
+      clock: () => eat(2026, 12, 1),
+      fulizaRules: unverifiedTestRules,
+    );
     final mpesa = await account(db, 'M-Pesa', AccountType.mpesa);
     await add(db, mpesa, eat(2026, 10, 30, 9), kes(1000), balance: 0);
     await add(
