@@ -1628,6 +1628,14 @@ Stream<void> ledgerTableUpdates(AppDatabase db) => db.tableUpdates(
     db.accounts,
     db.recurring,
     db.budgetItems,
+    // What a budget holds: moved, split into parts, archived or rolled
+    // over (L1-15).
+    db.budgetMoves,
+    db.budgetParts,
+    db.budgetArchives,
+    db.budgetRollovers,
+    // What goals keep aside lowers On hand and Safe to spend.
+    db.goals,
     // Bills marked paid without a transaction count as paid.
     db.planPayments,
     db.sales,
