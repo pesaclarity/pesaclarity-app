@@ -1637,6 +1637,8 @@ Stream<void> ledgerTableUpdates(AppDatabase db) => db.tableUpdates(
     db.quickRecords,
     db.debts,
     db.debtInstalments,
+    // An interest adjustment changes what is owed (L1-8).
+    db.debtInterestAdjustments,
     db.items,
     db.stockMoves,
     db.itemMeasures,
