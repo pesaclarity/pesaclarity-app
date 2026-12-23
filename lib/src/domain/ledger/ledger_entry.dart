@@ -10,6 +10,13 @@ const handInterestIdBase = 1 << 40;
 /// The id of the entry for the interest of hand payment [paymentId].
 int handInterestEntryId(int paymentId) => -(handInterestIdBase + paymentId);
 
+/// Where the ids of bills paid outside the app start, below zero, between
+/// balance records' (`-id`) and hand payment interest's.
+const outsidePaymentIdBase = 1 << 39;
+
+/// The id of the entry for bill [paymentId] marked paid outside the app.
+int outsidePaymentEntryId(int paymentId) => -(outsidePaymentIdBase + paymentId);
+
 /// One transaction as the ledger rules see it: immutable, amounts in integer
 /// minor units, with its payee's category already resolved.
 class LedgerEntry {
@@ -297,6 +304,16 @@ class LedgerEntry {
   /// The hand payment's own id, for hand payment interest.
   int? get handPaymentId =>
       isHandPaymentInterest ? -id - handInterestIdBase : null;
+
+  /// Whether this is a bill marked paid with no transaction found for it
+  /// (see [outsidePaymentEntryId]): spending paid from outside the app, on
+  /// no account, read only where totals are worked out.
+  bool get isOutsidePayment =>
+      id <= -outsidePaymentIdBase && !isHandPaymentInterest;
+
+  /// The plan payment's own id, for a bill paid outside the app.
+  int? get outsidePaymentId =>
+      isOutsidePayment ? -id - outsidePaymentIdBase : null;
 
   bool get isInflow => direction == TransactionDirection.inflow;
 

@@ -191,6 +191,7 @@ String bookAccountName(BookAccount a, Map<int, String> categoryNames) =>
       BookAccountKind.currencyExchange => 'Currency exchange',
       BookAccountKind.ownerCapital => 'Put in by you',
       BookAccountKind.leftOutOfTotals => 'Left out of totals',
+      BookAccountKind.outsideTheApp => 'Paid from outside the app',
       BookAccountKind.professionalFees => 'Professional fees',
       BookAccountKind.reimbursementsRecovered => 'Reimbursements recovered',
       BookAccountKind.recoverableFromClients => 'Recoverable from clients',

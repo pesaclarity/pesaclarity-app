@@ -9,6 +9,7 @@ import 'accounts_repository.dart';
 import 'app_settings_repository.dart';
 import 'debts_repository.dart';
 import 'journal_fingerprint.dart';
+import 'plan_payments_repository.dart';
 import 'quick_records_repository.dart';
 import 'sales_repository.dart';
 import 'stock_repository.dart';
@@ -18,8 +19,8 @@ import 'transactions_repository.dart';
 /// What the space journal takes from records other than a transaction's
 /// own entry: stock bought to sell, interest paid by hand, what was owed
 /// before the records (a business only), credit sales, credit purchases,
-/// stock moves, withheld tax (a business only) and loan interest
-/// adjustments, as journal entries with
+/// stock moves, withheld tax (a business only), loan interest
+/// adjustments and bills paid from outside the app, as journal entries with
 /// deterministic identities ([adjustmentIdentity]).
 class BooksAdjustmentsJournal {
   BooksAdjustmentsJournal(this._db);
@@ -40,6 +41,8 @@ class BooksAdjustmentsJournal {
     'loan_payments',
     'lent_loans',
     'accounts',
+    'plan_payments',
+    'recurring',
   ];
 
   /// Where the app notes whether the open space is a Business
@@ -80,8 +83,18 @@ class BooksAdjustmentsJournal {
         '${e.id} ${e.occurredAt.toIso8601String()} ${e.amountMinor} '
             '${e.currency} ${e.direction.name} ${e.categoryId} '
             '${roleOf(e).name}',
+      // Whether a bill marked paid was paid outside the app turns on the
+      // transactions found for it, which the tables above do not hold.
+      for (final e in await _outsidePayments())
+        'outside ${e.id} ${e.occurredAt.toIso8601String()} ${e.amountMinor} '
+            '${e.categoryId}',
     ],
   );
+
+  /// Bills marked paid with no transaction found for them.
+  Future<List<LedgerEntry>> _outsidePayments() =>
+      PlanPaymentsRepository(_db)
+          .outsidePayments(from: DateTime.utc(1970), to: DateTime.utc(9999));
 
   /// The transactions of stock bought to sell, as the books read them.
   Future<List<LedgerEntry>> _restockEntries() async {
@@ -137,6 +150,7 @@ class BooksAdjustmentsJournal {
           ? await DriftQuickRecordsRepository(_db)
                 .owedBefore(suppliersAt: await _booksStart())
           : const [],
+      outsidePayments: await _outsidePayments(),
     );
   }
 }

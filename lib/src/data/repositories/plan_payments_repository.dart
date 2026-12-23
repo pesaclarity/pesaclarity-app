@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/ledger/ledger_entry.dart';
 import '../../domain/plan/month_plan.dart';
 import '../../domain/plan/plan_payment.dart';
 import '../../domain/time/calendar.dart';
@@ -346,6 +347,71 @@ class PlanPaymentsRepository {
     return markedPaidBillsOf(plan, marked, found);
   }
 
+  /// Bills marked paid with no transaction found for them, as spending
+  /// paid from outside the app (L1-3), dated in `[from, to)`, oldest
+  /// first: what Insights, Home and the books count, as Plan counts
+  /// [markedPaidMinor]. A payment counts while nothing is matched to it, or
+  /// found again as a possible duplicate, by the rules [matchWaiting]
+  /// keeps, so it never counts beside its transaction; an undone one never
+  /// counts. Each is on no account ([outsidePaymentEntryId]) and moves no
+  /// balance. It is dated the day it was paid, kept inside the month the
+  /// bill is due, where Plan counts it.
+  Future<List<LedgerEntry>> outsidePayments({
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    final live = await _withLostMatches(
+      await (_db.select(
+        _db.planPayments,
+      )..where((p) => p.undoneAt.isNull())).get(),
+    );
+    if (live.isEmpty) return const [];
+    final bills = {
+      for (final r in await _db.select(_db.recurring).get()) r.id: r,
+    };
+    final categories = {
+      for (final c in await _db.select(_db.categories).get()) c.id: c,
+    };
+    final out = <LedgerEntry>[];
+    for (final p in live) {
+      if (PlanPaymentStatus.of(p.status) == PlanPaymentStatus.matched) {
+        continue;
+      }
+      final bill = bills[p.recurringId];
+      if (bill == null) continue;
+      final due = CalendarDate.local(p.dueOn).yearMonth;
+      final paid = CalendarDate.local(p.paidOn);
+      final day = paid.isBefore(due.firstDay)
+          ? due.firstDay
+          : paid.isAfter(due.lastDay)
+          ? due.lastDay
+          : paid;
+      final at = day.startInstant;
+      if (at.isBefore(from) || !at.isBefore(to)) continue;
+      final (:match, :likely) = await _look(p);
+      if (match != null || likely != null) continue;
+      final category = categories[bill.categoryId];
+      final parent = category?.parentId;
+      out.add(
+        LedgerEntry(
+          id: outsidePaymentEntryId(p.id),
+          accountId: 0,
+          occurredAt: at,
+          amountMinor: p.amountMinor,
+          direction: TransactionDirection.outflow,
+          kind: TransactionKind.paybill,
+          categoryId: parent ?? category?.id,
+          subcategoryId: parent == null ? null : category?.id,
+          categoryType: category?.type,
+          source: TransactionSource.manual,
+          payeeName: bill.name,
+          note: bill.name,
+        ),
+      );
+    }
+    return out..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+  }
+
   /// Matches every waiting payment that has its transaction now. A final
   /// payment is not matched; one whose transaction turns up anyway is
   /// returned as a possible duplicate (payment id to transaction id), as
@@ -415,3 +481,21 @@ const planProofKind = 'planProof';
 final planPaymentsRepositoryProvider = Provider<PlanPaymentsRepository>(
   (ref) => PlanPaymentsRepository(ref.watch(appDatabaseProvider)),
 );
+
+/// [entries] (oldest first) with [outside], bills paid from outside the
+/// app ([PlanPaymentsRepository.outsidePayments]), merged by time.
+List<LedgerEntry> withOutsidePayments(
+  List<LedgerEntry> entries,
+  List<LedgerEntry> outside,
+) {
+  if (outside.isEmpty) return entries;
+  final merged = <LedgerEntry>[];
+  var o = 0;
+  for (final e in entries) {
+    while (o < outside.length && outside[o].occurredAt.isBefore(e.occurredAt)) {
+      merged.add(outside[o++]);
+    }
+    merged.add(e);
+  }
+  return merged..addAll(outside.skip(o));
+}

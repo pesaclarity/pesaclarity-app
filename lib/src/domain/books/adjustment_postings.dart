@@ -7,8 +7,8 @@ import 'books.dart';
 
 /// The sources the journal posts from records other than a transaction's
 /// own entry (stock bought to sell, interest paid by hand, what was owed
-/// before the records, credit sales, credit purchases, stock, withheld tax
-/// and loan interest adjustments). They used to be added to the Books at read time; they
+/// before the records, credit sales, credit purchases, stock, withheld tax,
+/// loan interest adjustments and bills paid from outside the app). They used to be added to the Books at read time; they
 /// are journal entries now, each with a deterministic identity in its
 /// memo ([adjustmentIdentity]), posted once through the journal's writes
 /// so closed months, the duplicate guard and reversals apply to them as
@@ -22,6 +22,7 @@ const adjustmentSources = {
   JournalSource.stock,
   JournalSource.withheld,
   JournalSource.interestAdjustment,
+  JournalSource.outsidePayment,
 };
 
 /// An adjustment entry's identity, in the style of the consulting ones:
@@ -45,6 +46,7 @@ List<JournalEntry> adjustmentEntries({
   Iterable<LedgerEntry> restocks = const [],
   Iterable<LedgerEntry> handInterest = const [],
   Iterable<OwedBefore> owedBefore = const [],
+  Iterable<LedgerEntry> outsidePayments = const [],
 }) {
   JournalEntry entry(
     JournalSource source,
@@ -94,6 +96,29 @@ List<JournalEntry> adjustmentEntries({
           loanInterestAccount(categories),
           BookAccount.openingBalances,
           e.amountMinor,
+        ),
+    // Bills paid from outside the app (L1-3): posted as a payment of
+    // theirs would be, with money from outside the app in place of an
+    // account, so none of the person's accounts moves.
+    for (final e in outsidePayments)
+      if (e.outsidePaymentId case final id? when e.amountMinor > 0)
+        JournalEntry(
+          source: JournalSource.outsidePayment,
+          sourceId: id,
+          at: e.occurredAt,
+          currency: e.currency,
+          memo: adjustmentIdentity(
+            JournalSource.outsidePayment,
+            id,
+            'paid',
+            e.currency,
+          ),
+          lines: [
+            for (final l in postEntry(e, categories: categories).lines)
+              l.account == BookAccount.money(e.accountId)
+                  ? JournalLine(BookAccount.outsideTheApp, l.amountMinor)
+                  : l,
+          ],
         ),
     // Owed from before the records: opens with the books.
     for (final o in owedBefore)
