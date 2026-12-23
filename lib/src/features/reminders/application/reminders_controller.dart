@@ -177,6 +177,9 @@ class ReminderSync {
     // Read only: matching marked bills is Plan's to do.
     final plan = await _ref.read(planRepositoryProvider).monthPlan(month);
     final journal = _ref.read(journalRepositoryProvider);
+    final marked = await _ref
+        .read(planPaymentsRepositoryProvider)
+        .markedPaid(plan);
     final review = MonthReview.of(
       plan,
       await _ref
@@ -185,9 +188,8 @@ class ReminderSync {
       journal: await journal.read(
         converter: _ref.read(currencyConverterProvider),
       ),
-      markedPaidMinor: await _ref
-          .read(planPaymentsRepositoryProvider)
-          .markedPaidMinor(plan),
+      markedPaidMinor: marked.byCategory,
+      heldOut: marked.heldOut,
     );
     final names = {
       for (final c
@@ -247,16 +249,20 @@ class ReminderSync {
     final payments = _ref.read(planPaymentsRepositoryProvider);
     final thisMonth = await plans.monthPlan(month);
     final nextMonth = await plans.monthPlan(month.next);
+    final markedNow = await payments.markedPaid(thisMonth);
+    final markedNext = await payments.markedPaid(nextMonth);
     final reviews = [
       MonthReview.of(
         thisMonth,
         entries,
-        markedPaidMinor: await payments.markedPaidMinor(thisMonth),
+        markedPaidMinor: markedNow.byCategory,
+        heldOut: markedNow.heldOut,
       ),
       MonthReview.of(
         nextMonth,
         const [],
-        markedPaidMinor: await payments.markedPaidMinor(nextMonth),
+        markedPaidMinor: markedNext.byCategory,
+        heldOut: markedNext.heldOut,
       ),
     ];
     final bills = <DuePayment>[];

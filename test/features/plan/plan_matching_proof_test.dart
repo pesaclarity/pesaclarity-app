@@ -124,20 +124,23 @@ void main() {
     final v = await view();
     expect(await status(id), 'waiting', reason: 'not matched by a guess');
     expect(v.possibleDuplicates, {id: guess}, reason: 'asked, not decided');
-    // The mark counts once (32,000) and stays the rent; the send is its own
-    // transaction, filed under Rent by its guess (32,000 more).
+    // The mark counts once (32,000) and stays the rent.
     expect(await payments.markedPaidMinor(v.review.plan), {
       rentCategory: 3200000,
     });
     final rentRow = v.review.categories.singleWhere(
       (c) => c.categoryId == rentCategory,
     );
-    expect(rentRow.actualMinor, 6400000);
+    // Owner decision (23 Dec 2026): while the question is open the guessed
+    // send is held out of Rent, so Rent is 32,000, not 64,000.
+    expect(rentRow.actualMinor, 3200000);
     final outside = await payments.outsidePayments(
       from: _december.startInstant,
       to: _december.endInstant,
     );
-    expect(outside.map((e) => e.amountMinor), [3200000]);
+    // Owner decision (23 Dec 2026): Home and Insights count the real send
+    // while the question is open, not the mark as well.
+    expect(outside, isEmpty);
   });
 
   test('a category the person set matches within 3 days', () async {
