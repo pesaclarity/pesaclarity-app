@@ -10,6 +10,14 @@ const handInterestIdBase = 1 << 40;
 /// The id of the entry for the interest of hand payment [paymentId].
 int handInterestEntryId(int paymentId) => -(handInterestIdBase + paymentId);
 
+/// Where the ids of loan interest adjustment entries start, below the hand
+/// payment interest ones.
+const interestAdjustmentIdBase = 1 << 41;
+
+/// The id of the entry for loan interest adjustment [adjustmentId].
+int interestAdjustmentEntryId(int adjustmentId) =>
+    -(interestAdjustmentIdBase + adjustmentId);
+
 /// One transaction as the ledger rules see it: immutable, amounts in integer
 /// minor units, with its payee's category already resolved.
 class LedgerEntry {
@@ -292,11 +300,26 @@ class LedgerEntry {
   /// Whether this is the interest part of a loan payment recorded by hand
   /// (see [handInterestEntryId]): spending under Loan interest on no
   /// account, read only where totals are worked out.
-  bool get isHandPaymentInterest => id <= -handInterestIdBase;
+  bool get isHandPaymentInterest =>
+      id <= -handInterestIdBase && id > -interestAdjustmentIdBase;
 
   /// The hand payment's own id, for hand payment interest.
   int? get handPaymentId =>
       isHandPaymentInterest ? -id - handInterestIdBase : null;
+
+  /// Whether this is a loan's dated interest adjustment (see
+  /// [interestAdjustmentEntryId]): interest the lender added that raised
+  /// what is owed, spending under Loan interest on no account.
+  bool get isInterestAdjustment => id <= -interestAdjustmentIdBase;
+
+  /// The adjustment's own id, for a loan interest adjustment.
+  int? get interestAdjustmentId =>
+      isInterestAdjustment ? -id - interestAdjustmentIdBase : null;
+
+  /// Whether this is a cost on no account ([isHandPaymentInterest] or
+  /// [isInterestAdjustment]): read only where totals are worked out, never
+  /// listed and never moving a balance.
+  bool get isOffAccount => id <= -handInterestIdBase;
 
   bool get isInflow => direction == TransactionDirection.inflow;
 

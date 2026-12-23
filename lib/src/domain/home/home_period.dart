@@ -139,14 +139,14 @@ class HomePeriodView {
     final inSpan = [
       for (final e in all)
         if (span.contains(e.date) &&
-            !e.isHandPaymentInterest &&
+            !e.isOffAccount &&
             (listed == null || listed(e)))
           e,
     ];
-    // A day's sums are Activity's, which lists no hand payment interest.
+    // A day's sums are Activity's, which lists no cost on no account.
     final onDays = [
       for (final e in all)
-        if (!e.isHandPaymentInterest) e,
+        if (!e.isOffAccount) e,
     ];
     final feed = buildActivityFeed(inSpan, all: all);
     return HomePeriodView(

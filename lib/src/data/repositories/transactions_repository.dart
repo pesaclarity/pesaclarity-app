@@ -659,11 +659,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }) async {
     // The parts are read beside the entries, not after them.
     final parts = SplitRepository(_db).partsOf();
-    // Interest paid by hand is on no account, so only totals of the whole
-    // space count it.
+    // Interest paid by hand, and interest a lender added to a loan, are on
+    // no account, so only totals of the whole space count them.
     final hand = tagId != null || accountIds != null || dayToDayOnly
         ? null
-        : handPaymentInterest(_db, from: from, to: to);
+        : offAccountCosts(_db, from: from, to: to);
     final entries = await ledgerEntries(
       from: from,
       to: to,
@@ -1224,6 +1224,67 @@ Future<List<LedgerEntry>> handPaymentInterest(
   ];
 }
 
+/// Each loan's dated interest adjustments (Debts › Check against lender)
+/// with time in `[from, to)`, as spending under Loan interest, oldest
+/// first. The interest raised what is owed, so it is a cost in its period
+/// on every page that counts costs, as interest paid by hand is
+/// ([handPaymentInterest]). Each entry is on no account (id 0) and carries
+/// [interestAdjustmentEntryId], so it is never listed, never moves a
+/// balance and the stored journal's transaction postings never take it:
+/// totals read it alone, and the journal's adjustments post it.
+Future<List<LedgerEntry>> loanInterestAdjustments(
+  AppDatabase db, {
+  required DateTime from,
+  required DateTime to,
+}) async {
+  final a = db.debtInterestAdjustments;
+  final rows =
+      await (db.select(a)
+            ..where(
+              (a) =>
+                  a.amountMinor.isBiggerThanValue(0) &
+                  a.onDate.isBiggerOrEqualValue(from) &
+                  a.onDate.isSmallerThanValue(to),
+            )
+            ..orderBy([(a) => OrderingTerm.asc(a.onDate)]))
+          .get();
+  if (rows.isEmpty) return const [];
+  final category = await (db.select(
+    db.categories,
+  )..where((c) => c.key.equals(loanInterestCategoryKey))).getSingleOrNull();
+  final debts = {for (final d in await db.select(db.debts).get()) d.id: d};
+  return [
+    for (final r in rows)
+      if (debts[r.debtId] case final debt?)
+        LedgerEntry(
+          id: interestAdjustmentEntryId(r.id),
+          accountId: 0,
+          occurredAt: r.onDate,
+          amountMinor: r.amountMinor,
+          direction: TransactionDirection.outflow,
+          kind: TransactionKind.paybill,
+          currency: debt.currency,
+          categoryId: category?.id,
+          categoryType: CategoryType.expense,
+          source: TransactionSource.manual,
+          payeeName: debt.lender,
+          note: r.reason,
+        ),
+  ];
+}
+
+/// Costs on no account with time in `[from, to)`: interest paid by hand
+/// ([handPaymentInterest]) and loan interest adjustments
+/// ([loanInterestAdjustments]), oldest first.
+Future<List<LedgerEntry>> offAccountCosts(
+  AppDatabase db, {
+  required DateTime from,
+  required DateTime to,
+}) async => [
+  ...await handPaymentInterest(db, from: from, to: to),
+  ...await loanInterestAdjustments(db, from: from, to: to),
+]..sort((x, y) => x.occurredAt.compareTo(y.occurredAt));
+
 /// [entries] with each split payment read as its parts (see
 /// `splitIntoParts`), its parts' categories resolved as a transaction's
 /// are: a subcategory adds up into its parent.
@@ -1650,6 +1711,9 @@ Stream<void> ledgerTableUpdates(AppDatabase db) => db.tableUpdates(
     db.quickRecords,
     db.debts,
     db.debtInstalments,
+    // Interest a lender added counts in money out (see
+    // `loanInterestAdjustments`).
+    db.debtInterestAdjustments,
     db.items,
     db.stockMoves,
     db.itemMeasures,
