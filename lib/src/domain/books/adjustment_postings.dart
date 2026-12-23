@@ -217,8 +217,9 @@ List<JournalEntry> adjustmentEntries({
       ),
     for (final m in stock) _stockEntry(m),
     // Tax a client kept back: a Withholding tax credit, off what they
-    // owe, as consulting posts it (DB-31). One already posted as tax
-    // stays as posted.
+    // owe, as consulting posts it (DB-31). One rule for every withholding:
+    // what was posted as tax before it moved to the credit in the open
+    // month at version 102 (`moveLegacyWithholdingToCredit`).
     for (final w in withheld)
       entry(
         JournalSource.withheld,
@@ -226,9 +227,7 @@ List<JournalEntry> adjustmentEntries({
         'withheld',
         w.at,
         w.currency,
-        w.bookedAsTax
-            ? BookAccount.tax
-            : const BookAccount.fixed(BookAccountKind.withholdingTaxCredit),
+        const BookAccount.fixed(BookAccountKind.withholdingTaxCredit),
         BookAccount.owedToYou,
         w.amountMinor,
       ),

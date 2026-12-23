@@ -9,6 +9,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
+import 'package:pesaclarity/src/data/repositories/rate_store.dart';
 import 'package:pesaclarity/src/features/accounts/presentation/my_accounts_settings_screen.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
 import 'package:pesaclarity/src/features/currency/application/rates_settings.dart';
@@ -32,13 +33,13 @@ void main() {
       'chosen': true,
       'ownRates': <String, Object?>{},
     });
-    await settings.writeJson(
-      CurrencyController.ratesKey,
-      ExchangeRates.fromJson({
-        'base': 'USD',
-        'rates': {'KES': 129.2, 'SSP': 1000},
-      }, fetchedAt: DateTime.utc(2026, 11, 3, 6))!.toJson(),
-    );
+    final rates = ExchangeRates.fromJson({
+      'base': 'USD',
+      'rates': {'KES': 129.2, 'SSP': 1000},
+    }, fetchedAt: DateTime.utc(2026, 11, 3, 6))!;
+    await settings.writeJson(CurrencyController.ratesKey, rates.toJson());
+    // Where every reader reads rates since version 102 (D4).
+    await RateStore.copyLatest(db, rates);
     final accounts = DriftAccountsRepository(db);
     mpesa = await accounts.accountForInstitution(
       'mpesa',

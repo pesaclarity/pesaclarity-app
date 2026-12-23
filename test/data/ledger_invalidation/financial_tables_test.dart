@@ -16,6 +16,7 @@ import 'package:pesaclarity/src/data/repositories/category_controls_repository.d
 import 'package:pesaclarity/src/data/repositories/debts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/rate_history_repository.dart';
+import 'package:pesaclarity/src/data/repositories/rate_store.dart';
 import 'package:pesaclarity/src/data/repositories/sacco_links.dart';
 import 'package:pesaclarity/src/data/repositories/stored_currency.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
@@ -286,6 +287,18 @@ void main() {
       return rows.read<int>('s');
     }
 
+    /// 21 November's rates written again: what `rate_snapshots` kept and
+    /// what the rate store keeps, as a restore would leave both.
+    Future<void> rewriteDay(ExchangeRates rates) async {
+      await (db.update(db.rateSnapshots)
+            ..where((r) => r.day.equals('2026-11-21')))
+          .write(RateSnapshotsCompanion(rates: Value(_json(rates))));
+      await (db.delete(
+        db.datedRates,
+      )..where((r) => r.kind.equals('day') & r.day.equals('2026-11-21'))).go();
+      await RateStore.copyDay(db, CalendarDate(2026, 11, 21), rates);
+    }
+
     setUp(() async {
       db = openTestDatabase();
       transactions = DriftTransactionsRepository(db);
@@ -302,10 +315,9 @@ void main() {
       await exchange();
       expect(await cost(journal), kes(130));
       // The day's rates written again, as a restore or another member's
-      // phone can: same day, same number of days kept.
-      await (db.update(db.rateSnapshots)
-            ..where((r) => r.day.equals('2026-11-21')))
-          .write(RateSnapshotsCompanion(rates: Value(_json(rate(129.5)))));
+      // phone can: same day, same number of days kept. In the exact rate
+      // store, which every reader reads since version 102 (D4).
+      await rewriteDay(rate(129.5));
       expect(await cost(journal), kes(100));
       // Nothing stored was edited: the old cost was reversed.
       expect((await journal.rebuild()).changed, isFalse);
@@ -323,9 +335,7 @@ void main() {
       await _settle();
       await keeper.idle;
       expect(await stored(), kes(130));
-      await (db.update(db.rateSnapshots)
-            ..where((r) => r.day.equals('2026-11-21')))
-          .write(RateSnapshotsCompanion(rates: Value(_json(rate(129.5)))));
+      await rewriteDay(rate(129.5));
       await _settle();
       await keeper.idle;
       // Read straight from the postings: no read synced it.
@@ -342,11 +352,16 @@ void main() {
         )..start();
         addTearDown(keeper.stop);
         final settings = DriftAppSettingsRepository(db);
-        Future<void> ownRate(double usdInShillings) =>
-            settings.writeJson(currencySettingsKey, {
-              'base': 'KES',
-              'ownRates': {'USD': 1 / usdInShillings},
-            });
+        // As the currency settings save it since version 102 (D4): the
+        // setting, and the rate store every reader reads.
+        Future<void> ownRate(double usdInShillings) async {
+          await settings.writeJson(currencySettingsKey, {
+            'base': 'KES',
+            'ownRates': {'USD': 1 / usdInShillings},
+          });
+          await RateStore.setOwn(db, 'KES', {'USD': 1 / usdInShillings});
+        }
+
         await ownRate(129.2);
         await exchange();
         await _settle();

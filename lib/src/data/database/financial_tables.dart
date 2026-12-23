@@ -52,12 +52,26 @@ abstract final class FinancialTables {
         'exchange entries and payments abroad post at the rates of their '
         'day (see storedRatesSignature)',
     'app_settings':
-        'the base currency and own rates, Track Fuliza, the savings '
-        'answers, carried arrears, own-move answers and whether the space '
-        'is a business, which the adjustment entries read',
+        'the base currency, Track Fuliza, the savings answers and whether '
+        'the space is a business, which the adjustment entries read (own '
+        'rates, own-move answers and carried arrears are read from their '
+        'own tables since version 102, and only still written here)',
     'sacco_details':
         'a SACCO added later changes what its earlier payments mean '
         '(repostPaymentAccounts marks them)',
+    // Version 102, D4 (DB-42, DB-43, C7): money facts out of app_settings.
+    'dated_rates':
+        'the exact, dated rate store: exchange entries and payments abroad '
+        'post at the rates of their day (see storedRatesSignature)',
+    'own_rates':
+        "the person's own rates, which take precedence over fetched ones "
+        'when posting (see storedRatesSignature)',
+    'own_move_answers':
+        'Was this a move between your accounts? Yes or No decides which '
+        'pairs post as own transfers',
+    'dismissed_matches':
+        'Same payment? No keeps a bill marked paid counting as paid from '
+        'outside the app, which the adjustment entries post',
   };
 
   /// What money views read besides the journal's inputs, by table name.
@@ -108,8 +122,12 @@ abstract final class FinancialTables {
     'etims_documents': 'documents with amounts sent to eTIMS',
     'client_receipts': 'what clients paid',
     'client_receipt_entries': 'what clients paid, by entry',
-    'credit_notes': 'what an invoice was reduced by',
-    'credit_note_lines': 'what an invoice was reduced by',
+    'credit_notes':
+        'what an invoice was reduced by; retiring (DB-40): never written '
+        'or read, a credit note is an invoice write-off',
+    'credit_note_lines':
+        'what an invoice was reduced by; retiring (DB-40): never written '
+        'or read',
     'expense_allocations': 'expenses billed to clients',
     'clients': 'who owes what, by name',
     'vendors': 'who is owed what, by name',
@@ -127,6 +145,11 @@ abstract final class FinancialTables {
     'pending_settlements': 'money sent and not yet arrived',
     'balance_observations': 'balances messages, statements or people gave',
     'reconciliation_items': 'differences between balances, and their answers',
+    // Version 102, D4 (DB-43).
+    'carried_arrears':
+        "unpaid bills a closed month carried into Plan, and each one's cap",
+    'kept_aside_goals':
+        'what goals keep aside lowers On hand and Safe to spend',
   };
 
   /// What no money view reads, with why.
@@ -159,7 +182,7 @@ abstract final class FinancialTables {
     'set_aside_messages': 'message identities only',
     'review_items': 'messages no reader could read',
     'reader_templates': 'how to read messages',
-    'parser_packs': 'how to read messages',
+    'parser_packs': 'how to read messages; retiring (DB-40): never read',
     'selected_institutions': 'which senders to read',
     'skipped_items': 'a skipped item stays in totals and Activity',
     'split_rules':
@@ -182,7 +205,7 @@ abstract final class FinancialTables {
     'share_state': 'sharing bookkeeping',
     'share_peers': 'sharing bookkeeping',
     'share_dirty': 'sharing bookkeeping',
-    'share_seen': 'sharing bookkeeping',
+    'share_seen': 'sharing bookkeeping; retiring (DB-40): never read',
     'share_files': 'sharing bookkeeping',
   };
 

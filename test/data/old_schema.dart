@@ -20,6 +20,7 @@ import 'journal_guard_migration_test.dart' as guard;
 import 'ledger_controls_migration_test.dart' as ledger;
 import 'links_and_foundations_schema_test.dart' as v101;
 import 'null_memo_guard_migration_test.dart' as v85;
+import 'phase_d_schema.dart' as v102;
 import 'sacco_shares_set_schema_test.dart' as v96;
 import 'schema_v87_migration_test.dart' as v87;
 import 'schema_v88_vendors_test.dart' as v88;
@@ -29,6 +30,7 @@ import 'work_times_test.dart' as v90;
 
 /// The statements that take the current schema back to [version].
 List<String> downgradesTo(int version) => [
+  if (version < 102) ...v102.v102Downgrades,
   if (version < 101) ...v101.v101Downgrades,
   if (version < 100) ...v100.v100Downgrades,
   if (version < 99) ...v99.v99Downgrades,

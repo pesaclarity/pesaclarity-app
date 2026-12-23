@@ -1,7 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../data/repositories/app_settings_repository.dart';
+import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/goals_repository.dart';
+import '../../../data/repositories/ledger_answers.dart';
 import '../../../domain/goals/goals_aside.dart';
 import '../../currency/application/currency_controller.dart';
 
@@ -9,20 +10,19 @@ import '../../currency/application/currency_controller.dart';
 /// person answered after a dip. Kept in the space's settings: a note in the
 /// app, never a bank lock.
 class KeptAsideController extends AsyncNotifier<KeptAsideSettings> {
-  static const settingsKey = 'goals.keptAside';
+  /// Where they were kept before version 102; still written for one
+  /// release, read from `kept_aside_goals` (DB-43).
+  static const settingsKey = LedgerAnswers.keptAsideKey;
 
   @override
-  Future<KeptAsideSettings> build() async => KeptAsideSettings.fromJson(
-    await ref.watch(appSettingsRepositoryProvider).readJson(settingsKey),
-  );
+  Future<KeptAsideSettings> build() =>
+      LedgerAnswers.keptAside(ref.watch(appDatabaseProvider));
 
   Future<void> _save(
     KeptAsideSettings Function(KeptAsideSettings) update,
   ) async {
     final next = update(state.value ?? await future);
-    await ref
-        .read(appSettingsRepositoryProvider)
-        .writeJson(settingsKey, next.toJson());
+    await LedgerAnswers.saveKeptAside(ref.read(appDatabaseProvider), next);
     state = AsyncData(next);
   }
 

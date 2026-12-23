@@ -8,6 +8,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/data/repositories/goals_repository.dart';
+import 'package:pesaclarity/src/data/repositories/ledger_answers.dart';
 import 'package:pesaclarity/src/domain/goals/goals_aside.dart';
 import 'package:pesaclarity/src/domain/goals/savings_goal.dart';
 import 'package:pesaclarity/src/domain/ledger/on_hand.dart';
@@ -271,9 +272,9 @@ void main() {
     final db = openTestDatabase();
     final id = await tester.runAsync(() => _seed(db));
     await tester.runAsync(
-      () => DriftAppSettingsRepository(db).writeJson(
-        KeptAsideController.settingsKey,
-        const KeptAsideSettings().withKept(id!, kept: true).toJson(),
+      () => LedgerAnswers.saveKeptAside(
+        db,
+        const KeptAsideSettings().withKept(id!, kept: true),
       ),
     );
     final goal = SavingsGoal(

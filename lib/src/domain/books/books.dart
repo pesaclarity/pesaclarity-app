@@ -242,17 +242,12 @@ class WithheldTax {
     required this.at,
     required this.amountMinor,
     required this.currency,
-    this.bookedAsTax = false,
   });
 
   final int sourceId;
   final DateTime at;
   final int amountMinor;
   final String currency;
-
-  /// Already posted as a tax expense before withholding became a
-  /// Withholding tax credit (DB-31): kept as posted, never rewritten.
-  final bool bookedAsTax;
 }
 
 /// A stock move the books post: stock there at the start, sold at the

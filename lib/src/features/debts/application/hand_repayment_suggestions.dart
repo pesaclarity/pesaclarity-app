@@ -3,15 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_providers.dart';
-import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/hand_repayment_links.dart';
+import '../../../data/repositories/ledger_answers.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/time/calendar.dart';
 
 /// Where the hand repayments the person said are not the same as a
-/// transaction are remembered: `"handId:transactionId"` pairs, as Plan
-/// keeps `plan.notSamePayment`. No schema change.
-const notSameRepaymentKey = 'debts.notSameRepayment';
+/// transaction were remembered before version 102: `"handId:transactionId"`
+/// pairs. Still written for one release; read from `dismissed_matches`
+/// (DB-43).
+const notSameRepaymentKey = LedgerAnswers.notSameRepaymentKey;
 
 /// A hand repayment that may be the same payment as a transaction
 /// (DB-1, DB-2), with what the card names: the day it was typed, and the
@@ -33,7 +34,7 @@ final handRepaymentAsksProvider =
     FutureProvider.family<List<HandRepaymentAsk>, int>((ref, debtId) async {
       ref.watch(ledgerChangesProvider);
       final db = ref.watch(appDatabaseProvider);
-      final notSame = await _notSame(ref.watch(appSettingsRepositoryProvider));
+      final notSame = await _notSame(db);
       final found = [
         for (final s
             in await ref.watch(handRepaymentLinksProvider).suggestions())
@@ -74,14 +75,13 @@ final handRepaymentAsksProvider =
 String _pairKey(int paymentId, int transactionId) =>
     '$paymentId:$transactionId';
 
-Future<Set<String>> _notSame(AppSettingsRepository settings) async {
-  final pairs = (await settings.readJson(notSameRepaymentKey))?['pairs'];
-  return {
-    if (pairs is List)
-      for (final p in pairs)
-        if (p is String) p,
-  };
-}
+Future<Set<String>> _notSame(AppDatabase db) async => {
+  for (final (p, t) in await LedgerAnswers.dismissed(
+    db,
+    LedgerAnswers.handRepayment,
+  ))
+    _pairKey(p, t),
+};
 
 /// What the card's buttons do.
 class HandRepaymentAskActions {
@@ -100,12 +100,12 @@ class HandRepaymentAskActions {
 
   /// Two payments: both keep counting, and this pair is not asked again.
   Future<void> notSame(HandRepaymentAsk ask) async {
-    final settings = _ref.read(appSettingsRepositoryProvider);
-    final pairs = {
-      ...await _notSame(settings),
-      _pairKey(ask.paymentId, ask.transactionId),
-    }.toList()..sort();
-    await settings.writeJson(notSameRepaymentKey, {'pairs': pairs});
+    await LedgerAnswers.dismiss(
+      _ref.read(appDatabaseProvider),
+      LedgerAnswers.handRepayment,
+      ask.paymentId,
+      ask.transactionId,
+    );
     _ref.invalidate(handRepaymentAsksProvider);
   }
 }
