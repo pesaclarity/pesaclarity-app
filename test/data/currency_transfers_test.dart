@@ -125,11 +125,13 @@ void main() {
     int fee = 0,
     int? balance,
     int? category,
+    int? to,
   }) => TransactionsCompanion.insert(
     accountId: accountId,
     occurredAt: at,
     amountMinor: amount,
     currency: Value(currency),
+    transferAccountId: Value(to),
     direction: inflow
         ? TransactionDirection.inflow
         : TransactionDirection.outflow,
@@ -142,16 +144,24 @@ void main() {
   );
 
   /// The worked example's two messages, KES [out] at 10:00 and USD [into]
-  /// at 10:02 on [day], as they arrive.
+  /// at 10:02 on [day], as they arrive. The person [named] the account the
+  /// shillings went to: one bank alone never pairs (audit C8).
   Future<(int, int)> exchange({
     int out = 1305000,
     int into = 10000,
     int day = 21,
     int fee = 0,
     int? toAccount,
+    bool named = true,
   }) async {
     await transactions.addNew([
-      tx(shillings, eat(2026, 11, day, 10), out, fee: fee),
+      tx(
+        shillings,
+        eat(2026, 11, day, 10),
+        out,
+        fee: fee,
+        to: named ? toAccount ?? dollars : null,
+      ),
     ]);
     await transactions.addNew([
       tx(
@@ -193,10 +203,15 @@ void main() {
   }
 
   group('pairing', () {
+    // Audit C8: one bank is no proof (this expected a pair by itself: the
+    // defect). Once the person names the account, the two pair.
     test('two accounts at one bank, two minutes apart and within 5% of the '
-        "day's rate, pair by themselves as the messages arrive", () async {
+        "day's rate, never pair by themselves", () async {
       await keepRate(21, 129.2);
-      final (out, into) = await exchange();
+      final (out, into) = await exchange(named: false);
+      expect((await row(out)).transferPairId, isNull);
+      expect((await row(into)).transferPairId, isNull);
+      await transactions.setTransferAccount(out, dollars);
       expect((await row(out)).transferPairId, into);
       expect((await row(into)).transferPairId, out);
       // Nothing is written onto either side: the rate got is the ratio.
@@ -205,7 +220,7 @@ void main() {
     });
 
     test('with no rate kept for the day nothing pairs by itself', () async {
-      final (out, into) = await exchange();
+      final (out, into) = await exchange(named: false);
       expect((await row(out)).transferPairId, isNull);
       expect((await row(into)).transferPairId, isNull);
     });
@@ -233,7 +248,7 @@ void main() {
       'two banks with nothing named are only offered, never paired',
       () async {
         await keepRate(21, 129.2);
-        final (out, into) = await exchange(toAccount: equity);
+        final (out, into) = await exchange(toAccount: equity, named: false);
         expect((await row(out)).transferPairId, isNull);
         final container = ProviderContainer(
           overrides: [appDatabaseProvider.overrideWithValue(db)],
@@ -276,7 +291,9 @@ void main() {
       // Stored before this update, straight into the table.
       final out = await db
           .into(db.transactions)
-          .insert(tx(shillings, eat(2026, 11, 21, 10), kes(13050)));
+          .insert(
+            tx(shillings, eat(2026, 11, 21, 10), kes(13050), to: dollars),
+          );
       final into = await db
           .into(db.transactions)
           .insert(

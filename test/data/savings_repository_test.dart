@@ -11,6 +11,7 @@ import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
+import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 import 'package:pesaclarity/src/domain/payees/payee_identifier.dart';
 import 'package:pesaclarity/src/domain/savings/savings_account.dart';
 import 'package:pesaclarity/src/domain/savings/savings_product.dart';
@@ -537,8 +538,9 @@ void main() {
               openingDate: eat(2026, 7, 1),
             ),
           );
-      // Money into the bank the minute the paybill was paid: pairing takes
-      // the two for one transfer.
+      // Money into the bank the minute the paybill was paid: an older
+      // version's guess took the two for one transfer (guesses no longer
+      // pair by themselves, audit C1, so the pair is stored as it kept it).
       await transactions.addNew([
         paid(eat(2026, 10, 2, 9), 1500, code: 'CH67890'),
         TransactionsCompanion.insert(
@@ -549,6 +551,12 @@ void main() {
           kind: const Value(TransactionKind.bank),
           source: TransactionSource.sms,
           messageHash: const Value('hash-bank-credit'),
+        ),
+      ]);
+      await transactions.saveTransferPairs([
+        TransferPair(
+          (await rowsOn(mpesa)).single.id,
+          (await rowsOn(kcb)).single.id,
         ),
       ]);
       final payment = (await rowsOn(mpesa)).single;

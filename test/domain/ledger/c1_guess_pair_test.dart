@@ -12,7 +12,7 @@ import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
 import 'package:pesaclarity/src/domain/ledger/own_accounts.dart';
 import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 
-import '../test/domain/fixtures.dart';
+import '../fixtures.dart';
 
 const mpesa = 1;
 const kcb = 2;

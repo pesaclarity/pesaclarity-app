@@ -87,7 +87,14 @@ void main() {
         at: eat(2026, 10, 5, 9, 2),
         amount: kes(5000),
       );
-      expect(findOwnTransfers([out, into]), [const TransferPair(10, 11)]);
+      // Amount and time alone: a suggestion, never a pair (audit C1; this
+      // expected a pair, the defect). Once the person says Yes for moves
+      // between the two, it pairs.
+      expect(findOwnTransfers([out, into]), isEmpty);
+      expect(
+        findOwnTransfers([out, into], answers: {'accounts:$bank>$mpesa': true}),
+        [const TransferPair(10, 11)],
+      );
     });
 
     test('pairs M-Pesa paybill to bank when the bank message comes first', () {
@@ -105,7 +112,11 @@ void main() {
         at: eat(2026, 10, 5, 9, 20),
         amount: kes(12000),
       );
-      expect(findOwnTransfers([into, out]), [const TransferPair(21, 20)]);
+      expect(findOwnTransfers([into, out]), isEmpty);
+      expect(
+        findOwnTransfers([into, out], answers: {'accounts:$mpesa>$bank': true}),
+        [const TransferPair(21, 20)],
+      );
     });
 
     test('pairs across Nairobi midnight', () {
@@ -123,7 +134,10 @@ void main() {
         at: eat(2026, 11, 1, 0, 10),
         amount: kes(3000),
       );
-      expect(findOwnTransfers([out, into]), hasLength(1));
+      expect(
+        findOwnTransfers([out, into], answers: {'accounts:$mpesa>$mmf': true}),
+        hasLength(1),
+      );
     });
 
     test('leaves non-matching entries alone', () {
@@ -244,8 +258,15 @@ void main() {
       );
 
       final expected = {const TransferPair(1, 3), const TransferPair(2, 4)};
-      expect(findOwnTransfers([outA, outB, inA, inB]).toSet(), expected);
-      expect(findOwnTransfers([inB, inA, outB, outA]).toSet(), expected);
+      final yes = {'accounts:$bank>$mpesa': true};
+      expect(
+        findOwnTransfers([outA, outB, inA, inB], answers: yes).toSet(),
+        expected,
+      );
+      expect(
+        findOwnTransfers([inB, inA, outB, outA], answers: yes).toSet(),
+        expected,
+      );
     });
 
     test('skips entries that are already paired', () {
@@ -286,7 +307,7 @@ void main() {
     final linked = applyTransferPairs([
       out,
       into,
-    ], findOwnTransfers([out, into]));
+    ], findOwnTransfers([out, into], answers: {'accounts:$mpesa>$bank': true}));
 
     expect(linked.map((e) => e.transferPairId), [2, 1]);
     expect(linked.map(roleOf), everyElement(LedgerRole.ownTransfer));

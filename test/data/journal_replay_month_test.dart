@@ -88,6 +88,9 @@ final _month = <Object>[
     '522522 on 5/11/26 at 10:01 AM New M-PESA balance is Ksh15,635.00.',
     _eat(5, 10, 1),
   ),
+  // Amount and time alone never pair (audit C1): the person matches the
+  // two the app offers.
+  #matchTransfer,
   // A KCB message the reader cannot read. The person checks it and types
   // the balance wrong: KES 16,500 for the KES 16,000 it left.
   _k(
@@ -108,6 +111,7 @@ final _month = <Object>[
     '522522 on 10/11/26 at 11:01 AM New M-PESA balance is Ksh17,635.00.',
     _eat(10, 11, 1),
   ),
+  #matchTransfer,
   // Paying KES 18,000 with KES 17,635: Fuliza covers KES 365.
   _m(
     'TJB1000009 Confirmed. Ksh18,000.00 sent to JANE DOE 0700***001 on '
@@ -279,6 +283,26 @@ void main() {
             ),
           ]);
           await check('the KCB message checked');
+        case #matchTransfer:
+          final kcb = await account('kcb');
+          final mpesa = await account('mpesa');
+          final stored = await db.select(db.transactions).get();
+          bool unpaired(
+            TransactionRecord t,
+            int on,
+            TransactionDirection way,
+          ) =>
+              t.accountId == on &&
+              t.direction == way &&
+              t.transferPairId == null;
+          final out = stored.lastWhere(
+            (t) => unpaired(t, kcb.id, TransactionDirection.outflow),
+          );
+          final into = stored.lastWhere(
+            (t) => unpaired(t, mpesa.id, TransactionDirection.inflow),
+          );
+          await transactions.match(out.id, into.id);
+          await check('the transfer matched');
         case #sortJohn:
           final income =
               (await (db.select(db.categories)

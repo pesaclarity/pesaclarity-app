@@ -145,6 +145,7 @@ void main() {
           TransactionDirection direction,
           TransactionKind kind, {
           int? payeeId,
+          int? to,
         }) => transactions.add(
           TransactionsCompanion.insert(
             accountId: account,
@@ -153,6 +154,7 @@ void main() {
             direction: direction,
             kind: Value(kind),
             payeeId: Value(payeeId),
+            transferAccountId: Value(to),
             source: TransactionSource.sms,
           ),
         );
@@ -163,6 +165,8 @@ void main() {
           500000,
           TransactionDirection.outflow,
           TransactionKind.bank,
+          // Named by the person: amount and time alone never pair (C1).
+          to: mpesa,
         );
         final into = await add(
           mpesa,
