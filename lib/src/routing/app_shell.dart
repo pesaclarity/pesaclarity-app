@@ -826,6 +826,9 @@ class _PillItem extends StatelessWidget {
       button: true,
       selected: selected,
       label: '${destination.label}, tab $position',
+      // The InkWell's tap is hidden with its semantics; give it back so a
+      // screen reader can open the tab.
+      onTap: onTap,
       excludeSemantics: true,
       child: InkWell(
         onTap: onTap,

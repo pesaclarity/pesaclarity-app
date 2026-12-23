@@ -251,11 +251,32 @@ void main() {
         label: 'Add or record',
         tooltip: 'Add or record',
         isButton: true,
+        hasTapAction: true,
       ),
     );
     final tap = tester.getSize(_add);
     expect(tap.width, greaterThanOrEqualTo(48));
     expect(tap.height, greaterThanOrEqualTo(48));
+    handle.dispose();
+  });
+
+  testAppWidgets('a screen reader can open a tab and the Add menu', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    await _pumpShell(tester);
+    final router = GoRouter.of(tester.element(find.byType(Navigator).first));
+    final owner = tester.binding.pipelineOwner.semanticsOwner!;
+    owner.performAction(
+      tester.getSemantics(_tab('Plan')).id,
+      SemanticsAction.tap,
+    );
+    await tester.pumpAndSettle();
+    expect(router.state.uri.path, '/plan');
+    owner.performAction(tester.getSemantics(_add).id, SemanticsAction.tap);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('home-add')), findsOneWidget);
+    expect(find.byType(ModalBarrier), findsWidgets);
     handle.dispose();
   });
 
