@@ -1017,7 +1017,9 @@ class AppDatabase extends _$AppDatabase {
 
   /// Version 100: [transferEvidence] filled with every pair stored so far
   /// as [PairEvidence.legacy], [tombstones] from what Recently deleted
-  /// keeps, and [createIntegrityTriggers]. Nothing stored changes. Safe to
+  /// keeps, and [createIntegrityTriggers] (with Plan's rules: one
+  /// Uncategorised snapshot a month, one live payment per bill and due
+  /// date, one per matched transaction). Nothing stored changes. Safe to
   /// run more than once.
   Future<void> _addEvidenceAndTombstones(Migrator m) async {
     await _createTablesIfMissing(m, [transferEvidence, tombstones]);

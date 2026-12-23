@@ -74,7 +74,82 @@ const integrityTriggerStatements = [
       'transaction_id = NEW.transaction_id AND id <> NEW.id) '
       "BEGIN SELECT RAISE(ABORT, 'quick_records: that transaction already "
       "settles a record'); END",
+  // A month is frozen with one Uncategorised row (P7): UNIQUE(month,
+  // category_id) lets any number of NULL categories through.
+  'CREATE TRIGGER IF NOT EXISTS budget_snapshots_one_uncategorised '
+      'BEFORE INSERT ON budget_snapshots WHEN NEW.category_id IS NULL AND '
+      'EXISTS (SELECT 1 FROM budget_snapshots WHERE month = NEW.month AND '
+      "category_id IS NULL) BEGIN SELECT RAISE(ABORT, 'budget_snapshots: "
+      "this month already has its Uncategorised row'); END",
+  'CREATE TRIGGER IF NOT EXISTS budget_snapshots_one_uncategorised_update '
+      'BEFORE UPDATE OF month, category_id ON budget_snapshots WHEN '
+      'NEW.category_id IS NULL AND (NEW.month IS NOT OLD.month OR '
+      'OLD.category_id IS NOT NULL) AND EXISTS (SELECT 1 FROM '
+      'budget_snapshots WHERE month = NEW.month AND category_id IS NULL AND '
+      "id <> NEW.id) BEGIN SELECT RAISE(ABORT, 'budget_snapshots: this "
+      "month already has its Uncategorised row'); END",
+  // A bill is marked paid once per due date (P8); an undone mark does not
+  // count.
+  'CREATE TRIGGER IF NOT EXISTS plan_payments_one_live_per_due '
+      'BEFORE INSERT ON plan_payments WHEN NEW.undone_at IS NULL AND EXISTS '
+      '(SELECT 1 FROM plan_payments WHERE recurring_id = NEW.recurring_id '
+      'AND due_on = NEW.due_on AND undone_at IS NULL) BEGIN SELECT '
+      "RAISE(ABORT, 'plan_payments: already marked paid for this due "
+      "date'); END",
+  'CREATE TRIGGER IF NOT EXISTS plan_payments_one_live_per_due_update '
+      'BEFORE UPDATE OF recurring_id, due_on, undone_at ON plan_payments '
+      'WHEN NEW.undone_at IS NULL AND (NEW.recurring_id IS NOT '
+      'OLD.recurring_id OR NEW.due_on IS NOT OLD.due_on OR OLD.undone_at IS '
+      'NOT NULL) AND EXISTS (SELECT 1 FROM plan_payments WHERE recurring_id '
+      '= NEW.recurring_id AND due_on = NEW.due_on AND undone_at IS NULL AND '
+      "id <> NEW.id) BEGIN SELECT RAISE(ABORT, 'plan_payments: already "
+      "marked paid for this due date'); END",
+  // A transaction is matched to one live plan payment (P8): the bill and
+  // the transaction never both count, nor one transaction for two bills.
+  'CREATE TRIGGER IF NOT EXISTS plan_payments_one_per_transaction '
+      'BEFORE INSERT ON plan_payments WHEN NEW.matched_transaction_id IS NOT '
+      'NULL AND NEW.undone_at IS NULL AND EXISTS (SELECT 1 FROM '
+      'plan_payments WHERE matched_transaction_id = '
+      'NEW.matched_transaction_id AND undone_at IS NULL) BEGIN SELECT '
+      "RAISE(ABORT, 'plan_payments: that transaction is already matched to "
+      "a payment'); END",
+  'CREATE TRIGGER IF NOT EXISTS plan_payments_one_per_transaction_update '
+      'BEFORE UPDATE OF matched_transaction_id, undone_at ON plan_payments '
+      'WHEN NEW.matched_transaction_id IS NOT NULL AND NEW.undone_at IS NULL '
+      'AND (NEW.matched_transaction_id IS NOT OLD.matched_transaction_id OR '
+      'OLD.undone_at IS NOT NULL) AND EXISTS (SELECT 1 FROM plan_payments '
+      'WHERE matched_transaction_id = NEW.matched_transaction_id AND '
+      'undone_at IS NULL AND id <> NEW.id) BEGIN SELECT RAISE(ABORT, '
+      "'plan_payments: that transaction is already matched to a payment'); "
+      'END',
+  // A payment is matched to a transaction that exists when it is matched.
+  // One whose transaction is deleted later stays as it is and reads as
+  // waiting (PlanPaymentsRepository).
+  'CREATE TRIGGER IF NOT EXISTS plan_payments_match_exists '
+      "BEFORE INSERT ON plan_payments WHEN NEW.status = 'matched' AND NOT "
+      'EXISTS (SELECT 1 FROM transactions WHERE id = '
+      'NEW.matched_transaction_id) BEGIN SELECT RAISE(ABORT, '
+      "'plan_payments: no such transaction to match'); END",
+  'CREATE TRIGGER IF NOT EXISTS plan_payments_match_exists_update '
+      'BEFORE UPDATE OF status, matched_transaction_id ON plan_payments '
+      "WHEN NEW.status = 'matched' AND (NEW.status IS NOT OLD.status OR "
+      'NEW.matched_transaction_id IS NOT OLD.matched_transaction_id) AND '
+      'NOT EXISTS (SELECT 1 FROM transactions WHERE id = '
+      'NEW.matched_transaction_id) BEGIN SELECT RAISE(ABORT, '
+      "'plan_payments: no such transaction to match'); END",
 ];
+
+/// Indexes behind the rules: plain, never unique, so a file holding
+/// duplicates from before still opens.
+const integrityIndexStatements = [
+  'CREATE INDEX IF NOT EXISTS plan_payments_live_due ON plan_payments '
+      '(recurring_id, due_on) WHERE undone_at IS NULL',
+  'CREATE INDEX IF NOT EXISTS plan_payments_matched ON plan_payments '
+      '(matched_transaction_id) WHERE matched_transaction_id IS NOT NULL',
+];
+
+/// The names of [integrityIndexStatements], for downgrades in tests.
+const integrityIndexes = ['plan_payments_live_due', 'plan_payments_matched'];
 
 /// Moves the quick record settled by a copy (?2) to the row kept (?1), only
 /// when the row kept settles none: one payment settles one record. A record
@@ -98,17 +173,30 @@ const integrityTriggers = [
   'transactions_one_partner_update',
   'quick_records_one_per_transaction',
   'quick_records_one_per_transaction_update',
+  'budget_snapshots_one_uncategorised',
+  'budget_snapshots_one_uncategorised_update',
+  'plan_payments_one_live_per_due',
+  'plan_payments_one_live_per_due_update',
+  'plan_payments_one_per_transaction',
+  'plan_payments_one_per_transaction_update',
+  'plan_payments_match_exists',
+  'plan_payments_match_exists_update',
 ];
 
-/// Makes the triggers of [integrityTriggerStatements]. Safe to run again.
+/// Makes the triggers of [integrityTriggerStatements] and the indexes of
+/// [integrityIndexStatements]. Safe to run again.
 Future<void> createIntegrityTriggers(AppDatabase db) async {
-  for (final s in integrityTriggerStatements) {
+  for (final s in [
+    ...integrityIndexStatements,
+    ...integrityTriggerStatements,
+  ]) {
     await db.customStatement(s);
   }
 }
 
-/// Rows stored before version 100 that break one of its rules, by rule:
-/// kept as they are, never rewritten, for a data check to show. Read only.
+/// Rows that break one of version 100's rules, by rule: stored before the
+/// rule, kept as they are, never rewritten, for a data check to show. Read
+/// only.
 Future<Map<String, List<int>>> integrityViolations(AppDatabase db) async {
   Future<List<int>> ids(String sql) async => [
     for (final row in await db.customSelect(sql).get()) row.read<int>('id'),
@@ -135,6 +223,31 @@ Future<Map<String, List<int>>> integrityViolations(AppDatabase db) async {
       'SELECT id FROM quick_records WHERE transaction_id IN (SELECT '
       'transaction_id FROM quick_records WHERE transaction_id IS NOT NULL '
       'GROUP BY transaction_id HAVING COUNT(*) > 1) ORDER BY id',
+    ),
+    'budget_snapshots_one_uncategorised': await ids(
+      'SELECT id FROM budget_snapshots WHERE category_id IS NULL AND month '
+      'IN (SELECT month FROM budget_snapshots WHERE category_id IS NULL '
+      'GROUP BY month HAVING COUNT(*) > 1) ORDER BY id',
+    ),
+    'plan_payments_one_live_per_due': await ids(
+      'SELECT p.id FROM plan_payments p WHERE p.undone_at IS NULL AND '
+      'EXISTS (SELECT 1 FROM plan_payments o WHERE o.recurring_id = '
+      'p.recurring_id AND o.due_on = p.due_on AND o.undone_at IS NULL AND '
+      'o.id <> p.id) ORDER BY p.id',
+    ),
+    'plan_payments_one_per_transaction': await ids(
+      'SELECT p.id FROM plan_payments p WHERE p.undone_at IS NULL AND '
+      'p.matched_transaction_id IS NOT NULL AND EXISTS (SELECT 1 FROM '
+      'plan_payments o WHERE o.matched_transaction_id = '
+      'p.matched_transaction_id AND o.undone_at IS NULL AND o.id <> p.id) '
+      'ORDER BY p.id',
+    ),
+    // Matched to a transaction that is gone: read as waiting, never
+    // rewritten.
+    'plan_payments_match_exists': await ids(
+      "SELECT id FROM plan_payments WHERE status = 'matched' AND NOT EXISTS "
+      '(SELECT 1 FROM transactions t WHERE t.id = '
+      'plan_payments.matched_transaction_id) ORDER BY id',
     ),
   };
   return {
