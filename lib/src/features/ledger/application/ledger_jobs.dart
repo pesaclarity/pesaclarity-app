@@ -46,6 +46,9 @@ typedef LedgerJob = ({
 /// What a run writes is a change too, so a run that wrote something runs
 /// once more; a job that keeps writing is stopped after a few runs in a
 /// row, until the next change from elsewhere.
+///
+/// Each job's work is noted on its database ([DatabaseFileLock.working]),
+/// so closing a space's connection waits for the job under way (DB-17).
 class LedgerJobs {
   LedgerJobs(
     this._ref, {
@@ -206,7 +209,13 @@ class LedgerJobs {
       }
 
       try {
-        await job.run(read).timeout(_jobTimeout);
+        // Its database's close waits for it (DB-17).
+        await _ref
+            .read(databaseFileLockProvider)
+            .working(
+              _ref.read(appDatabaseProvider),
+              job.run(read).timeout(_jobTimeout),
+            );
       } on Object catch (error) {
         // One job failing leaves the others to run; it runs again at the
         // next change.
