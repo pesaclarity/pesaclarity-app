@@ -38,6 +38,7 @@ import 'package:pesaclarity/src/features/plan/application/plan_providers.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
 import 'package:pesaclarity/src/features/tax/application/tax_providers.dart';
 import 'package:pesaclarity/src/features/wrapped/application/wrapped_providers.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../helpers/test_app.dart';
 
@@ -390,6 +391,78 @@ void main() {
       addTearDown(jobs.stop);
       await jobs.run();
       expect(ran, ['second']);
+    });
+
+    test('a job that fails on a locked database runs again later, with no '
+        'other change (DB-17)', () async {
+      var runs = 0;
+      final c = _container(db);
+      final jobs = LedgerJobs(
+        c.read(_refProvider),
+        retryDelay: const Duration(milliseconds: 20),
+        onOpen: const [],
+        onChange: [
+          (
+            name: 'locked once',
+            run: (read) async {
+              runs++;
+              if (runs == 1) {
+                throw SqliteException(
+                  extendedResultCode: 5,
+                  message: 'database is locked',
+                );
+              }
+              await read(appDatabaseProvider)
+                  .into(db.dailyAmounts)
+                  .insertOnConflictUpdate(
+                    DailyAmountsCompanion.insert(
+                      day: DateTime.utc(2026, 12, 5),
+                      dailyMinor: 450000,
+                    ),
+                  );
+            },
+          ),
+        ],
+      );
+      addTearDown(jobs.stop);
+      await jobs.run();
+      expect(runs, 1);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await jobs.idle;
+      // The write the locked run could not make is made: KES 4,500.00.
+      expect(runs, 2);
+      final day = await db.select(db.dailyAmounts).getSingle();
+      expect(day.dailyMinor, 450000);
+    });
+
+    test('a job that keeps failing is tried a few times, then waits for '
+        'the next change', () async {
+      var runs = 0;
+      final c = _container(db);
+      final jobs = LedgerJobs(
+        c.read(_refProvider),
+        retryDelay: const Duration(milliseconds: 1),
+        onOpen: const [],
+        onChange: [
+          (
+            name: 'always locked',
+            run: (_) async {
+              runs++;
+              throw SqliteException(
+                extendedResultCode: 5,
+                message: 'database is locked',
+              );
+            },
+          ),
+        ],
+      );
+      addTearDown(jobs.stop);
+      await jobs.run();
+      // 1 + 2 + 4 + 8 + 16 ms of waits, with room to spare.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await jobs.idle;
+      // The first run and five more.
+      expect(runs, 6);
     });
 
     test('a job that keeps writing is stopped after a few runs', () async {

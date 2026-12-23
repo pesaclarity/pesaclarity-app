@@ -47,12 +47,17 @@ typedef LedgerJob = ({
 /// once more; a job that keeps writing is stopped after a few runs in a
 /// row, until the next change from elsewhere.
 ///
-/// Each job's work is noted on its database ([DatabaseFileLock.working]),
-/// so closing a space's connection waits for the job under way (DB-17).
+/// A run in which a job failed, such as on "database is locked", runs
+/// again a [retryDelay] later, then twice as long, a few times, so what it
+/// had to write is not left until some other change comes; after that it
+/// waits for the next change, or the next time the space opens. Each job's
+/// work is noted on its database ([DatabaseFileLock.working]), so closing a
+/// space's connection waits for the job under way (DB-17).
 class LedgerJobs {
   LedgerJobs(
     this._ref, {
     this.debounce = defaultDebounce,
+    this.retryDelay = defaultRetryDelay,
     List<LedgerJob>? onOpen,
     List<LedgerJob>? onChange,
   }) : _onOpen = onOpen ?? openJobs,
@@ -66,6 +71,15 @@ class LedgerJobs {
   final Duration debounce;
 
   static const defaultDebounce = Duration(milliseconds: 400);
+
+  /// How long after a run in which a job failed it runs again, the first
+  /// time; each further time waits twice as long.
+  final Duration retryDelay;
+
+  static const defaultRetryDelay = Duration(seconds: 2);
+
+  /// The runs again after failures, before waiting for the next change.
+  static const _maxRetries = 5;
 
   /// How long one job may take before the others go on without it.
   static const _jobTimeout = Duration(minutes: 2);
@@ -114,8 +128,11 @@ class LedgerJobs {
 
   StreamSubscription<void>? _changes;
   Timer? _timer;
+  Timer? _retryTimer;
   Future<void>? _running;
   var _again = false;
+  var _failed = false;
+  var _retries = 0;
   var _inARow = 0;
   var _opened = false;
   var _stopped = false;
@@ -142,6 +159,8 @@ class LedgerJobs {
       _again = true;
       return;
     }
+    // A change from elsewhere gives failing jobs their tries again.
+    _retries = 0;
     poke();
   }
 
@@ -178,6 +197,7 @@ class LedgerJobs {
   Future<void> _loop() async {
     do {
       _again = false;
+      _failed = false;
       if (!_opened) {
         _opened = true;
         await _each(_onOpen);
@@ -194,6 +214,30 @@ class LedgerJobs {
       debugPrint('Ledger jobs kept writing; waiting for the next change.');
     }
     _again = false;
+    if (_failed) {
+      _retryLater();
+    } else {
+      _retries = 0;
+    }
+  }
+
+  /// Runs every job again a while after a run in which one failed: what it
+  /// had to write is never left waiting for a change that may not come.
+  void _retryLater() {
+    if (_stopped) return;
+    if (_retries >= _maxRetries) {
+      if (kDebugMode) {
+        debugPrint('Ledger jobs kept failing; waiting for the next change.');
+      }
+      return;
+    }
+    final wait = retryDelay * (1 << _retries);
+    _retries++;
+    _retryTimer?.cancel();
+    _retryTimer = Timer(wait, () {
+      _retryTimer = null;
+      unawaited(run());
+    });
   }
 
   Future<void> _each(List<LedgerJob> jobs) async {
@@ -217,8 +261,9 @@ class LedgerJobs {
               job.run(read).timeout(_jobTimeout),
             );
       } on Object catch (error) {
-        // One job failing leaves the others to run; it runs again at the
-        // next change.
+        // One job failing leaves the others to run; the run goes again a
+        // while later ([_retryLater]), and at the next change.
+        _failed = true;
         if (kDebugMode) debugPrint('Ledger job ${job.name} failed: $error');
       } finally {
         for (final s in listened) {
@@ -233,6 +278,8 @@ class LedgerJobs {
     _stopped = true;
     _timer?.cancel();
     _timer = null;
+    _retryTimer?.cancel();
+    _retryTimer = null;
     await _changes?.cancel();
     _changes = null;
     await idle;
