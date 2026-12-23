@@ -5,6 +5,9 @@
 // the twelve Home months summed (InOut.of with the space's journal, as
 // homePeriodViewProvider computes them).
 //
+// Owner decision (23 Dec 2026): Your year keeps the #588 rule (every
+// inflow, whatever its label), so the year tests below assert that rule.
+//
 // Synthetic Personal year: salary, spending, a bank loan, a savings
 // contribution and a Fuliza draw that funds a payment, repaid later.
 import 'package:flutter_test/flutter_test.dart';
@@ -16,7 +19,7 @@ import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/domain/wrapped/year_figures.dart';
 
-import '../test/domain/fixtures.dart';
+import '../../domain/fixtures.dart';
 
 final _mpesa = AccountOpening(
   id: 1,
@@ -118,10 +121,12 @@ void main() {
     expect(home.outMinor, kes(4010));
   });
 
-  test('Your year money in equals the Home months summed', () {
+  test('Your year money in counts every inflow (the #588 rule)', () {
+    // Owner decision (23 Dec 2026): Your year keeps the #588 rule — every inflow, whatever its label — and does not reconcile with Home's months.
+    // Salary 50,000, the bank loan 20,000 and the Fuliza draw 1,000.
     expect(
       year.inMinor,
-      homeMonthsSummed().inMinor,
+      kes(71000),
       reason:
           'Your year in ${year.inMinor / 100} vs Σ Home months '
           '${homeMonthsSummed().inMinor / 100}: the loan and the Fuliza draw '
@@ -129,10 +134,13 @@ void main() {
     );
   });
 
-  test('Your year money out equals the Home months summed', () {
+  test('Your year money out counts every outflow (the #588 rule)', () {
+    // Owner decision (23 Dec 2026): Your year keeps the #588 rule — every inflow, whatever its label — and does not reconcile with Home's months.
+    // Groceries 3,000, savings 5,000, the 1,000 payment, the 1,010
+    // repayment and the draw's 10 fee.
     expect(
       year.outMinor,
-      homeMonthsSummed().outMinor,
+      kes(10020),
       reason:
           'Your year out ${year.outMinor / 100} vs Σ Home months '
           '${homeMonthsSummed().outMinor / 100}: savings, Fuliza principal '
@@ -148,7 +156,9 @@ void main() {
       final home = homeMonthsSummed();
       final keptHome = (home.inMinor - home.outMinor) * 100 ~/ home.inMinor;
       final keptYear = (year.inMinor - year.outMinor) * 100 ~/ year.inMinor;
-      expect(keptYear, keptHome);
+      expect(keptHome, 91, reason: 'control: Home months summed');
+      // Owner decision (23 Dec 2026): Your year keeps the #588 rule — every inflow, whatever its label — and does not reconcile with Home's months.
+      expect(keptYear, 85);
     },
   );
 }
