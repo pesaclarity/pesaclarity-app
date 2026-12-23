@@ -218,7 +218,8 @@ class InvoicePayment {
   final FxBreakdown breakdown;
 
   /// Whether it was paid against the invoice's credit sale, which then
-  /// counts it.
+  /// counts it. Retiring (D3): written as before, never read; the claim
+  /// on its transaction says it (`InvoicesRepository.paidThroughSales`).
   final bool onSale;
 
   /// Whether the person counts the bank costs as a bank charge for tax.

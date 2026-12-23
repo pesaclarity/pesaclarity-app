@@ -650,6 +650,145 @@ final version103TriggerStatements = [
       'transaction_id = OLD.id; END',
 ];
 
+/// A record that claims money from a transaction (D3, DB-3, DB-5–7): its
+/// table, the allocation's target kind and id, the amount it claims and
+/// the currency it claims in (null: the transaction's own), and when it is
+/// live. Each claims through one live money allocation.
+typedef ClaimTable = ({
+  String table,
+  String kind,
+  String target,
+  String amount,
+  String? currency,
+  String live,
+});
+
+/// The claims version 103 allocates, in the order the step takes them.
+/// A receipt outside an invoice claims on its first time entry, the only
+/// kind of target the allocations know for it; with no entry yet it is
+/// not allocated (and counts from its own row).
+const claimTables = <ClaimTable>[
+  (
+    table: 'sale_payments',
+    kind: 'sale_payment',
+    target: 'c.id',
+    amount: 'c.amount_minor',
+    currency: null,
+    live: '1',
+  ),
+  (
+    table: 'quick_records',
+    kind: 'quick_record',
+    target: 'c.id',
+    amount: 'c.amount_minor',
+    currency: 'c.currency',
+    live: '1',
+  ),
+  (
+    table: 'invoice_payments',
+    kind: 'invoice_payment',
+    target: 'c.id',
+    amount: 'c.received_minor',
+    currency: 'c.received_currency',
+    live:
+        "COALESCE(c.kind, 'payment') = 'payment' AND c.reverses_id IS NULL "
+        'AND NOT EXISTS (SELECT 1 FROM invoice_payments x WHERE '
+        'x.reverses_id = c.id)',
+  ),
+  (
+    table: 'client_receipts',
+    kind: 'client_receipt_entry',
+    target:
+        '(SELECT MIN(e.hour_entry_id) FROM client_receipt_entries e WHERE '
+        'e.receipt_id = c.id)',
+    amount: 'c.amount_minor',
+    currency: 'c.currency',
+    live: '1',
+  ),
+];
+
+/// Allocates the live claims of [claim] that [where] picks, on their
+/// transaction: once each, in the transaction's currency, and only within
+/// what the transaction holds. A claim that does not fit (a second claim
+/// on money already claimed, or another currency) is left as it is: it
+/// still counts from its own row (`transactionClaims`) and nothing is
+/// refused.
+String allocateClaimSql(ClaimTable claim, String where) {
+  final currency = claim.currency;
+  return 'INSERT INTO money_allocations (event_key, transaction_id, '
+      'target_kind, target_id, amount_minor, currency, request_id, '
+      "created_at) SELECT 'transaction:' || t.id, t.id, '${claim.kind}', "
+      '${claim.target}, ${claim.amount}, t.currency, NULL, $_now FROM '
+      '${claim.table} c JOIN transactions t ON t.id = c.transaction_id '
+      'WHERE ($where) AND (${claim.live}) AND ${claim.amount} > 0 AND '
+      '${claim.target} IS NOT NULL AND '
+      '${currency == null ? '1' : '$currency = t.currency'} AND NOT EXISTS '
+      '(SELECT 1 FROM money_allocations a WHERE a.target_kind = '
+      "'${claim.kind}' AND a.target_id = ${claim.target} AND a.undone_at IS "
+      'NULL) AND (SELECT COALESCE(SUM(a.amount_minor), 0) FROM '
+      'money_allocations a WHERE a.transaction_id = t.id AND a.undone_at IS '
+      'NULL) + ${claim.amount} <= t.amount_minor';
+}
+
+String _undoClaim(String kind, String target) =>
+    'UPDATE money_allocations SET undone_at = $_now WHERE target_kind = '
+    "'$kind' AND target_id $target AND undone_at IS NULL;";
+
+final _claimTriggerStatements = [
+  for (final c in claimTables.take(2)) ...[
+    'CREATE TRIGGER IF NOT EXISTS ${c.table}_allocation_insert AFTER INSERT '
+        'ON ${c.table} WHEN NEW.transaction_id IS NOT NULL BEGIN '
+        "${allocateClaimSql(c, 'c.id = NEW.id')}; END",
+    'CREATE TRIGGER IF NOT EXISTS ${c.table}_allocation_update AFTER UPDATE '
+        'ON ${c.table} WHEN NEW.transaction_id IS NOT OLD.transaction_id OR '
+        'NEW.amount_minor IS NOT OLD.amount_minor'
+        '${c.currency == null ? '' : ' OR NEW.currency IS NOT OLD.currency'}'
+        " BEGIN ${_undoClaim(c.kind, '= NEW.id')} "
+        "${allocateClaimSql(c, 'c.id = NEW.id')}; END",
+    'CREATE TRIGGER IF NOT EXISTS ${c.table}_allocation_delete AFTER DELETE '
+        "ON ${c.table} BEGIN ${_undoClaim(c.kind, '= OLD.id')} END",
+  ],
+  // An invoice payment: a reversal undoes what it reverses; taking the
+  // reversal away gives it back.
+  'CREATE TRIGGER IF NOT EXISTS invoice_payments_allocation_insert AFTER '
+      'INSERT ON invoice_payments BEGIN '
+      "${_undoClaim('invoice_payment', '= NEW.reverses_id')} "
+      "${allocateClaimSql(claimTables[2], 'c.id = NEW.id')}; END",
+  'CREATE TRIGGER IF NOT EXISTS invoice_payments_allocation_update AFTER '
+      'UPDATE ON invoice_payments WHEN NEW.transaction_id IS NOT '
+      'OLD.transaction_id OR NEW.received_minor IS NOT OLD.received_minor OR '
+      'NEW.received_currency IS NOT OLD.received_currency OR NEW.kind IS NOT '
+      'OLD.kind OR NEW.reverses_id IS NOT OLD.reverses_id BEGIN '
+      "${_undoClaim('invoice_payment', 'IN (NEW.id, NEW.reverses_id)')} "
+      "${allocateClaimSql(claimTables[2], 'c.id IN (NEW.id, OLD.reverses_id)')}; END",
+  'CREATE TRIGGER IF NOT EXISTS invoice_payments_allocation_delete AFTER '
+      'DELETE ON invoice_payments BEGIN '
+      "${_undoClaim('invoice_payment', '= OLD.id')} "
+      "${allocateClaimSql(claimTables[2], 'c.id = OLD.reverses_id')}; END",
+  // A receipt outside an invoice, still written beside its allocation.
+  'CREATE TRIGGER IF NOT EXISTS client_receipts_allocation_update AFTER '
+      'UPDATE ON client_receipts WHEN NEW.transaction_id IS NOT '
+      'OLD.transaction_id OR NEW.amount_minor IS NOT OLD.amount_minor OR '
+      'NEW.currency IS NOT OLD.currency BEGIN '
+      "${_undoClaim('client_receipt_entry', 'IN (SELECT hour_entry_id FROM client_receipt_entries WHERE receipt_id = NEW.id)')} "
+      "${allocateClaimSql(claimTables[3], 'c.id = NEW.id')}; END",
+  'CREATE TRIGGER IF NOT EXISTS client_receipts_allocation_delete BEFORE '
+      'DELETE ON client_receipts BEGIN '
+      "${_undoClaim('client_receipt_entry', 'IN (SELECT hour_entry_id FROM client_receipt_entries WHERE receipt_id = OLD.id)')} "
+      'END',
+  'CREATE TRIGGER IF NOT EXISTS client_receipt_entries_allocation AFTER '
+      'INSERT ON client_receipt_entries BEGIN '
+      "${allocateClaimSql(claimTables[3], 'c.id = NEW.receipt_id')}; END",
+  // `kind` is never empty (DB-6): a payment written without one is a
+  // payment, and none is emptied.
+  'CREATE TRIGGER IF NOT EXISTS invoice_payments_kind_set AFTER INSERT ON '
+      'invoice_payments WHEN NEW.kind IS NULL BEGIN UPDATE invoice_payments '
+      "SET kind = 'payment' WHERE id = NEW.id; END",
+  'CREATE TRIGGER IF NOT EXISTS invoice_payments_kind_kept BEFORE UPDATE OF '
+      'kind ON invoice_payments WHEN NEW.kind IS NULL BEGIN SELECT '
+      "RAISE(ABORT, 'invoice_payments: kind is never empty'); END",
+];
+
 /// The names of [version103TriggerStatements].
 const version103Triggers = [
   'loan_payments_allocation_insert',
@@ -657,11 +796,29 @@ const version103Triggers = [
   'loan_payments_allocation_delete',
   'money_allocations_transaction_gone',
   'balance_observations_transaction_gone',
+  // D3.
+  'sale_payments_allocation_insert',
+  'sale_payments_allocation_update',
+  'sale_payments_allocation_delete',
+  'quick_records_allocation_insert',
+  'quick_records_allocation_update',
+  'quick_records_allocation_delete',
+  'invoice_payments_allocation_insert',
+  'invoice_payments_allocation_update',
+  'invoice_payments_allocation_delete',
+  'client_receipts_allocation_update',
+  'client_receipts_allocation_delete',
+  'client_receipt_entries_allocation',
+  'invoice_payments_kind_set',
+  'invoice_payments_kind_kept',
 ];
 
 /// Makes the triggers of [version103TriggerStatements]. Safe to run again.
 Future<void> createVersion103Triggers(AppDatabase db) async {
-  for (final s in version103TriggerStatements) {
+  for (final s in [
+    ...version103TriggerStatements,
+    ..._claimTriggerStatements,
+  ]) {
     await db.customStatement(s);
   }
 }

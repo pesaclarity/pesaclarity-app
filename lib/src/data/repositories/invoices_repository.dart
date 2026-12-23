@@ -90,6 +90,13 @@ abstract interface class InvoicesRepository {
   /// What has been paid on each sale's credit, by sale id.
   Future<Map<int, int>> paidBySale();
 
+  /// The transactions whose money a Customer paid took (a Got paid record
+  /// claims it): an invoice payment on one of them, on an invoice with a
+  /// credit sale, is the same money the sale's credit counts (D3, DB-5).
+  /// Read in place of `invoice_payments.on_sale`, which is still written
+  /// and no longer read.
+  Future<Set<int>> paidThroughSales();
+
   /// The loan that holds what is owed on sale [saleId]'s credit; null
   /// when it has none.
   Future<int?> creditLoanOf(int saleId);
@@ -261,6 +268,18 @@ class DriftInvoicesRepository implements InvoicesRepository {
           ?.lentLoanId;
 
   @override
+  Future<Set<int>> paidThroughSales() async => {
+    for (final r
+        in await _db
+            .customSelect(
+              'SELECT DISTINCT transaction_id AS t FROM quick_records WHERE '
+              "kind = 'gotPaid' AND transaction_id IS NOT NULL",
+            )
+            .get())
+      r.read<int>('t'),
+  };
+
+  @override
   Future<Map<int, int>> paidBySale() async {
     final credits = await (_db.select(
       _db.salePayments,
@@ -299,7 +318,6 @@ class DriftInvoicesRepository implements InvoicesRepository {
             transactionId: r.transactionId,
             paidOn: CalendarDate.local(r.paidOn),
             appliedMinor: r.appliedMinor,
-            onSale: r.onSale,
             bankCharge: r.bankCharge,
             breakdown: FxBreakdown(
               invoiceCurrency: currencies[r.invoiceId] ?? r.receivedCurrency,

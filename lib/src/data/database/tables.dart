@@ -2070,14 +2070,20 @@ class InvoicePayments extends Table {
   IntColumn get referenceRateMicros => integer()();
 
   /// Paid against the invoice's credit sale, which counts it.
+  ///
+  /// Retiring (D3, DB-5): still written, never read. Whether a payment
+  /// counts through the sale is read from its claim: the transaction a
+  /// Customer paid took (`InvoicesRepository.paidThroughSales`).
   BoolColumn get onSale => boolean().withDefault(const Constant(false))();
 
   /// The person counts the bank costs as a bank charge for tax.
   BoolColumn get bankCharge => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime()();
 
-  /// `payment`, `withheldTax` or `bankCharge`; null for older rows, read
-  /// as a payment.
+  /// `payment`, `withheldTax` or `bankCharge`. Never empty since version
+  /// 103 (D3): older rows were set to `payment`, a row written without
+  /// one becomes a payment, and none is emptied (triggers; the column
+  /// keeps its declaration, as nothing is rebuilt).
   TextColumn get kind => text().nullable()();
 
   /// The payment this row reverses (an explicit reversal; nothing is

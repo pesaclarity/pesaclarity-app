@@ -1195,9 +1195,30 @@ class AppDatabase extends _$AppDatabase {
   ///   [balanceObservations] row. The journal posts each loan's opening at
   ///   its next sync; the accounts of loan transactions are marked so it
   ///   does at once, with Borrowed before the records.
+  /// - D3 (DB-3, DB-5–7): every invoice payment has a `kind` (a payment
+  ///   written without one is a payment), and each record that claims
+  ///   money from a transaction (a sale payment, a quick record, a live
+  ///   invoice payment, a receipt outside an invoice) claims it through
+  ///   one [moneyAllocations] row, in that order and by id, as far as the
+  ///   transaction holds. A claim that does not fit is left as it is and
+  ///   still counts from its own row, so no figure moves.
   Future<void> _consolidatePhaseD2(Migrator m) async {
+    // Before the triggers, which would allocate on the change of kind.
+    await customStatement(
+      "UPDATE invoice_payments SET kind = 'payment' WHERE kind IS NULL",
+    );
     await createVersion103Triggers(this);
     await customStatement(allocateLoanPaymentsSql('1'));
+    for (final claim in claimTables) {
+      for (final row in await customSelect(
+        'SELECT id FROM ${claim.table} WHERE transaction_id IS NOT NULL '
+        'ORDER BY id',
+      ).get()) {
+        await customStatement(
+          allocateClaimSql(claim, 'c.id = ${row.read<int>('id')}'),
+        );
+      }
+    }
     for (final sql in observeStatedDebtBalancesSql) {
       await customStatement(sql);
     }
