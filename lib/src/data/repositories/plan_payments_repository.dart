@@ -9,6 +9,7 @@ import '../../domain/plan/plan_payment.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'app_settings_repository.dart';
 
 /// Plan items marked paid without a transaction (mockup 17, schema 81).
 ///
@@ -235,6 +236,11 @@ class PlanPaymentsRepository {
   /// the day marked paid but in the month the bill is due (P2), or one the
   /// app only guessed is in the bill's category, near or far.
   Future<({int? match, int? likely})> _look(PlanPayment p) async {
+    // Guesses the person said are not this payment ([notSamePayment]).
+    final notThis = {
+      for (final (payment, transaction) in await _notSame())
+        if (payment == p.id) transaction,
+    };
     final taken = {
       for (final o
           in await (_db.select(_db.planPayments)..where(
@@ -308,6 +314,7 @@ class PlanPaymentsRepository {
       final close =
           !x.occurredAt.isBefore(soonest) && x.occurredAt.isBefore(latest);
       if (proven && close) return (match: x.id, likely: null);
+      if (notThis.contains(x.id)) continue;
       likely ??= x.id;
     }
     return (match: null, likely: likely);
@@ -340,17 +347,16 @@ class PlanPaymentsRepository {
     return true;
   }
 
-  /// What bills marked paid add to each category of [plan] now, without
-  /// changing anything: payments whose transaction has not been found, so
-  /// a bill marked paid is not still due and nothing counts twice. Plan,
-  /// notifications and Safe to spend all read it. Only a match on proof
-  /// ([findMatch]) takes a mark's place; a likely duplicate leaves the
-  /// mark counting until the person answers (DB-20).
-  Future<Map<int?, int>> markedPaidMinor(MonthPlan plan) async =>
-      markedPaidTotals(await markedPaidBills(plan));
-
-  /// The bills behind [markedPaidMinor], each with the day it was paid.
-  Future<List<MarkedPaidBill>> markedPaidBills(MonthPlan plan) async {
+  /// The bills marked paid that count in [plan] now, without changing
+  /// anything, and the guessed transactions held out meanwhile (DB-20).
+  /// Plan, notifications, month close, Home's upcoming bills, health
+  /// index and forecast, and Safe to spend all read it, so a payment counts
+  /// once everywhere: only a match on proof ([findMatch]) takes a mark's
+  /// place; while a likely duplicate's question is open the mark counts
+  /// and the guess is held out of the categories ([BillsMarkedPaid]).
+  /// Guesses are held out whatever month they fall in, so a guess in the
+  /// next month does not count beside a mark in this one.
+  Future<BillsMarkedPaid> markedPaid(MonthPlan plan) async {
     final marked = await inMonth(plan.month);
     final found = <int, int>{};
     for (final p in marked) {
@@ -361,7 +367,81 @@ class PlanPaymentsRepository {
         found[p.id] = transaction;
       }
     }
-    return markedPaidBillsOf(plan, marked, found);
+    return BillsMarkedPaid(
+      bills: markedPaidBillsOf(plan, marked, found),
+      heldOut: {...(await openGuesses()).values},
+    );
+  }
+
+  /// What bills marked paid add to each category of [plan] now
+  /// ([markedPaid]).
+  Future<Map<int?, int>> markedPaidMinor(MonthPlan plan) async =>
+      (await markedPaid(plan)).byCategory;
+
+  /// The bills behind [markedPaidMinor], each with the day it was paid.
+  Future<List<MarkedPaidBill>> markedPaidBills(MonthPlan plan) async =>
+      (await markedPaid(plan)).bills;
+
+  /// Every live payment not matched on proof whose likely duplicate's
+  /// question is open: payment id to the guessed transaction (DB-20).
+  Future<Map<int, int>> openGuesses() async {
+    final live = await _withLostMatches(
+      await (_db.select(
+        _db.planPayments,
+      )..where((p) => p.undoneAt.isNull())).get(),
+    );
+    final open = <int, int>{};
+    for (final p in live) {
+      if (PlanPaymentStatus.of(p.status) == PlanPaymentStatus.matched) {
+        continue;
+      }
+      final (:match, :likely) = await _look(p);
+      if (match == null && likely != null) open[p.id] = likely;
+    }
+    return open;
+  }
+
+  /// "Same payment?" Yes for payment [id]: its likely duplicate is matched
+  /// to it, so the transaction counts and the mark does not. False when
+  /// it has none.
+  Future<bool> sameAsGuess(int id) async {
+    final guess = (await openGuesses())[id];
+    if (guess == null) return false;
+    await match(id, guess);
+    return true;
+  }
+
+  /// "Same payment?" No for payment [id]: its likely duplicate is never
+  /// offered for it again and counts as any other payment; the mark keeps
+  /// counting. Kept in the settings (no schema change).
+  Future<void> notSamePayment(int id) async {
+    final guess = (await openGuesses())[id];
+    if (guess == null) return;
+    final pairs = {
+      for (final (p, t) in await _notSame()) '$p:$t',
+      '$id:$guess',
+    }.toList()..sort();
+    await DriftAppSettingsRepository(_db)
+        .writeJson(_notSameKey, {'pairs': pairs});
+    // Plan and every reader of marked bills follow the payments table.
+    _db.notifyUpdates({TableUpdate.onTable(_db.planPayments)});
+  }
+
+  static const _notSameKey = 'plan.notSamePayment';
+
+  /// The (payment, transaction) pairs the person said are not the same.
+  Future<List<(int, int)>> _notSame() async {
+    final json = await DriftAppSettingsRepository(_db).readJson(_notSameKey);
+    return [
+      for (final pair in (json?['pairs'] as List?) ?? const [])
+        if (pair is String)
+          if (pair.split(':') case [final p, final t])
+            if ((int.tryParse(p), int.tryParse(t)) case (
+              final payment?,
+              final transaction?,
+            ))
+              (payment, transaction),
+    ];
   }
 
   /// Bills marked paid with no transaction found for them, as spending
@@ -369,8 +449,10 @@ class PlanPaymentsRepository {
   /// first: what Insights, Home and the books count, as Plan counts
   /// [markedPaidMinor]. A payment counts while nothing is matched to it on
   /// proof, by the rules [matchWaiting] keeps, so it never counts beside
-  /// its transaction; a likely duplicate leaves it counting until the
-  /// person answers (DB-20). An undone one never counts. Each is on no account ([outsidePaymentEntryId]) and moves no
+  /// its transaction. While a likely duplicate's question is open the
+  /// transaction counts here instead of the mark (Plan holds the guess out
+  /// and counts the mark: the same amount); after No both count (DB-20).
+  /// An undone one never counts. Each is on no account ([outsidePaymentEntryId]) and moves no
   /// balance. It is dated the day it was paid, kept inside the month the
   /// bill is due, where Plan counts it.
   Future<List<LedgerEntry>> outsidePayments({
@@ -405,7 +487,12 @@ class PlanPaymentsRepository {
           : paid;
       final at = day.startInstant;
       if (at.isBefore(from) || !at.isBefore(to)) continue;
-      if ((await _look(p)).match != null) continue;
+      // Matched on proof, the transaction counts. While a likely
+      // duplicate's question is open, Home and Insights count the real
+      // transaction rather than the mark, so the payment counts once there
+      // too (DB-20).
+      final (:match, :likely) = await _look(p);
+      if (match != null || likely != null) continue;
       final category = categories[bill.categoryId];
       final parent = category?.parentId;
       out.add(

@@ -47,6 +47,7 @@ List<UpcomingBill> upcomingBills({
   int horizonDays = upcomingBillsHorizonDays,
   String? currency,
   Map<YearMonth, Map<int?, int>> markedPaidMinor = const {},
+  Set<int> heldOut = const {},
 }) {
   currency ??= BaseCurrency.code;
   final until = today.addDays(horizonDays);
@@ -58,6 +59,7 @@ List<UpcomingBill> upcomingBills({
       entries,
       currency: currency,
       markedPaidMinor: markedPaidMinor[plan.month] ?? const {},
+      heldOut: heldOut,
     );
     for (final category in review.categories) {
       for (final progress in category.lines) {

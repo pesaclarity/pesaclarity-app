@@ -73,6 +73,18 @@ class PlanPaymentActions {
     _refresh();
   }
 
+  /// "Same payment?" Yes: the guess is matched to the mark (DB-20).
+  Future<void> sameAsGuess(int id) async {
+    await _repo.sameAsGuess(id);
+    _refresh();
+  }
+
+  /// "Same payment?" No: the guess counts as any other payment (DB-20).
+  Future<void> notSamePayment(int id) async {
+    await _repo.notSamePayment(id);
+    _refresh();
+  }
+
   /// Whether a transaction was found.
   Future<bool> matchNow(int id) async {
     final found = await _repo.matchNow(id);
