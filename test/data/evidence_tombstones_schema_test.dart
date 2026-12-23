@@ -4,7 +4,10 @@
 // is legacy and stays paired, a guess among them still asked about; what
 // Recently deleted keeps becomes a tombstone; rows that already break a
 // rule stay as they are and are listed, and only a new write that would
-// break one is refused. Synthetic data.
+// break one is refused. Plan keeps its own rules the same way (P7, P8):
+// one Uncategorised snapshot a month, one live payment per bill and due
+// date, one live payment per matched transaction, matched to one that
+// exists. Synthetic data.
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -13,16 +16,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/integrity_triggers.dart';
 import 'package:pesaclarity/src/data/repositories/own_moves.dart';
+import 'package:pesaclarity/src/data/repositories/plan_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transaction_edits.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
+import 'package:pesaclarity/src/domain/time/calendar.dart';
 
 import '../domain/fixtures.dart';
 
 /// Takes a current file back to version 99.
 final v100Downgrades = [
   for (final trigger in integrityTriggers) 'DROP TRIGGER IF EXISTS $trigger',
+  for (final index in integrityIndexes) 'DROP INDEX IF EXISTS $index',
   'DROP INDEX IF EXISTS transactions_transfer_pair',
   'DROP INDEX IF EXISTS tombstones_message',
   'DROP INDEX IF EXISTS tombstones_twin',
@@ -108,7 +114,14 @@ void main() {
       List<int> sharing,
       List<int> records,
       List<int> reversals,
+      List<int> snapshots,
+      List<int> sameDue,
+      List<int> sameMatch,
+      int lostMatch,
+      int bill,
+      int matchedTo,
       List<Map<String, Object?>> before,
+      List<Map<String, Object?>> plan,
     })
   >
   version99(File file) async {
@@ -213,7 +226,62 @@ void main() {
             ),
       );
     }
+    // Plan rows that break a rule: two Uncategorised snapshots for one
+    // month, a bill marked paid twice for one due date, one transaction
+    // matched to two payments, and one matched to a transaction not there.
+    final category = (await db.select(db.categories).get()).first.id;
+    final bill = await DriftPlanRepository(db).saveRecurring(
+      name: 'EXAMPLE rent',
+      categoryId: category,
+      amountMinor: kes(3000),
+      frequency: RecurrenceFrequency.monthly,
+      startDate: CalendarDate(2026, 10, 1),
+    );
+    final snapshots = [
+      for (var i = 0; i < 2; i++)
+        await db
+            .into(db.budgetSnapshots)
+            .insert(
+              BudgetSnapshotsCompanion.insert(
+                month: 202610,
+                plannedMinor: 0,
+                actualMinor: kes(10 + i),
+                frozenAt: eat(2026, 11, 1),
+              ),
+            ),
+    ];
+    Future<int> paid(DateTime due, {String status = 'waiting', int? matched}) =>
+        db
+            .into(db.planPayments)
+            .insert(
+              PlanPaymentsCompanion.insert(
+                recurringId: bill,
+                dueOn: due,
+                amountMinor: kes(3000),
+                paidOn: due,
+                status: Value(status),
+                matchedTransactionId: Value(matched),
+                createdAt: eat(2026, 11, 14),
+              ),
+            );
+    final sameDue = [
+      await paid(DateTime.utc(2026, 11)),
+      await paid(DateTime.utc(2026, 11)),
+    ];
+    final sameMatch = [
+      await paid(DateTime.utc(2026, 12), status: 'matched', matched: a),
+      await paid(DateTime.utc(2027), status: 'matched', matched: a),
+    ];
+    final lostMatch = await paid(
+      DateTime.utc(2027, 2),
+      status: 'matched',
+      matched: 9999,
+    );
     final before = await all(db, 'transactions');
+    final plan = [
+      ...await all(db, 'budget_snapshots'),
+      ...await all(db, 'plan_payments'),
+    ];
     await db.customStatement('PRAGMA user_version = 99');
     await db.close();
     return (
@@ -226,7 +294,14 @@ void main() {
       sharing: [a, c],
       records: records,
       reversals: reversals,
+      snapshots: snapshots,
+      sameDue: sameDue,
+      sameMatch: sameMatch,
+      lostMatch: lostMatch,
+      bill: bill,
+      matchedTo: a,
       before: before,
+      plan: plan,
     );
   }
 
@@ -241,6 +316,10 @@ void main() {
     expect(v.data.values.single, AppDatabase.latestSchemaVersion);
     // Nothing stored changes: no pair undone, no row rewritten.
     expect(await all(db, 'transactions'), f.before);
+    expect([
+      ...await all(db, 'budget_snapshots'),
+      ...await all(db, 'plan_payments'),
+    ], f.plan);
     final evidence = await readPairEvidence(db);
     expect(evidence[TransferPair(f.guessOut, f.guessIn)], PairEvidence.legacy);
     expect(evidence[TransferPair(f.codeOut, f.codeIn)], PairEvidence.legacy);
@@ -290,6 +369,10 @@ void main() {
       'transactions_lent_loan_exists': [f.dangling],
       'transactions_one_partner': [f.sharing.first, f.sharing.last],
       'quick_records_one_per_transaction': f.records,
+      'budget_snapshots_one_uncategorised': f.snapshots,
+      'plan_payments_one_live_per_due': f.sameDue,
+      'plan_payments_one_per_transaction': f.sameMatch,
+      'plan_payments_match_exists': [f.lostMatch],
     });
     // Editing something else on such a row still works.
     await (db.update(db.transactions)..where((t) => t.id.equals(f.negative)))
@@ -315,6 +398,81 @@ void main() {
     );
   });
 
+  test("Plan's duplicates stay and are listed; a new one is refused", () async {
+    final file = File('${dir.path}/plan.sqlite');
+    final f = await version99(file);
+    final db = AppDatabase(NativeDatabase(file));
+    addTearDown(db.close);
+    Future<void> refused(String sql, [List<Object?> args = const []]) =>
+        expectLater(db.customStatement(sql, args), throwsA(anything));
+
+    // A third Uncategorised row for that month, or a second for another.
+    const snapshot =
+        'INSERT INTO budget_snapshots (month, category_id, planned_minor, '
+        'actual_minor, frozen_at) VALUES (?, NULL, 0, 100, 0)';
+    await refused(snapshot, [202610]);
+    await db.customStatement(snapshot, [202611]);
+    await refused(snapshot, [202611]);
+    // A third live payment for the bill and due date; an undone one is
+    // kept as history and may be put back only where none is live.
+    const payment =
+        'INSERT INTO plan_payments (recurring_id, due_on, amount_minor, '
+        'paid_on, status, matched_transaction_id, created_at, undone_at) '
+        'VALUES (?, ?, 300000, ?, ?, ?, 0, ?)';
+    final november = DateTime.utc(2026, 11).millisecondsSinceEpoch ~/ 1000;
+    final march = DateTime.utc(2027, 3).millisecondsSinceEpoch ~/ 1000;
+    await refused(payment, [f.bill, november, november, 'waiting', null, null]);
+    await db.customStatement(payment, [
+      f.bill,
+      november,
+      november,
+      'waiting',
+      null,
+      1,
+    ]);
+    await db.customStatement(payment, [
+      f.bill,
+      march,
+      march,
+      'waiting',
+      null,
+      null,
+    ]);
+    await refused(payment, [f.bill, march, march, 'waiting', null, null]);
+    await refused(
+      'UPDATE plan_payments SET undone_at = NULL WHERE undone_at = 1',
+    );
+    // The transaction already matched twice is matched to no third, and
+    // nothing is matched to a transaction that is not there.
+    final waiting = f.sameDue.first;
+    await refused(
+      "UPDATE plan_payments SET status = 'matched', "
+      'matched_transaction_id = ? WHERE id = ?',
+      [f.matchedTo, waiting],
+    );
+    await refused(
+      "UPDATE plan_payments SET status = 'matched', "
+      'matched_transaction_id = 9998 WHERE id = ?',
+      [waiting],
+    );
+    // Editing something else on such a row still works.
+    for (final id in [...f.sameDue, ...f.sameMatch, f.lostMatch]) {
+      await db.customStatement(
+        "UPDATE plan_payments SET note = 'EXAMPLE note' WHERE id = ?",
+        [id],
+      );
+    }
+    await db.customStatement(
+      'UPDATE budget_snapshots SET actual_minor = 0 WHERE id = ?',
+      [f.snapshots.last],
+    );
+    // Undoing one of two payments for a transaction is always allowed.
+    await db.customStatement(
+      'UPDATE plan_payments SET undone_at = 1 WHERE id = ?',
+      [f.sameMatch.last],
+    );
+  });
+
   test('running the step again changes nothing', () async {
     final file = File('${dir.path}/again.sqlite');
     final f = await version99(file);
@@ -326,6 +484,11 @@ void main() {
     final evidence = await all(db, 'transfer_evidence');
     final tombstones = await all(db, 'tombstones');
     final transactions = await all(db, 'transactions');
+    final plan = [
+      ...await all(db, 'budget_snapshots'),
+      ...await all(db, 'plan_payments'),
+    ];
+    final violations = await integrityViolations(db);
     await db.customStatement('PRAGMA user_version = 99');
     await db.close();
     db = AppDatabase(NativeDatabase(file));
@@ -333,5 +496,10 @@ void main() {
     expect(await all(db, 'transfer_evidence'), evidence);
     expect(await all(db, 'tombstones'), tombstones);
     expect(await all(db, 'transactions'), transactions);
+    expect([
+      ...await all(db, 'budget_snapshots'),
+      ...await all(db, 'plan_payments'),
+    ], plan);
+    expect(await integrityViolations(db), violations);
   });
 }

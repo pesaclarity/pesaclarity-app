@@ -17,7 +17,7 @@ import 'package:pesaclarity/src/domain/plan/month_plan.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/plan/application/plan_providers.dart';
 
-import '../test/helpers/test_app.dart';
+import '../helpers/test_app.dart';
 
 final _december = YearMonth(2026, 12);
 final _now = DateTime.utc(2026, 12, 20, 9);

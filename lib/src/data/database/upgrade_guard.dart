@@ -84,9 +84,20 @@ class UpgradeGuard {
 
 /// The kind of [error] for the report, from [UpgradeFailure.errorTypes].
 /// An error from the background isolate is judged by its cause, and a full
-/// disk is named as such.
+/// disk is named as such. SQLite may roll a transaction back by itself on a
+/// full disk, so the rollback that follows fails: the error that caused it
+/// is the one named.
 String upgradeErrorType(Object error) {
-  final e = error is DriftRemoteException ? error.remoteCause : error;
+  var e = error;
+  while (true) {
+    if (e is DriftRemoteException) {
+      e = e.remoteCause;
+    } else if (e is CouldNotRollBackException) {
+      e = e.cause;
+    } else {
+      break;
+    }
+  }
   const sqliteFull = 13, noSpace = 28; // SQLITE_FULL, ENOSPC
   if ((e is SqliteException && e.resultCode == sqliteFull) ||
       (e is FileSystemException && e.osError?.errorCode == noSpace)) {
