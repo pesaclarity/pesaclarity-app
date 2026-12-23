@@ -1,21 +1,17 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../shared/widgets/ledger.dart';
+import '../../../theme/calendar_palette.dart';
 import '../../../theme/layout.dart';
 
 /// The Ledger design's client colours: the timesheet and the calendar
 /// show each client's work in one colour, picked from the client's id so
 /// it stays the same everywhere. Nothing is stored.
-const _palette = [
-  Color(0xFF2563EB),
-  Color(0xFF059669),
-  Color(0xFFCA8A04),
-  Color(0xFF7C3AED),
-  Color(0xFFDB2777),
-  Color(0xFF0891B2),
-];
+Color clientColour(int clientId) => calendarPalette[clientColourKey(clientId)]!;
 
-Color clientColour(int clientId) => _palette[clientId % _palette.length];
+/// The [calendarPalette] key of [clientColour].
+String clientColourKey(int clientId) =>
+    calendarPaletteKeys[clientId % calendarPaletteKeys.length];
 
 /// A client's colour as a small dot before its name.
 class ClientDot extends StatelessWidget {

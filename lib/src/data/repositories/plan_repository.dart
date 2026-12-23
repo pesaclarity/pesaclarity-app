@@ -207,6 +207,7 @@ class DriftPlanRepository implements PlanRepository {
             startDate: CalendarDate.local(r.startDate),
             endDate: r.endDate == null ? null : CalendarDate.local(r.endDate!),
             parts: parts[r.id] ?? const [],
+            colour: r.colour,
           ),
       ],
       items: [for (final b in items) _budgetItem(b)],
@@ -700,6 +701,7 @@ class DriftPlanRepository implements PlanRepository {
       frequency: row.frequency,
       startDate: CalendarDate.local(row.startDate),
       endDate: row.endDate == null ? null : CalendarDate.local(row.endDate!),
+      colour: row.colour,
     );
   }
 

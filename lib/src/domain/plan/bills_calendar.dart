@@ -208,6 +208,13 @@ class BillsMonth {
     if (bills == null || bills.isEmpty) return null;
     return bills.any((b) => b.state != CalendarBillState.paid);
   }
+
+  /// The colour of the first bill still to pay on [date] that has one, as
+  /// a palette key; null when none has.
+  String? colourOn(CalendarDate date) => [
+    for (final b in on(date))
+      if (b.state != CalendarBillState.paid) b.line?.colour,
+  ].nonNulls.firstOrNull;
 }
 
 /// The days a month grid shows, from the first day of the week on or

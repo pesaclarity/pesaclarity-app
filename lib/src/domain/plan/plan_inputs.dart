@@ -54,10 +54,15 @@ class RecurringBill {
     this.categoryId,
     this.endDate,
     this.parts = const [],
+    this.colour,
   });
 
   final int id;
   final String name;
+
+  /// Its colour on the bills calendar, as a palette key; null for the
+  /// default.
+  final String? colour;
   final int? categoryId;
   final int amountMinor;
   final RecurrenceFrequency frequency;
