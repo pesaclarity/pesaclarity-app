@@ -6,6 +6,7 @@ import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/leakage_repository.dart';
+import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/priorities_repository.dart';
 import '../../../data/repositories/tags_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
@@ -87,9 +88,14 @@ Future<(List<LedgerEntry>, JournalBalances?)> _filtered(
   required DateTime to,
 }) async {
   final filter = ref.watch(insightsFilterProvider);
-  final entries = await ref
-      .watch(transactionsRepositoryProvider)
-      .categoryEntries(from: from, to: to);
+  final entries = await _withOutside(
+    ref,
+    await ref
+        .watch(transactionsRepositoryProvider)
+        .categoryEntries(from: from, to: to),
+    from: from,
+    to: to,
+  );
   final journal = await readJournal(ref);
   final picked = filter.accountIds;
   if (picked == null) return (entries, journal);
@@ -106,6 +112,21 @@ Future<(List<LedgerEntry>, JournalBalances?)> _filtered(
     ),
   );
 }
+
+/// [entries] with the bills marked paid from outside the app in
+/// `[from, to)`: spending on no account, so picking accounts leaves them
+/// out (L1-3).
+Future<List<LedgerEntry>> _withOutside(
+  Ref ref,
+  List<LedgerEntry> entries, {
+  required DateTime from,
+  required DateTime to,
+}) async => withOutsidePayments(
+  entries,
+  await ref
+      .watch(planPaymentsRepositoryProvider)
+      .outsidePayments(from: from, to: to),
+);
 
 /// The month the filter ends in (this month at the latest): its leakages, its change on the month
 /// before, and the six-month spending trend, on the accounts picked.
@@ -179,12 +200,15 @@ final firstInsightProvider = FutureProvider<FirstInsight>((ref) async {
   final today = CalendarDate.local(ref.watch(clockProvider)());
   final range = await ref.watch(scanRangeProvider.future);
   final to = today.addDays(1).startInstant;
-  final entries = await ref
-      .watch(transactionsRepositoryProvider)
-      .categoryEntries(
-        from: range.firstDay(today)?.startInstant ?? DateTime.utc(2000),
-        to: to,
-      );
+  final start = range.firstDay(today)?.startInstant ?? DateTime.utc(2000);
+  final entries = await _withOutside(
+    ref,
+    await ref
+        .watch(transactionsRepositoryProvider)
+        .categoryEntries(from: start, to: to),
+    from: start,
+    to: to,
+  );
   final from =
       range.firstDay(today)?.startInstant ??
       (entries.isEmpty ? today.startInstant : entries.first.occurredAt);
@@ -280,12 +304,15 @@ final categoryBreakdownProvider =
       final previous = time.previous(window);
       // A month before the previous window lets Fuliza repayments find
       // their draws.
-      final entries = await ref
-          .watch(transactionsRepositoryProvider)
-          .categoryEntries(
-            from: previous.start.yearMonth.previous.startInstant,
-            to: window.end.startInstant,
-          );
+      final from = previous.start.yearMonth.previous.startInstant;
+      final entries = await _withOutside(
+        ref,
+        await ref
+            .watch(transactionsRepositoryProvider)
+            .categoryEntries(from: from, to: window.end.startInstant),
+        from: from,
+        to: window.end.startInstant,
+      );
       return CategoryBreakdown.of(
         entries,
         categoryId: categoryId,

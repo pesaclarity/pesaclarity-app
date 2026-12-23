@@ -85,6 +85,11 @@ enum BookAccountKind {
   /// What the accounts held when the books start.
   openingBalances(BookAccountClass.equity),
 
+  /// Money from outside the app: what paid the bills the person marked
+  /// paid from an account the app does not keep (L1-3). None of the
+  /// person's accounts moves.
+  outsideTheApp(BookAccountClass.equity),
+
   /// Differences between the records and a balance the bank or M-Pesa
   /// reported, such as from a missing message.
   balanceDifferences(BookAccountClass.equity),
@@ -282,6 +287,7 @@ class BookAccount {
   static const openingBalances = BookAccount.fixed(
     BookAccountKind.openingBalances,
   );
+  static const outsideTheApp = BookAccount.fixed(BookAccountKind.outsideTheApp);
   static const balanceDifferences = BookAccount.fixed(
     BookAccountKind.balanceDifferences,
   );

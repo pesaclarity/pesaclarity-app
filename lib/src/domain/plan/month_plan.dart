@@ -347,6 +347,8 @@ class MonthReview {
       if (entry.currency != currency || !plan.month.contains(entry.date)) {
         continue;
       }
+      // A bill paid outside the app counts through [markedPaidMinor].
+      if (entry.isOutsidePayment) continue;
       final amount = _actualOf(entry, journal?.partsOf(entry));
       if (amount != 0) {
         actuals[entry.categoryId] = (actuals[entry.categoryId] ?? 0) + amount;

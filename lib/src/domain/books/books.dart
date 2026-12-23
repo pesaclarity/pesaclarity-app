@@ -86,6 +86,12 @@ enum JournalSource {
   /// credit) and [JournalEntry.memo] the posting's identity, such as
   /// `consulting/47/payment:312/KES` (doc 18 §9).
   consulting,
+
+  /// A bill marked paid with no transaction found for it (L1-3): its
+  /// category's spending, paid from outside the app. Derived from the plan
+  /// payment, and gone once a transaction is matched to it or it is
+  /// undone. [JournalEntry.sourceId] is the plan payment's id.
+  outsidePayment,
 }
 
 /// A loan's interest adjustment as the books post it.
@@ -335,7 +341,8 @@ class Books {
       JournalSource.handPayment ||
       JournalSource.interestAdjustment ||
       JournalSource.fulizaCharge ||
-      JournalSource.consulting => 1,
+      JournalSource.consulting ||
+      JournalSource.outsidePayment => 1,
       JournalSource.balanceDifference => 2,
     };
     out.sort((a, b) {
