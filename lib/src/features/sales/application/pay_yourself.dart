@@ -391,6 +391,10 @@ class PayYourselfController {
             personal,
             seeds[e.categoryKey] ?? payFromBusinessSeed,
           ),
+          // The business on the other side of the message (DB-19): with
+          // no name or code to prove it, a message is never filed on
+          // amount and time alone.
+          party: e.business,
         ),
     ];
     final from = waiting

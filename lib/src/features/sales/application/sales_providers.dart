@@ -23,6 +23,7 @@ import '../../../domain/spaces/space_categories.dart';
 import '../../../domain/stock/stock.dart';
 import '../../../domain/time/business_day.dart';
 import '../../../domain/time/calendar.dart';
+import '../../auth/application/auth_controller.dart' show displayNameProvider;
 import '../../books/application/books_providers.dart';
 import '../../close/application/business_day_providers.dart';
 import '../../spaces/application/business_setup_providers.dart';
@@ -185,13 +186,59 @@ class SalesController {
     await matchWaiting();
   }
 
-  /// Everything waiting for an M-Pesa or bank message, oldest first.
+  /// Everything waiting for an M-Pesa or bank message, oldest first, each
+  /// with its customer's or supplier's phone when their contact has one.
+  /// Pay yourself and Put money in name the owner.
   Future<List<WaitingPayment>> waiting() async {
     final category = await _sales.salesCategoryId();
+    final phones = {
+      for (final c in await _db.select(_db.contacts).get())
+        if (c.phone != null) c.nameKey: c.phone!,
+    };
+    final owner = _ref.read(displayNameProvider)?.trim();
     return [
-      ...await _sales.waiting(salesCategoryId: category),
-      ...await _records.waiting(),
+      for (final w in [
+        ...await _sales.waiting(salesCategoryId: category),
+        ...await _records.waiting(),
+      ])
+        w.withParty(
+          party:
+              w.kind == WaitingKind.paidYourself || w.kind == WaitingKind.putIn
+              ? (owner == null || owner.isEmpty ? null : owner)
+              : null,
+          phone: phones[w.party?.trim().toLowerCase()],
+        ),
     ]..sort((a, b) => a.at.compareTo(b.at));
+  }
+
+  /// Messages that could pay for [w] on amount and time alone, closest
+  /// first: suggestions for the person to confirm with one tap (DB-19).
+  Future<List<LedgerEntry>> suggestionsFor(WaitingPayment w) async {
+    final entries = await _ref
+        .read(transactionsRepositoryProvider)
+        .ledgerEntries(
+          from: w.at.subtract(saleMatchWindow),
+          to: w.at.add(saleMatchWindow),
+        );
+    final types = {
+      for (final a in await _ref.read(accountsRepositoryProvider).openings())
+        a.id: a.type,
+    };
+    return paymentCandidates(
+      w,
+      entries,
+      accountTypes: types,
+      linked: (await transactionClaims(_db)).keys.toSet(),
+    );
+  }
+
+  /// The person confirmed that message [e] paid for [w].
+  Future<void> confirm(WaitingPayment w, LedgerEntry e) async {
+    if (w.kind == WaitingKind.sale) {
+      await _sales.link(w.id, e.id, salesCategoryId: w.categoryId);
+    } else {
+      await _records.link(w.id, e.id);
+    }
   }
 
   Future<Object?> _matching = Future.value();
