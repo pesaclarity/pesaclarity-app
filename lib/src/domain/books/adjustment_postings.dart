@@ -23,6 +23,7 @@ const adjustmentSources = {
   JournalSource.withheld,
   JournalSource.interestAdjustment,
   JournalSource.outsidePayment,
+  JournalSource.loanOpening,
 };
 
 /// An adjustment entry's identity, in the style of the consulting ones:
@@ -53,6 +54,28 @@ class HandRepayment {
   final bool toYou;
 }
 
+/// What a loan stood at when the books start beyond what its own
+/// transactions borrowed or lent (D14): a debt in Debts ([toYou] false)
+/// or money lent ([toYou] true), in the loan's currency. Above zero.
+class LoanOpening {
+  const LoanOpening({
+    required this.loanId,
+    required this.at,
+    required this.currency,
+    required this.amountMinor,
+    required this.toYou,
+  });
+
+  final int loanId;
+  final DateTime at;
+  final String currency;
+  final int amountMinor;
+  final bool toYou;
+
+  /// The event name in the entry's identity: `debt` or `lent`.
+  String get event => toYou ? 'lent' : 'debt';
+}
+
 /// The journal entries of the given records, in a fixed order: the same
 /// lines the Books used to add at read time.
 List<JournalEntry> adjustmentEntries({
@@ -67,6 +90,7 @@ List<JournalEntry> adjustmentEntries({
   Iterable<HandRepayment> handRepayments = const [],
   Iterable<OwedBefore> owedBefore = const [],
   Iterable<LedgerEntry> outsidePayments = const [],
+  Iterable<LoanOpening> loanOpenings = const [],
 }) {
   JournalEntry entry(
     JournalSource source,
@@ -165,6 +189,32 @@ List<JournalEntry> adjustmentEntries({
                 BookAccount.borrowed,
                 BookAccount.openingBalances,
                 r.amountMinor,
+              ),
+    // A loan's opening (D14): what it stood at beyond what its own
+    // transactions borrowed or lent, from the person's own money outside
+    // the books, as an opening does. Each loan's sub-ledger starts here.
+    for (final o in loanOpenings)
+      if (o.amountMinor > 0)
+        o.toYou
+            ? entry(
+                JournalSource.loanOpening,
+                o.loanId,
+                o.event,
+                o.at,
+                o.currency,
+                BookAccount.owedToYou,
+                BookAccount.openingBalances,
+                o.amountMinor,
+              )
+            : entry(
+                JournalSource.loanOpening,
+                o.loanId,
+                o.event,
+                o.at,
+                o.currency,
+                BookAccount.openingBalances,
+                BookAccount.borrowed,
+                o.amountMinor,
               ),
     // Owed from before the records: opens with the books.
     for (final o in owedBefore)

@@ -141,7 +141,8 @@ abstract final class FinancialTables {
     'reconciliation_exceptions': 'differences found against statements',
     // Schema v101 foundations (doc 20 §5): they hold amounts, so a write
     // refreshes money views from the first reader on.
-    'money_allocations': 'which records a payment is allocated to',
+    // money_allocations is in journalTables since version 103: a hand
+    // repayment paid from outside the app posts from its allocation (D2).
     'pending_settlements': 'money sent and not yet arrived',
     'balance_observations': 'balances messages, statements or people gave',
     'reconciliation_items': 'differences between balances, and their answers',

@@ -576,3 +576,92 @@ Future<void> createVersion101Triggers(AppDatabase db) async {
     await db.customStatement(s);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Version 103, Phase D2 (DB-1, DB-28–30, doc 20 §5): each loan repayment
+// recorded by hand is a money allocation, kept in step with `loan_payments`
+// by the database itself so every write path (the app, a restore, a shared
+// change) keeps both. `loan_payments` stays as it is and is still written.
+
+/// Now, as the database stores times (whole seconds since 1970, UTC).
+const _now = "CAST(strftime('%s', 'now') AS INTEGER)";
+
+/// Allocates each hand record that [where] picks (`lp`) and that has no live
+/// allocation: to the transaction that carried it when linked
+/// (`transaction:<id>`, in that transaction's currency, only while it fits
+/// within the transaction's live allocations), else to money from outside
+/// the app (`outside:loan_payment:<id>`, in its loan's currency). Safe to
+/// run again: a record already allocated is skipped.
+String allocateLoanPaymentsSql(String where) =>
+    'INSERT INTO money_allocations (event_key, transaction_id, target_kind, '
+    'target_id, amount_minor, currency, request_id, created_at) SELECT CASE '
+    "WHEN t.id IS NOT NULL THEN 'transaction:' || t.id ELSE "
+    "'outside:loan_payment:' || lp.id END, t.id, 'loan_payment', lp.id, "
+    "lp.amount_minor, COALESCE(t.currency, d.currency, l.currency, 'KES'), "
+    'NULL, $_now FROM loan_payments lp LEFT JOIN transactions t ON t.id = '
+    'lp.transaction_id LEFT JOIN debts d ON d.id = lp.debt_id LEFT JOIN '
+    'lent_loans l ON l.id = lp.lent_loan_id WHERE ($where) AND '
+    'lp.amount_minor > 0 AND NOT EXISTS (SELECT 1 FROM money_allocations a '
+    "WHERE a.target_kind = 'loan_payment' AND a.target_id = lp.id AND "
+    'a.undone_at IS NULL) AND (t.id IS NULL OR (SELECT '
+    'COALESCE(SUM(a.amount_minor), 0) FROM money_allocations a WHERE '
+    'a.transaction_id = t.id AND a.undone_at IS NULL) + lp.amount_minor <= '
+    't.amount_minor) ORDER BY lp.id';
+
+/// Undoes the live allocation of hand record [id] (an SQL expression).
+String _undoLoanPayment(String id) =>
+    'UPDATE money_allocations SET undone_at = $_now WHERE target_kind = '
+    "'loan_payment' AND target_id = $id AND undone_at IS NULL;";
+
+final version103TriggerStatements = [
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_allocation_insert AFTER '
+      'INSERT ON loan_payments BEGIN '
+      "${allocateLoanPaymentsSql('lp.id = NEW.id')}; END",
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_allocation_update AFTER '
+      'UPDATE OF transaction_id, amount_minor, debt_id, lent_loan_id ON '
+      'loan_payments WHEN NEW.transaction_id IS NOT OLD.transaction_id OR '
+      'NEW.amount_minor IS NOT OLD.amount_minor OR NEW.debt_id IS NOT '
+      'OLD.debt_id OR NEW.lent_loan_id IS NOT OLD.lent_loan_id BEGIN '
+      "${_undoLoanPayment('NEW.id')} "
+      "${allocateLoanPaymentsSql('lp.id = NEW.id')}; END",
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_allocation_delete AFTER '
+      'DELETE ON loan_payments BEGIN ${_undoLoanPayment('OLD.id')} END',
+  // An allocation outlives the transaction it named, undone: its copy keeps
+  // what was allocated (by its event key) without the key to a transaction
+  // that is gone, which the database would refuse.
+  'CREATE TRIGGER IF NOT EXISTS money_allocations_transaction_gone BEFORE '
+      'DELETE ON transactions WHEN EXISTS (SELECT 1 FROM money_allocations '
+      'WHERE transaction_id = OLD.id) BEGIN INSERT INTO money_allocations '
+      '(event_key, transaction_id, target_kind, target_id, amount_minor, '
+      'currency, request_id, created_at, undone_at) SELECT event_key, NULL, '
+      'target_kind, target_id, amount_minor, currency, NULL, created_at, '
+      'COALESCE(undone_at, $_now) FROM money_allocations WHERE '
+      'transaction_id = OLD.id ORDER BY id; DELETE FROM money_allocations '
+      'WHERE transaction_id = OLD.id; END',
+  // A balance printed on a message goes with its message, as the message's
+  // own columns do: the observation is evidence of that message only. An
+  // item that ended at it keeps its amount and lets go of it.
+  'CREATE TRIGGER IF NOT EXISTS balance_observations_transaction_gone '
+      'BEFORE DELETE ON transactions WHEN EXISTS (SELECT 1 FROM '
+      'balance_observations WHERE transaction_id = OLD.id) BEGIN UPDATE '
+      'reconciliation_items SET to_observation_id = NULL WHERE '
+      'to_observation_id IN (SELECT id FROM balance_observations WHERE '
+      'transaction_id = OLD.id); DELETE FROM balance_observations WHERE '
+      'transaction_id = OLD.id; END',
+];
+
+/// The names of [version103TriggerStatements].
+const version103Triggers = [
+  'loan_payments_allocation_insert',
+  'loan_payments_allocation_update',
+  'loan_payments_allocation_delete',
+  'money_allocations_transaction_gone',
+  'balance_observations_transaction_gone',
+];
+
+/// Makes the triggers of [version103TriggerStatements]. Safe to run again.
+Future<void> createVersion103Triggers(AppDatabase db) async {
+  for (final s in version103TriggerStatements) {
+    await db.customStatement(s);
+  }
+}

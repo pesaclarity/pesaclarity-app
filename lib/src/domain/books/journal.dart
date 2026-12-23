@@ -135,15 +135,22 @@ const borrowedBeforeMemo = 'borrowed-before/';
 ///
 /// Adjustment entries ([adjustmentSources]) and consulting entries are
 /// left out, as the journal's balances leave them out; an earlier
-/// [JournalSource.borrowedBefore] entry is too.
-List<JournalEntry> borrowedBeforeRecords(Iterable<JournalEntry> journal) {
+/// [JournalSource.borrowedBefore] entry is too. So are the transactions
+/// of [onLoans]: those linked to a loan whose own sub-ledger opens it
+/// ([JournalSource.loanOpening], D14), which never needs one for all.
+List<JournalEntry> borrowedBeforeRecords(
+  Iterable<JournalEntry> journal, {
+  Set<int> onLoans = const {},
+}) {
   // Borrowed lines, credit positive, by currency.
   final moves = <String, List<(DateTime, int)>>{};
   final opened = <String, DateTime>{};
   for (final e in journal) {
     if (e.source == JournalSource.borrowedBefore ||
         e.source == JournalSource.consulting ||
-        adjustmentSources.contains(e.source)) {
+        adjustmentSources.contains(e.source) ||
+        (e.source == JournalSource.transaction &&
+            onLoans.contains(e.sourceId))) {
       continue;
     }
     if (e.source == JournalSource.opening) {

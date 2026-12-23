@@ -7,6 +7,7 @@ import '../../domain/lending/lent_loan.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'loan_ledger.dart';
 
 /// Money the user lent to friends and family, and what they paid back.
 ///
@@ -54,9 +55,7 @@ class DriftLendingRepository implements LendingRepository {
     // money's note (DB-1): the money in counts, the record is skipped.
     final paymentRows =
         await (_db.select(_db.loanPayments)
-              ..where(
-                (p) => p.lentLoanId.isNotNull() & p.transactionId.isNull(),
-              )
+              ..where((p) => p.lentLoanId.isNotNull() & paidFromOutside(_db, p))
               ..orderBy([(p) => OrderingTerm.asc(p.paidOn)]))
             .get();
     for (final row in paymentRows) {
@@ -89,6 +88,9 @@ class DriftLendingRepository implements LendingRepository {
     for (final list in payments.values) {
       list.sort((a, b) => a.date.compareTo(b.date));
     }
+    // What is outstanding is each loan's sub-ledger in the journal (D2);
+    // the payments above stay as the register's cross-check.
+    final ledgers = await readLoanSubLedgers(_db);
     return [
       for (final row in rows)
         LentLoan(
@@ -102,6 +104,15 @@ class DriftLendingRepository implements LendingRepository {
           note: row.note,
           currency: row.currency,
           payments: payments[row.id] ?? const [],
+          ledger: ledgers != null && ledgers.hasLent(row.id)
+              ? [
+                  for (final l in ledgers.lent[row.id]!)
+                    (
+                      date: CalendarDate.local(l.at),
+                      amountMinor: l.amountMinor,
+                    ),
+                ]
+              : null,
         ),
     ];
   }
@@ -188,7 +199,7 @@ Future<({Map<int, int> byTransaction, Map<int, int> byHandPayment})> lentRepaid(
   final byHand = <int, int>{};
   for (final p
       in await (db.select(db.loanPayments)
-            ..where((p) => p.lentLoanId.isNotNull() & p.transactionId.isNull())
+            ..where((p) => p.lentLoanId.isNotNull() & paidFromOutside(db, p))
             ..orderBy([
               (p) => OrderingTerm.asc(p.paidOn),
               (p) => OrderingTerm.asc(p.id),

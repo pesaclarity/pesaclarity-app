@@ -81,7 +81,15 @@ void main() {
     expect((await debts.debts(today: today)).single.balanceMinor, 78000);
 
     await debts.confirmBalance(id, 5000, DateTime.utc(2026, 11, 5, 10));
-    expect((await debts.debts(today: today)).single.balanceMinor, 5000);
+    // Owner decision (23 Dec 2026, D2 with Phase D): what is owed is the
+    // debt's sub-ledger in the journal; a stated balance is an observation,
+    // never a posting. The lender's 5,000 against the books' 78,000 is an
+    // open reconciliation item of -73,000; the register's 5,000 stays as
+    // the cross-check.
+    final debt2 = (await debts.debts(today: today)).single;
+    expect(debt2.balanceMinor, 78000);
+    expect(debt2.registerBalanceMinor, 5000);
+    expect(debt2.unexplainedMinor, -73000);
   });
 
   test('a family loan carries its unpaid instalments', () async {

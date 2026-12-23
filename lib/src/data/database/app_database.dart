@@ -20,6 +20,7 @@ import '../repositories/firefly_triggers.dart';
 import '../repositories/journal_guard.dart';
 import '../repositories/journal_repository.dart';
 import '../repositories/ledger_answers.dart';
+import '../repositories/loan_ledger.dart' show observeStatedDebtBalancesSql;
 import '../repositories/own_moves.dart' show ownMoveAnswersKey;
 import '../repositories/plan_repository.dart';
 import '../repositories/rate_store.dart';
@@ -181,7 +182,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 102;
+  static const latestSchemaVersion = 103;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -213,6 +214,7 @@ class AppDatabase extends _$AppDatabase {
       await createJournalGuard(this);
       await createIntegrityTriggers(this);
       await createVersion101Triggers(this);
+      await createVersion103Triggers(this);
     },
     onUpgrade: (m, from, to) async {
       // All or nothing: drift does not wrap the steps in a transaction, so
@@ -1024,6 +1026,14 @@ class AppDatabase extends _$AppDatabase {
           if (from < 102 && _at(102)) {
             await transaction(() => _consolidatePhaseD(m));
           }
+          // Phase D, second part (doc 20 §5, §6): loans post per loan, a
+          // claim on money is one allocation, evidence is one record, and
+          // observations leave the rows they were printed on. Nothing is
+          // dropped: the old tables and columns stay, still written or
+          // frozen.
+          if (from < 103 && _at(103)) {
+            await transaction(() => _consolidatePhaseD2(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1174,6 +1184,28 @@ class AppDatabase extends _$AppDatabase {
     await _createIndexIfMissing(m, datedRatesKey);
     await _copySettingsIntoTables();
     await backfillSavingsItems(this);
+  }
+
+  /// Version 103, Phase D (second part). Safe to run more than once:
+  ///
+  /// - D2 (DB-1, DB-28–30, D14): each loan repayment recorded by hand
+  ///   becomes a [moneyAllocations] row, to the transaction that carried it
+  ///   or to money from outside the app, kept in step by the triggers of
+  ///   [createVersion103Triggers]; each debt's stated balance becomes a
+  ///   [balanceObservations] row. The journal posts each loan's opening at
+  ///   its next sync; the accounts of loan transactions are marked so it
+  ///   does at once, with Borrowed before the records.
+  Future<void> _consolidatePhaseD2(Migrator m) async {
+    await createVersion103Triggers(this);
+    await customStatement(allocateLoanPaymentsSql('1'));
+    for (final sql in observeStatedDebtBalancesSql) {
+      await customStatement(sql);
+    }
+    await customStatement(
+      'INSERT INTO journal_dirty (account_id) SELECT DISTINCT account_id '
+      'FROM transactions WHERE (debt_id IS NOT NULL OR lent_loan_id IS NOT '
+      'NULL) AND account_id NOT IN (SELECT account_id FROM journal_dirty)',
+    );
   }
 
   /// D4: each money fact a setting kept, copied as the app read it into

@@ -125,6 +125,13 @@ void main() {
     );
     await debts.addInterestAdjustment(loan, check, reason: 'Interest', at: at);
     await debts.confirmBalance(loan, 21000000, DateTime.utc(2026, 12, 10));
-    expect(await owed(), 21000000);
+    // Owner decision (23 Dec 2026, D2 with Phase D): Debts reads the
+    // journal, which holds the adjustment (212,400); the stated 210,000 is
+    // an observation, and the 2,400 between them an open item, never a
+    // silent adjustment. The register (210,000) is the cross-check.
+    expect(await owed(), 21240000);
+    final debt = (await debts.debts(today: today)).single;
+    expect(debt.registerBalanceMinor, 21000000);
+    expect(debt.unexplainedMinor, -240000);
   });
 }

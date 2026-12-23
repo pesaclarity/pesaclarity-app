@@ -92,6 +92,15 @@ enum JournalSource {
   /// payment, and gone once a transaction is matched to it or it is
   /// undone. [JournalEntry.sourceId] is the plan payment's id.
   outsidePayment,
+
+  /// What a loan in Debts, or money lent in Lent and borrowed, stood at
+  /// when the books start, beyond what its own transactions borrowed or
+  /// lent (D14, doc 20 §5): Opening balances against the loan's
+  /// sub-ledger, so Borrowed and Owed to you hold every loan from its
+  /// start. [JournalEntry.sourceId] is the debt's or the lent loan's id;
+  /// [JournalEntry.memo] says which (`loanOpening/5/debt/KES`,
+  /// `loanOpening/7/lent/KES`).
+  loanOpening,
 }
 
 /// A loan's interest adjustment as the books post it.
@@ -329,6 +338,7 @@ class Books {
       JournalSource.opening ||
       JournalSource.borrowedBefore ||
       JournalSource.owedBefore ||
+      JournalSource.loanOpening ||
       JournalSource.stock => 0,
       JournalSource.transaction ||
       JournalSource.creditSale ||

@@ -224,6 +224,20 @@ class _BalanceCard extends StatelessWidget {
                 ),
               ),
             ],
+            // A stated balance the journal does not hold is an open item,
+            // never part of the balance (D2): what the lender's figure
+            // comes to today, beside it.
+            if (debt.unexplainedMinor != 0 &&
+                debt.registerBalanceMinor != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Lender says ${shownMoney(context, debt.registerBalanceMinor! < 0 ? 0 : debt.registerBalanceMinor!, withCurrency: true)}',
+                key: const Key('loan-lender-says'),
+                style: theme.textTheme.bodyMedium!.copyWith(
+                  color: colors.textMuted,
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             LinearProgressIndicator(
               value: paidFraction,

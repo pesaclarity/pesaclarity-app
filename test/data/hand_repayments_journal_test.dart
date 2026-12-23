@@ -118,14 +118,18 @@ void main() {
     expect(await held(BookAccount.notYetSorted), 400000);
   });
 
-  test('a loan by hand, with no payment behind it, posts no repayment by '
-      'hand', () async {
+  test('a loan by hand, with no payment behind it, opens in the journal '
+      'and takes its repayment by hand', () async {
     final loan = await lending.add(
       person: 'Example Friend',
       amountMinor: 1000000,
       lentOn: CalendarDate(2026, 11, 1),
     );
     await lending.recordPayment(loan, DateTime.utc(2026, 11, 5), 400000);
-    expect(await held(BookAccount.owedToYou), 0);
+    // Owner decision (23 Dec 2026, D2 with Phase D): every lent loan opens
+    // in the journal (D14), so Owed to you holds the 10,000 lent less the
+    // 4,000 paid back by hand: 6,000, what Lent and borrowed shows.
+    expect(await held(BookAccount.owedToYou), 600000);
+    expect((await lending.lent()).single.status(today).remainingMinor, 600000);
   });
 }

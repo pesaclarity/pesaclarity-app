@@ -32,6 +32,7 @@ import 'balance_records_repository.dart';
 import 'books_adjustments_journal.dart';
 import 'consulting_journal.dart';
 import 'fuliza_tracking.dart';
+import 'loan_ledger.dart';
 import 'own_moves.dart' show unconfirmedGuessIds;
 import 'split_repository.dart';
 import 'transactions_repository.dart';
@@ -282,9 +283,23 @@ class JournalRepository {
       done = done + await _postBorrowedBefore();
     }
     if (consulting) done = done + await _postConsulting();
-    if (await _adjustmentsChanged()) done = done + await _postAdjustments();
+    final adjusted = await _adjustmentsChanged();
+    if (adjusted) {
+      done = done + await _postAdjustments();
+      // Which loans open on their own follows the debts and their links
+      // (D14), which the adjustments are read from.
+      if (dirty.isEmpty) done = done + await _postBorrowedBefore();
+    }
+    if (dirty.isNotEmpty || adjusted) await _keepDebtItems();
     return done;
   });
+
+  /// Each debt's open items against its stated balances, from the journal
+  /// as just posted (D2): derived, as the journal is.
+  Future<void> _keepDebtItems() async {
+    final ledgers = await readLoanSubLedgers(_db, sync: false);
+    if (ledgers != null) await keepDebtItems(_db, ledgers);
+  }
 
   /// Reposts every account, and reverses entries that belong to none.
   Future<JournalSync> rebuild() => _db.transaction(() async {
@@ -294,10 +309,13 @@ class JournalRepository {
     final done = await _repost(null);
     await _db.delete(_db.journalDirty).go();
     await _adjustmentsChanged();
-    return done +
+    final out =
+        done +
         await _postBorrowedBefore() +
         await _postConsulting() +
         await _postAdjustments();
+    await _keepDebtItems();
+    return out;
   });
 
   /// The fingerprint of what the adjustment entries are read from, as last
@@ -347,10 +365,13 @@ class JournalRepository {
             ],
           ),
     ];
+    // A loan with a sub-ledger opens on its own (D14): its transactions
+    // are left out of Borrowed before the records.
+    final onLoans = await subLedgerTransactions(_db);
     return _postKeyed(
       {JournalSource.borrowedBefore},
       [
-        for (final e in borrowedBeforeRecords(read))
+        for (final e in borrowedBeforeRecords(read, onLoans: onLoans))
           (e, List<int?>.filled(e.lines.length, null)),
       ],
     );
@@ -1433,9 +1454,15 @@ class _JournalWrites {
 /// When [row] belongs: the date a forwarded correction stands for (kept in
 /// its reason), else its own date. Shapes compare by it, so an unchanged
 /// entry forwarded once is not reposted again.
-DateTime _logicalAt(JournalEntryRow row) {
-  final m = RegExp(r'\[at ([^\]]+)\]$').firstMatch(row.reason ?? '');
-  return m == null ? row.occurredAt : DateTime.parse(m.group(1)!);
+DateTime _logicalAt(JournalEntryRow row) =>
+    journalLogicalAt(row.occurredAt, row.reason);
+
+/// When an entry stored at [occurredAt] with [reason] happened: the date a
+/// change to a closed month was first posted for (its reason ends
+/// `[at <date>]`), or [occurredAt].
+DateTime journalLogicalAt(DateTime occurredAt, String? reason) {
+  final m = RegExp(r'\[at ([^\]]+)\]$').firstMatch(reason ?? '');
+  return m == null ? occurredAt : DateTime.parse(m.group(1)!);
 }
 
 /// A stored live entry, with its postings and their shape for comparing.

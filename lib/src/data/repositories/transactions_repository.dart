@@ -29,6 +29,7 @@ import '../mappers/payee_mappers.dart';
 import '../mappers/transaction_mappers.dart';
 import 'ledger_change_gate.dart';
 import 'lending_repository.dart';
+import 'loan_ledger.dart' show paidFromOutside;
 import 'message_links.dart';
 import 'message_twins_store.dart';
 import 'own_moves.dart';
@@ -1307,7 +1308,7 @@ Future<List<LedgerEntry>> handPaymentInterest(
                   p.debtId.isNotNull() &
                   // Linked to its transaction, whose interest part counts
                   // instead (DB-1).
-                  p.transactionId.isNull() &
+                  paidFromOutside(db, p) &
                   p.interestPartMinor.isBiggerThanValue(0) &
                   p.paidOn.isBiggerOrEqualValue(from) &
                   p.paidOn.isSmallerThanValue(to),

@@ -63,7 +63,11 @@ void main() {
     // Ledger: debts are one line on Goals; each debt is on Debts.
     await tester.scrollUntilVisible(find.byKey(const Key('goals-debts')), 200);
     expect(find.textContaining('2 · '), findsOneWidget);
-    expect(find.text('103,300'), findsOneWidget);
+    // Owner decision (23 Dec 2026, D2 with Phase D): each debt is its
+    // sub-ledger in the journal. The bank's 82,300 is a stated balance, an
+    // open item of -17,700 against the 100,000 the books hold, never
+    // posted: 100,000 and 21,000 owed.
+    expect(find.text('121,000'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('New laptop'), 200);
     expect(find.text('60,000 of 150,000'), findsOneWidget);
@@ -71,8 +75,9 @@ void main() {
     expect(find.text('0 of 300,000'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('Net worth'), 200);
-    // 50,000 in M-Pesa less 82,300 and 21,000 owed.
-    expect(find.text('-53,300'), findsOneWidget);
+    // Owner decision (23 Dec 2026, D2 with Phase D): 50,000 in M-Pesa less
+    // 100,000 and 21,000 owed (see above).
+    expect(find.text('-71,000'), findsOneWidget);
     expect(find.text('You owe 21,000'), findsOneWidget);
   });
 

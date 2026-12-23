@@ -21,6 +21,8 @@ import '../domain/fixtures.dart';
 
 /// Takes a current file back to version 100.
 final v101Downgrades = [
+  // Version 103's triggers read the columns and tables dropped below.
+  for (final trigger in version103Triggers) 'DROP TRIGGER IF EXISTS $trigger',
   for (final trigger in version101Triggers) 'DROP TRIGGER IF EXISTS $trigger',
   for (final index in version101Indexes) 'DROP INDEX IF EXISTS $index',
   'DROP TABLE IF EXISTS reconciliation_items',
@@ -597,23 +599,36 @@ void main() {
     Future<void> refused(String sql, [List<Object?> args = const []]) =>
         expectLater(db.customStatement(sql, args), throwsA(anything));
 
-    for (final t in [
-      'money_allocations',
-      'pending_settlements',
-      'balance_observations',
-    ]) {
+    for (final t in ['pending_settlements', 'balance_observations']) {
       expect(await all(db, t), isEmpty, reason: t);
     }
+    // Owner decision (23 Dec 2026, D2 with Phase D): version 103 allocates
+    // each hand repayment (DB-1): one linked to its transaction claims it
+    // there; nothing else is in money_allocations. The 10,000 out is the
+    // same-day hand repayment's, whole; it is let go here so the rules
+    // below are tried on a transaction nothing claims.
+    final handAllocations = await all(db, 'money_allocations');
+    expect(
+      {for (final r in handAllocations) r['target_kind']},
+      {'loan_payment'},
+    );
+    expect(
+      handAllocations
+          .where((r) => r['transaction_id'] == f.sameDayTxn)
+          .map((r) => r['amount_minor']),
+      [kes(10000)],
+    );
+    await db.customStatement(
+      'UPDATE money_allocations SET undone_at = 1 WHERE target_kind = '
+      "'loan_payment'",
+    );
     // Owner decision (23 Dec 2026): version 102 (D5, DB-25) fills
     // reconciliation_items with the savings pockets' typed-balance gaps
     // (phase_d_savings_test.dart); nothing else is in it.
-    expect(
-      [
-        for (final r in await all(db, 'reconciliation_items'))
-          if (r['subject_kind'] != 'savings_pocket') r,
-      ],
-      isEmpty,
-    );
+    expect([
+      for (final r in await all(db, 'reconciliation_items'))
+        if (r['subject_kind'] != 'savings_pocket') r,
+    ], isEmpty);
     // 10,000 out: allocations within it, in its currency, once per
     // target while live.
     const allocate =
@@ -650,7 +665,13 @@ void main() {
       "'debt'",
     );
     await db.customStatement(allocate, [t, 'debt', 1, kes(6000), 'KES']);
-    expect(await all(db, 'money_allocations'), hasLength(3));
+    expect(
+      (await all(
+        db,
+        'money_allocations',
+      )).where((r) => r['target_kind'] != 'loan_payment'),
+      hasLength(3),
+    );
 
     // In transit: leaves in an outflow, settled by an inflow.
     await refused(

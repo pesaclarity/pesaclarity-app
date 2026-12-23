@@ -13,6 +13,7 @@ import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import 'debt_cascade.dart';
+import 'loan_ledger.dart';
 import 'transactions_repository.dart';
 
 /// Debts, their agreed instalments and the repayments linked to them.
@@ -192,12 +193,23 @@ class DriftDebtsRepository implements DebtsRepository {
 
   @override
   Future<void> confirmBalance(int debtId, int balanceMinor, DateTime asOf) =>
-      (_db.update(_db.debts)..where((d) => d.id.equals(debtId))).write(
-        DebtsCompanion(
-          balanceMinor: Value(balanceMinor),
-          balanceAsOf: Value(asOf),
-        ),
-      );
+      _db.transaction(() async {
+        await (_db.update(_db.debts)..where((d) => d.id.equals(debtId))).write(
+          DebtsCompanion(
+            balanceMinor: Value(balanceMinor),
+            balanceAsOf: Value(asOf),
+          ),
+        );
+        // A stated balance is evidence (D2): an observation, never a
+        // posting. The debt row keeps it too, for the register's
+        // cross-check and an older version of the app.
+        await observeDebtBalance(
+          _db,
+          debtId: debtId,
+          balanceMinor: balanceMinor,
+          at: asOf,
+        );
+      });
 
   @override
   Future<void> setInstalments(int debtId, Iterable<DebtInstalment> agreed) =>
@@ -346,6 +358,14 @@ class DriftDebtsRepository implements DebtsRepository {
     for (final a in await _db.select(_db.debtInterestAdjustments).get()) {
       (adjusted[a.debtId] ??= []).add(a);
     }
+    // What each debt owes is its sub-ledger in the journal (D2): the
+    // register stays as a cross-check only.
+    final ledgers = await readLoanSubLedgers(_db);
+    final unexplained = <int, int>{};
+    for (final item in await openDebtItems(_db)) {
+      unexplained[item.subjectId] =
+          (unexplained[item.subjectId] ?? 0) + item.amountMinor;
+    }
 
     return [
       for (final row in rows)
@@ -359,6 +379,10 @@ class DriftDebtsRepository implements DebtsRepository {
           today: today,
           dueSource: sources[row.nextDueTransactionId],
           adjustments: adjusted[row.id] ?? const [],
+          ledgerOwedMinor: ledgers != null && ledgers.hasDebt(row.id)
+              ? ledgers.owed(row.id)
+              : null,
+          unexplainedMinor: unexplained[row.id] ?? 0,
         ),
     ];
   }
@@ -381,10 +405,26 @@ class DriftDebtsRepository implements DebtsRepository {
       _db.debtInterestAdjustments,
     )..where((a) => a.debtId.equals(debtId))).get();
     final opening = CalendarDate.local(asOf ?? DateTime.utc(1970));
+    final counted = [
+      for (final r in repayments)
+        if ((asOf == null || !r.at.isBefore(asOf)) &&
+            CalendarDate.local(r.at).isAfter(opening.addDays(-1)) &&
+            !CalendarDate.local(r.at).isAfter(statementDate))
+          r,
+    ];
+    // With a sub-ledger, what the app holds on the statement day is the
+    // journal's (D2): the lender's figure is checked against what Debts
+    // shows. The repayments counted are listed as before.
+    final ledgers = await readLoanSubLedgers(_db);
+    final journalOwed = ledgers != null && ledgers.hasDebt(debtId)
+        ? ledgers.owedOn(debtId, statementDate.addDays(1).startInstant)
+        : null;
     return LoanReconciliation(
-      openingMinor:
-          (row.balanceMinor ?? row.startingBalanceMinor) +
-          _adjustedSince(adjustments, asOf),
+      openingMinor: journalOwed != null
+          ? journalOwed +
+                counted.fold(0, (s, r) => s + r.amountMinor - r.interestMinor)
+          : (row.balanceMinor ?? row.startingBalanceMinor) +
+                _adjustedSince(adjustments, asOf),
       // A day before, so a repayment on the confirmed day still counts, as
       // the debt's balance counts it.
       openingDate: opening.addDays(-1),
@@ -565,7 +605,7 @@ class DriftDebtsRepository implements DebtsRepository {
     // (`handRepaymentLinkSuggestions`).
     final manual = await (_db.select(
       _db.loanPayments,
-    )..where((p) => p.debtId.isNotNull() & p.transactionId.isNull())).get();
+    )..where((p) => p.debtId.isNotNull() & paidFromOutside(_db, p))).get();
     for (final row in manual) {
       (byDebt[row.debtId!] ??= []).add((
         at: row.paidOn,
@@ -611,6 +651,8 @@ Debt _toDebt(
   required CalendarDate today,
   DueSource? dueSource,
   List<DebtInterestAdjustment> adjustments = const [],
+  int? ledgerOwedMinor,
+  int unexplainedMinor = 0,
 }) {
   final asOf = row.balanceAsOf;
   final base =
@@ -619,9 +661,12 @@ Debt _toDebt(
   final repaid = repayments
       .where((r) => asOf == null || !r.at.isBefore(asOf))
       .fold(0, (sum, r) => sum + r.amountMinor - r.interestMinor);
-  final owed = base > repaid ? base - repaid : 0;
-  // Paid beyond what was owed: shown, never lost (D10).
-  final overpaid = repaid > base ? repaid - base : 0;
+  final register = base - repaid;
+  // The journal's sub-ledger when the debt has one (D2), else the
+  // register's. Paid beyond what was owed: shown, never lost (D10).
+  final net = ledgerOwedMinor ?? register;
+  final owed = net > 0 ? net : 0;
+  final overpaid = net < 0 ? -net : 0;
 
   final remainingInstalments = agreed.isEmpty
       ? const <DebtInstalment>[]
@@ -659,6 +704,10 @@ Debt _toDebt(
     interestMethod: row.interestMethod ?? InterestMethod.reducing,
     borrowedMinor: row.startingBalanceMinor,
     overpaidMinor: overpaid,
+    registerBalanceMinor: ledgerOwedMinor == null
+        ? null
+        : (register > 0 ? register : 0),
+    unexplainedMinor: unexplainedMinor,
   );
 }
 

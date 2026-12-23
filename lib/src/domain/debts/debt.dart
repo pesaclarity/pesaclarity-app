@@ -31,6 +31,8 @@ class Debt {
     this.interestMethod = InterestMethod.reducing,
     this.borrowedMinor,
     int overpaidMinor = 0,
+    this.registerBalanceMinor,
+    this.unexplainedMinor = 0,
   }) : currency = currency ?? BaseCurrency.code,
        overpaidMinor = notNegative(overpaidMinor, 'overpaidMinor'),
        isFormal = isFormal ?? type != DebtType.family,
@@ -49,6 +51,18 @@ class Debt {
   /// What was repaid beyond what was owed (D10): [balanceMinor] stays at
   /// zero and this says by how much the lender was overpaid.
   final int overpaidMinor;
+
+  /// What the loan register works out is owed (the starting or stated
+  /// balance less principal repaid since), kept as a cross-check of
+  /// [balanceMinor], which the journal's sub-ledger for the debt gives
+  /// (D2, doc 20 §5). Null where the register is the figure itself.
+  final int? registerBalanceMinor;
+
+  /// What the lender's stated balances show beyond the journal that
+  /// nobody has explained yet, signed (above zero: the lender says more is
+  /// owed): the sum of the debt's open reconciliation items. Never part of
+  /// [balanceMinor].
+  final int unexplainedMinor;
   final String lender;
   final DebtType type;
 
