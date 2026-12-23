@@ -17,7 +17,9 @@ import 'package:pesaclarity/src/features/income/application/income_providers.dar
 
 import '../balances/balances_harness.dart';
 
-/// Counts how often the journal is read.
+/// Counts how often the journal is read: its balances alone, or the
+/// snapshot the providers share (balances, live entries and open items,
+/// from one read of the postings).
 class _CountingJournal extends JournalRepository {
   _CountingJournal(super.db, {super.changes});
 
@@ -27,6 +29,12 @@ class _CountingJournal extends JournalRepository {
   Future<JournalBalances> read({CurrencyConverter? converter}) {
     reads++;
     return super.read(converter: converter);
+  }
+
+  @override
+  Future<JournalSnapshot> snapshot({CurrencyConverter? converter}) {
+    reads++;
+    return super.snapshot(converter: converter);
   }
 }
 

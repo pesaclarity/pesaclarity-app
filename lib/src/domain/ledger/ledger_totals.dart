@@ -113,6 +113,57 @@ class LedgerTotals {
     };
   }
 
+  /// These totals with what [posted] adds: the journal's postings of
+  /// records that are no transaction, such as its adjustment entries
+  /// (`JournalBalances.adjustmentsIn`, DB-16). They move no account the
+  /// app keeps, so money in, own moves and borrowing stay as they are.
+  LedgerTotals plus(PostedParts posted) => LedgerTotals(
+    incomeMinor: incomeMinor + posted.incomeMinor,
+    spendingMinor: spendingMinor + posted.spendingMinor,
+    feesMinor: feesMinor + posted.allFeesMinor,
+    taxMinor: taxMinor + posted.taxMinor,
+    savingMinor: savingMinor + posted.savingMinor,
+    debtRepaymentMinor: debtRepaymentMinor,
+    borrowingMinor: borrowingMinor,
+    ownTransferMinor: ownTransferMinor,
+    awaitingPayeeMinor: awaitingPayeeMinor,
+    moneyInMinor: moneyInMinor,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is LedgerTotals &&
+      other.incomeMinor == incomeMinor &&
+      other.spendingMinor == spendingMinor &&
+      other.feesMinor == feesMinor &&
+      other.taxMinor == taxMinor &&
+      other.savingMinor == savingMinor &&
+      other.debtRepaymentMinor == debtRepaymentMinor &&
+      other.borrowingMinor == borrowingMinor &&
+      other.ownTransferMinor == ownTransferMinor &&
+      other.awaitingPayeeMinor == awaitingPayeeMinor &&
+      other.moneyInMinor == moneyInMinor;
+
+  @override
+  int get hashCode => Object.hash(
+    incomeMinor,
+    spendingMinor,
+    feesMinor,
+    taxMinor,
+    savingMinor,
+    debtRepaymentMinor,
+    borrowingMinor,
+    ownTransferMinor,
+    awaitingPayeeMinor,
+    moneyInMinor,
+  );
+
+  @override
+  String toString() =>
+      'LedgerTotals(income: $incomeMinor, moneyIn: $moneyInMinor, '
+      'spending: $spendingMinor, fees: $feesMinor, tax: $taxMinor, '
+      'saving: $savingMinor)';
+
   final int incomeMinor;
 
   /// Spending net of refunds. Excludes fees, tax, savings and debt payments.

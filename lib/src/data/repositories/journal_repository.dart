@@ -18,6 +18,7 @@ import '../../domain/ledger/balances.dart';
 import '../../domain/ledger/cross_currency_transfers.dart';
 import '../../domain/ledger/fuliza_terms.dart';
 import '../../domain/ledger/ledger_entry.dart';
+import '../../domain/ledger/ledger_queries.dart';
 import '../../domain/ledger/period_close.dart';
 import '../../domain/split/split_payment.dart';
 import '../../domain/time/calendar.dart';
@@ -54,6 +55,24 @@ class JournalSync {
 
   @override
   String toString() => 'JournalSync(posted: $posted, reversed: $reversed)';
+}
+
+/// The journal at one moment ([JournalRepository.snapshot]).
+class JournalSnapshot {
+  const JournalSnapshot({
+    required this.balances,
+    required this.live,
+    required this.openItems,
+  });
+
+  /// Its balances: the whole journal (DB-16).
+  final JournalBalances balances;
+
+  /// Its live entries, as the books read them.
+  final List<JournalEntry> live;
+
+  /// The gaps reported balances left that nobody sorted.
+  final List<OpenGapItem> openItems;
 }
 
 /// A gap a reported balance left unexplained (see
@@ -876,18 +895,37 @@ class JournalRepository {
   }) async {
     await sync();
     final all = await _withPostings(null);
+    return _entriesOf(
+      live ? _currentOf(all) : all,
+      converter: converter,
+      rated: await _rated(converter),
+    );
+  }
+
+  /// The transactions with the rate the person got, by id, which an entry
+  /// in another currency converts at ([entries]); none without [converter].
+  Future<Map<int, TransactionRecord>> _rated(
+    CurrencyConverter? converter,
+  ) async => converter == null
+      ? const <int, TransactionRecord>{}
+      : {
+          for (final t in await (_db.select(
+            _db.transactions,
+          )..where((t) => t.fxRateMicros.isNotNull())).get())
+            t.id: t,
+        };
+
+  /// [rows] as [entries] reads them.
+  List<JournalEntry> _entriesOf(
+    List<(JournalEntryRow, List<Posting>)> rows, {
+    required CurrencyConverter? converter,
+    required Map<int, TransactionRecord> rated,
+  }) {
     final byEntry = [
-      for (final (row, postings) in live ? _currentOf(all) : all)
+      for (final (row, postings) in rows)
         if (postings.isNotEmpty) (row, postings),
     ];
-    final got = converter == null
-        ? const <int, TransactionRecord>{}
-        : {
-            for (final t in await (_db.select(
-              _db.transactions,
-            )..where((t) => t.fxRateMicros.isNotNull())).get())
-              t.id: t,
-          };
+    final got = rated;
     final out = <JournalEntry>[];
     // Each account's own postings in another currency than the base: when,
     // the amount in that currency, and in the base.
@@ -1013,6 +1051,11 @@ class JournalRepository {
   /// each transaction is as before.
   Future<JournalBalances> read({CurrencyConverter? converter}) async {
     final all = await entries(converter: converter);
+    return JournalBalances(all, posted: await _postedTransactions());
+  }
+
+  /// The transactions the journal has an entry for, lines or not.
+  Future<Set<int>> _postedTransactions() async {
     final j = _db.journalEntries;
     final posted =
         await (_db.selectOnly(j, distinct: true)
@@ -1020,7 +1063,37 @@ class JournalRepository {
               ..where(j.sourceKind.equalsValue(JournalSource.transaction)))
             .map((row) => row.read(j.sourceId)!)
             .get();
-    return JournalBalances(all, posted: posted.toSet());
+    return posted.toSet();
+  }
+
+  /// The journal at one moment, read once after one [sync] (doc 20 §7.3):
+  /// its balances ([read]), its live entries ([entries] with `live`), as
+  /// the books read them, and the gaps nobody sorted ([openItems]).
+  Future<JournalSnapshot> snapshot({CurrencyConverter? converter}) async {
+    await sync();
+    final all = await _withPostings(null);
+    final rated = await _rated(converter);
+    final balances = JournalBalances(
+      _entriesOf(all, converter: converter, rated: rated),
+      posted: await _postedTransactions(),
+    );
+    final current = _currentOf(all);
+    return JournalSnapshot(
+      balances: balances,
+      live: _entriesOf(current, converter: converter, rated: rated),
+      // In each account's own currency, as [openItems] reads them.
+      openItems: _openItemsOf(
+        _entriesOf(
+          [
+            for (final r in current)
+              if (r.$1.sourceKind == JournalSource.balanceDifference) r,
+          ],
+          converter: null,
+          rated: const {},
+        ),
+        await _ignoredGaps(),
+      ),
+    );
   }
 
   /// Each account's stored balance in each currency from entries dated
@@ -1065,14 +1138,22 @@ class JournalRepository {
   /// confirmed as a correction (Balance corrections takes it) or chose to
   /// ignore (an answer kept for the item as written off, B13). In date
   /// order.
-  Future<List<OpenGapItem>> openItems() async {
-    final ignored = {
-      for (final e in await _db.select(_db.reconciliationExceptions).get())
-        if (e.status == 'written_off' && e.checkpointId != null)
-          e.checkpointId!,
-    };
+  Future<List<OpenGapItem>> openItems() async =>
+      _openItemsOf(await entries(live: true), await _ignoredGaps());
+
+  /// The checkpoints whose gap the person chose to ignore.
+  Future<Set<int>> _ignoredGaps() async => {
+    for (final e in await _db.select(_db.reconciliationExceptions).get())
+      if (e.status == 'written_off' && e.checkpointId != null) e.checkpointId!,
+  };
+
+  /// [openItems] of the [live] entries, but those [ignored].
+  static List<OpenGapItem> _openItemsOf(
+    List<JournalEntry> live,
+    Set<int> ignored,
+  ) {
     final out = <OpenGapItem>[];
-    for (final e in await entries(live: true)) {
+    for (final e in live) {
       if (e.source != JournalSource.balanceDifference) continue;
       final id = e.accountId;
       if (id == null || ignored.contains(e.sourceId)) continue;
@@ -1571,7 +1652,19 @@ final journalRepositoryProvider = Provider<JournalRepository>((ref) {
 /// once the next one is read and nothing watches them. A key of another
 /// repository (another space) is always the newest.
 final journalAtGenerationProvider = FutureProvider.autoDispose
-    .family<JournalBalances, (int, CurrencyConverter, JournalRepository)>((
+    .family<JournalBalances, (int, CurrencyConverter, JournalRepository)>(
+      (ref, key) async =>
+          (await ref.watch(journalSnapshotAtGenerationProvider(key).future))
+              .balances,
+    );
+
+/// The open space's journal at one ledger generation, read once
+/// ([JournalRepository.snapshot]): the balances [journalAtGenerationProvider]
+/// gives, the live entries the books read and the gaps nobody sorted, so
+/// every money figure at that generation comes from this one read (doc 20
+/// §7.3). Kept alive as [journalAtGenerationProvider] describes.
+final journalSnapshotAtGenerationProvider = FutureProvider.autoDispose
+    .family<JournalSnapshot, (int, CurrencyConverter, JournalRepository)>((
       ref,
       key,
     ) {
@@ -1591,7 +1684,7 @@ final journalAtGenerationProvider = FutureProvider.autoDispose
       } else {
         link.close();
       }
-      return journal.read(converter: converter);
+      return journal.snapshot(converter: converter);
     });
 
 /// The newest journal generation read, kept alive until the next.
@@ -1621,17 +1714,38 @@ Future<JournalBalances> readJournal(Ref ref) => _readJournal(ref.watch);
 Future<JournalBalances> readJournalNow(ProviderReader read) =>
     _readJournal(read);
 
-Future<JournalBalances> _readJournal(ProviderReader get) async {
+Future<JournalBalances> _readJournal(ProviderReader get) async =>
+    (await _readSnapshot(get)).journal;
+
+/// The open space's journal at the generation the ledger is at, read once
+/// and shared ([journalSnapshotAtGenerationProvider]): what `LedgerQueries`
+/// reads. Its balances show Fuliza as [readJournal]'s do. Providers that
+/// call this watch `ledgerChangesProvider` themselves.
+Future<LedgerSnapshot> readLedgerSnapshot(Ref ref) => _readSnapshot(ref.watch);
+
+Future<LedgerSnapshot> _readSnapshot(ProviderReader get) async {
   final journal = get(journalRepositoryProvider);
   final converter = get(currencyConverterProvider);
   final tracked = get(fulizaTrackedProvider.future);
   final db = get(appDatabaseProvider);
-  final balances = await get(
-    journalAtGenerationProvider((journal.generation, converter, journal))
+  final generation = journal.generation;
+  final snapshot = await get(
+    journalSnapshotAtGenerationProvider((generation, converter, journal))
         .future,
   );
   // Looked for at each read, as the journal is read again after each
   // change to the ledger: the first Fuliza message shows Fuliza.
   final seen = await fulizaSeenIn(db);
-  return balances.withFuliza(shown: await tracked && seen, counted: seen);
+  return LedgerSnapshot(
+    generation: generation,
+    journal: snapshot.balances.withFuliza(
+      shown: await tracked && seen,
+      counted: seen,
+    ),
+    books: snapshot.live,
+    openItems: [
+      for (final i in snapshot.openItems)
+        (accountId: i.accountId, at: i.at, currency: i.currency),
+    ],
+  );
 }
