@@ -76,8 +76,10 @@ List<LedgerEntry> _ownEntries(
       entry,
 ]..sort(_chronological);
 
-/// How far a claimed balance may be from what the entries add up to and
-/// still be used: one unit of the currency.
+/// One unit of [currency] in minor units: how small a balance gap is for
+/// the balance check to call it rounding. A warning threshold only: no
+/// claimed balance becomes a checkpoint by it, and it never changes a
+/// posting or a figure.
 int claimToleranceMinor(String currency) {
   var minor = 1;
   for (var i = 0; i < minorUnitDigits(currency); i++) {
@@ -148,8 +150,8 @@ class WalletWalk {
   /// A balance a parser rule or statement reported, or one the person set,
   /// is a checkpoint. A balance the reader found or the person typed while
   /// checking a message is only a claim: it becomes a checkpoint when it is
-  /// within [claimToleranceMinor] of the last checkpoint (or the opening
-  /// balance) plus the entries since, and is otherwise left out.
+  /// exactly the last checkpoint (or the opening balance) plus the entries
+  /// since, and is otherwise left out, so any difference stays a gap.
   ///
   /// On M-Pesa the walk also keeps the Fuliza debt ([fuliza]), and reads
   /// what M-Pesa's balances show Fuliza did:
@@ -226,7 +228,6 @@ class WalletWalk {
       {},
       repaidBy,
     );
-    final tolerance = claimToleranceMinor(account.currency);
     final book = FulizaBook(rules);
     final done = <int>{};
     LedgerEntry? lastRepayment;
@@ -316,8 +317,7 @@ class WalletWalk {
           }
         }
       } else if (e.claimedBalanceMinor case final claimed?
-          when e.balanceAfterMinor == null &&
-              (claimed - running).abs() <= tolerance) {
+          when e.balanceAfterMinor == null && claimed == running) {
         running = claimed;
         walk.checkpoints[e.id] = claimed;
       }
