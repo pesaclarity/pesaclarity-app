@@ -58,10 +58,10 @@ class _Synthetic {
         if (leakType != LeakType.none) leakage += amount;
         leakage += fee;
       }
-      // Fuliza on about one day in six, repaid two days later with a fee.
+      // Fuliza on about one day in six, repaid two days later paying a
+      // little more than was drawn.
       if (day % 6 == 1 && day < 85) {
         final draw = kes(500 + random.nextInt(2000));
-        // No more than two days of Fuliza's daily charge (1% a day).
         final fee = min(kes(10 + random.nextInt(90)), 2 * (draw ~/ 100));
         entries
           ..add(
@@ -81,9 +81,9 @@ class _Synthetic {
               owedAfter: 0,
             ),
           );
-        fulizaFees += fee;
-        spending += fee;
-        leakage += fee;
+        // Encoded the defect (D2, D8): the excess counted as daily
+        // charges by an unverified 1%-a-day rule. With no verified price
+        // list it stays unexplained, never a Fuliza fee or spending.
         fulizaDays++;
       }
       // Own transfers count nowhere.
@@ -161,15 +161,15 @@ void main() {
     );
     expect(insight.transactionCount, 6);
     expect(insight.incomeMinor, kes(90000));
-    // Of the 80 the repayment paid beyond the draws, Fuliza's terms (1% a
-    // day for two days on 1,500) allow 30 as daily charges; 50 is
-    // unexplained, not a fee (audit D2; this counted 80).
-    expect(insight.spendingMinor, kes(3000 + 30 + 20000 + 30));
+    // Encoded the defect (D2, D8): 30 of the 80 the repayment paid beyond
+    // the draws counted as daily charges by an unverified 1%-a-day rule.
+    // With no verified price list all 80 stay unexplained, not a fee.
+    expect(insight.spendingMinor, kes(3000 + 30 + 20000));
     // D-L: the 3,000 leak-type payment and the fees are not leakage; the
-    // 30 fee and 30 Fuliza fees are financial costs.
+    // 30 fee is a financial cost.
     expect(insight.leakageMinor, 0);
-    expect(insight.leakage.costsMinor, kes(30 + 30));
-    expect(insight.fulizaFeesMinor, kes(30));
+    expect(insight.leakage.costsMinor, kes(30));
+    expect(insight.fulizaFeesMinor, 0);
     expect(insight.fulizaDays, 1);
     expect(insight.leakageShareBasisPoints, 0);
   });

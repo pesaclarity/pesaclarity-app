@@ -1,5 +1,6 @@
 import '../../core/money/money.dart';
 import '../books/journal_balances.dart';
+import '../enums.dart';
 import '../ledger/fuliza.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_role.dart';
@@ -166,7 +167,7 @@ class SpendingChart {
     for (final (date, minor)
         in moneyIn
             ? const <(CalendarDate, int)>[]
-            : fulizaChargesByDay(journal, currency)) {
+            : fulizaChargesByDay(journal, currency, fuliza)) {
       if (window.contains(date)) {
         byKey[const FeesSlice()] = (byKey[const FeesSlice()] ?? 0) + minor;
         daily[window.start.daysUntil(date)] += minor;
@@ -243,16 +244,18 @@ class SpendingChart {
 }
 
 /// Daily Fuliza charges the [journal] posted on their own days, by day:
-/// fees no single entry's [spendingPartsOf] holds (audit D6). None
-/// without a journal, as each entry then reads alone.
+/// fees no single entry's [spendingPartsOf] holds (audit D6). Without a
+/// journal, the same charges from the walks it posts from ([fuliza]).
 Iterable<(CalendarDate, int)> fulizaChargesByDay(
   JournalBalances? journal,
   String currency,
-) => [
-  for (final (at, minor)
-      in journal?.fulizaChargesApart(currency) ?? const <(DateTime, int)>[])
-    (CalendarDate.of(at), minor),
-];
+  FulizaLedger fuliza,
+) => journal == null
+    ? [for (final c in fuliza.dailyCharges) (c.date, c.amountMinor)]
+    : [
+        for (final (at, minor) in journal.fulizaChargesApart(currency))
+          (CalendarDate.of(at), minor),
+      ];
 
 /// The spending in [entry], split into fees and the rest, as Insights counts
 /// it: spending net of refunds, plus every fee. With the space's [journal]
@@ -274,7 +277,11 @@ List<(SliceKey, int)> spendingPartsOf(
     ];
   }
   final parts = <(SliceKey, int)>[];
-  if (feeOf(entry) > 0) parts.add((const FeesSlice(), entry.feeMinor));
+  // A draw's access fee counts as the journal charges it.
+  final own = entry.kind == TransactionKind.fulizaDraw
+      ? (roleOf(entry) == LedgerRole.leftOut ? 0 : fuliza.chargesWith(entry))
+      : feeOf(entry);
+  if (own > 0) parts.add((const FeesSlice(), own));
   // What an own transfer across currencies cost to exchange; a gain lowers
   // fees.
   final exchange = entry.exchangeCostMinor ?? 0;

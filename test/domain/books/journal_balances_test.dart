@@ -6,6 +6,7 @@ import 'package:pesaclarity/src/domain/insights/leakage.dart';
 import 'package:pesaclarity/src/domain/ledger/balances.dart';
 import 'package:pesaclarity/src/domain/ledger/fuliza_terms.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
+import 'package:pesaclarity/src/domain/time/calendar.dart';
 
 import '../../helpers/balance_oracle.dart' as oracle;
 import '../fixtures.dart';
@@ -133,14 +134,23 @@ void main() {
   });
 
   test('Fuliza terms come from one place', () {
-    expect(fulizaTerms.accessFee(kes(1000)), kes(10));
-    expect(fulizaTerms.accessFee(kes(559)), 559);
-    expect(fulizaTerms.accessFee(149), 1);
+    // Encoded the defect (D2, D8): this read an access fee worked out at
+    // 1% (accessFee) from figures no provider document backs. The rules
+    // are now a versioned table; version 1 keeps the figures, unverified,
+    // and no fee is ever worked out from it.
+    final day = CalendarDate(2026, 11, 1);
+    final v1 = fulizaRules.on(day)!;
+    expect(v1.version, 1);
+    expect(v1.verified, isFalse);
+    expect(v1.source, isNotEmpty);
     // 1% a day, at least 1.00 a day.
-    expect(fulizaTerms.chargeAllowance(kes(1515), 4), 6060);
-    expect(fulizaTerms.chargeAllowance(kes(50), 3), kes(3));
-    expect(fulizaTerms.chargeAllowance(kes(50000), 2), kes(1000));
-    expect(fulizaTerms.chargeAllowance(kes(50000), 0), kes(500));
+    expect(v1.chargeAllowance(kes(1515), 4), 6060);
+    expect(v1.chargeAllowance(kes(50), 3), kes(3));
+    expect(v1.chargeAllowance(kes(50000), 2), kes(1000));
+    expect(v1.chargeAllowance(kes(50000), 0), kes(500));
+    // Unverified, it allows no charge at all.
+    expect(fulizaRules.verifiedOn(day), isNull);
+    expect(fulizaRules.chargeAllowance(kes(1515), 4, day: day), 0);
   });
 
   test('Insights count Fuliza charges the balances show, from the journal', () {

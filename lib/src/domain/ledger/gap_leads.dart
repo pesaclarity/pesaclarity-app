@@ -189,7 +189,11 @@ GapPicture gapPicture(
           e.amountMinor >= size &&
           size <=
               walk.owedBefore(e) +
-                  fulizaTerms.chargeAllowance(walk.owedBefore(e), 1)) {
+                  fulizaRules.chargeAllowance(
+                    walk.owedBefore(e),
+                    1,
+                    day: e.date,
+                  )) {
         leads.add(FulizaLead(e, size));
         break;
       }

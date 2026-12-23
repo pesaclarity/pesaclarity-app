@@ -162,7 +162,7 @@ List<Finding> findingsFor(
     }
   }
   if (!moneyIn) {
-    for (final (date, minor) in fulizaChargesByDay(journal, currency)) {
+    for (final (date, minor) in fulizaChargesByDay(journal, currency, fuliza)) {
       final bucket = inRange(date, start, end)
           ? now
           : inRange(date, lastStart, lastEnd)

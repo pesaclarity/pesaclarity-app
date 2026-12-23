@@ -163,7 +163,13 @@ class WalletWalk {
   ///   nothing says it was Fuliza, so its gap stays to be sorted (D8).
   /// * Any reported balance above 0: M-Pesa only credits the wallet once
   ///   Fuliza is clear, so nothing is owed after it.
-  factory WalletWalk.of(AccountOpening account, Iterable<LedgerEntry> all) {
+  ///
+  /// [rules] are Fuliza's price lists ([fulizaRules] when not given).
+  factory WalletWalk.of(
+    AccountOpening account,
+    Iterable<LedgerEntry> all, {
+    FulizaRules? rules,
+  }) {
     final own = _ownEntries(account, all);
     final fuliza = account.canOweFuliza;
     final funded = <int>{};
@@ -197,7 +203,7 @@ class WalletWalk {
             continue;
           }
           final apart = i.occurredAt.difference(r.occurredAt).abs();
-          if (apart > fulizaTerms.repaidWithin) continue;
+          if (apart > fulizaWindows.repaidWithin) continue;
           if (best == null ||
               apart < best.occurredAt.difference(r.occurredAt).abs()) {
             best = i;
@@ -221,7 +227,7 @@ class WalletWalk {
       repaidBy,
     );
     final tolerance = claimToleranceMinor(account.currency);
-    final book = FulizaBook();
+    final book = FulizaBook(rules);
     final done = <int>{};
     LedgerEntry? lastRepayment;
     // What each repayment paid beyond the Fuliza the walk knew was owed:
@@ -243,7 +249,7 @@ class WalletWalk {
               total != null &&
               !funded.contains(e.id) &&
               e.occurredAt.difference(r.occurredAt) <=
-                  fulizaTerms.repaidWithin &&
+                  fulizaWindows.repaidWithin &&
               total <= (beyond[r.id] ?? 0) + tolerance;
           if (!alreadyRepaid) book.draw(e);
         } else if (e.kind == TransactionKind.fulizaRepayment) {
@@ -398,13 +404,13 @@ bool _repaymentFollows(
       r.kind == TransactionKind.fulizaRepayment &&
       !repaying.containsKey(r.id) &&
       _chronological(r, e) > 0 &&
-      r.occurredAt.difference(e.occurredAt) <= fulizaTerms.repaidWithin,
+      r.occurredAt.difference(e.occurredAt) <= fulizaWindows.repaidWithin,
 );
 
 /// Each Fuliza draw paired with the payment it funded, draw id to payment
 /// id. The two print one code, so a code decides first. Without one, the
 /// payment is one that left the wallet at 0 (or that Fuliza paid in full),
-/// took at least the draw, and came within [FulizaTerms.fundedWithin] of
+/// took at least the draw, and came within [FulizaWindows.fundedWithin] of
 /// it on either side, as a notice can be stamped before its payment; the
 /// nearest wins. Money in never pairs: a draw no payment explains adds to
 /// the wallet on its own.
@@ -442,7 +448,7 @@ Map<int, int> _pairDraws(List<LedgerEntry> own) {
       final codes = (codeOf(d), codeOf(p));
       if (codes case (final a?, final b?) when a != b) continue;
       final apart = p.occurredAt.difference(d.occurredAt).abs();
-      if (apart > fulizaTerms.fundedWithin) continue;
+      if (apart > fulizaWindows.fundedWithin) continue;
       final emptied = (p.balanceAfterMinor ?? p.claimedBalanceMinor) == 0;
       if (!emptied && d.amountMinor != p.amountMinor) continue;
       if (p.amountMinor + p.feeMinor < d.amountMinor) continue;
