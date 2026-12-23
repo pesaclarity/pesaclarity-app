@@ -121,6 +121,12 @@ abstract final class FinancialTables {
     'day_closes': "a day's takings as closed",
     'period_closes': "a month's totals as closed",
     'reconciliation_exceptions': 'differences found against statements',
+    // Schema v101 foundations (doc 20 §5): they hold amounts, so a write
+    // refreshes money views from the first reader on.
+    'money_allocations': 'which records a payment is allocated to',
+    'pending_settlements': 'money sent and not yet arrived',
+    'balance_observations': 'balances messages, statements or people gave',
+    'reconciliation_items': 'differences between balances, and their answers',
   };
 
   /// What no money view reads, with why.
