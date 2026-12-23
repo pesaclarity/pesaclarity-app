@@ -1673,7 +1673,6 @@ Stream<void> ledgerTableUpdates(AppDatabase db) => db.tableUpdates(
     db.clientCredits,
     db.reimbursableExpenses,
     db.fxSnapshots,
-    db.debtInterestAdjustments,
     // Money-bearing business rows read by providers that refresh on
     // ledgerChangesProvider.
     db.clientReceipts,
