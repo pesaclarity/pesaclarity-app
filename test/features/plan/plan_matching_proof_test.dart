@@ -18,6 +18,7 @@ import 'package:pesaclarity/src/data/repositories/plan_payments_repository.dart'
 import 'package:pesaclarity/src/data/repositories/plan_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
+import 'package:pesaclarity/src/features/ledger/application/ledger_jobs.dart';
 import 'package:pesaclarity/src/features/plan/application/plan_providers.dart';
 
 import '../../helpers/test_app.dart';
@@ -100,6 +101,9 @@ void main() {
   );
 
   Future<PlanView> view() async {
+    // The ledger jobs match bills marked paid after a message is read, as
+    // the app runs them; reading Plan does not (DB-17).
+    await container.read(ledgerJobsProvider).run();
     container.invalidate(planViewProvider(_december));
     container.listen(planViewProvider(_december), (_, _) {});
     return container.read(planViewProvider(_december).future);
