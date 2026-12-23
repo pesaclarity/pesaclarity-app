@@ -4,7 +4,6 @@
 // on every screen for the same space, month and currency. Every figure is
 // worked out by hand. Synthetic data only.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/category_seeds.dart';

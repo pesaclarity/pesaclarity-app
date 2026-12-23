@@ -1,7 +1,6 @@
 // DB-3: one transaction is claimed at most up to its amount, whichever
 // feature claims it: a sale, a quick record, a consulting payment or a
 // client credit. Figures worked out by hand. Synthetic data only.
-import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/consulting_billing_repository.dart';
@@ -129,7 +128,7 @@ void main() {
           LentLoansCompanion.insert(
             person: 'Sample Customer',
             amountMinor: 200000,
-            lentOn: DateTime.utc(2026, 11, 1),
+            lentOn: DateTime.utc(2026, 11),
           ),
         );
     final records = DriftQuickRecordsRepository(db);
