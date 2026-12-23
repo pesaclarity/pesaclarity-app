@@ -8,8 +8,7 @@ import '../../../core/time/clock.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/consulting_billing_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
-import '../../../data/repositories/transactions_repository.dart'
-    show ledgerChangesProvider;
+import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/book_account.dart';
 import '../../../domain/books/books.dart';
 import '../../../domain/books/business_report.dart' show bookAccountName;
@@ -47,21 +46,40 @@ class TaxSettingsController extends AsyncNotifier<TaxSettings> {
   Future<TaxSettings> build() async {
     final repo = ref.watch(appSettingsRepositoryProvider);
     final stored = TaxSettings.fromJson(await repo.readJson(settingsKey));
-    // D-1 upgrade, once: a business space from before D-1 kept tax on, so
-    // it is written as on from today. Idempotent: the choice is then kept.
-    if (!stored.decided &&
-        ref.watch(activeSpaceProvider).kind == SpaceKind.business) {
-      final kept = stored.copyWith(
-        optedIn: true,
-        optedInOn: () =>
-            stored.optedInOn ??
-            CalendarDate.local(ref.read(clockProvider)()).toString(),
-        decided: true,
-      );
-      await repo.writeJson(settingsKey, kept.toJson());
-      return kept;
-    }
-    return stored;
+    // Read as the D-1 upgrade keeps it; [upgradeOnce], a job, writes it
+    // (DB-17).
+    return _upgraded(
+          stored,
+          ref.watch(activeSpaceProvider).kind,
+          CalendarDate.local(ref.read(clockProvider)()),
+        ) ??
+        stored;
+  }
+
+  /// D-1 upgrade: a business space from before D-1 kept tax on, so it is
+  /// on from [today]. Null when there is nothing to upgrade.
+  static TaxSettings? _upgraded(
+    TaxSettings stored,
+    SpaceKind kind,
+    CalendarDate today,
+  ) => !stored.decided && kind == SpaceKind.business
+      ? stored.copyWith(
+          optedIn: true,
+          optedInOn: () => stored.optedInOn ?? today.toString(),
+          decided: true,
+        )
+      : null;
+
+  /// Writes the D-1 upgrade once. Idempotent: the choice is then kept.
+  /// A job (`LedgerJobs`), run when the app opens a space.
+  static Future<void> upgradeOnce(
+    AppSettingsRepository repo,
+    SpaceKind kind,
+    CalendarDate today,
+  ) async {
+    final stored = TaxSettings.fromJson(await repo.readJson(settingsKey));
+    final kept = _upgraded(stored, kind, today);
+    if (kept != null) await repo.writeJson(settingsKey, kept.toJson());
   }
 
   /// Marks a new space's Tax computation as chosen: off (D-1).

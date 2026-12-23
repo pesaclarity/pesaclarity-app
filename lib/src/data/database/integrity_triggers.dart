@@ -194,9 +194,10 @@ Future<void> createIntegrityTriggers(AppDatabase db) async {
   }
 }
 
-/// Rows that break one of version 100's rules, by rule: stored before the
-/// rule, kept as they are, never rewritten, for a data check to show. Read
-/// only.
+/// Rows that break one of version 100's or 101's rules, by rule: stored
+/// before the rule, kept as they are, never rewritten, for a data check to
+/// show. Read only. (A journal entry is never edited, so no stored row can
+/// break that rule.)
 Future<Map<String, List<int>>> integrityViolations(AppDatabase db) async {
   Future<List<int>> ids(String sql) async => [
     for (final row in await db.customSelect(sql).get()) row.read<int>('id'),
@@ -249,9 +250,329 @@ Future<Map<String, List<int>>> integrityViolations(AppDatabase db) async {
       '(SELECT 1 FROM transactions t WHERE t.id = '
       'plan_payments.matched_transaction_id) ORDER BY id',
     ),
+    // Version 101's rules.
+    for (final table in ['invoice_payments', 'client_credits'])
+      '${table}_one_live_reversal': await ids(
+        'SELECT r.id FROM $table r WHERE r.reverses_id IS NOT NULL AND NOT '
+        'EXISTS (SELECT 1 FROM $table x WHERE x.reverses_id = r.id) AND '
+        'EXISTS (SELECT 1 FROM $table o WHERE o.reverses_id = r.reverses_id '
+        'AND o.id <> r.id AND NOT EXISTS (SELECT 1 FROM $table y WHERE '
+        'y.reverses_id = o.id)) ORDER BY r.id',
+      ),
+    'transactions_pair_symmetric': await ids(
+      'SELECT a.id FROM transactions a LEFT JOIN transactions b ON b.id = '
+      'a.transfer_pair_id WHERE a.transfer_pair_id IS NOT NULL AND (b.id IS '
+      'NULL OR b.id = a.id OR b.transfer_pair_id IS NOT a.id) ORDER BY a.id',
+    ),
+    'loan_payments_transaction_on_loan': await ids(
+      'SELECT lp.id FROM loan_payments lp WHERE lp.transaction_id IS NOT '
+      'NULL AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id = '
+      "lp.transaction_id AND ${_onLoan('t', 'lp')}) ORDER BY lp.id",
+    ),
+    'quick_records_lent_loan_exists': await ids(
+      'SELECT q.id FROM quick_records q WHERE q.lent_loan_id IS NOT NULL '
+      'AND NOT EXISTS (SELECT 1 FROM lent_loans l WHERE l.id = '
+      'q.lent_loan_id) ORDER BY q.id',
+    ),
+    'loan_payments_one_per_transaction': await ids(
+      'SELECT id FROM loan_payments WHERE transaction_id IN (SELECT '
+      'transaction_id FROM loan_payments WHERE transaction_id IS NOT NULL '
+      'GROUP BY transaction_id HAVING COUNT(*) > 1) ORDER BY id',
+    ),
   };
   return {
     for (final MapEntry(:key, :value) in found.entries)
       if (value.isNotEmpty) key: value,
   };
+}
+
+/// Whether transaction `t` carries a payment on the loan of hand record
+/// `lp`: money out on the same debt, or money in on the same loan the
+/// person lent.
+/// Never null, so `NOT` of it is never null either.
+String _onLoan(String t, String lp) =>
+    '(($lp.debt_id IS NOT NULL AND $t.debt_id IS $lp.debt_id AND '
+    "$t.direction = 'outflow') OR ($lp.lent_loan_id IS NOT NULL AND "
+    "$t.lent_loan_id IS $lp.lent_loan_id AND $t.direction = 'inflow'))";
+
+/// Whether transaction `t` and hand record `lp` are the same payment by the
+/// rule the Debts register has merged them by (D9): the same loan, the same
+/// amount, on the same local day.
+String _sameDay(String t, String lp) =>
+    '${_onLoan(t, lp)} AND $t.amount_minor = $lp.amount_minor AND '
+    "date($t.occurred_at, 'unixepoch', 'localtime') = "
+    "date($lp.paid_on, 'unixepoch', 'localtime')";
+
+/// No hand record is linked to transaction `t` yet.
+String _free(String t) =>
+    'NOT EXISTS (SELECT 1 FROM loan_payments x WHERE x.transaction_id = '
+    '$t.id)';
+
+/// Version 101 (DB-1, DB-2): links each hand repayment kept so far to the
+/// transaction that carried it, only where exactly one transaction could be
+/// its and that transaction could be no other hand record's. Ambiguous ones
+/// stay apart, for the person to link ([handRepaymentLinkSuggestions]).
+final backfillHandRepaymentLinksSql =
+    'UPDATE loan_payments SET transaction_id = (SELECT t.id FROM '
+    'transactions t WHERE ${_sameDay('t', 'loan_payments')}) '
+    'WHERE transaction_id IS NULL AND (SELECT COUNT(*) FROM transactions t '
+    "WHERE ${_sameDay('t', 'loan_payments')}) = 1 AND NOT EXISTS (SELECT 1 "
+    'FROM transactions t JOIN loan_payments o ON o.id <> loan_payments.id '
+    "AND o.transaction_id IS NULL AND ${_sameDay('t', 'o')} WHERE "
+    "${_sameDay('t', 'loan_payments')}) AND NOT EXISTS (SELECT 1 FROM "
+    'transactions t JOIN loan_payments o ON o.transaction_id = t.id WHERE '
+    "${_sameDay('t', 'loan_payments')})";
+
+/// The interest part typed on a linked hand record of a debt, moved to its
+/// transaction when that has none, so the person's split is counted once.
+/// [where] narrows the transactions.
+String _moveInterest(String where) =>
+    'UPDATE transactions SET interest_part_minor = (SELECT '
+    'lp.interest_part_minor FROM loan_payments lp WHERE lp.transaction_id = '
+    'transactions.id) WHERE $where AND interest_part_minor IS NULL AND '
+    'EXISTS (SELECT 1 FROM loan_payments lp WHERE lp.transaction_id = '
+    'transactions.id AND lp.debt_id IS NOT NULL AND lp.interest_part_minor '
+    'BETWEEN 1 AND transactions.amount_minor)';
+
+/// [_moveInterest] for every linked transaction, after the backfill.
+final moveHandInterestToLinkedSql = _moveInterest('1');
+
+/// Links hand record `lp` (in a trigger, `NEW`) to the one free
+/// transaction that is the same payment, unless another free hand record
+/// could be its too.
+String _linkHand(String lp) =>
+    'UPDATE loan_payments SET transaction_id = (SELECT t.id FROM '
+    "transactions t WHERE ${_sameDay('t', lp)} AND ${_free('t')}) WHERE "
+    'id = $lp.id AND transaction_id IS NULL AND (SELECT COUNT(*) FROM '
+    "transactions t WHERE ${_sameDay('t', lp)} AND ${_free('t')}) = 1 AND "
+    'NOT EXISTS (SELECT 1 FROM transactions t JOIN loan_payments o ON o.id '
+    "<> $lp.id AND o.transaction_id IS NULL AND ${_sameDay('t', 'o')} "
+    "WHERE ${_sameDay('t', lp)} AND ${_free('t')});";
+
+/// Links transaction `t` (in a trigger, `NEW`) to the one free hand record
+/// that is the same payment, unless another free transaction could be its
+/// too.
+String _linkTransaction(String t) =>
+    'UPDATE loan_payments SET transaction_id = $t.id WHERE transaction_id '
+    "IS NULL AND ${_sameDay(t, 'loan_payments')} AND ${_free(t)} AND "
+    '(SELECT COUNT(*) FROM loan_payments o WHERE o.transaction_id IS NULL '
+    "AND ${_sameDay(t, 'o')}) = 1 AND NOT EXISTS (SELECT 1 FROM "
+    "transactions o WHERE o.id <> $t.id AND ${_sameDay('o', 'loan_payments')} "
+    "AND ${_free('o')});";
+
+/// Version 101: more rules the money tables keep themselves (DB-10, DB-36,
+/// DB-1, DB-2), and the rules of the tables version 101 adds. As with
+/// [integrityTriggerStatements], each acts on new writes only: a row
+/// stored before that breaks one stays as it is and is listed by
+/// [integrityViolations].
+final version101TriggerStatements = [
+  // Decision 0018: a journal entry is never edited; a change posts a
+  // reversal. Only the money account an entry belongs to is filled in
+  // later (`JournalRepository.tagAccounts`).
+  'CREATE TRIGGER IF NOT EXISTS journal_entries_never_edited '
+      'BEFORE UPDATE OF id, occurred_at, source_kind, source_id, memo, '
+      'reason, reverses, recorded_at ON journal_entries WHEN NEW.id IS NOT '
+      'OLD.id OR NEW.occurred_at IS NOT OLD.occurred_at OR NEW.source_kind '
+      'IS NOT OLD.source_kind OR NEW.source_id IS NOT OLD.source_id OR '
+      'NEW.memo IS NOT OLD.memo OR NEW.reason IS NOT OLD.reason OR '
+      'NEW.reverses IS NOT OLD.reverses OR NEW.recorded_at IS NOT '
+      "OLD.recorded_at BEGIN SELECT RAISE(ABORT, 'journal: an entry is "
+      "never edited; post a reversal'); END",
+  // A payment or credit is undone by one live reversal (DB-6, DB-11): a
+  // second would take it off twice. A reversal that was itself reversed
+  // no longer counts.
+  for (final table in ['invoice_payments', 'client_credits']) ...[
+    'CREATE TRIGGER IF NOT EXISTS ${table}_one_live_reversal '
+        'BEFORE INSERT ON $table WHEN NEW.reverses_id IS NOT NULL AND EXISTS '
+        '(SELECT 1 FROM $table r WHERE r.reverses_id = NEW.reverses_id AND '
+        'NOT EXISTS (SELECT 1 FROM $table x WHERE x.reverses_id = r.id)) '
+        "BEGIN SELECT RAISE(ABORT, '$table: already reversed'); END",
+    'CREATE TRIGGER IF NOT EXISTS ${table}_one_live_reversal_update '
+        'BEFORE UPDATE OF reverses_id ON $table WHEN NEW.reverses_id IS NOT '
+        'NULL AND NEW.reverses_id IS NOT OLD.reverses_id AND EXISTS (SELECT '
+        '1 FROM $table r WHERE r.reverses_id = NEW.reverses_id AND r.id <> '
+        'NEW.id AND NOT EXISTS (SELECT 1 FROM $table x WHERE x.reverses_id = '
+        "r.id)) BEGIN SELECT RAISE(ABORT, '$table: already reversed'); END",
+  ],
+  // An own transfer pairs two transactions with each other (DB-10): A is
+  // paired with B only while B is paired with nothing or with A, and never
+  // with itself. Pairing writes one side, then the other.
+  // A row copied in (a restore, a rebuild) may name a partner that comes
+  // after it; the partner then has to point back when it comes.
+  'CREATE TRIGGER IF NOT EXISTS transactions_pair_symmetric '
+      'BEFORE INSERT ON transactions WHEN NEW.transfer_pair_id IS NOT NULL '
+      'AND (NEW.transfer_pair_id IS NEW.id OR EXISTS (SELECT 1 FROM '
+      'transactions p WHERE p.id = NEW.transfer_pair_id AND '
+      'p.transfer_pair_id IS NOT NULL AND p.transfer_pair_id IS NOT '
+      "NEW.id)) BEGIN SELECT RAISE(ABORT, 'transactions: a transfer pairs "
+      "two transactions with each other'); END",
+  'CREATE TRIGGER IF NOT EXISTS transactions_pair_symmetric_update '
+      'BEFORE UPDATE OF transfer_pair_id ON transactions WHEN '
+      'NEW.transfer_pair_id IS NOT NULL AND NEW.transfer_pair_id IS NOT '
+      'OLD.transfer_pair_id AND (NEW.transfer_pair_id = NEW.id OR NOT '
+      'EXISTS (SELECT 1 FROM transactions p WHERE p.id = '
+      'NEW.transfer_pair_id AND (p.transfer_pair_id IS NULL OR '
+      'p.transfer_pair_id = NEW.id))) BEGIN SELECT RAISE(ABORT, '
+      "'transactions: a transfer pairs two transactions with each other'); "
+      'END',
+  // A hand repayment names a transaction that exists and carries a
+  // payment on the same loan (the foreign key, kept by trigger so no
+  // table is rebuilt), and one transaction one hand record at most.
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_transaction_on_loan '
+      'BEFORE INSERT ON loan_payments WHEN NEW.transaction_id IS NOT NULL '
+      'AND NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id = '
+      "NEW.transaction_id AND ${_onLoan('t', 'NEW')}) BEGIN SELECT "
+      "RAISE(ABORT, 'loan_payments: no such payment on this loan'); END",
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_transaction_on_loan_update '
+      'BEFORE UPDATE OF transaction_id, debt_id, lent_loan_id ON '
+      'loan_payments WHEN NEW.transaction_id IS NOT NULL AND '
+      '(NEW.transaction_id IS NOT OLD.transaction_id OR NEW.debt_id IS NOT '
+      'OLD.debt_id OR NEW.lent_loan_id IS NOT OLD.lent_loan_id) AND NOT '
+      'EXISTS (SELECT 1 FROM transactions t WHERE t.id = NEW.transaction_id '
+      "AND ${_onLoan('t', 'NEW')}) BEGIN SELECT RAISE(ABORT, "
+      "'loan_payments: no such payment on this loan'); END",
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_one_per_transaction '
+      'BEFORE INSERT ON loan_payments WHEN NEW.transaction_id IS NOT NULL '
+      'AND EXISTS (SELECT 1 FROM loan_payments WHERE transaction_id = '
+      "NEW.transaction_id) BEGIN SELECT RAISE(ABORT, 'loan_payments: that "
+      "transaction is already linked to a payment'); END",
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_one_per_transaction_update '
+      'BEFORE UPDATE OF transaction_id ON loan_payments WHEN '
+      'NEW.transaction_id IS NOT NULL AND NEW.transaction_id IS NOT '
+      'OLD.transaction_id AND EXISTS (SELECT 1 FROM loan_payments WHERE '
+      'transaction_id = NEW.transaction_id AND id <> NEW.id) BEGIN SELECT '
+      "RAISE(ABORT, 'loan_payments: that transaction is already linked to "
+      "a payment'); END",
+  // A link follows its transaction: gone, or no longer on that loan, and
+  // the hand record counts on its own again. Then the transaction takes
+  // the one free hand record that is the same payment (D9: the same loan,
+  // amount and local day), with the interest part typed on it.
+  // A Got paid names a loan that exists (DB-33; the foreign key, kept by
+  // trigger so no table is rebuilt), and lets go of it when it goes.
+  'CREATE TRIGGER IF NOT EXISTS quick_records_lent_loan_exists '
+      'BEFORE INSERT ON quick_records WHEN NEW.lent_loan_id IS NOT NULL AND '
+      'NOT EXISTS (SELECT 1 FROM lent_loans l WHERE l.id = NEW.lent_loan_id) '
+      "BEGIN SELECT RAISE(ABORT, 'quick_records: no such loan'); END",
+  'CREATE TRIGGER IF NOT EXISTS quick_records_lent_loan_exists_update '
+      'BEFORE UPDATE OF lent_loan_id ON quick_records WHEN NEW.lent_loan_id '
+      'IS NOT NULL AND NOT EXISTS (SELECT 1 FROM lent_loans l WHERE l.id = '
+      "NEW.lent_loan_id) BEGIN SELECT RAISE(ABORT, 'quick_records: no such "
+      "loan'); END",
+  'CREATE TRIGGER IF NOT EXISTS quick_records_lent_loan_gone '
+      'AFTER DELETE ON lent_loans BEGIN UPDATE quick_records SET '
+      'lent_loan_id = NULL WHERE lent_loan_id = OLD.id; END',
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_link_transaction_gone '
+      'AFTER DELETE ON transactions BEGIN UPDATE loan_payments SET '
+      'transaction_id = NULL WHERE transaction_id = OLD.id; END',
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_link_transaction_insert '
+      'AFTER INSERT ON transactions WHEN (NEW.debt_id IS NOT NULL AND '
+      "NEW.direction = 'outflow') OR (NEW.lent_loan_id IS NOT NULL AND "
+      "NEW.direction = 'inflow') BEGIN ${_linkTransaction('NEW')} "
+      "${_moveInterest('id = NEW.id')}; END",
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_link_transaction_update '
+      'AFTER UPDATE OF debt_id, lent_loan_id, direction, amount_minor, '
+      'occurred_at ON transactions BEGIN UPDATE loan_payments SET '
+      'transaction_id = NULL WHERE transaction_id = NEW.id AND NOT '
+      "${_onLoan('NEW', 'loan_payments')}; ${_linkTransaction('NEW')} "
+      "${_moveInterest('id = NEW.id')}; END",
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_link_hand_insert '
+      'AFTER INSERT ON loan_payments WHEN NEW.transaction_id IS NULL BEGIN '
+      "${_linkHand('NEW')} ${_moveInterest('id = (SELECT transaction_id '
+      'FROM loan_payments WHERE id = NEW.id)')}; END",
+  // Money allocations (doc 20 §5): an allocation is never edited, only
+  // undone once; a transaction's live allocations stay within it and in
+  // its currency.
+  'CREATE TRIGGER IF NOT EXISTS money_allocations_never_edited '
+      'BEFORE UPDATE ON money_allocations WHEN NEW.id IS NOT OLD.id OR '
+      'NEW.event_key IS NOT OLD.event_key OR NEW.transaction_id IS NOT '
+      'OLD.transaction_id OR NEW.target_kind IS NOT OLD.target_kind OR '
+      'NEW.target_id IS NOT OLD.target_id OR NEW.amount_minor IS NOT '
+      'OLD.amount_minor OR NEW.currency IS NOT OLD.currency OR '
+      'NEW.request_id IS NOT OLD.request_id OR NEW.created_at IS NOT '
+      'OLD.created_at OR (OLD.undone_at IS NOT NULL AND NEW.undone_at IS '
+      "NOT OLD.undone_at) BEGIN SELECT RAISE(ABORT, 'money_allocations: an "
+      "allocation is never edited; undo it and allocate again'); END",
+  'CREATE TRIGGER IF NOT EXISTS money_allocations_within_transaction '
+      'BEFORE INSERT ON money_allocations WHEN NEW.transaction_id IS NOT '
+      'NULL AND (NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id = '
+      'NEW.transaction_id AND t.currency = NEW.currency) OR (NEW.undone_at '
+      'IS NULL AND (SELECT COALESCE(SUM(a.amount_minor), 0) FROM '
+      'money_allocations a WHERE a.transaction_id = NEW.transaction_id AND '
+      'a.undone_at IS NULL) + NEW.amount_minor > (SELECT t.amount_minor '
+      'FROM transactions t WHERE t.id = NEW.transaction_id))) BEGIN SELECT '
+      "RAISE(ABORT, 'money_allocations: more than the transaction, or in "
+      "another currency'); END",
+  // Money in transit leaves in an outflow and is settled by an inflow.
+  'CREATE TRIGGER IF NOT EXISTS pending_settlements_outflow '
+      'BEFORE INSERT ON pending_settlements WHEN NOT EXISTS (SELECT 1 FROM '
+      'transactions t WHERE t.id = NEW.outflow_id AND t.direction = '
+      "'outflow') BEGIN SELECT RAISE(ABORT, 'pending_settlements: no such "
+      "outflow'); END",
+  for (final when in ['INSERT', 'UPDATE OF settled_by_id'])
+    'CREATE TRIGGER IF NOT EXISTS pending_settlements_settled_by_inflow'
+        '${when == 'INSERT' ? '' : '_update'} BEFORE $when ON '
+        'pending_settlements WHEN NEW.settled_by_id IS NOT NULL AND NOT '
+        'EXISTS (SELECT 1 FROM transactions t WHERE t.id = NEW.settled_by_id '
+        "AND t.direction = 'inflow') BEGIN SELECT RAISE(ABORT, "
+        "'pending_settlements: settled by no such inflow'); END",
+];
+
+/// Indexes of version 101. The unique one is on a table version 101
+/// creates empty, so no stored row can break it.
+const version101IndexStatements = [
+  'CREATE INDEX IF NOT EXISTS loan_payments_transaction ON loan_payments '
+      '(transaction_id) WHERE transaction_id IS NOT NULL',
+  'CREATE INDEX IF NOT EXISTS invoice_payments_reverses_live ON '
+      'invoice_payments (reverses_id) WHERE reverses_id IS NOT NULL',
+  'CREATE INDEX IF NOT EXISTS client_credits_reverses ON client_credits '
+      '(reverses_id) WHERE reverses_id IS NOT NULL',
+  'CREATE UNIQUE INDEX IF NOT EXISTS money_allocations_live_target ON '
+      'money_allocations (event_key, target_kind, target_id) WHERE '
+      'undone_at IS NULL',
+];
+
+/// The names of [version101IndexStatements], for downgrades in tests.
+const version101Indexes = [
+  'loan_payments_transaction',
+  'invoice_payments_reverses_live',
+  'client_credits_reverses',
+  'money_allocations_live_target',
+];
+
+/// The names of [version101TriggerStatements].
+const version101Triggers = [
+  'journal_entries_never_edited',
+  'invoice_payments_one_live_reversal',
+  'invoice_payments_one_live_reversal_update',
+  'client_credits_one_live_reversal',
+  'client_credits_one_live_reversal_update',
+  'transactions_pair_symmetric',
+  'transactions_pair_symmetric_update',
+  'loan_payments_transaction_on_loan',
+  'loan_payments_transaction_on_loan_update',
+  'loan_payments_one_per_transaction',
+  'loan_payments_one_per_transaction_update',
+  'quick_records_lent_loan_exists',
+  'quick_records_lent_loan_exists_update',
+  'quick_records_lent_loan_gone',
+  'loan_payments_link_transaction_gone',
+  'loan_payments_link_transaction_insert',
+  'loan_payments_link_transaction_update',
+  'loan_payments_link_hand_insert',
+  'money_allocations_never_edited',
+  'money_allocations_within_transaction',
+  'pending_settlements_outflow',
+  'pending_settlements_settled_by_inflow',
+  'pending_settlements_settled_by_inflow_update',
+];
+
+/// Makes the triggers of [version101TriggerStatements] and the indexes of
+/// [version101IndexStatements]. Safe to run again.
+Future<void> createVersion101Triggers(AppDatabase db) async {
+  for (final s in [
+    ...version101IndexStatements,
+    ...version101TriggerStatements,
+  ]) {
+    await db.customStatement(s);
+  }
 }

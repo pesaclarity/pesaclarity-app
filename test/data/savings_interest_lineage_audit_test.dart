@@ -68,6 +68,8 @@ void main() {
       id,
       balanceByPocket: {pocket: 3015000},
       at: DateTime.utc(2026, 11, 20, 6),
+      // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+      gapIsInterest: true,
     );
     await savings.dispose();
     return (accountId: id, db: db);

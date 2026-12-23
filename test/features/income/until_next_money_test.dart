@@ -12,6 +12,7 @@ import 'package:pesaclarity/src/domain/income/income_sources.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/home/application/upcoming_bills_provider.dart';
 import 'package:pesaclarity/src/features/income/application/income_providers.dart';
+import 'package:pesaclarity/src/features/ledger/application/ledger_jobs.dart';
 
 // Made-up money: an M-Pesa line, a salary from EXAMPLE EMPLOYER LTD, odd
 // money from a friend, rent and food.
@@ -186,6 +187,10 @@ void main() {
         'nothing for the days before', () async {
       final container = containerAt(now);
       final plan = (await container.read(untilNextMoneyProvider.future))!;
+      // Kept by the ledger jobs, as the app runs them when it opens and
+      // after each change; reading it does not (DB-17).
+      Future<void> jobsRun() => container.read(ledgerJobsProvider).run();
+      await jobsRun();
       final today = CalendarDate.local(now);
       final kept = await container
           .read(dailyAmountsRepositoryProvider)
@@ -198,6 +203,7 @@ void main() {
           .record(today, plan.dailyMinor + 100);
       container.invalidate(untilNextMoneyProvider);
       await container.read(untilNextMoneyProvider.future);
+      await jobsRun();
       expect(await db.select(db.dailyAmounts).get(), hasLength(1));
       expect(
         (await db.select(db.dailyAmounts).getSingle()).dailyMinor,

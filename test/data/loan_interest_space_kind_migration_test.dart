@@ -12,6 +12,7 @@ import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
 import '../domain/fixtures.dart';
+import 'links_and_foundations_schema_test.dart' show v101Downgrades;
 
 // Versions 65 (loan interest, PF-02/PF-03) and 66 (the space kind entries
 // read, PF-09/LG-11/PF-01): additive, idempotent, nothing deleted, and what
@@ -72,6 +73,9 @@ void main() {
       debtId: debt,
     );
     // Back to how the old version kept it.
+    for (final s in v101Downgrades) {
+      await db.customStatement(s);
+    }
     await db.customStatement(
       'ALTER TABLE transactions DROP COLUMN interest_part_minor',
     );

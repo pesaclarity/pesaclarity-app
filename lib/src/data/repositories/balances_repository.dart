@@ -377,6 +377,13 @@ class DriftBalancesRepository implements BalancesRepository {
           'SELECT ?, tag_id FROM transaction_tags WHERE transaction_id = ?',
           [keptId, copyId],
         );
+        // The raw writes above tell no stream: what a payment settles moved
+        // to the kept copy (DB-14).
+        _db.notifyUpdates({
+          TableUpdate.onTable(_db.salePayments, kind: UpdateKind.update),
+          TableUpdate.onTable(_db.quickRecords, kind: UpdateKind.update),
+          TableUpdate.onTable(_db.transactionTags, kind: UpdateKind.insert),
+        });
         await setAsideMessagesOf(_db, [copyId]);
         await (_db.update(_db.transactions)
               ..where((t) => t.transferPairId.equals(copyId)))
@@ -421,6 +428,11 @@ class DriftBalancesRepository implements BalancesRepository {
         );
       }
     }
+    // Raw writes tell no stream (DB-14).
+    _db.notifyUpdates({
+      TableUpdate.onTable(_db.salePayments, kind: UpdateKind.update),
+      TableUpdate.onTable(_db.quickRecords, kind: UpdateKind.update),
+    });
     if (removed.tagIdsAdded.isNotEmpty) {
       await (_db.delete(_db.transactionTags)..where(
             (t) =>

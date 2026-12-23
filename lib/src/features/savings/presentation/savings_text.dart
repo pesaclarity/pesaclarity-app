@@ -119,6 +119,9 @@ abstract final class SavingsText {
   static String includesInterest(String amount) => 'Includes $amount interest';
   static String includesBefore(String amount) => '$amount was there before';
   static String includesOther(String amount) => '$amount other changes';
+  static String wasInterest(String amount) => 'Was the $amount interest?';
+  static const yes = 'Yes';
+  static const no = 'No';
   static const noChange = 'No change';
   static String fromAccount(String account) => 'From $account';
   static String withdrawnTo(String account) => 'Withdrawn to $account';

@@ -190,6 +190,8 @@ class SavingsRecords {
         added.accountId,
         balanceByPocket: {christmas.id: kes(3200), school.id: kes(1500)},
         at: savingsNow.add(const Duration(minutes: 1)),
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       final goals = DriftGoalsRepository(db);
       final christmasGoal = await goals.add(
