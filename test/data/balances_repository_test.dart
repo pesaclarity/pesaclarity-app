@@ -47,6 +47,7 @@ void main() {
     TransactionDirection direction, {
     TransactionKind kind = TransactionKind.bank,
     int fee = 0,
+    int? to,
   }) => TransactionsCompanion.insert(
     accountId: accountId,
     occurredAt: at,
@@ -54,6 +55,7 @@ void main() {
     direction: direction,
     kind: Value(kind),
     feeMinor: Value(fee),
+    transferAccountId: Value(to),
     source: TransactionSource.sms,
     dedupeKey: Value('k${n++}'),
   );
@@ -62,9 +64,17 @@ void main() {
     for (final r in await db.select(db.transactions).get()) r.id: r,
   };
 
+  // Amount and time alone never pair (audit C1): the money out names the
+  // other account, as the person does.
   test('new messages pair with their other side as they arrive', () async {
     await transactions.addNew([
-      tx(kcb, eat(2026, 11, 14, 10), kes(5030), TransactionDirection.outflow),
+      tx(
+        kcb,
+        eat(2026, 11, 14, 10),
+        kes(5030),
+        TransactionDirection.outflow,
+        to: mpesa,
+      ),
     ]);
     expect((await all()).values.single.transferPairId, isNull);
     await transactions.addNew([
@@ -84,7 +94,13 @@ void main() {
     'unmatching declines the pair, and pairing never makes it again',
     () async {
       await transactions.addNew([
-        tx(kcb, eat(2026, 11, 14, 10), kes(500), TransactionDirection.outflow),
+        tx(
+          kcb,
+          eat(2026, 11, 14, 10),
+          kes(500),
+          TransactionDirection.outflow,
+          to: mpesa,
+        ),
         tx(
           mpesa,
           eat(2026, 11, 14, 10, 1),
@@ -93,6 +109,7 @@ void main() {
         ),
       ]);
       final out = (await all()).values.first;
+      expect(out.transferPairId, isNotNull);
       await transactions.unmatch(out.id);
       expect(await transactions.pairOwnTransfers(), 0);
       expect(
@@ -188,7 +205,13 @@ void main() {
   test('existing history pairs once after the update', () async {
     // Stored before pairing ran: straight into the table.
     for (final row in [
-      tx(kcb, eat(2026, 10, 3, 9), kes(900), TransactionDirection.outflow),
+      tx(
+        kcb,
+        eat(2026, 10, 3, 9),
+        kes(900),
+        TransactionDirection.outflow,
+        to: mpesa,
+      ),
       tx(mpesa, eat(2026, 10, 3, 9, 2), kes(900), TransactionDirection.inflow),
     ]) {
       await db.into(db.transactions).insert(row);

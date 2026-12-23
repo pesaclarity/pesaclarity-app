@@ -16,8 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/quick_records_repository.dart';
 
-import '../test/domain/fixtures.dart';
-import '../test/helpers/test_app.dart';
+import '../domain/fixtures.dart';
+import '../helpers/test_app.dart';
 
 void main() {
   test('marking the same receipt "customer paid" twice takes it off what '

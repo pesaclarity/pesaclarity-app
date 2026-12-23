@@ -89,24 +89,60 @@ List<int?> matchStatementLines(
   final used = <int>{};
   final result = List<int?>.filled(lines.length, null);
 
+  // Each line takes its closest free transaction. A line left with none
+  // then takes one from a line this pass matched, if that line can move to
+  // another free one: the most lines matched, never one left out that a
+  // one-to-one pairing would match (A3).
   void pass(bool Function(DedupeFields line, DedupeFields known) matches) {
-    for (var i = 0; i < lines.length; i++) {
-      if (result[i] != null) continue;
-      LedgerCandidate? best;
-      for (final candidate in existing) {
-        if (used.contains(candidate.id)) continue;
-        if (!matches(lines[i], candidate.fields)) continue;
-        if (best == null ||
-            _distance(lines[i], candidate.fields) <
-                _distance(lines[i], best.fields)) {
-          best = candidate;
-        }
-      }
+    final open = [
+      for (var i = 0; i < lines.length; i++)
+        if (result[i] == null) i,
+    ];
+    // Each open line's fitting transactions, closest first, then in the
+    // order given.
+    final fits = <int, List<LedgerCandidate>>{};
+    for (final i in open) {
+      final found = [
+        for (final (k, candidate) in existing.indexed)
+          if (!used.contains(candidate.id) &&
+              matches(lines[i], candidate.fields))
+            (k, candidate),
+      ];
+      found.sort((a, b) {
+        final byTime = _distance(
+          lines[i],
+          a.$2.fields,
+        ).compareTo(_distance(lines[i], b.$2.fields));
+        return byTime != 0 ? byTime : a.$1.compareTo(b.$1);
+      });
+      fits[i] = [for (final (_, candidate) in found) candidate];
+    }
+    // Which line of this pass holds each transaction.
+    final holder = <int, int>{};
+    for (final i in open) {
+      final best = fits[i]!.where((c) => !holder.containsKey(c.id)).firstOrNull;
       if (best != null) {
-        used.add(best.id);
+        holder[best.id] = i;
         result[i] = best.id;
       }
     }
+    bool augment(int i, Set<int> seen) {
+      for (final candidate in fits[i]!) {
+        if (!seen.add(candidate.id)) continue;
+        final other = holder[candidate.id];
+        if (other == null || augment(other, seen)) {
+          holder[candidate.id] = i;
+          result[i] = candidate.id;
+          return true;
+        }
+      }
+      return false;
+    }
+
+    for (final i in open) {
+      if (result[i] == null) augment(i, {});
+    }
+    used.addAll(holder.keys);
   }
 
   bool sameAmount(DedupeFields a, DedupeFields b) =>

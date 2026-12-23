@@ -149,11 +149,15 @@ void main() {
       expect(certainty(o, i, receipts: receipts), MoveCertainty.code);
     });
 
-    test('Loop to M-Pesa with no code: a guess, asked about', () {
+    // Audit C1: a guess is never paired; it stays two ordinary
+    // transactions, offered for the person to match (this expected a pair:
+    // the defect).
+    test('Loop to M-Pesa with no code: a guess, offered, never paired', () {
       final o = out(1, loop, 5000);
       final i = into(2, mpesa, 5000, minutes: 5, cpName: 'LOOP B2C');
-      expect(find([o, i]), [const TransferPair(1, 2)]);
+      expect(find([o, i]), isEmpty);
       expect(certainty(o, i), MoveCertainty.guess);
+      expect(suggestTransferPartners(o, [o, i]).single.partner, same(i));
     });
 
     test("I&M to M-Pesa: I&M's Ref is M-Pesa's receipt", () {
@@ -362,8 +366,10 @@ void main() {
     final o = out(35, kcb, 4000);
     final i = into(36, mpesa, 4000, minutes: 3, cpName: 'KCB 1');
 
-    test('a guess pairs, held as a move, and is asked about', () {
-      expect(find([o, i]), [const TransferPair(35, 36)]);
+    // Audit C1: a guess is no longer held as a move (this expected a pair:
+    // the defect); the person's Yes pairs it.
+    test('a guess is never paired by itself', () {
+      expect(find([o, i]), isEmpty);
       expect(certainty(o, i), MoveCertainty.guess);
       expect(moveSenderKey(o, i), 'name:KCB 1');
       expect(moveSenderName(o, i), 'KCB 1');
@@ -381,8 +387,8 @@ void main() {
     });
 
     test('an answer for another sender changes nothing', () {
-      final answers = {'name:SOMEONE ELSE': false};
-      expect(find([o, i], answers: answers), [const TransferPair(35, 36)]);
+      final answers = {'name:SOMEONE ELSE': true};
+      expect(find([o, i], answers: answers), isEmpty);
       expect(certainty(o, i, answers: answers), MoveCertainty.guess);
     });
   });

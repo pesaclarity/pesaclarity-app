@@ -286,8 +286,9 @@ enum MoveCertainty {
   /// this sender (rule 5).
   person,
 
-  /// Only the amount and the time agree: a guess, held as a move until the
-  /// person answers "Was this a move between your accounts?" (rule 5).
+  /// Only the amount and the time agree: a guess. Pairing never makes one
+  /// (audit C1); a pair stored before that may still be one, and is asked
+  /// about: "Was this a move between your accounts?".
   guess,
 }
 
@@ -372,10 +373,12 @@ bool movesApart(
 /// * a side naming one of the person's own accounts in [own] (an own phone
 ///   number, account number or paybill account) pairs with the other
 ///   side on that account within [window];
-/// * with neither, the pair is a guess within [window]: held as a move and
-///   asked about (rule 5, see [moveCertainty]) unless the person already
-///   answered for this sender in [answers] ([moveSenderKey]): Yes pairs it
-///   as theirs, No leaves it apart.
+/// * with neither, the pair is a guess: only the amount and the time
+///   agree. It is never paired (audit C1): it stays two ordinary
+///   transactions, offered to the person as a possible other side
+///   ([suggestTransferPartners]), unless they already said Yes for this
+///   sender in [answers] ([moveSenderKey]), when it pairs within [window]
+///   as theirs. No leaves it apart.
 ///
 /// Pairs [movesApart] rules out never pair, and pairs in [declined] were
 /// unmatched by the person and never pair again.
@@ -480,6 +483,14 @@ List<TransferPair> findOwnTransfers(
             : window;
         if (gap > allowed) continue;
         final sure = byNumber || namesOwn;
+        // Only the amount and the time agree: a suggestion for the person,
+        // never a pair (C1). It pairs once they match it or say Yes for
+        // this sender.
+        if (!sure &&
+            !_named(out, into) &&
+            answers[moveSenderKey(out, into)] != true) {
+          continue;
+        }
         candidates.add((sure ? 0 : 1, fit.index, gap, out, into));
       }
     }

@@ -12,7 +12,7 @@ import 'package:pesaclarity/src/features/accounts/domain/institution.dart';
 import 'package:pesaclarity/src/features/sms/application/sms_ingestor.dart';
 import 'package:ujumbe/ujumbe.dart';
 
-import '../test/helpers/test_app.dart';
+import '../helpers/test_app.dart';
 
 void main() {
   late AppDatabase db;

@@ -14,8 +14,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 
-import '../test/domain/fixtures.dart';
-import '../test/helpers/test_app.dart';
+import '../domain/fixtures.dart';
+import '../helpers/test_app.dart';
 
 Future<int> _account(AppDatabase db, String name, AccountType type) => db
     .into(db.accounts)
