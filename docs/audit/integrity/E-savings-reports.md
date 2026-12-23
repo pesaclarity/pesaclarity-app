@@ -123,7 +123,7 @@ Result on 2026-12-20: **19 tests, 19 failing as expected, 0 passing**. The setup
 ### E9 — Plan and Home disagree on what the same day-to-day budget has left (Low)
 
 - **Code.** `lib/src/domain/budget/safe_to_spend.dart:232-237` (`dayToDaySpendOf`) adds the transaction cost. `lib/src/domain/plan/month_plan.dart:411-447` (`_actualOf`) counts `spendingMinor` without the fee.
-- **Test.** `test_audit/e9_plan_vs_safe_to_spend_test.dart` (fails). Food budget 5,000; one paybill of 1,000 with a 23 fee. **Plan left 4,000.00, Home left 3,977.00.**
+- **Test.** `test/domain/budget/plan_vs_safe_to_spend_fee_test.dart` (fails). Food budget 5,000; one paybill of 1,000 with a 23 fee. **Plan left 4,000.00, Home left 3,977.00.**
 - **Fix.** One shared "budget actual" function used by Plan rows, Safe to spend, budget alerts and Health. This report does not propose any change to what Safe to spend is meant to calculate. The fix is only to make its input agree with Plan: Plan should include the fee for day-to-day categories, or both should exclude it.
 - **Migration.** None. Frozen `MonthSnapshot`s keep their values; mark them as computed with the old rule.
 
