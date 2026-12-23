@@ -266,17 +266,18 @@ void main() {
     final handle = tester.ensureSemantics();
     await _pumpShell(tester);
     final router = GoRouter.of(tester.element(find.byType(Navigator).first));
-    final owner = tester.binding.pipelineOwner.semanticsOwner!;
-    owner.performAction(
-      tester.getSemantics(_tab('Plan')).id,
-      SemanticsAction.tap,
-    );
+    void tapFor(Finder finder) {
+      final node = tester.getSemantics(finder);
+      node.owner!.performAction(node.id, SemanticsAction.tap);
+    }
+
+    tapFor(_tab('Plan'));
     await tester.pumpAndSettle();
     expect(router.state.uri.path, '/plan');
-    owner.performAction(tester.getSemantics(_add).id, SemanticsAction.tap);
+    expect(find.byKey(const Key('plus-close')), findsNothing);
+    tapFor(_add);
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('home-add')), findsOneWidget);
-    expect(find.byType(ModalBarrier), findsWidgets);
+    expect(find.byKey(const Key('plus-close')), findsOneWidget);
     handle.dispose();
   });
 
