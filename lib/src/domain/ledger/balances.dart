@@ -241,7 +241,9 @@ class WalletWalk {
           // A draw whose message came just after a repayment that paid
           // more than was known to be owed, enough for its total, was
           // cleared by that repayment. A total the repayment does not
-          // explain is a new draw: M-Pesa's own statement of what is owed.
+          // explain, by even one minor unit, is a new draw: M-Pesa's own
+          // statement of what is owed. What the repayment paid beyond the
+          // total stays unexplained, in Not yet sorted.
           final r = lastRepayment;
           final total = e.owedAfterMinor;
           final alreadyRepaid =
@@ -250,7 +252,7 @@ class WalletWalk {
               !funded.contains(e.id) &&
               e.occurredAt.difference(r.occurredAt) <=
                   fulizaWindows.repaidWithin &&
-              total <= (beyond[r.id] ?? 0) + tolerance;
+              total <= (beyond[r.id] ?? 0);
           if (!alreadyRepaid) book.draw(e);
         } else if (e.kind == TransactionKind.fulizaRepayment) {
           lastRepayment = e;
