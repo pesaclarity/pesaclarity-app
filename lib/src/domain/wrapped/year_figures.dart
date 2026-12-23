@@ -18,6 +18,10 @@ typedef YearPayee = ({String name, String generic, int count, int amountMinor});
 /// inflow is money in and every outflow money out, whatever its label;
 /// only moves between the person's own accounts and reversals netted
 /// against their original stay out.
+///
+/// Owner-accepted policy (#588): Your year keeps this ledger-level rule on
+/// purpose, so it is not read from `LedgerQueries` and need not add up to
+/// Home's months (doc 20 §7, DB-24). Do not switch it without the owner.
 class YearFigures {
   const YearFigures({
     required this.from,
