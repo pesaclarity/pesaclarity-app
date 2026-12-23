@@ -20,7 +20,7 @@ import 'package:pesaclarity/src/features/books/application/cash_book_providers.d
 import 'package:pesaclarity/src/features/business_insights/application/business_report_providers.dart';
 
 import '../test/domain/fixtures.dart';
-import 'lin_biz_helpers.dart';
+import '../test/helpers/lin_biz_helpers.dart';
 
 int _in(CashBook b) => b.days.fold(0, (s, d) => s + d.inMinor);
 int _out(CashBook b) => b.days.fold(0, (s, d) => s + d.outMinor);

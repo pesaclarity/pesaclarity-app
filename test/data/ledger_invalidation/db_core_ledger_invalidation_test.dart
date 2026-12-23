@@ -18,9 +18,9 @@ import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/sharing/share_model.dart';
 
-import '../test/domain/fixtures.dart';
-import '../test/helpers/share_phones.dart';
-import '../test/helpers/test_app.dart';
+import '../../domain/fixtures.dart';
+import '../../helpers/share_phones.dart';
+import '../../helpers/test_app.dart';
 
 /// Whether an insert into [table], as drift reports a write made through
 /// its API, reaches the shared ledger change stream. (An insert does not

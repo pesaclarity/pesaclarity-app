@@ -15,7 +15,7 @@ import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/features/books/application/books_providers.dart';
 
-import 'lin_biz_helpers.dart';
+import '../test/helpers/lin_biz_helpers.dart';
 
 void main() {
   test('ten small spoilage counts: screen and balance sheet agree', () async {

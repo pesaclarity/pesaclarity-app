@@ -1658,6 +1658,26 @@ Stream<void> ledgerTableUpdates(AppDatabase db) => db.tableUpdates(
     db.savingsEntries,
     db.savingsReadings,
     db.balanceRecords,
+    // What the consulting and adjustment journals post from.
+    db.invoiceWriteOffs,
+    db.clientCredits,
+    db.reimbursableExpenses,
+    db.fxSnapshots,
+    db.debtInterestAdjustments,
+    // Money-bearing business rows read by providers that refresh on
+    // ledgerChangesProvider.
+    db.clientReceipts,
+    db.clientReceiptEntries,
+    db.creditNotes,
+    db.creditNoteLines,
+    db.expenseAllocations,
+    db.taxObligations,
+    db.taxPaymentAllocations,
+    db.taxObligationAmendments,
+    db.dayCloses,
+    db.periodCloses,
+    db.reconciliationExceptions,
+    db.etimsDocuments,
   ]),
 );
 
