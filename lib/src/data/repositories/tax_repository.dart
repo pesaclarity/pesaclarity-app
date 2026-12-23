@@ -20,7 +20,8 @@ abstract interface class TaxRepository {
     String? certificate,
   });
 
-  /// Everything withheld, oldest first.
+  /// Everything withheld, oldest first, consulting withholding included
+  /// unless reversed.
   Future<List<Withheld>> withheld();
 
   /// Saves the certificate number for withheld record [id].
@@ -85,23 +86,31 @@ class DriftTaxRepository implements TaxRepository {
   });
 
   @override
-  Future<List<Withheld>> withheld() async => [
-    // Consulting withholding (linked to an invoice payment) is in its
-    // invoice's currency; it joins the tax figures with doc 15 §D.
-    for (final r
-        in await (_db.select(_db.withheldTaxes)
-              ..where((w) => w.invoicePaymentId.isNull())
-              ..orderBy([(w) => OrderingTerm.asc(w.at)]))
-            .get())
-      Withheld(
-        id: r.id,
-        person: r.person,
-        amountMinor: r.amountMinor,
-        currency: r.currency,
-        at: r.at,
-        certificate: r.certificate,
-      ),
-  ];
+  Future<List<Withheld>> withheld() async {
+    // Consulting withholding (linked to an invoice payment) is listed too,
+    // in its invoice's currency, unless its allocation was reversed
+    // (DB-32).
+    final reversed = {
+      for (final p in await (_db.select(
+        _db.invoicePayments,
+      )..where((p) => p.reversesId.isNotNull())).get())
+        p.reversesId!,
+    };
+    return [
+      for (final r in await (_db.select(
+        _db.withheldTaxes,
+      )..orderBy([(w) => OrderingTerm.asc(w.at)])).get())
+        if (!reversed.contains(r.invoicePaymentId))
+          Withheld(
+            id: r.id,
+            person: r.person,
+            amountMinor: r.amountMinor,
+            currency: r.currency,
+            at: r.at,
+            certificate: r.certificate,
+          ),
+    ];
+  }
 
   @override
   Future<void> setCertificate(int id, String? number) async {
@@ -179,7 +188,12 @@ class DriftTaxRepository implements TaxRepository {
 
   @override
   Future<List<WithheldTax>> bookEntries() async => [
-    for (final w in await withheld())
+    // Consulting withholding posts with its invoice, never here.
+    for (final w
+        in await (_db.select(_db.withheldTaxes)
+              ..where((w) => w.invoicePaymentId.isNull())
+              ..orderBy([(w) => OrderingTerm.asc(w.at)]))
+            .get())
       WithheldTax(
         sourceId: w.id,
         at: w.at,
