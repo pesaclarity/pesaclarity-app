@@ -149,11 +149,15 @@ class SalesController {
     await matchWaiting();
   }
 
-  /// [customer] paid [amountMinor] of what they owe.
+  /// [customer] paid [amountMinor] of what they owe on loan [lentLoanId],
+  /// or on the one loan they still owe on (DB-33). Owing on several with
+  /// none named, it comes off the oldest first, as before, until the
+  /// person can pick the loan.
   Future<void> gotPaid({
     required String customer,
     required int amountMinor,
     required SalePaymentMethod method,
+    int? lentLoanId,
   }) async {
     await _records.gotPaid(
       at: _now(),
@@ -162,6 +166,7 @@ class SalesController {
       customer: customer,
       categoryId: await ensureCategory(_db, customerPaymentsSeed),
       cashAccountId: await _cashAccount(),
+      lentLoanId: lentLoanId ?? await soleOpenLoan(_db, customer),
     );
     await matchWaiting();
   }
@@ -442,6 +447,7 @@ class SalesController {
       customer: customer,
       categoryId: await ensureCategory(_db, customerPaymentsSeed),
       cashAccountId: await _cashAccount(),
+      lentLoanId: await soleOpenLoan(_db, customer),
     );
     await _records.link(id, e.id);
   }
