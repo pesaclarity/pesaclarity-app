@@ -58,7 +58,8 @@ abstract interface class SalesRepository {
   /// Pays waiting part [paymentId] with the messages in [payments] (id and
   /// amount). Short of the part, the rest goes as [short] says (credit
   /// needs [credit]); over it, [keepExtra] counts the extra in the sale.
-  Future<void> settle(
+  /// Returns what the customer now owes for the rest, when it is credit.
+  Future<int?> settle(
     int paymentId,
     List<({int id, int amountMinor})> payments, {
     required int salesCategoryId,
@@ -278,7 +279,7 @@ class DriftSalesRepository implements SalesRepository {
   });
 
   @override
-  Future<void> settle(
+  Future<int?> settle(
     int paymentId,
     List<({int id, int amountMinor})> payments, {
     required int salesCategoryId,
@@ -289,9 +290,10 @@ class DriftSalesRepository implements SalesRepository {
     bool keepExtra = false,
   }) => _db.transaction(() async {
     final row = await _paymentWithSale(paymentId);
-    if (row == null) return;
+    if (row == null) return null;
     final (part, sale) = row;
     final paid = payments.fold(0, (sum, p) => sum + p.amountMinor);
+    int? owed;
     await (_db.delete(
       _db.salePayments,
     )..where((p) => p.id.equals(paymentId))).go();
@@ -339,6 +341,7 @@ class DriftSalesRepository implements SalesRepository {
                 ),
               );
           await add(SalePaymentMethod.credit, rest, loanId: loanId);
+          owed = loanId;
         case ShortBy.restInCash:
           final transactionId = await _cashSale(
             at: at,
@@ -362,6 +365,7 @@ class DriftSalesRepository implements SalesRepository {
         SalesCompanion(totalMinor: Value(total)),
       );
     }
+    return owed;
   });
 
   @override

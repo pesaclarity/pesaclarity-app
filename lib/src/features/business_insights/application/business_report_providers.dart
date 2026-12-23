@@ -218,7 +218,11 @@ final reportCashBookProvider = FutureProvider.family<CashBook, ReportPeriod>((
 ) async {
   ref.watch(ledgerChangesProvider);
   final to = period.to.startInstant;
-  final accounts = await ref.watch(accountsRepositoryProvider).openings();
+  // As the Money screen reads them: the owner's accounts carry the
+  // business's sales and costs too (DB-34).
+  final accounts = await ref
+      .watch(accountsRepositoryProvider)
+      .openings(betweenSpaces: true);
   final entries = await ref
       .watch(transactionsRepositoryProvider)
       .ledgerEntries(from: DateTime.utc(1970), to: to);

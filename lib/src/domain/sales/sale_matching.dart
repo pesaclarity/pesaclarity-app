@@ -96,8 +96,10 @@ Set<AccountType> accountTypesFor(SalePaymentMethod method) => switch (method) {
 /// first.
 ///
 /// An entry already linked ([linked]), moved between the owner's own
-/// accounts, or given another category by the owner or a payee is never
-/// used, and each entry pays for one record only.
+/// accounts, or filed under another category, by the owner, a payee or
+/// the categoriser's guess, is never used (DB-19: a message the app
+/// reads as something else is at most a suggestion), and each entry pays
+/// for one record only.
 Map<WaitingPayment, int> matchWaitingPayments(
   Iterable<WaitingPayment> waiting,
   Iterable<LedgerEntry> entries, {
@@ -125,9 +127,7 @@ Map<WaitingPayment, int> matchWaitingPayments(
           e.amountMinor != w.amountMinor ||
           e.currency != w.currency ||
           !types.contains(accountTypes[e.accountId]) ||
-          !(e.categoryId == null ||
-              e.categoryIsAuto ||
-              e.categoryId == w.categoryId)) {
+          !(e.categoryId == null || e.categoryId == w.categoryId)) {
         continue;
       }
       final gap = e.occurredAt.difference(w.at).abs();

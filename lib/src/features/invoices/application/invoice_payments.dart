@@ -63,7 +63,8 @@ OpenInvoice _open(InvoiceView v) => OpenInvoice(
 Future<List<List<InvoiceView>>> _suggest(Ref ref, MoneyIn money) async {
   final views = {
     for (final v in await ref.watch(invoicesProvider.future))
-      if (v.status != InvoiceStatus.paid) v.invoice.id: v,
+      if (v.status != InvoiceStatus.paid && !v.invoice.consulting)
+        v.invoice.id: v,
   };
   final at = money.on.startInstant;
   return [
@@ -118,7 +119,7 @@ final moneyInForInvoiceProvider = FutureProvider.autoDispose
       ref.watch(ledgerChangesProvider);
       final views = await ref.watch(invoicesProvider.future);
       final view = views.where((v) => v.invoice.id == invoiceId).firstOrNull;
-      if (view == null) return const [];
+      if (view == null || view.invoice.consulting) return const [];
       final linked = await linkedMoneyIn(ref);
       final accounts = ref.watch(accountInfosProvider).value ?? const {};
       final entries = await ref
@@ -279,6 +280,11 @@ class InvoicePaymentsController {
     int? receivedMinor,
     CalendarDate? on,
   }) async {
+    // A consulting invoice is paid in consulting, with its withholding
+    // and charges, never here (DB-5).
+    if (plan.invoices.any((v) => v.invoice.consulting)) {
+      throw StateError('Record this payment on the consulting invoice');
+    }
     final money = plan.money;
     final now = _ref.read(clockProvider)();
     final day = money == null
@@ -368,6 +374,11 @@ class InvoicePaymentsController {
             rate: rate,
           ),
           at: day.startInstant,
+          lentLoanId: i.saleId == null
+              ? null
+              : await _ref
+                    .read(invoicesRepositoryProvider)
+                    .creditLoanOf(i.saleId!),
         );
   }
 

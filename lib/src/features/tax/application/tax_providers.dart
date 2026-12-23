@@ -8,6 +8,8 @@ import '../../../core/time/clock.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/consulting_billing_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
+import '../../../data/repositories/transactions_repository.dart'
+    show ledgerChangesProvider;
 import '../../../domain/books/book_account.dart';
 import '../../../domain/books/books.dart';
 import '../../../domain/books/business_report.dart' show bookAccountName;
@@ -133,6 +135,8 @@ final withholdingClientsProvider =
       WithholdingClientsController.new,
     );
 
+const _whtCredit = BookAccount.fixed(BookAccountKind.withholdingTaxCredit);
+
 /// Money in, costs and tax paid in `[from, to)` from [books]. Tax paid is
 /// kept apart from costs, and what clients withheld apart from KRA
 /// payments.
@@ -172,6 +176,11 @@ TaxFigures taxFigures(
       switch (l.account.accountClass) {
         case BookAccountClass.income:
           income -= l.amountMinor;
+        // What clients withheld (DB-32): the Withholding tax credit's
+        // movement (consulting, and older withholding from DB-31's rule),
+        // and older withholding still booked as tax before that rule.
+        case BookAccountClass.asset when l.account == _whtCredit:
+          withheld += l.amountMinor;
         case BookAccountClass.expense when l.account == BookAccount.tax:
           if (e.source == JournalSource.withheld) {
             withheld += l.amountMinor;
@@ -315,9 +324,10 @@ final taxViewProvider = FutureProvider<TaxView>((ref) async {
     to: tomorrow,
     currency: currency,
   ).paidToKraMinor;
+  // In the figures' currency, as [taxFigures] counts them.
   final withheld = [
     for (final w in await ref.watch(taxRepositoryProvider).withheld())
-      if (w.at.year == today.year) w,
+      if (w.at.year == today.year && w.currency == currency) w,
   ];
   // Month by month: Turnover Tax on each month's sales against what was
   // paid in the month after; income tax as it builds up through the year
@@ -422,6 +432,7 @@ final taxRulesProvider = FutureProvider<List<StatutoryRule>>((ref) async {
 /// still need a rate (never converted by guess).
 final consultingWhtProvider =
     FutureProvider<({int kesMinor, Map<String, int> needsRate})>((ref) async {
+      ref.watch(ledgerChangesProvider);
       final rows = await ref
           .watch(consultingBillingRepositoryProvider)
           .withholdings();

@@ -41,8 +41,21 @@ Future<List<WrapInvoice>> wrapInvoices(
       if (l.lentLoanId == p.lentLoanId) list.add((l.paidOn, l.amountMinor));
     }
   }
-  CalendarDate? paidOn(int? saleId, int total) {
-    final list = [...?paidBySale[saleId]]..sort((a, b) => a.$1.compareTo(b.$1));
+  // Payments recorded on the invoice itself (consulting, or a payment not
+  // through its sale), live only: a reversed one and its reversal drop out
+  // (DB-6).
+  final paidOnInvoice = <int, List<(DateTime, int)>>{};
+  for (final p in await DriftInvoicesRepository(db).payments()) {
+    final i = invoices.where((i) => i.id == p.invoiceId).firstOrNull;
+    if (i == null || (p.onSale && i.saleId != null)) continue;
+    paidOnInvoice.putIfAbsent(i.id, () => []).add((
+      p.paidOn.startInstant,
+      p.appliedMinor,
+    ));
+  }
+  CalendarDate? paidOn(int id, int? saleId, int total) {
+    final list = [...?paidBySale[saleId], ...?paidOnInvoice[id]]
+      ..sort((a, b) => a.$1.compareTo(b.$1));
     var sum = 0;
     for (final (at, minor) in list) {
       sum += minor;
@@ -58,7 +71,7 @@ Future<List<WrapInvoice>> wrapInvoices(
         dueOn: i.dueOn,
         amountMinor: i.totals.toPayMinor,
         currency: i.currency,
-        paidOn: paidOn(i.saleId, i.totals.toPayMinor),
+        paidOn: paidOn(i.id, i.saleId, i.totals.toPayMinor),
       ),
   ];
 }

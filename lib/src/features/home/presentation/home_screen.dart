@@ -6,7 +6,6 @@ import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../core/perf/startup_timeline.dart';
 import '../../../core/time/clock.dart';
-import '../../../domain/books/business_report.dart';
 import '../../../domain/documents/invoice.dart';
 import '../../../domain/enums.dart';
 import '../../../domain/hours/hours.dart';
@@ -30,7 +29,6 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../app_status/presentation/app_notice_cards.dart';
 import '../../ask/presentation/ask_entry.dart';
-import '../../business_insights/application/business_report_providers.dart';
 import '../../consulting/presentation/consulting_home_screen.dart';
 import '../../contracts/application/engagement_providers.dart';
 import '../../hours/application/hours_providers.dart';
@@ -132,7 +130,7 @@ class HomeScreen extends ConsumerWidget {
                   // records, what waits for payment and this month.
                   if (sellsProducts)
                     _ShopToday(
-                      summary: _summaryFor(ref, isBusiness: true, today: today),
+                      summary: ref.watch(spaceSummaryProvider).value,
                       today: today,
                       onSummary: () => openActivity(thisMonth),
                       weekByWeek: sources.irregular,
@@ -144,11 +142,7 @@ class HomeScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           _SpaceSummaryCard(
-                            _summaryFor(
-                              ref,
-                              isBusiness: isBusiness,
-                              today: today,
-                            ),
+                            ref.watch(spaceSummaryProvider).value,
                             kind: space.kind,
                             onTap: () => openActivity(thisMonth),
                           ),
@@ -722,23 +716,6 @@ String _compared(BuildContext context, int today, int usual, String weekday) {
   if (percent == 0) return 'About the same as a usual $weekday';
   if (percent > 0) return 'Up $percent% on a usual $weekday';
   return 'A usual $weekday is ${_plain(context, usual)}';
-}
-
-/// The space's summary; a business takes this month's money in and costs
-/// from its books, so Today and Insights show the same profit.
-SpaceSummary? _summaryFor(
-  WidgetRef ref, {
-  required bool isBusiness,
-  required CalendarDate today,
-}) {
-  final summary = ref.watch(spaceSummaryProvider).value;
-  if (!isBusiness || summary == null) return summary;
-  final pnl = ref
-      .watch(businessProfitProvider(ReportPeriod.thisMonth(today)))
-      .value;
-  return pnl == null
-      ? null
-      : summary.withTotals(inMinor: pnl.incomeMinor, outMinor: pnl.costsMinor);
 }
 
 /// The top of Home for a space that is not Personal: profit for a business,
