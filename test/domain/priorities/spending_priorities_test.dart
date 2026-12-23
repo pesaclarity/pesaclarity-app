@@ -124,10 +124,12 @@ void main() {
     expect(b.byPriority[SpendingPriority.luxury], kes(4500));
     // 1,800 unclassified, less the 1,000 refund.
     expect(b.unclassifiedMinor, kes(800));
-    // 70 + 30 fees, the 400 charge and 40 of Fuliza fees: only 40 of the
-    // 300 the repayment paid beyond the draw fits Fuliza's 1% a day over
-    // two days (audit D2; this counted 300).
-    expect(b.financialCostsMinor, kes(540));
+    // 70 + 30 fees and the 400 charge. The 300 the repayment paid beyond
+    // the draw is not booked as a Fuliza charge: no verified price list
+    // backs one, so it stays unexplained (audit D2, D8).
+    // Encoded the defect (D2, D8): this counted 40 of Fuliza fees (540)
+    // from an unsourced 1% a day.
+    expect(b.financialCostsMinor, kes(500));
     expect(b.financialCostsMinor, insights.leakage.costsMinor);
   });
 }
