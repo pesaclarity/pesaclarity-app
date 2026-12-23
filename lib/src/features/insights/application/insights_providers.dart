@@ -86,8 +86,9 @@ Future<(List<LedgerEntry>, JournalBalances?)> _filtered(
   Ref ref, {
   required DateTime from,
   required DateTime to,
+  InsightsFilter? of,
 }) async {
-  final filter = ref.watch(insightsFilterProvider);
+  final InsightsFilter filter = of ?? ref.watch(insightsFilterProvider);
   final entries = await _withOutside(
     ref,
     await ref
@@ -287,38 +288,39 @@ final subcategoriesProvider = StreamProvider<Map<int, List<Category>>>(
   }),
 );
 
-/// A top-level category's spending in [InsightsTime] (Insights' filter
-/// passes its own), split by subcategory. Updates as the ledger changes.
+/// A top-level category's spending (or money in) by the whole
+/// [InsightsFilter] (Insights passes its own): its time, its accounts and
+/// money out or in, split by subcategory. Read through the same entries
+/// and journal as the chart (DB-9, L1-1), so the slice tapped and the
+/// breakdown it opens agree. Updates as the ledger changes.
 final categoryBreakdownProvider =
-    FutureProvider.family<CategoryBreakdown, (int, InsightsTime)>((
+    FutureProvider.family<CategoryBreakdown, (int, InsightsFilter)>((
       ref,
       key,
     ) async {
-      final (categoryId, time) = key;
+      final (categoryId, filter) = key;
       ref.watch(ledgerChangesProvider);
       final today = CalendarDate.local(ref.watch(clockProvider)());
-      final window = time.window(
+      final window = filter.time.window(
         today,
         weekStartsOn: ref.watch(weekStartsOnProvider),
       );
-      final previous = time.previous(window);
+      final previous = filter.time.previous(window);
       // A month before the previous window lets Fuliza repayments find
       // their draws.
-      final from = previous.start.yearMonth.previous.startInstant;
-      final entries = await _withOutside(
+      final (entries, journal) = await _filtered(
         ref,
-        await ref
-            .watch(transactionsRepositoryProvider)
-            .categoryEntries(from: from, to: window.end.startInstant),
-        from: from,
+        from: previous.start.yearMonth.previous.startInstant,
         to: window.end.startInstant,
+        of: filter,
       );
       return CategoryBreakdown.of(
         entries,
         categoryId: categoryId,
         window: window,
         previous: previous,
-        journal: await readJournal(ref),
+        moneyIn: filter.moneyIn,
+        journal: journal,
       );
     });
 

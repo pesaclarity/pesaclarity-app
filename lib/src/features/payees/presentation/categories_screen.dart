@@ -367,12 +367,7 @@ class _CategoryScreenState extends ConsumerState<CategoryScreen> {
         if (c.parentId == category.id && !archived.contains(c.id)) c,
     ];
     final month = ref
-        .watch(
-          categoryBreakdownProvider((
-            category.id,
-            const InsightsTime.preset(InsightsTimeKind.thisMonth),
-          )),
-        )
+        .watch(categoryBreakdownProvider((category.id, const InsightsFilter())))
         .value;
     BreakdownRow? rowOf(int? sub) =>
         month?.rows.where((r) => r.subcategoryId == sub).firstOrNull;

@@ -19,6 +19,7 @@ class PostedParts {
     this.taxMinor = 0,
     this.savingMinor = 0,
     this.fulizaRepaidMinor = 0,
+    this.collectedMinor = 0,
   });
 
   /// Reads one transaction's net postings, by account.
@@ -30,6 +31,7 @@ class PostedParts {
     var tax = 0;
     var saving = 0;
     var repaid = 0;
+    var collected = 0;
     for (final MapEntry(key: account, value: amount) in lines.entries) {
       switch (account.kind) {
         case BookAccountKind.incomeCategory ||
@@ -48,6 +50,10 @@ class PostedParts {
           saving += amount;
         case BookAccountKind.fulizaOwed:
           repaid += amount;
+        // Money that arrived and settled what was owed to the space: a
+        // customer's debt, or a receipt waiting for its invoice.
+        case BookAccountKind.owedToYou || BookAccountKind.paymentsToMatch:
+          collected -= amount;
         case _:
           break;
       }
@@ -60,6 +66,7 @@ class PostedParts {
       taxMinor: tax,
       savingMinor: saving,
       fulizaRepaidMinor: repaid,
+      collectedMinor: collected,
     );
   }
 
@@ -83,6 +90,11 @@ class PostedParts {
   /// What came off Fuliza owed: the net debit on it, negative when the
   /// entry added to what is owed.
   final int fulizaRepaidMinor;
+
+  /// What came in against money owed to the space rather than as income:
+  /// a customer paying what they owed, or a receipt linked to an invoice
+  /// (the net credit to Owed to you and Payments to match).
+  final int collectedMinor;
 
   /// Every fee and charge, Fuliza's included.
   int get allFeesMinor => feesMinor + fulizaChargesMinor;

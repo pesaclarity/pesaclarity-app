@@ -3,6 +3,7 @@ import '../books/journal_balances.dart';
 import '../ledger/fuliza.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_role.dart';
+import '../ledger/ledger_totals.dart';
 import '../time/calendar.dart';
 import '../time/week_start.dart';
 
@@ -135,7 +136,7 @@ class SpendingChart {
   }) {
     currency ??= BaseCurrency.code;
     final all = history.where((e) => e.currency == currency).toList();
-    final fuliza = FulizaLedger.of(all);
+    final fuliza = fulizaLedgerOf(all, journal);
     final before = previous;
 
     final byKey = <SliceKey, int>{};
@@ -146,7 +147,7 @@ class SpendingChart {
       final inWindow = window.contains(date);
       if (!inWindow && !before.contains(date)) continue;
       final parts = moneyIn
-          ? moneyInPartsOf(entry)
+          ? moneyInPartsOf(entry, journal: journal)
           : spendingPartsOf(entry, fuliza, journal: journal);
       if (parts.isEmpty) continue;
       if (inWindow) {
@@ -296,10 +297,15 @@ List<(SliceKey, int)> spendingPartsOf(
 }
 
 /// The money in [entry], by its category, as Insights counts it with
-/// money in chosen: what arrived ([moneyInOf]), income and money from
-/// people not named yet, the figure Home's money in shows (L1-7).
-List<(SliceKey, int)> moneyInPartsOf(LedgerEntry entry) {
-  final amount = moneyInOf(entry);
+/// money in chosen: what arrived ([arrivedOf]), income and money from
+/// people not named yet, the figure Home's money in shows (L1-7). With
+/// the space's [journal], how much is read from [entry]'s postings where
+/// it is posted (DB-26).
+List<(SliceKey, int)> moneyInPartsOf(
+  LedgerEntry entry, {
+  JournalBalances? journal,
+}) {
+  final amount = arrivedOf(entry, journal?.partsOf(entry));
   if (amount == 0) return const [];
   final key = entry.categoryId == null
       ? const UncategorisedSlice()

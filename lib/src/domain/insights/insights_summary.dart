@@ -55,7 +55,7 @@ class InsightsSummary {
     currency ??= BaseCurrency.code;
     final every = history.toList();
     final all = every.where((e) => e.currency == currency).toList();
-    final fuliza = FulizaLedger.of(all);
+    final fuliza = fulizaLedgerOf(all, journal);
     final first = month.addMonths(1 - trendMonths);
     return InsightsSummary(
       trend: [
