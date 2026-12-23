@@ -1,7 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/money/money.dart';
+import '../../../core/providers/provider_reader.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_providers.dart';
@@ -492,14 +492,11 @@ final payYourselfControllerProvider = Provider<PayYourselfController>(
   PayYourselfController.new,
 );
 
-/// While Personal is open, files pay from a business as its message comes.
-final personalPayMatcherProvider = Provider<void>((ref) {
-  if (ref.watch(activeSpaceProvider).kind != SpaceKind.personal) return;
-  ref.listen(ledgerChangesProvider, (_, _) async {
-    try {
-      await ref.read(payYourselfControllerProvider).matchInPersonal();
-    } on Object catch (error) {
-      if (kDebugMode) debugPrint('Filing pay from a business failed: $error');
-    }
-  }, fireImmediately: true);
-});
+/// While Personal is open, files pay from a business, and money put into
+/// one, as its message comes. A job (`LedgerJobs`): it runs when the app
+/// opens Personal and after each change to the ledger, never while a
+/// screen reads (DB-17).
+Future<void> matchPayInPersonal(ProviderReader read) async {
+  if (read(activeSpaceProvider).kind != SpaceKind.personal) return;
+  await read(payYourselfControllerProvider).matchInPersonal();
+}

@@ -17,7 +17,6 @@ import '../features/ledger/application/ledger_jobs.dart';
 import '../features/privacy/application/consent_controller.dart';
 import '../features/privacy/presentation/policy_review_screen.dart';
 import '../features/reminders/application/reminders_controller.dart';
-import '../features/sales/application/pay_yourself.dart';
 import '../features/sms/application/sms_capture_providers.dart';
 import '../features/spaces/application/business_setup_providers.dart';
 import '../features/spaces/application/spaces_providers.dart';
@@ -292,7 +291,6 @@ class _AppShellState extends ConsumerState<AppShell> {
     ref.listen(reminderSyncProvider, (_, _) {});
     ref.listen(ratesRefreshProvider, (_, _) {});
     ref.listen(splitPartsPlacerProvider, (_, _) {});
-    ref.listen(personalPayMatcherProvider, (_, _) {});
     openYourYearOnce(context, ref);
     // Records from before money between spaces, put right once, and what
     // that changed (decision 0027, section 8).
