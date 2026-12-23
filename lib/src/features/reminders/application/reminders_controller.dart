@@ -12,12 +12,15 @@ import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/contracts_repository.dart';
 import '../../../data/repositories/lending_repository.dart';
+import '../../../data/repositories/plan_payments_repository.dart';
+import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/subscriptions_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/budget/budget_alerts.dart';
 import '../../../domain/habits/check_in_reminder.dart';
 import '../../../domain/hours/hours.dart';
 import '../../../domain/people/people.dart';
+import '../../../domain/plan/month_plan.dart';
 import '../../../domain/reminders/daily_amount_reminders.dart';
 import '../../../domain/reminders/recurring_charges.dart';
 import '../../../domain/reminders/reminder_schedule.dart';
@@ -225,11 +228,28 @@ class ReminderSync {
           to: today.addDays(1).startInstant,
         );
 
-    // Which bills are paid, from Plan's budget actuals (the query layer):
-    // a bill marked paid without a transaction is not due.
+    // A bill marked paid without a transaction is not due. Which bills are
+    // due reads the entries alone, not the journal: a reminder never syncs
+    // the journal (Plan's budget actuals are the budget alerts' only).
+    final plans = _ref.read(planRepositoryProvider);
+    final payments = _ref.read(planPaymentsRepositoryProvider);
+    final thisMonth = await plans.monthPlan(month);
+    final nextMonth = await plans.monthPlan(month.next);
+    final markedNow = await payments.markedPaid(thisMonth);
+    final markedNext = await payments.markedPaid(nextMonth);
     final reviews = [
-      for (final m in [month, month.next])
-        (await readBudgetActualsNow(_ref.read, m)).value,
+      MonthReview.of(
+        thisMonth,
+        entries,
+        markedPaidMinor: markedNow.byCategory,
+        heldOut: markedNow.heldOut,
+      ),
+      MonthReview.of(
+        nextMonth,
+        const [],
+        markedPaidMinor: markedNext.byCategory,
+        heldOut: markedNext.heldOut,
+      ),
     ];
     final bills = <DuePayment>[];
     final paydays = <DuePayment>[];
