@@ -619,6 +619,39 @@ Future<List<SavingsEntryRecord>> savingsEntriesOf(
   return [for (final r in rows) (row: r.readTable(t), entry: r.readTable(e))];
 }
 
+/// The times (seconds since the epoch) of the interest entries among
+/// [entries] that no longer count as income because the person filed them
+/// as something else: under a category that is not income or none, as a
+/// move of their own, or left out of totals. The Savings screen then shows
+/// that interest as another change, as Home and Insights do.
+Future<Set<int>> interestFiledElsewhere(
+  AppDatabase db,
+  Iterable<SavingsEntryRecord> entries,
+) async {
+  final interest = [
+    for (final e in entries)
+      if (e.entry.kind == SavingsEntryKind.interest) e.row,
+  ];
+  if (interest.isEmpty) return const {};
+  final ids = {for (final r in interest) ?r.categoryOverrideId};
+  final income = ids.isEmpty
+      ? const <int>{}
+      : {
+          for (final c in await (db.select(
+            db.categories,
+          )..where((c) => c.id.isIn(ids))).get())
+            if (c.type == CategoryType.income) c.id,
+        };
+  return {
+    for (final r in interest)
+      if (!income.contains(r.categoryOverrideId) ||
+          r.hiddenFromTotals ||
+          r.transferPairId != null ||
+          r.transferAccountId != null)
+        r.occurredAt.millisecondsSinceEpoch ~/ 1000,
+  };
+}
+
 /// Whether an entry is a mirror the app wrote: money in or out that names
 /// the account its other side is on. Money the person typed on the savings
 /// account names none.
@@ -1218,6 +1251,16 @@ Future<int> _interestCategory(AppDatabase db) async {
   return ensureCategory(db, interestEarnedSeed);
 }
 
+/// The kind of transaction an interest or correction entry of [minor]
+/// (signed) is: interest taken back goes out as a reversal, so it takes
+/// income back rather than counting as spending.
+TransactionKind? _entryKind(SavingsEntryKind kind, int minor) =>
+    kind != SavingsEntryKind.interest
+    ? TransactionKind.correction
+    : minor < 0
+    ? TransactionKind.reversal
+    : null;
+
 Future<void> _settle(AppDatabase db, _Kept kept) async {
   final account = kept.account;
   final t = db.transactions;
@@ -1227,7 +1270,8 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
   final want = <(SavingsEntryKind, int), (DateTime, int)>{};
   for (final u in settled.updates) {
     final second = u.at.millisecondsSinceEpoch ~/ 1000;
-    if (u.interestMinor > 0) {
+    // Below zero, interest shown before taken back (E2).
+    if (u.interestMinor != 0) {
       want[(SavingsEntryKind.interest, second)] = (u.at, u.interestMinor);
     }
     if (u.correctionMinor != 0) {
@@ -1250,11 +1294,15 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
     final direction = minor < 0
         ? TransactionDirection.outflow
         : TransactionDirection.inflow;
-    if (e.row.amountMinor != minor.abs() || e.row.direction != direction) {
+    final rowKind = _entryKind(kind, minor);
+    if (e.row.amountMinor != minor.abs() ||
+        e.row.direction != direction ||
+        e.row.kind != rowKind) {
       await (db.update(t)..where((t) => t.id.equals(e.row.id))).write(
         TransactionsCompanion(
           amountMinor: Value(minor.abs()),
           direction: Value(direction),
+          kind: Value(rowKind),
         ),
       );
     }
@@ -1273,7 +1321,7 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
             direction: minor < 0
                 ? TransactionDirection.outflow
                 : TransactionDirection.inflow,
-            kind: Value(interest ? null : TransactionKind.correction),
+            kind: Value(_entryKind(kind, minor)),
             currency: Value(account.currency),
             source: TransactionSource.manual,
             counterpartyName: Value(

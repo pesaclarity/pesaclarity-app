@@ -46,9 +46,10 @@ Future<HomePeriodView> _viewOf(
     ...await ref
         .watch(transactionsRepositoryProvider)
         .ledgerEntries(from: from, to: to),
-    // Interest paid by hand is spending on no account: it counts in the
-    // period's money out and is never a line.
-    ...await handPaymentInterest(db, from: from, to: to),
+    // Interest paid by hand, and interest a lender added to a loan, are
+    // spending on no account: they count in the period's money out and are
+    // never a line.
+    ...await offAccountCosts(db, from: from, to: to),
     // So is a bill marked paid from outside the app (L1-3).
     ...await ref
         .watch(planPaymentsRepositoryProvider)

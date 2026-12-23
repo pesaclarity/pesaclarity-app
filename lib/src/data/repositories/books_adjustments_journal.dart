@@ -1,3 +1,5 @@
+import 'package:drift/drift.dart';
+
 import '../../domain/books/adjustment_postings.dart';
 import '../../domain/books/books.dart';
 import '../../domain/ledger/ledger_entry.dart';
@@ -9,6 +11,7 @@ import 'accounts_repository.dart';
 import 'app_settings_repository.dart';
 import 'debts_repository.dart';
 import 'journal_fingerprint.dart';
+import 'lending_repository.dart';
 import 'plan_payments_repository.dart';
 import 'quick_records_repository.dart';
 import 'sales_repository.dart';
@@ -77,6 +80,11 @@ class BooksAdjustmentsJournal {
     extra: [
       'kind=${(await _db.spaceKind()).name}',
       'business=${await _business()}',
+      // Repayments by hand post only for a loan whose money moved through
+      // an account, and lent loans count them against what was paid in.
+      for (final r in await _loanLinks())
+        '${r.id} ${r.debtId} ${r.lentLoanId} ${r.direction.name} '
+            '${r.amountMinor} ${r.occurredAt.toIso8601String()}',
       // Stock bought to sell is read from its transactions, which change
       // far more often than the rest: their entries stand for them.
       for (final e in await _restockEntries())
@@ -105,6 +113,86 @@ class BooksAdjustmentsJournal {
     return DriftTransactionsRepository(
       _db,
     ).ledgerEntries(from: DateTime.utc(1970), to: DateTime.utc(9999), ids: ids);
+  }
+
+  /// The transactions linked to a debt or a lent loan.
+  Future<List<TransactionRecord>> _loanLinks() =>
+      (_db.select(_db.transactions)
+            ..where((t) => t.debtId.isNotNull() | t.lentLoanId.isNotNull())
+            ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+          .get();
+
+  /// The principal of each loan repayment recorded by hand, for a loan
+  /// whose money the journal holds: a debt borrowed into an account, or
+  /// money lent from one. What lent loans count is what Lent and borrowed
+  /// counts ([lentRepaid]). A business customer's payment taken off what
+  /// they owe ("Got paid") is its transaction's, never one by hand.
+  Future<List<HandRepayment>> _handRepayments() async {
+    final links = await _loanLinks();
+    final borrowedInto = {
+      for (final t in links)
+        if (t.debtId != null && t.direction == TransactionDirection.inflow)
+          t.debtId!,
+    };
+    final lentFrom = {
+      for (final t in links)
+        if (t.lentLoanId != null && t.direction == TransactionDirection.outflow)
+          t.lentLoanId!,
+    };
+    if (borrowedInto.isEmpty && lentFrom.isEmpty) return const [];
+    final debts = {for (final d in await _db.select(_db.debts).get()) d.id: d};
+    final loans = {
+      for (final l in await _db.select(_db.lentLoans).get()) l.id: l,
+    };
+    final gotPaid = {
+      for (final row
+          in await _db
+              .customSelect(
+                'SELECT lp.id FROM loan_payments lp '
+                'JOIN lent_loans l ON l.id = lp.lent_loan_id '
+                'JOIN quick_records q ON lower(trim(q.party)) = '
+                'lower(trim(l.person)) '
+                "AND q.kind = 'gotPaid' "
+                'JOIN transactions t ON t.id = q.transaction_id '
+                'AND t.occurred_at = lp.paid_on',
+                readsFrom: {
+                  _db.loanPayments,
+                  _db.lentLoans,
+                  _db.quickRecords,
+                  _db.transactions,
+                },
+              )
+              .get())
+        row.read<int>('id'),
+    };
+    final repaid = (await lentRepaid(_db)).byHandPayment;
+    return [
+      for (final p
+          in await (_db.select(_db.loanPayments)..orderBy([
+                (p) => OrderingTerm.asc(p.paidOn),
+                (p) => OrderingTerm.asc(p.id),
+              ]))
+              .get())
+        if (p.debtId case final id? when borrowedInto.contains(id))
+          HandRepayment(
+            paymentId: p.id,
+            at: p.paidOn,
+            currency: debts[id]!.currency,
+            amountMinor:
+                p.amountMinor -
+                (p.interestPartMinor ?? 0).clamp(0, p.amountMinor),
+            toYou: false,
+          )
+        else if (p.lentLoanId case final id?
+            when lentFrom.contains(id) && !gotPaid.contains(p.id))
+          HandRepayment(
+            paymentId: p.id,
+            at: p.paidOn,
+            currency: loans[id]!.currency,
+            amountMinor: repaid[p.id] ?? 0,
+            toYou: true,
+          ),
+    ];
   }
 
   /// When the books start: the earliest account opening.
@@ -145,6 +233,7 @@ class BooksAdjustmentsJournal {
         from: DateTime.utc(1970),
         to: DateTime.utc(9999),
       ),
+      handRepayments: await _handRepayments(),
       // Only a business keeps customers and suppliers in its books.
       owedBefore: business
           ? await DriftQuickRecordsRepository(_db)

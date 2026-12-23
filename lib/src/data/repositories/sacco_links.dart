@@ -175,6 +175,75 @@ bool paysSacco(TransactionRecord row, Account account, String? paybill) {
   return false;
 }
 
+/// The payments into a SACCO made before it was added, by id: its deposits
+/// already hold them, so they are not mirrored as moves, and they are
+/// money put into savings, never spending (E11). Payments the person
+/// linked to something else, or unmatched from a SACCO, are left out.
+Future<Set<int>> saccoPaymentsBeforeAdded(AppDatabase db) async {
+  final saccos = await db.select(db.accounts).join([
+    innerJoin(
+      db.saccoDetails,
+      db.saccoDetails.accountId.equalsExp(db.accounts.id),
+    ),
+  ]).get();
+  if (saccos.isEmpty) return const {};
+  final latest = saccos
+      .map((r) => r.readTable(db.accounts).openingDate)
+      .reduce((a, b) => a.isAfter(b) ? a : b);
+  final t = db.transactions;
+  final candidates =
+      await (db.select(t)..where(
+            (t) =>
+                t.direction.equalsValue(TransactionDirection.outflow) &
+                t.kind.isInValues([
+                  TransactionKind.paybill,
+                  TransactionKind.sent,
+                ]) &
+                t.occurredAt.isSmallerThanValue(latest) &
+                t.transferPairId.isNull() &
+                t.transferAccountId.isNull() &
+                t.debtId.isNull() &
+                t.lentLoanId.isNull() &
+                t.linkedSpaceId.isNull(),
+          ))
+          .get();
+  if (candidates.isEmpty) return const {};
+  final out = <int>{};
+  for (final row in saccos) {
+    final account = row.readTable(db.accounts);
+    final paybill = saccoPaybill(row.readTable(db.saccoDetails).paybill);
+    final notMoves = await _notMoves(db, account.id);
+    for (final c in candidates) {
+      if (c.occurredAt.isBefore(account.openingDate) &&
+          !notMoves.contains(c.id) &&
+          paysSacco(c, account, paybill)) {
+        out.add(c.id);
+      }
+    }
+  }
+  return out;
+}
+
+/// Marks the accounts of the payments [ids] to be posted again at the
+/// journal's next sync: adding or changing a SACCO changes what its
+/// payments from before it was added mean (see
+/// [saccoPaymentsBeforeAdded]), though no transaction changed.
+Future<void> repostPaymentAccounts(AppDatabase db, Set<int> ids) async {
+  if (ids.isEmpty) return;
+  final t = db.transactions;
+  final accounts =
+      await (db.selectOnly(t, distinct: true)
+            ..addColumns([t.accountId])
+            ..where(t.id.isIn(ids)))
+          .map((row) => row.read(t.accountId)!)
+          .get();
+  for (final id in accounts) {
+    await db
+        .into(db.journalDirty)
+        .insertOnConflictUpdate(JournalDirtyCompanion(accountId: Value(id)));
+  }
+}
+
 /// Brings every SACCO in step with the payments, or only those concerning
 /// [transactionIds]. Safe to run at any time: run again, it changes
 /// nothing. Returns the ids of payments newly counted as moves.

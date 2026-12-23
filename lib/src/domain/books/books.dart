@@ -555,10 +555,20 @@ JournalEntry postEntry(
       inFrom(BookAccount.awaitingPayee, amount);
     case LedgerRole.lending:
       // Money lent is still the person's, owed back to them: it moves
-      // Owed to you, as a customer's credit does in a business.
-      e.isOutflow
-          ? outTo(BookAccount.owedToYou, amount)
-          : inFrom(BookAccount.owedToYou, amount);
+      // Owed to you, as a customer's credit does in a business. Paid back
+      // beyond what was owed, the rest waits to be named (L4).
+      final repaid = switch (e.lentRepaidMinor) {
+        final part? when e.isInflow && part < amount => part,
+        _ => amount,
+      };
+      if (e.isOutflow) {
+        outTo(BookAccount.owedToYou, amount);
+      } else {
+        if (repaid > 0) inFrom(BookAccount.owedToYou, repaid);
+        if (repaid < amount) {
+          inFrom(BookAccount.awaitingPayee, amount - repaid);
+        }
+      }
     case LedgerRole.ownTransfer:
       final other = ownerPay && e.isOutflow
           ? BookAccount.ownerPay

@@ -228,7 +228,9 @@ class DriftSavingsRepository implements SavingsRepository {
         );
       }
     }
+    final entries = await savingsEntriesOf(_db, account.id);
     return SavingsAccountSummary.of(
+      interestFiledElsewhereAt: await interestFiledElsewhere(_db, entries),
       accountId: account.id,
       name: account.name,
       productId: account.product!,
@@ -249,7 +251,7 @@ class DriftSavingsRepository implements SavingsRepository {
           ),
       ],
       entries: [
-        for (final e in await savingsEntriesOf(_db, account.id))
+        for (final e in entries)
           SavingsEntry(
             transactionId: e.row.id,
             kind: e.entry.kind,

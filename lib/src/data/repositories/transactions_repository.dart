@@ -27,6 +27,7 @@ import '../mappers/category_mappers.dart';
 import '../mappers/payee_mappers.dart';
 import '../mappers/transaction_mappers.dart';
 import 'ledger_change_gate.dart';
+import 'lending_repository.dart';
 import 'message_links.dart';
 import 'message_twins_store.dart';
 import 'own_moves.dart';
@@ -614,6 +615,16 @@ class DriftTransactionsRepository implements TransactionsRepository {
         .get();
     final reversed = await _reversedPairs();
     final loanPartOf = await loanParts;
+    // What money in paid off a loan the person lent, read only when some
+    // is here.
+    final lentRepaidOf =
+        rows.any(
+          (r) =>
+              r.data['lent_loan_id'] != null &&
+              r.data['direction'] == TransactionDirection.inflow.name,
+        )
+        ? (await lentRepaid(_db)).byTransaction
+        : const <int, int>{};
     final personal = await kind == SpaceKind.personal;
     final read = _RowReader(_db);
     final records = <int, TransactionRecord>{};
@@ -636,6 +647,10 @@ class DriftTransactionsRepository implements TransactionsRepository {
           repaysFamilyLoan: row.data['repays_family_loan'] == 1,
           reversedPair: reversed.contains(row.data['id']),
           customerPaidMinor: row.data['customer_paid'] as int?,
+          lentRepaidMinor: switch (lentRepaidOf[row.data['id']! as int]) {
+            final part? when part < (row.data['amount_minor']! as int) => part,
+            _ => null,
+          },
           loanPartMinor: loanPartOf[row.data['id']! as int],
           inPersonalSpace: personal,
           into: ownCurrency == null
@@ -659,11 +674,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }) async {
     // The parts are read beside the entries, not after them.
     final parts = SplitRepository(_db).partsOf();
-    // Interest paid by hand is on no account, so only totals of the whole
-    // space count it.
+    // Interest paid by hand, and interest a lender added to a loan, are on
+    // no account, so only totals of the whole space count them.
     final hand = tagId != null || accountIds != null || dayToDayOnly
         ? null
-        : handPaymentInterest(_db, from: from, to: to);
+        : offAccountCosts(_db, from: from, to: to);
     final entries = await ledgerEntries(
       from: from,
       to: to,
@@ -849,7 +864,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
             .get();
     return accounts.isEmpty
         ? null
-        : _IntoSavings(accounts.toSet(), category.id);
+        : _IntoSavings(
+            accounts.toSet(),
+            category.id,
+            beforeAdded: await saccoPaymentsBeforeAdded(_db),
+          );
   }
 
   /// The M-Pesa family members whose question is open (decision 0026 item
@@ -1220,6 +1239,67 @@ Future<List<LedgerEntry>> handPaymentInterest(
   ];
 }
 
+/// Each loan's dated interest adjustments (Debts › Check against lender)
+/// with time in `[from, to)`, as spending under Loan interest, oldest
+/// first. The interest raised what is owed, so it is a cost in its period
+/// on every page that counts costs, as interest paid by hand is
+/// ([handPaymentInterest]). Each entry is on no account (id 0) and carries
+/// [interestAdjustmentEntryId], so it is never listed, never moves a
+/// balance and the stored journal's transaction postings never take it:
+/// totals read it alone, and the journal's adjustments post it.
+Future<List<LedgerEntry>> loanInterestAdjustments(
+  AppDatabase db, {
+  required DateTime from,
+  required DateTime to,
+}) async {
+  final a = db.debtInterestAdjustments;
+  final rows =
+      await (db.select(a)
+            ..where(
+              (a) =>
+                  a.amountMinor.isBiggerThanValue(0) &
+                  a.onDate.isBiggerOrEqualValue(from) &
+                  a.onDate.isSmallerThanValue(to),
+            )
+            ..orderBy([(a) => OrderingTerm.asc(a.onDate)]))
+          .get();
+  if (rows.isEmpty) return const [];
+  final category = await (db.select(
+    db.categories,
+  )..where((c) => c.key.equals(loanInterestCategoryKey))).getSingleOrNull();
+  final debts = {for (final d in await db.select(db.debts).get()) d.id: d};
+  return [
+    for (final r in rows)
+      if (debts[r.debtId] case final debt?)
+        LedgerEntry(
+          id: interestAdjustmentEntryId(r.id),
+          accountId: 0,
+          occurredAt: r.onDate,
+          amountMinor: r.amountMinor,
+          direction: TransactionDirection.outflow,
+          kind: TransactionKind.paybill,
+          currency: debt.currency,
+          categoryId: category?.id,
+          categoryType: CategoryType.expense,
+          source: TransactionSource.manual,
+          payeeName: debt.lender,
+          note: r.reason,
+        ),
+  ];
+}
+
+/// Costs on no account with time in `[from, to)`: interest paid by hand
+/// ([handPaymentInterest]) and loan interest adjustments
+/// ([loanInterestAdjustments]), oldest first.
+Future<List<LedgerEntry>> offAccountCosts(
+  AppDatabase db, {
+  required DateTime from,
+  required DateTime to,
+}) async => [
+  ...await handPaymentInterest(db, from: from, to: to),
+  ...await loanInterestAdjustments(db, from: from, to: to),
+]..sort((x, y) => x.occurredAt.compareTo(y.occurredAt));
+
 /// [entries] with each split payment read as its parts (see
 /// `splitIntoParts`), its parts' categories resolved as a transaction's
 /// are: a subcategory adds up into its parent.
@@ -1438,16 +1518,25 @@ double? rateGotFrom(
 /// The person's savings accounts, and the category money moved into them is
 /// filed under.
 class _IntoSavings {
-  const _IntoSavings(this.accountIds, this.categoryId);
+  const _IntoSavings(
+    this.accountIds,
+    this.categoryId, {
+    this.beforeAdded = const {},
+  });
 
   final Set<int> accountIds;
   final int categoryId;
 
+  /// Payments into a SACCO from before it was added
+  /// (`saccoPaymentsBeforeAdded`).
+  final Set<int> beforeAdded;
+
   /// Whether [record] moved money from a day-to-day account into savings.
   bool takes(TransactionRecord record) =>
       record.direction == TransactionDirection.outflow &&
-      accountIds.contains(record.transferAccountId) &&
-      !accountIds.contains(record.accountId);
+      !accountIds.contains(record.accountId) &&
+      (accountIds.contains(record.transferAccountId) ||
+          beforeAdded.contains(record.id));
 }
 
 /// The moves of M-Pesa family members whose question is open, and the Own
@@ -1470,6 +1559,7 @@ LedgerEntry _toLedgerEntry(
   bool repaysFamilyLoan = false,
   bool reversedPair = false,
   int? customerPaidMinor,
+  int? lentRepaidMinor,
   int? loanPartMinor,
   bool inPersonalSpace = false,
   String? into,
@@ -1599,6 +1689,7 @@ LedgerEntry _toLedgerEntry(
         record.kind == TransactionKind.reversal &&
         (record.linkedReceiptNo?.trim().isNotEmpty ?? false),
     customerPaidMinor: customerPaidMinor,
+    lentRepaidMinor: inBase(lentRepaidMinor),
     loanPartMinor: inBase(loanPartMinor),
     interestPartMinor: inBase(record.interestPartMinor),
     inPersonalSpace: inPersonalSpace,
@@ -1645,7 +1736,8 @@ Stream<void> ledgerTableUpdates(AppDatabase db) => db.tableUpdates(
     db.quickRecords,
     db.debts,
     db.debtInstalments,
-    // An interest adjustment changes what is owed (L1-8).
+    // An interest adjustment changes what is owed (L1-8) and counts in
+    // money out (see `loanInterestAdjustments`).
     db.debtInterestAdjustments,
     db.items,
     db.stockMoves,

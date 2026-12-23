@@ -199,10 +199,12 @@ void main() {
       expect(summary.wasThereBeforeMinor, 600);
       expect((await totals()).incomeMinor, 0);
 
+      // A month later: 3 shillings is a return the balance could earn,
+      // where it could not in a day (E1).
       await savings.updateBalances(
         id,
         balanceByPocket: {pocket.id: 40900},
-        at: _eat(21, 9),
+        at: _eat(20, 9).add(const Duration(days: 30)),
       );
       summary = (await savings.account(id))!;
       expect(summary.balanceMinor, 40900);

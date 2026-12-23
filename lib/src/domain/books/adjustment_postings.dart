@@ -34,6 +34,25 @@ String adjustmentIdentity(
   String currency,
 ) => '${source.name}/$id/$event/$currency';
 
+/// The principal of a loan repayment recorded by hand (no message shows
+/// it, so no account the app keeps moved): off what the person owes
+/// ([toYou] false) or off what they are owed ([toYou] true).
+class HandRepayment {
+  const HandRepayment({
+    required this.paymentId,
+    required this.at,
+    required this.currency,
+    required this.amountMinor,
+    required this.toYou,
+  });
+
+  final int paymentId;
+  final DateTime at;
+  final String currency;
+  final int amountMinor;
+  final bool toYou;
+}
+
 /// The journal entries of the given records, in a fixed order: the same
 /// lines the Books used to add at read time.
 List<JournalEntry> adjustmentEntries({
@@ -45,6 +64,7 @@ List<JournalEntry> adjustmentEntries({
   Iterable<LoanInterestPosting> interestAdjustments = const [],
   Iterable<LedgerEntry> restocks = const [],
   Iterable<LedgerEntry> handInterest = const [],
+  Iterable<HandRepayment> handRepayments = const [],
   Iterable<OwedBefore> owedBefore = const [],
   Iterable<LedgerEntry> outsidePayments = const [],
 }) {
@@ -120,6 +140,32 @@ List<JournalEntry> adjustmentEntries({
                   : l,
           ],
         ),
+    // A repayment by hand, from or into money outside the books, which
+    // comes and goes as the person's own, as an opening does: it moves
+    // Borrowed or Owed to you as it moves the register (L1, L2).
+    for (final r in handRepayments)
+      if (r.amountMinor > 0)
+        r.toYou
+            ? entry(
+                JournalSource.handPayment,
+                r.paymentId,
+                'repaidToYou',
+                r.at,
+                r.currency,
+                BookAccount.openingBalances,
+                BookAccount.owedToYou,
+                r.amountMinor,
+              )
+            : entry(
+                JournalSource.handPayment,
+                r.paymentId,
+                'principal',
+                r.at,
+                r.currency,
+                BookAccount.borrowed,
+                BookAccount.openingBalances,
+                r.amountMinor,
+              ),
     // Owed from before the records: opens with the books.
     for (final o in owedBefore)
       o.toYou

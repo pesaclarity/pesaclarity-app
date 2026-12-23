@@ -294,11 +294,12 @@ void main() {
         balanceByPocket: {pocket: 100000},
         at: DateTime.utc(2026, 10, 6),
       );
-      // Interest of 10 shillings on each later update.
+      // Interest of 10 shillings on each later update, each no more than
+      // the balance could earn by then (E1).
       await savings.updateBalances(
         chumzId,
         balanceByPocket: {pocket: 101000},
-        at: DateTime.utc(2026, 10, 20),
+        at: DateTime.utc(2026, 10, 30),
       );
       await savings.updateBalances(
         chumzId,

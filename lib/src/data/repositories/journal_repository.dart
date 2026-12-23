@@ -1391,8 +1391,9 @@ String _shape(
 }
 
 /// Keeps a space database's journal posted as its records change: every
-/// write to transactions, payees, categories, accounts or declined
-/// transfers, from anywhere in the app, runs a [JournalRepository.sync].
+/// write to transactions, payees, categories, accounts, declined transfers
+/// or the records adjustment entries are read from, from anywhere in the
+/// app, runs a [JournalRepository.sync].
 /// Syncs never overlap; changes during one run another after it.
 class JournalKeeper {
   JournalKeeper(this._db, {JournalRepository? journal})

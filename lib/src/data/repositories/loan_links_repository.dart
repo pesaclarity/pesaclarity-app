@@ -25,7 +25,9 @@ typedef LoanLinkOf = ({LoanLink link, String person});
 /// posts them against Borrowed. [unlink] takes each back.
 abstract interface class LoanLinksRepository {
   /// Records [transactionId], money out, as money lent to [person]: a new
-  /// loan linked to it. Returns the loan's id.
+  /// loan linked to it. Returns the loan's id. Throws an [ArgumentError]
+  /// for an [amountMinor] above the payment, or not above zero: the loan
+  /// cannot be more than the money that lent it (L3).
   Future<int> lend(
     int transactionId, {
     required String person,
@@ -82,8 +84,15 @@ class DriftLoanLinksRepository implements LoanLinksRepository {
     CalendarDate? dueDate,
     String? note,
   }) => _db.transaction(() async {
-    await unlinkLoan(_db, transactionId);
     final tx = await _transaction(transactionId);
+    if (amountMinor <= 0 || amountMinor > tx.amountMinor) {
+      throw ArgumentError.value(
+        amountMinor,
+        'amountMinor',
+        'must be above zero and no more than the payment',
+      );
+    }
+    await unlinkLoan(_db, transactionId);
     final loan = await DriftLendingRepository(_db).add(
       person: person,
       amountMinor: amountMinor,
