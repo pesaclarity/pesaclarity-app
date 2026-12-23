@@ -156,6 +156,44 @@ void main() {
       expect(await held(), kes(63000));
     });
 
+    test('the unexplained part is a correction dated when the shares were '
+        'set; the opening never moves (I4)', () async {
+      // Opened on 1 Nov with 50,000 deposits and 10,000 shares; 5,000 paid
+      // in on 10 Nov. Shares set to 20,000 on 1 Dec: the payment explains
+      // 5,000 of the 10,000 rise, so 5,000 is a correction on 1 Dec.
+      await setShares(kes(20000), eat(2026, 12, 1));
+      final account = await (db.select(
+        db.accounts,
+      )..where((a) => a.id.equals(id))).getSingle();
+      expect(account.openingBalanceMinor, kes(60000));
+      final corrections =
+          await (db.select(db.transactions)..where(
+                (t) =>
+                    t.accountId.equals(id) &
+                    t.kind.equalsValue(TransactionKind.correction),
+              ))
+              .get();
+      expect(corrections, hasLength(1));
+      expect(corrections.single.amountMinor, kes(5000));
+      expect(corrections.single.direction, TransactionDirection.inflow);
+      expect(
+        corrections.single.occurredAt.isAtSameMomentAs(eat(2026, 12, 1)),
+        isTrue,
+      );
+      await journal.sync();
+      final money = BookAccount.money(id);
+      Future<int> at(DateTime t) async =>
+          (await journal.balances(at: t))[(money, 'KES')] ?? 0;
+      // 60,000 + 5,000 paid in, until the shares were set; then 70,000.
+      expect(await at(eat(2026, 11, 30)), kes(65000));
+      expect(await held(), kes(70000));
+      // Never income: Balance corrections holds it (as its own sign).
+      expect(
+        (await journal.balances())[(BookAccount.balanceCorrections, 'KES')],
+        kes(5000),
+      );
+    });
+
     test('changing only the name keeps when shares were set', () async {
       await setShares(kes(10000), eat(2026, 12, 1));
       await setShares(kes(15000), eat(2026, 12, 2));

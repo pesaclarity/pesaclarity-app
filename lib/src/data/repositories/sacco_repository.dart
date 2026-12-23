@@ -10,6 +10,10 @@ export '../../domain/accounts/sacco.dart'
     show SaccoActivity, SaccoActivityKind, SaccoLoanInput;
 
 /// SACCO accounts: one account each, holding deposits, shares and a loan.
+/// The note on the correction a change of SACCO shares posts: the part of
+/// the change payments since the shares were last set do not explain.
+const saccoSharesSetNote = 'Shares set';
+
 class SaccoRepository {
   SaccoRepository(this._db);
 
@@ -66,7 +70,8 @@ class SaccoRepository {
   /// Changes a SACCO's details. [sharesMinor] is what the shares hold on
   /// [at] (now if null), payments since they were last set included: only
   /// the part of the change those payments do not explain moves the
-  /// account's balance (owner decision on E5, 20 Dec 2026).
+  /// account's balance (owner decision on E5, 20 Dec 2026). That part is a
+  /// correction dated [at]; the account's opening is never changed (I4).
   Future<void> update(
     int accountId, {
     required String name,
@@ -92,16 +97,27 @@ class SaccoRepository {
               change,
               await _movedSince(accountId, setAt, now),
             );
-      await (_db.update(
-        _db.accounts,
-      )..where((a) => a.id.equals(accountId))).write(
-        AccountsCompanion(
-          name: Value(name.trim()),
-          openingBalanceMinor: Value(
-            (account.openingBalanceMinor ?? 0) + change - explained,
-          ),
-        ),
-      );
+      await (_db.update(_db.accounts)..where((a) => a.id.equals(accountId)))
+          .write(AccountsCompanion(name: Value(name.trim())));
+      final unexplained = change - explained;
+      if (unexplained != 0) {
+        await _db
+            .into(_db.transactions)
+            .insert(
+              TransactionsCompanion.insert(
+                accountId: accountId,
+                occurredAt: now,
+                amountMinor: unexplained.abs(),
+                direction: unexplained < 0
+                    ? TransactionDirection.outflow
+                    : TransactionDirection.inflow,
+                kind: const Value(TransactionKind.correction),
+                currency: Value(account.currency),
+                source: TransactionSource.manual,
+                item: const Value(saccoSharesSetNote),
+              ),
+            );
+      }
       await _db
           .into(_db.saccoDetails)
           .insertOnConflictUpdate(
