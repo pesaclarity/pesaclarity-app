@@ -1218,6 +1218,16 @@ Future<int> _interestCategory(AppDatabase db) async {
   return ensureCategory(db, interestEarnedSeed);
 }
 
+/// The kind of transaction an interest or correction entry of [minor]
+/// (signed) is: interest taken back goes out as a reversal, so it takes
+/// income back rather than counting as spending.
+TransactionKind? _entryKind(SavingsEntryKind kind, int minor) =>
+    kind != SavingsEntryKind.interest
+    ? TransactionKind.correction
+    : minor < 0
+    ? TransactionKind.reversal
+    : null;
+
 Future<void> _settle(AppDatabase db, _Kept kept) async {
   final account = kept.account;
   final t = db.transactions;
@@ -1227,7 +1237,8 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
   final want = <(SavingsEntryKind, int), (DateTime, int)>{};
   for (final u in settled.updates) {
     final second = u.at.millisecondsSinceEpoch ~/ 1000;
-    if (u.interestMinor > 0) {
+    // Below zero, interest shown before taken back (E2).
+    if (u.interestMinor != 0) {
       want[(SavingsEntryKind.interest, second)] = (u.at, u.interestMinor);
     }
     if (u.correctionMinor != 0) {
@@ -1250,11 +1261,15 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
     final direction = minor < 0
         ? TransactionDirection.outflow
         : TransactionDirection.inflow;
-    if (e.row.amountMinor != minor.abs() || e.row.direction != direction) {
+    final rowKind = _entryKind(kind, minor);
+    if (e.row.amountMinor != minor.abs() ||
+        e.row.direction != direction ||
+        e.row.kind != rowKind) {
       await (db.update(t)..where((t) => t.id.equals(e.row.id))).write(
         TransactionsCompanion(
           amountMinor: Value(minor.abs()),
           direction: Value(direction),
+          kind: Value(rowKind),
         ),
       );
     }
@@ -1273,7 +1288,7 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
             direction: minor < 0
                 ? TransactionDirection.outflow
                 : TransactionDirection.inflow,
-            kind: Value(interest ? null : TransactionKind.correction),
+            kind: Value(_entryKind(kind, minor)),
             currency: Value(account.currency),
             source: TransactionSource.manual,
             counterpartyName: Value(

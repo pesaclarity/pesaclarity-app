@@ -1379,6 +1379,39 @@ void main() {
       expect((await summary()).balanceSetAt, _moment(typedAt));
     });
 
+    test('a fall takes back interest shown before, as a dated reversal '
+        '(E2)', () async {
+      await firstBalances();
+      await savings.updateBalances(
+        accountId,
+        balanceByPocket: {christmas: kes(3200)},
+        at: typedAt,
+      );
+      expect((await totals()).incomeMinor, kes(85));
+      await savings.updateBalances(
+        accountId,
+        balanceByPocket: {christmas: kes(3115)},
+        at: eat(2026, 12, 21),
+      );
+      final [(_, rise), (entry, fall)] = await derived();
+      // The interest first shown stays as it was.
+      expect(rise.amountMinor, kes(85));
+      expect(rise.direction, TransactionDirection.inflow);
+      expect(entry.kind, SavingsEntryKind.interest);
+      expect(fall.amountMinor, kes(85));
+      expect(fall.direction, TransactionDirection.outflow);
+      expect(fall.kind, TransactionKind.reversal);
+      final account = await summary();
+      expect(account.interestMinor, 0);
+      expect(account.balanceMinor, kes(4615));
+      final sums = await totals();
+      expect(sums.incomeMinor, 0);
+      expect(sums.spendingMinor, 0);
+      await journal.sync();
+      expect(await held(BookAccount.money(accountId)), kes(4615));
+      expect(await journal.unbalanced(), isEmpty);
+    });
+
     test('undoing a correction it showed removes that balance', () async {
       await savings.updateBalances(
         accountId,
