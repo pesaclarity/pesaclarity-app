@@ -7,10 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../core/time/clock.dart';
+import '../../../data/currency/currency_service.dart'
+    show currencyConverterProvider;
 import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/categories_repository.dart';
 import '../../../data/repositories/contracts_repository.dart';
+import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/lending_repository.dart';
 import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
@@ -169,14 +172,22 @@ class ReminderSync {
     if (!settings.budgetAlerts) return;
     final today = CalendarDate.local(_ref.read(clockProvider)());
     final month = today.yearMonth;
+    // The same inputs as Plan's (DB-22): the month's entries, the journal
+    // they posted, and the bills marked paid with no transaction found.
+    // Read only: matching marked bills is Plan's to do.
+    final plan = await _ref.read(planRepositoryProvider).monthPlan(month);
+    final journal = _ref.read(journalRepositoryProvider);
     final review = MonthReview.of(
-      await _ref.read(planRepositoryProvider).monthPlan(month),
+      plan,
       await _ref
           .read(transactionsRepositoryProvider)
-          .categoryEntries(
-            from: month.startInstant,
-            to: today.addDays(1).startInstant,
-          ),
+          .categoryEntries(from: month.startInstant, to: month.endInstant),
+      journal: await journal.read(
+        converter: _ref.read(currencyConverterProvider),
+      ),
+      markedPaidMinor: await _ref
+          .read(planPaymentsRepositoryProvider)
+          .markedPaidMinor(plan),
     );
     final names = {
       for (final c
