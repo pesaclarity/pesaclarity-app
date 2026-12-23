@@ -124,9 +124,11 @@ void main() {
     // been taken for it yet.
     expect(journal.fulizaOwedAt(mpesa, at: between), kes(1010));
     expect(journal.heldAt(mpesa, at: between), kes(990));
-    // The old code read only what came before, took the 2,000 to mean
-    // Fuliza was clear, and said it was worth 2,000 then.
-    expect(oracle.fulizaOwedAt(mpesa, history, at: between), 0);
+    // Encoded the defect (D-wallet): the walk read only what came
+    // before, took the 2,000 in the wallet to mean Fuliza was clear, and
+    // this expected 0. Owner decision (23 Dec 2026): a balance alone
+    // never clears Fuliza, so it now agrees with the journal.
+    expect(oracle.fulizaOwedAt(mpesa, history, at: between), kes(1010));
     // Afterwards both agree.
     final later = eat(2026, 11, 4);
     expect(journal.fulizaOwedAt(mpesa, at: later), 0);

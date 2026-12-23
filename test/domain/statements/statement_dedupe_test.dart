@@ -272,6 +272,43 @@ void main() {
         );
       });
 
+      test('a line printing its reference matches it, whatever the '
+          'margin (A12)', () {
+        // USD 10.00 is KES 1,300 at the day's rate; the bank took 1,339
+        // (3% more), and the line prints the card payment's reference.
+        final withReference = DedupeFields(
+          amountMinor: 1000,
+          direction: TransactionDirection.outflow,
+          occurredAt: DateTime.utc(2026, 9, 2, 18, 6),
+          inLineCurrencyMinor: 130000,
+          receipt: 'FT26245CARD1',
+        );
+        expect(
+          match(
+            _fields(
+              at: day,
+              amount: 133900,
+              receipt: 'ft26245card1',
+              dayOnly: true,
+            ),
+            withReference,
+          ),
+          [3],
+        );
+        expect(
+          match(
+            _fields(
+              at: day,
+              amount: 133900,
+              receipt: 'FT26245CARD2',
+              dayOnly: true,
+            ),
+            withReference,
+          ),
+          [null],
+        );
+      });
+
       test('a line only close to it is its own (A12)', () {
         // KES 1,290 for about KES 1,300, and KES 1,300.01: neither is the
         // day's amount, so the line is added and asked about.
