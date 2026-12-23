@@ -92,9 +92,12 @@ class MessageReadsRepository {
     final found = <String>{};
     for (final chunk in _chunks(hashes)) {
       found.addAll(
-        await (_db.select(_db.setAsideMessages)
-              ..where((m) => m.messageHash.isIn(chunk)))
-            .map((m) => m.messageHash)
+        // From the one evidence record (D1); set_aside_messages is still
+        // written beside it.
+        await (_db.select(_db.evidence)..where(
+              (m) => m.kind.equals('set_aside') & m.messageHash.isIn(chunk),
+            ))
+            .map((m) => m.messageHash!)
             .get(),
       );
     }

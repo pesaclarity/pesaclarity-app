@@ -2,7 +2,7 @@
 // version 101, for the upgrade tests (old_schema.dart). Each group of the
 // step adds what it made; nothing older is touched.
 import 'package:pesaclarity/src/data/database/integrity_triggers.dart'
-    show version103Triggers;
+    show evidenceTriggers, version103Triggers;
 
 /// Takes a current file back to version 101.
 ///
@@ -29,6 +29,9 @@ final v102Downgrades = <String>[
 
 /// Takes a current file back to version 102.
 ///
+/// - D1 (DB-41, A13, C1): `evidence`, made by version 103, and the
+///   triggers that keep it in step. The five tables it folds were never
+///   changed, so version 102 reads what it always read.
 /// - D3 (DB-3, DB-5–7): the claims' triggers, and with them every
 ///   allocation (above). Each claim's own row was always written, and an
 ///   invoice payment set to `payment` from no kind reads the same in
@@ -42,6 +45,8 @@ final v102Downgrades = <String>[
 ///   it always read.
 final v103Downgrades = <String>[
   for (final t in version103Triggers) 'DROP TRIGGER IF EXISTS $t',
+  for (final t in evidenceTriggers) 'DROP TRIGGER IF EXISTS $t',
+  'DROP TABLE IF EXISTS evidence',
   'DELETE FROM money_allocations',
   "DELETE FROM reconciliation_items WHERE subject_kind = 'debt'",
   'DELETE FROM balance_observations WHERE debt_id IS NOT NULL',

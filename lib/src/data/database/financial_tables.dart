@@ -98,6 +98,11 @@ abstract final class FinancialTables {
     'moved_transactions':
         'payments moved to another space stay out of this one on a rescan',
     'tombstones': 'what was deleted stays out of the totals on a rescan (A13)',
+    // Version 103, D1: read in place of the five tables it folds, kept in
+    // step with them by triggers.
+    'evidence':
+        'what was deleted, moved or set aside, and pairs declined, stay out '
+        'of the totals on a rescan (DB-41, A13, C1)',
     'deleted_transactions': 'Recently deleted, with its amounts',
     'correction_trail': 'each balance correction, kept for good',
     'leakage_assessments': 'confirmed leakage counts in Insights',

@@ -176,6 +176,7 @@ part 'app_database.g.dart';
     CarriedArrears,
     KeptAsideGoals,
     DismissedMatches,
+    Evidence,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -215,6 +216,7 @@ class AppDatabase extends _$AppDatabase {
       await createIntegrityTriggers(this);
       await createVersion101Triggers(this);
       await createVersion103Triggers(this);
+      await createEvidenceTriggers(this);
     },
     onUpgrade: (m, from, to) async {
       // All or nothing: drift does not wrap the steps in a transaction, so
@@ -1202,7 +1204,24 @@ class AppDatabase extends _$AppDatabase {
   ///   one [moneyAllocations] row, in that order and by id, as far as the
   ///   transaction holds. A claim that does not fit is left as it is and
   ///   still counts from its own row, so no figure moves.
+  /// - D1 (DB-41, A13, C1): [evidence], made here, holds every row of
+  ///   the five tables it folds (set-aside messages, moved transactions,
+  ///   tombstones, Recently deleted and declined transfers), which stay
+  ///   and are still written; triggers keep it in step with them.
   Future<void> _consolidatePhaseD2(Migrator m) async {
+    await _createTablesIfMissing(m, [evidence]);
+    for (final index in [
+      evidenceMessage,
+      evidenceTwin,
+      evidenceKindTransaction,
+      evidenceReceipt,
+    ]) {
+      await _createIndexIfMissing(m, index);
+    }
+    for (final sql in foldIntoEvidenceSql) {
+      await customStatement(sql);
+    }
+    await createEvidenceTriggers(this);
     // Before the triggers, which would allocate on the change of kind.
     await customStatement(
       "UPDATE invoice_payments SET kind = 'payment' WHERE kind IS NULL",

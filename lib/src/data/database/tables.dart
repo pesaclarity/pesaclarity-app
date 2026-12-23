@@ -3633,3 +3633,53 @@ class DismissedMatches extends Table {
     "CHECK (kind IN ('plan_payment', 'hand_repayment'))",
   ];
 }
+
+/// Version 103, D1 (DB-41, A13, C1; doc 20 §5): the one record of what
+/// keeps a message, a statement line or a pair from coming back, whichever
+/// table it was kept in: `set_aside` (a message set aside, by its hash),
+/// `moved` (moved to another space, by account and dedupe key),
+/// `tombstone` (deleted, by its identity), `deleted` (Recently deleted,
+/// with [snapshotJson]) and `declined_pair` (an own transfer the person
+/// unmatched). [key] names each once.
+///
+/// The five tables it folds stay and are still written: triggers keep
+/// this table in step with every write to them, and the readers read it.
+@DataClassName('EvidenceRow')
+@TableIndex(name: 'evidence_message', columns: {#messageHash})
+@TableIndex(name: 'evidence_twin', columns: {#twinMessageHash})
+@TableIndex(name: 'evidence_kind_transaction', columns: {#kind, #transactionId})
+@TableIndex(name: 'evidence_receipt', columns: {#accountId, #receiptNo})
+class Evidence extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get kind => text()();
+  TextColumn get key => text().unique()();
+
+  /// The transaction it names (no reference: the evidence outlives it),
+  /// and for a declined pair its inflow.
+  IntColumn get transactionId => integer().nullable()();
+  IntColumn get pairTransactionId => integer().nullable()();
+  IntColumn get accountId => integer().nullable()();
+  TextColumn get messageHash => text().nullable()();
+  TextColumn get twinMessageHash => text().nullable()();
+  TextColumn get dedupeKey => text().nullable()();
+  TextColumn get receiptNo => text().nullable()();
+  IntColumn get amountMinor => integer().nullable()();
+  TextColumn get direction => text().nullable()();
+  TextColumn get transactionKind => text().nullable()();
+  DateTimeColumn get occurredAt => dateTime().nullable()();
+
+  /// The space a moved payment went to.
+  TextColumn get spaceId => text().nullable()();
+
+  /// What Recently deleted keeps of a deletion, as JSON.
+  TextColumn get snapshotJson => text().nullable()();
+
+  /// When it was kept (a deletion's time), where known.
+  DateTimeColumn get recordedAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (kind IN ('set_aside', 'moved', 'tombstone', 'deleted', "
+        "'declined_pair'))",
+  ];
+}

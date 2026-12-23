@@ -50,18 +50,21 @@ Future<bool> isTombstoned(AppDatabase db, TransactionsCompanion row) async {
   final hash = value(row.messageHash);
   final receipt = value(row.receiptNo);
   final code = printsCode(receipt);
-  final t = db.tombstones;
+  // Read from the one evidence record (D1); `tombstones` is still written
+  // beside it.
+  final t = db.evidence;
   if (hash != null) {
     final found =
         await (db.select(t)..where(
               (t) =>
-                  t.messageHash.equals(hash) | t.twinMessageHash.equals(hash),
+                  t.kind.equals('tombstone') &
+                  (t.messageHash.equals(hash) | t.twinMessageHash.equals(hash)),
             ))
             .get();
     final at = row.occurredAt.value;
     if (found.any(
       (d) => isSameMessage(
-        storedAt: d.occurredAt,
+        storedAt: d.occurredAt!,
         at: at,
         namesItself: code || printsCode(d.receiptNo),
       ),
@@ -76,10 +79,20 @@ Future<bool> isTombstoned(AppDatabase db, TransactionsCompanion row) async {
   final found =
       await (db.select(t)..where(
             (t) =>
+                t.kind.equals('tombstone') &
                 t.accountId.equals(row.accountId.value) &
                 t.amountMinor.equals(row.amountMinor.value) &
                 t.receiptNo.trim().upper().equals(normal),
           ))
           .get();
-  return found.any((d) => sameMoneyKind(d.direction, d.kind, direction, kind));
+  return found.any(
+    (d) => sameMoneyKind(
+      TransactionDirection.values.byName(d.direction!),
+      d.transactionKind == null
+          ? null
+          : TransactionKind.values.asNameMap()[d.transactionKind],
+      direction,
+      kind,
+    ),
+  );
 }

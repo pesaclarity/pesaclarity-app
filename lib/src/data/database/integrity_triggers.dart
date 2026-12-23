@@ -822,3 +822,101 @@ Future<void> createVersion103Triggers(AppDatabase db) async {
     await db.customStatement(s);
   }
 }
+
+// Version 103, D1 (DB-41, A13, C1): `evidence` kept in step with the five
+// tables it folds, which stay and are still written.
+
+/// One table folded into `evidence`: its name, the evidence kind, and the
+/// evidence columns' values from a row of it (`NEW.`, `OLD.` or `r.`).
+typedef _Folded = ({
+  String table,
+  String Function(String r) key,
+  String Function(String r) values,
+});
+
+const _evidenceColumns =
+    'kind, key, transaction_id, pair_transaction_id, account_id, '
+    'message_hash, twin_message_hash, dedupe_key, receipt_no, amount_minor, '
+    'direction, transaction_kind, occurred_at, space_id, snapshot_json, '
+    'recorded_at';
+
+final _folded = <_Folded>[
+  (
+    table: 'set_aside_messages',
+    key: (r) => "'set_aside:' || ${r}message_hash",
+    values: (r) =>
+        "'set_aside', 'set_aside:' || ${r}message_hash, NULL, NULL, NULL, "
+        '${r}message_hash, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '
+        'NULL, NULL',
+  ),
+  (
+    table: 'moved_transactions',
+    key: (r) => "'moved:' || ${r}account_id || ':' || ${r}dedupe_key",
+    values: (r) =>
+        "'moved', 'moved:' || ${r}account_id || ':' || ${r}dedupe_key, NULL, "
+        'NULL, ${r}account_id, NULL, NULL, ${r}dedupe_key, NULL, NULL, NULL, '
+        'NULL, NULL, ${r}space_id, NULL, NULL',
+  ),
+  (
+    table: 'tombstones',
+    key: (r) => "'tombstone:' || ${r}transaction_id",
+    values: (r) =>
+        "'tombstone', 'tombstone:' || ${r}transaction_id, "
+        '${r}transaction_id, NULL, ${r}account_id, ${r}message_hash, '
+        '${r}twin_message_hash, NULL, ${r}receipt_no, ${r}amount_minor, '
+        '${r}direction, ${r}kind, ${r}occurred_at, NULL, NULL, '
+        '${r}deleted_at',
+  ),
+  (
+    table: 'deleted_transactions',
+    key: (r) => "'deleted:' || ${r}transaction_id",
+    values: (r) =>
+        "'deleted', 'deleted:' || ${r}transaction_id, ${r}transaction_id, "
+        'NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '
+        '${r}occurred_at, NULL, ${r}snapshot, ${r}deleted_at',
+  ),
+  (
+    table: 'declined_transfers',
+    key: (r) => "'declined_pair:' || ${r}outflow_id || ':' || ${r}inflow_id",
+    values: (r) =>
+        "'declined_pair', 'declined_pair:' || ${r}outflow_id || ':' || "
+        '${r}inflow_id, ${r}outflow_id, ${r}inflow_id, NULL, NULL, NULL, '
+        'NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL',
+  ),
+];
+
+/// Version 103's copy: every row of the folded tables into `evidence`,
+/// once. Safe to run again.
+final foldIntoEvidenceSql = [
+  for (final f in _folded)
+    'INSERT OR IGNORE INTO evidence ($_evidenceColumns) SELECT '
+        '${f.values('r.')} FROM ${f.table} r',
+];
+
+final _evidenceTriggerStatements = [
+  for (final f in _folded) ...[
+    'CREATE TRIGGER IF NOT EXISTS ${f.table}_evidence_insert AFTER INSERT '
+        'ON ${f.table} BEGIN INSERT OR REPLACE INTO evidence '
+        '($_evidenceColumns) VALUES (${f.values('NEW.')}); END',
+    'CREATE TRIGGER IF NOT EXISTS ${f.table}_evidence_update AFTER UPDATE '
+        'ON ${f.table} BEGIN DELETE FROM evidence WHERE key = '
+        "${f.key('OLD.')}; INSERT OR REPLACE INTO evidence "
+        '($_evidenceColumns) VALUES (${f.values('NEW.')}); END',
+    'CREATE TRIGGER IF NOT EXISTS ${f.table}_evidence_delete AFTER DELETE '
+        'ON ${f.table} BEGIN DELETE FROM evidence WHERE key = '
+        "${f.key('OLD.')}; END",
+  ],
+];
+
+/// The names of the triggers that keep `evidence` in step.
+final evidenceTriggers = [
+  for (final f in _folded)
+    for (final w in ['insert', 'update', 'delete']) '${f.table}_evidence_$w',
+];
+
+/// Makes the triggers that keep `evidence` in step. Safe to run again.
+Future<void> createEvidenceTriggers(AppDatabase db) async {
+  for (final s in _evidenceTriggerStatements) {
+    await db.customStatement(s);
+  }
+}

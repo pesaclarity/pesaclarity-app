@@ -154,13 +154,17 @@ Future<TransactionRecord?> _typedFor(
           ))
           .get();
   if (candidates.isEmpty) return null;
+  // From the one evidence record (D1).
   final declined = {
     for (final d
-        in await (db.select(db.declinedTransfers)..where(
-              (d) => d.outflowId.equals(row.id) | d.inflowId.equals(row.id),
+        in await (db.select(db.evidence)..where(
+              (d) =>
+                  d.kind.equals('declined_pair') &
+                  (d.transactionId.equals(row.id) |
+                      d.pairTransactionId.equals(row.id)),
             ))
             .get())
-      d.outflowId == row.id ? d.inflowId : d.outflowId,
+      d.transactionId == row.id ? d.pairTransactionId! : d.transactionId!,
   };
   Duration gap(TransactionRecord r) =>
       r.occurredAt.difference(row.occurredAt).abs();

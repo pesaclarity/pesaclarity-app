@@ -486,9 +486,16 @@ class DriftTransactionsRepository implements TransactionsRepository {
   /// here keeps what the account needs (decision 0027). Moves from before
   /// that are remembered apart until the repair.
   Future<bool> _wasMoved(int accountId, String key) async =>
-      await (_db.select(_db.movedTransactions)..where(
-                (m) => m.accountId.equals(accountId) & m.dedupeKey.equals(key),
-              ))
+      // From the one evidence record (D1); moved_transactions is still
+      // written beside it.
+      await (_db.select(_db.evidence)
+                ..where(
+                  (m) =>
+                      m.kind.equals('moved') &
+                      m.accountId.equals(accountId) &
+                      m.dedupeKey.equals(key),
+                )
+                ..limit(1))
               .getSingleOrNull() !=
           null ||
       await (_db.select(_db.balanceRecords)
@@ -1209,8 +1216,12 @@ class DriftTransactionsRepository implements TransactionsRepository {
 
   @override
   Future<Set<TransferPair>> declinedTransfers() async => {
-    for (final d in await _db.select(_db.declinedTransfers).get())
-      TransferPair(d.outflowId, d.inflowId),
+    // From the one evidence record (D1); declined_transfers is still
+    // written beside it.
+    for (final d in await (_db.select(
+      _db.evidence,
+    )..where((e) => e.kind.equals('declined_pair'))).get())
+      TransferPair(d.transactionId!, d.pairTransactionId!),
   };
 
   @override
