@@ -849,7 +849,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
             .get();
     return accounts.isEmpty
         ? null
-        : _IntoSavings(accounts.toSet(), category.id);
+        : _IntoSavings(
+            accounts.toSet(),
+            category.id,
+            beforeAdded: await saccoPaymentsBeforeAdded(_db),
+          );
   }
 
   /// The M-Pesa family members whose question is open (decision 0026 item
@@ -1438,16 +1442,25 @@ double? rateGotFrom(
 /// The person's savings accounts, and the category money moved into them is
 /// filed under.
 class _IntoSavings {
-  const _IntoSavings(this.accountIds, this.categoryId);
+  const _IntoSavings(
+    this.accountIds,
+    this.categoryId, {
+    this.beforeAdded = const {},
+  });
 
   final Set<int> accountIds;
   final int categoryId;
 
+  /// Payments into a SACCO from before it was added
+  /// (`saccoPaymentsBeforeAdded`).
+  final Set<int> beforeAdded;
+
   /// Whether [record] moved money from a day-to-day account into savings.
   bool takes(TransactionRecord record) =>
       record.direction == TransactionDirection.outflow &&
-      accountIds.contains(record.transferAccountId) &&
-      !accountIds.contains(record.accountId);
+      !accountIds.contains(record.accountId) &&
+      (accountIds.contains(record.transferAccountId) ||
+          beforeAdded.contains(record.id));
 }
 
 /// The moves of M-Pesa family members whose question is open, and the Own

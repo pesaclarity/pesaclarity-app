@@ -60,6 +60,7 @@ class SaccoRepository {
       return accountId;
     });
     await syncSaccos(_db);
+    await repostPaymentAccounts(_db, await saccoPaymentsBeforeAdded(_db));
     await takeCheckOffs(_db, CalendarDate.local(at));
     return id;
   }
@@ -78,6 +79,7 @@ class SaccoRepository {
     DateTime? at,
   }) async {
     final now = at ?? DateTime.now();
+    final before = await saccoPaymentsBeforeAdded(_db);
     await _db.transaction(() async {
       final account = await (_db.select(
         _db.accounts,
@@ -128,6 +130,10 @@ class SaccoRepository {
       }
     });
     await syncSaccos(_db);
+    await repostPaymentAccounts(_db, {
+      ...before,
+      ...await saccoPaymentsBeforeAdded(_db),
+    });
   }
 
   /// What moved into SACCO [accountId] after [from] up to [to], less what

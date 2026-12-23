@@ -11,8 +11,8 @@ import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
 import 'package:pesaclarity/src/domain/payees/payee_identifier.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
-import '../test/domain/fixtures.dart';
-import '../test/helpers/test_app.dart';
+import '../domain/fixtures.dart';
+import '../helpers/test_app.dart';
 
 void main() {
   test('an October SACCO contribution is not October spending', () async {
