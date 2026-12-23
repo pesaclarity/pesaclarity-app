@@ -217,6 +217,7 @@ class AppDatabase extends _$AppDatabase {
       await createVersion101Triggers(this);
       await createVersion103Triggers(this);
       await createEvidenceTriggers(this);
+      await createCheckpointTriggers(this);
     },
     onUpgrade: (m, from, to) async {
       // All or nothing: drift does not wrap the steps in a transaction, so
@@ -1204,6 +1205,11 @@ class AppDatabase extends _$AppDatabase {
   ///   one [moneyAllocations] row, in that order and by id, as far as the
   ///   transaction holds. A claim that does not fit is left as it is and
   ///   still counts from its own row, so no figure moves.
+  /// - D8 (DB-37, E5): each transaction's checkpoint balance (printed:
+  ///   `message`; read or typed while checking: `typed`) is copied into
+  ///   [balanceObservations] for its account, and kept in step by
+  ///   triggers. The columns stay, and are still what the journal and the
+  ///   balance check read.
   /// - D1 (DB-41, A13, C1): [evidence], made here, holds every row of
   ///   the five tables it folds (set-aside messages, moved transactions,
   ///   tombstones, Recently deleted and declined transfers), which stay
@@ -1222,6 +1228,8 @@ class AppDatabase extends _$AppDatabase {
       await customStatement(sql);
     }
     await createEvidenceTriggers(this);
+    await customStatement(observeCheckpointsSql('1'));
+    await createCheckpointTriggers(this);
     // Before the triggers, which would allocate on the change of kind.
     await customStatement(
       "UPDATE invoice_payments SET kind = 'payment' WHERE kind IS NULL",

@@ -920,3 +920,58 @@ Future<void> createEvidenceTriggers(AppDatabase db) async {
     await db.customStatement(s);
   }
 }
+
+// Version 103, D8 (DB-37, E5): each transaction's checkpoint balances as
+// account observations, kept in step with the columns, which stay and are
+// still what the journal and the balance check read.
+
+/// The observations of transaction rows [where] picks (alias `t`): the
+/// balance its message printed (`message`) and one read or typed while
+/// checking it (`typed`), in the account's currency.
+String observeCheckpointsSql(String where) =>
+    'INSERT INTO balance_observations (account_id, at, balance_minor, '
+    'currency, kind, transaction_id, recorded_at) SELECT t.account_id, '
+    't.occurred_at, v.balance, COALESCE((SELECT a.currency FROM accounts a '
+    'WHERE a.id = t.account_id), t.currency), v.kind, t.id, $_now FROM '
+    "transactions t JOIN (SELECT id, 'message' AS kind, "
+    'balance_after_minor AS balance FROM transactions WHERE '
+    "balance_after_minor IS NOT NULL UNION ALL SELECT id, 'typed', "
+    'claimed_balance_minor FROM transactions WHERE claimed_balance_minor IS '
+    'NOT NULL) v ON v.id = t.id WHERE ($where) AND NOT EXISTS (SELECT 1 '
+    'FROM balance_observations o WHERE o.transaction_id = t.id AND '
+    'o.account_id IS NOT NULL AND o.kind = v.kind) ORDER BY t.id, v.kind';
+
+String _forgetCheckpoints(String id) =>
+    'UPDATE reconciliation_items SET to_observation_id = NULL WHERE '
+    'to_observation_id IN (SELECT id FROM balance_observations WHERE '
+    "transaction_id = $id AND account_id IS NOT NULL AND kind IN ('message', "
+    "'typed')); DELETE FROM balance_observations WHERE transaction_id = $id "
+    "AND account_id IS NOT NULL AND kind IN ('message', 'typed');";
+
+final _checkpointTriggerStatements = [
+  'CREATE TRIGGER IF NOT EXISTS transactions_checkpoint_observe AFTER '
+      'INSERT ON transactions WHEN NEW.balance_after_minor IS NOT NULL OR '
+      'NEW.claimed_balance_minor IS NOT NULL BEGIN '
+      "${observeCheckpointsSql('t.id = NEW.id')}; END",
+  'CREATE TRIGGER IF NOT EXISTS transactions_checkpoint_update AFTER UPDATE '
+      'OF balance_after_minor, claimed_balance_minor, occurred_at, '
+      'account_id ON transactions WHEN NEW.balance_after_minor IS NOT '
+      'OLD.balance_after_minor OR NEW.claimed_balance_minor IS NOT '
+      'OLD.claimed_balance_minor OR NEW.occurred_at IS NOT OLD.occurred_at '
+      'OR NEW.account_id IS NOT OLD.account_id BEGIN '
+      "${_forgetCheckpoints('NEW.id')} "
+      "${observeCheckpointsSql('t.id = NEW.id')}; END",
+];
+
+/// The names of the checkpoint triggers.
+const checkpointTriggers = [
+  'transactions_checkpoint_observe',
+  'transactions_checkpoint_update',
+];
+
+/// Makes the checkpoint triggers. Safe to run again.
+Future<void> createCheckpointTriggers(AppDatabase db) async {
+  for (final s in _checkpointTriggerStatements) {
+    await db.customStatement(s);
+  }
+}

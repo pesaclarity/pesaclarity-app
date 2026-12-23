@@ -22,7 +22,12 @@ import '../domain/fixtures.dart';
 /// Takes a current file back to version 100.
 final v101Downgrades = [
   // Version 103's triggers read the columns and tables dropped below.
-  for (final trigger in version103Triggers) 'DROP TRIGGER IF EXISTS $trigger',
+  for (final trigger in [
+    ...version103Triggers,
+    ...evidenceTriggers,
+    ...checkpointTriggers,
+  ])
+    'DROP TRIGGER IF EXISTS $trigger',
   for (final trigger in version101Triggers) 'DROP TRIGGER IF EXISTS $trigger',
   for (final index in version101Indexes) 'DROP INDEX IF EXISTS $index',
   'DROP TABLE IF EXISTS reconciliation_items',

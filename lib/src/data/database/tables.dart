@@ -664,6 +664,11 @@ class Transactions extends Table {
   TextColumn get item => text().nullable()();
   IntColumn get categoryOverrideId =>
       integer().nullable().references(Categories, #id)();
+
+  /// Retiring (D8, DB-43): no goal or figure reads it, and the app no
+  /// longer writes it. Kept, and copied back as it was when a deletion is
+  /// put back; read only as a mark of the person's hand by the space-leak
+  /// repair.
   IntColumn get goalId => integer().nullable().references(Goals, #id)();
   IntColumn get debtId => integer().nullable().references(Debts, #id)();
 
@@ -1190,7 +1195,9 @@ class Imports extends Table {
   DateTimeColumn get periodEnd => dateTime()();
   IntColumn get closingBalanceMinor => integer().nullable()();
 
-  /// Statement closing balance minus the ledger balance; zero when it reconciles.
+  /// Statement closing balance minus the ledger balance; zero when it
+  /// reconciles. As at import (DB-39): the statement's own lines, which
+  /// gave it, are not kept, so it is not worked out again.
   IntColumn get reconciliationGapMinor => integer().nullable()();
   DateTimeColumn get importedAt => dateTime()();
 
@@ -2369,6 +2376,10 @@ class ShareFiles extends Table {
 /// it is worked out on a day and kept up to date with the day's last value.
 /// Days within the daily amount are judged against it. There are no rows
 /// from before this table existed: nothing is estimated for those days.
+///
+/// A snapshot (DB-17, D8): the amount Safe to spend gave that day, from
+/// what the app held then. It is not worked out again from today's
+/// records, which would change past days' verdicts.
 @DataClassName('DailyAmountRecord')
 class DailyAmounts extends Table {
   /// The start of the day, one row per day.
