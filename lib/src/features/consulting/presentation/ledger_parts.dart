@@ -13,12 +13,14 @@ Color clientColour(int clientId) => calendarPalette[clientColourKey(clientId)]!;
 String clientColourKey(int clientId) =>
     calendarPaletteKeys[clientId % calendarPaletteKeys.length];
 
-/// A client's colour as a small dot before its name.
+/// A client's colour as a small dot before its name; for an entry with
+/// a [colour] of its own (a palette key), that colour.
 class ClientDot extends StatelessWidget {
-  const ClientDot(this.clientId, {this.size = 10, super.key});
+  const ClientDot(this.clientId, {this.size = 10, this.colour, super.key});
 
   final int clientId;
   final double size;
+  final String? colour;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
@@ -27,7 +29,7 @@ class ClientDot extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: clientColour(clientId),
+        color: calendarColour(colour) ?? clientColour(clientId),
       ),
     ),
   );

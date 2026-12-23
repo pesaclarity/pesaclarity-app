@@ -35,9 +35,14 @@ class EntryView {
     this.timerStartedAt,
     this.startedAt,
     this.endedAt,
+    this.colour,
   });
 
   final int id;
+
+  /// Its colour on the Work calendar, as a palette key; null for the
+  /// client's.
+  final String? colour;
   final int clientId;
   final String clientName;
   final String task;
@@ -131,6 +136,7 @@ final timesheetProvider =
             timerStartedAt: h.timerStartedAt,
             startedAt: h.startedAt,
             endedAt: h.endedAt,
+            colour: h.colour,
           ),
       ];
     });
@@ -198,8 +204,9 @@ class Timesheet {
     bool billable = true,
     int? engagementId,
     int? engagementProjectId,
+    String? colour,
   }) async {
-    await _repo.logTime(
+    final id = await _repo.logTime(
       clientId: clientId,
       date: day,
       minutes: minutes,
@@ -209,6 +216,7 @@ class Timesheet {
       engagementProjectId: engagementProjectId,
       at: _now,
     );
+    if (colour != null) await _repo.setEntryColour([id], colour);
     await _done();
   }
 

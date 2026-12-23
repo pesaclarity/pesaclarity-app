@@ -12,6 +12,7 @@ import '../../../shared/widgets/form_sheet_parts.dart';
 import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
+import '../../../theme/calendar_palette.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/timesheet_providers.dart';
@@ -233,7 +234,10 @@ class _EntryTile extends StatelessWidget {
     };
     return LedgerRow(
       key: Key('calendar-entry-${e.id}'),
-      leading: SizedBox(width: 36, child: Center(child: ClientDot(e.clientId))),
+      leading: SizedBox(
+        width: 36,
+        child: Center(child: ClientDot(e.clientId, colour: e.colour)),
+      ),
       title: e.task,
       subtitle: '${e.clientName} · $when',
       value: hoursAndMinutes(e.minutes),
@@ -303,7 +307,12 @@ class _MonthGrid extends StatelessWidget {
   Widget _day(BuildContext context, CalendarDate d) {
     final theme = Theme.of(context);
     final list = byDay[d] ?? const <EntryView>[];
-    final ids = {for (final e in list) e.clientId}.take(3);
+    // Each entry's own colour, or its client's (owner decision, 23 Dec
+    // 2026); each colour once.
+    final dots = {
+      for (final e in list)
+        calendarColour(e.colour) ?? clientColour(e.clientId),
+    }.take(3);
     final names = {for (final e in list) e.clientName};
     final isToday = d == today;
     return Semantics(
@@ -349,10 +358,17 @@ class _MonthGrid extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    for (final id in ids)
+                    for (final colour in dots)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 1),
-                        child: ClientDot(id, size: 6),
+                        child: Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: colour,
+                          ),
+                        ),
                       ),
                   ],
                 ),
