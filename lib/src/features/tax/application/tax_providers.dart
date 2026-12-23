@@ -8,6 +8,7 @@ import '../../../core/time/clock.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/consulting_billing_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
+import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/book_account.dart';
 import '../../../domain/books/books.dart';
 import '../../../domain/books/business_report.dart' show bookAccountName;
@@ -422,6 +423,7 @@ final taxRulesProvider = FutureProvider<List<StatutoryRule>>((ref) async {
 /// still need a rate (never converted by guess).
 final consultingWhtProvider =
     FutureProvider<({int kesMinor, Map<String, int> needsRate})>((ref) async {
+      ref.watch(ledgerChangesProvider);
       final rows = await ref
           .watch(consultingBillingRepositoryProvider)
           .withholdings();
