@@ -138,8 +138,7 @@ void main() {
 
   /// The repair on update, as the app runs it when a space opens.
   Future<void> repair(ProviderContainer c) async {
-    c.invalidate(pairHistoryOnceProvider);
-    await c.read(pairHistoryOnceProvider.future);
+    await pairHistoryOnce(c.read);
   }
 
   setUp(() async {

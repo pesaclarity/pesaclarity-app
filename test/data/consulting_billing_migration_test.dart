@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 
 import 'interest_screens_migration_test.dart' as v66;
+import 'links_and_foundations_schema_test.dart' show v101Downgrades;
 
 // Versions 71–80 (consulting billing and Books links, doc 15 §B, §C, §F): each step is
 // transactional, idempotent and additive. Existing consulting rows keep
@@ -50,6 +51,7 @@ void main() {
     }
     await db.customStatement('PRAGMA foreign_keys = OFF');
     for (final s in [
+      ...v101Downgrades,
       ...downgrades,
       if (version < 70) ...v66.downgrades(version),
     ]) {

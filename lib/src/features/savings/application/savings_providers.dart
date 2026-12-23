@@ -137,13 +137,23 @@ class SavingsActions {
   /// "It's not mine", or "Not now": [productId] is not asked about again.
   Future<void> decline(String productId) => _repo.decline(productId);
 
-  /// The balances the savings app shows at [at], by pocket id.
+  /// The balances the savings app shows at [at], by pocket id. What they
+  /// show beyond the records is interest only with [gapIsInterest] true.
   Future<void> updateBalances(
     int accountId, {
     required Map<int, int> balanceByPocket,
     required DateTime at,
-  }) =>
-      _repo.updateBalances(accountId, balanceByPocket: balanceByPocket, at: at);
+    bool? gapIsInterest,
+  }) => _repo.updateBalances(
+    accountId,
+    balanceByPocket: balanceByPocket,
+    at: at,
+    gapIsInterest: gapIsInterest,
+  );
+
+  /// "Was the +X interest?" answered for the update typed at [at].
+  Future<void> confirmGap(int accountId, DateTime at, bool isInterest) =>
+      _repo.confirmGap(accountId, at, isInterest);
 
   /// Undoes the update typed at [at].
   Future<void> undoUpdate(int accountId, DateTime at) =>

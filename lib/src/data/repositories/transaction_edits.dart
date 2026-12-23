@@ -12,6 +12,7 @@ import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import 'correction_trail.dart';
+import 'hand_repayment_links.dart';
 import 'loan_links_repository.dart';
 import 'quiet_account_sides.dart';
 import 'sacco_links.dart';
@@ -525,12 +526,16 @@ class TransactionEdits {
         await _db.into(_db.debtInstalments).insertOnConflictUpdate(i);
       }
     }
+    // Each comes back unlinked; its link to the transaction that carried
+    // it is put back below, once that transaction names the loan again.
     for (final p in deleted.loanPayments) {
       if (!await has('lent_loans', p.lentLoanId) &&
           !await has('debts', p.debtId)) {
         continue;
       }
-      await _db.into(_db.loanPayments).insertOnConflictUpdate(p);
+      await _db
+          .into(_db.loanPayments)
+          .insertOnConflictUpdate(p.copyWith(transactionId: const Value(null)));
     }
     if (deleted.loan case final loan?) {
       for (final MapEntry(key: other, value: category)
@@ -549,6 +554,11 @@ class TransactionEdits {
       await (_db.update(_db.transactions)
             ..where((t) => t.id.isIn(deleted.paidDebt) & t.debtId.isNull()))
           .write(TransactionsCompanion(debtId: Value(debt.id)));
+    }
+    for (final p in deleted.loanPayments) {
+      if (p.transactionId case final linked?) {
+        await relinkHandRepayment(_db, p.id, linked);
+      }
     }
 
     // Its own transfer comes back when the other side is still free.

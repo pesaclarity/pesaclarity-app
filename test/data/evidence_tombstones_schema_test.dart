@@ -24,6 +24,7 @@ import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
 import '../domain/fixtures.dart';
+import 'links_and_foundations_schema_test.dart' show v101Downgrades;
 
 /// Takes a current file back to version 99.
 final v100Downgrades = [
@@ -164,7 +165,7 @@ void main() {
       db,
       DriftTransactionsRepository(db),
     ).delete(deleted, reason: 'test');
-    for (final s in v100Downgrades) {
+    for (final s in [...v101Downgrades, ...v100Downgrades]) {
       await db.customStatement(s);
     }
     await pair(db, guessOut, guessIn);
@@ -368,6 +369,10 @@ void main() {
       'transactions_amount_not_negative': [f.negative],
       'transactions_lent_loan_exists': [f.dangling],
       'transactions_one_partner': [f.sharing.first, f.sharing.last],
+      // Version 101's rule (DB-10): the second row points at a transaction
+      // that is paired with another, so the pair is not symmetric. Listed,
+      // never rewritten.
+      'transactions_pair_symmetric': [f.sharing.last],
       'quick_records_one_per_transaction': f.records,
       'budget_snapshots_one_uncategorised': f.snapshots,
       'plan_payments_one_live_per_due': f.sameDue,

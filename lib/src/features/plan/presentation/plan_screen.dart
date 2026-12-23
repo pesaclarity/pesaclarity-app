@@ -98,15 +98,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
               AsyncError() => [
                 ErrorView(
                   'Your plan could not load.',
-                  onRetry: () {
-                    if (ref.read(monthCloseProvider).hasError) {
-                      ref.invalidate(monthCloseProvider);
-                    }
-                    if (ref.read(carriedArrearsProvider).hasError) {
-                      ref.invalidate(carriedArrearsProvider);
-                    }
-                    refreshPlan(ref);
-                  },
+                  onRetry: () => refreshPlan(ref),
                 ),
               ],
               _ => [const LoadingView(inList: true)],

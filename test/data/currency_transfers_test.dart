@@ -311,7 +311,7 @@ void main() {
         overrides: [appDatabaseProvider.overrideWithValue(db)],
       );
       addTearDown(container.dispose);
-      await container.read(pairHistoryOnceProvider.future);
+      await pairHistoryOnce(container.read);
       expect((await row(out)).transferPairId, into);
       expect(
         await DriftAppSettingsRepository(db)

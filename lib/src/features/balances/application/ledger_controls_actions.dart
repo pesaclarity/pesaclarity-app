@@ -82,11 +82,14 @@ Future<void> saveInterestAdjustment(
   ref.invalidate(loansToCheckProvider);
 }
 
-/// Closes [m], keeping the journal's balances at its end as its snapshot.
+/// Closes [m], keeping the journal's balances at its end as its snapshot:
+/// posted up to date first, so what was written just before (an invoice
+/// issued, a payment typed in) is in it (DB-13).
 Future<void> closeMonth(WidgetRef ref, YearMonth m) async {
   final AppDatabase db = ref.read(appDatabaseProvider);
-  final balances = await JournalRepository(db)
-      .balances(at: m.next.startInstant);
+  final journal = JournalRepository(db);
+  await journal.sync();
+  final balances = await journal.balances(at: m.next.startInstant);
   await ref
       .read(ledgerControlsRepositoryProvider)
       .closePeriod(

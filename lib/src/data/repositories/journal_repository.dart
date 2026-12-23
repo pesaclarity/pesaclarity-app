@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 
 import '../../core/money/exchange_rates.dart';
+import '../../core/providers/provider_reader.dart';
 import '../../domain/books/adjustment_postings.dart';
 import '../../domain/books/book_account.dart';
 import '../../domain/books/books.dart';
@@ -23,6 +24,7 @@ import '../../domain/time/calendar.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import '../database/financial_tables.dart';
 import 'accounts_repository.dart';
 import 'app_settings_repository.dart';
 import 'balance_records_repository.dart';
@@ -237,6 +239,14 @@ class JournalRepository {
   /// accounts of own transfers across currencies and of transactions in
   /// another currency than their account when the rates they were posted
   /// at changed.
+  ///
+  /// Reading the journal ([entries], [balances], [read]) syncs first, and
+  /// that is the one write a read may make, by design (doc 20, DB-17): the
+  /// journal is a cache derived from the records, rebuildable at any time
+  /// ([rebuild]), and a sync only brings it up to date with them. It
+  /// never changes a record, a balance the person set or anything they
+  /// decided. Every other job that writes runs in `LedgerJobs`, never
+  /// while a screen reads.
   Future<JournalSync> sync() => _db.transaction(() async {
     await _markExchangesIfRatesChanged();
     await _markGuessesIfChanged();
@@ -1013,7 +1023,8 @@ class JournalRepository {
   /// Each account's stored balance in each currency from entries dated
   /// before [at] (all of them without), positive in the account's normal
   /// direction. Reversals and the entries they cancel both count, so they
-  /// net out.
+  /// net out. What is stored, without a [sync]: a reader that needs what
+  /// was just written posted syncs first, as `closeMonth` does (DB-13).
   Future<Map<(BookAccount, String), int>> balances({DateTime? at}) async {
     final j = _db.journalEntries;
     final p = _db.postings;
@@ -1467,9 +1478,8 @@ String _shape(
 }
 
 /// Keeps a space database's journal posted as its records change: every
-/// write to transactions, payees, categories, accounts, declined transfers
-/// or the records adjustment entries are read from, from anywhere in the
-/// app, runs a [JournalRepository.sync].
+/// write to a table the journal posts from ([FinancialTables.journalTables]),
+/// from anywhere in the app, runs a [JournalRepository.sync].
 /// Syncs never overlap; changes during one run another after it.
 class JournalKeeper {
   JournalKeeper(this._db, {JournalRepository? journal})
@@ -1487,27 +1497,11 @@ class JournalKeeper {
   /// changed, including what was written while no keeper followed, such as
   /// from another space's screens.
   void start() {
-    // The consulting and adjustment journals post from more tables: a
-    // write to any of them reposts, so balances and month closes read
-    // stored postings that are up to date.
-    final posted = {
-      ...ConsultingJournal.dependencies,
-      ...BooksAdjustmentsJournal.dependencies,
-    };
-    _changes ??= _db
-        .tableUpdates(
-          TableUpdateQuery.onAllTables([
-            _db.transactions,
-            _db.payees,
-            _db.categories,
-            _db.accounts,
-            _db.declinedTransfers,
-            _db.balanceRecords,
-            for (final table in _db.allTables)
-              if (posted.contains(table.actualTableName)) table,
-          ]),
-        )
-        .listen((_) => poke());
+    // What the journal posts from, as the one list of money tables names
+    // it ([FinancialTables.journalUpdates]): the consulting and adjustment
+    // entries' tables, the rates and the currency setting too, so balances
+    // and month closes read stored postings that are up to date.
+    _changes ??= FinancialTables.journalUpdates(_db).listen((_) => poke());
   }
 
   /// Syncs now, or once more after the sync under way.
@@ -1617,12 +1611,19 @@ final _latestJournalProvider = Provider<_LatestJournal>(
 /// while a recent Fuliza message is stored, even with "Track Fuliza" off
 /// (D12); with none, Fuliza is not tracked in any way. The postings are
 /// the same either way.
-Future<JournalBalances> readJournal(Ref ref) async {
-  final journal = ref.watch(journalRepositoryProvider);
-  final converter = ref.watch(currencyConverterProvider);
-  final tracked = ref.watch(fulizaTrackedProvider.future);
-  final db = ref.watch(appDatabaseProvider);
-  final balances = await ref.watch(
+Future<JournalBalances> readJournal(Ref ref) => _readJournal(ref.watch);
+
+/// As [readJournal], for a job that runs outside any provider's build
+/// (`LedgerJobs`): it reads the same balances and follows nothing.
+Future<JournalBalances> readJournalNow(ProviderReader read) =>
+    _readJournal(read);
+
+Future<JournalBalances> _readJournal(ProviderReader get) async {
+  final journal = get(journalRepositoryProvider);
+  final converter = get(currencyConverterProvider);
+  final tracked = get(fulizaTrackedProvider.future);
+  final db = get(appDatabaseProvider);
+  final balances = await get(
     journalAtGenerationProvider((journal.generation, converter, journal))
         .future,
   );

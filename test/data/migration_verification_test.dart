@@ -134,7 +134,23 @@ void main() {
   group('a step that fails rolls the whole upgrade back', () {
     // From version 1 every step runs; these span the old, consulting,
     // ledger and final steps.
-    for (final step in [2, 35, 66, 71, 80, 82, 85, 87, 88, 89, 90, 91, 92]) {
+    for (final step in [
+      2,
+      35,
+      66,
+      71,
+      80,
+      82,
+      85,
+      87,
+      88,
+      89,
+      90,
+      91,
+      92,
+      100,
+      101,
+    ]) {
       test('failing at step $step: old version, readable, retried', () async {
         final file = await oldFile(1);
         final before = rawState(file);
@@ -155,7 +171,13 @@ void main() {
   });
 
   group('a process killed between steps', () {
-    for (final (from, step) in [(1, 40), (70, 79), (79, 82), (84, 87)]) {
+    for (final (from, step) in [
+      (1, 40),
+      (70, 79),
+      (79, 82),
+      (84, 87),
+      (99, 101),
+    ]) {
       test('from $from, killed at step $step: the journal undoes it', () async {
         final file = await oldFile(from);
         final before = rawState(file);

@@ -55,13 +55,16 @@ class BooksAdjustmentsJournal {
   /// Notes whether the space open on this database is a Business. Withheld
   /// tax always posted in a Business space by the open space's kind; an
   /// older database never marked with its kind ([AppDatabase.spaceKind]
-  /// reads Personal) keeps its withheld tax this way.
+  /// reads Personal) keeps its withheld tax this way. Writes only when it
+  /// changed, and then tells the money views: what withheld tax posts has
+  /// changed, and the settings alone refresh none (`FinancialTables`).
   static Future<void> noteActiveSpace(AppDatabase db, SpaceKind kind) async {
     final settings = DriftAppSettingsRepository(db);
     final business = kind == SpaceKind.business;
     final before = await settings.readJson(activeBusinessKey);
     if (before?['business'] == business) return;
     await settings.writeJson(activeBusinessKey, {'business': business});
+    db.notifyUpdates({TableUpdate.onTable(db.withheldTaxes)});
   }
 
   /// Whether withheld tax posts: the database is marked Business, or the
@@ -166,12 +169,16 @@ class BooksAdjustmentsJournal {
         row.read<int>('id'),
     };
     final repaid = (await lentRepaid(_db)).byHandPayment;
+    // A hand record linked to the transaction that carried it is that
+    // transaction's note: the transaction posts it, once (DB-1, DB-2).
     return [
       for (final p
-          in await (_db.select(_db.loanPayments)..orderBy([
-                (p) => OrderingTerm.asc(p.paidOn),
-                (p) => OrderingTerm.asc(p.id),
-              ]))
+          in await (_db.select(_db.loanPayments)
+                ..where((p) => p.transactionId.isNull())
+                ..orderBy([
+                  (p) => OrderingTerm.asc(p.paidOn),
+                  (p) => OrderingTerm.asc(p.id),
+                ]))
               .get())
         if (p.debtId case final id? when borrowedInto.contains(id))
           HandRepayment(
