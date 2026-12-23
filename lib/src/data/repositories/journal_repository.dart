@@ -1003,13 +1003,16 @@ class JournalRepository {
   /// transaction posted ([JournalBalances.partsOf]), including those that
   /// posted nothing.
   ///
-  /// Adjustment entries (credit sales, stock and the like) are left out:
-  /// they are for the books, which read [entries].
+  /// The whole journal, adjustment entries included (DB-16): interest a
+  /// lender added, interest paid by hand, bills paid from outside the app,
+  /// credit sales and purchases, stock and withheld tax are in its
+  /// balances as they are in the books', and in what they posted in a
+  /// period ([JournalBalances.adjustmentsIn]). No money account moves in
+  /// any of them, and a transaction's own parts ([JournalBalances.partsOf])
+  /// are its own entry's alone, so what pages read of the accounts and of
+  /// each transaction is as before.
   Future<JournalBalances> read({CurrencyConverter? converter}) async {
-    final all = [
-      for (final e in await entries(converter: converter))
-        if (!adjustmentSources.contains(e.source)) e,
-    ];
+    final all = await entries(converter: converter);
     final j = _db.journalEntries;
     final posted =
         await (_db.selectOnly(j, distinct: true)
