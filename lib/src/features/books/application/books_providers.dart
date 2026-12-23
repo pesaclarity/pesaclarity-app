@@ -7,8 +7,8 @@ import '../../../data/repositories/books_adjustments_journal.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/books.dart';
+import '../../../domain/ledger/ledger_queries.dart';
 import '../../../domain/time/calendar.dart';
-import '../../currency/application/currency_controller.dart';
 import '../../payees/application/payee_providers.dart';
 import '../../spaces/application/spaces_providers.dart';
 
@@ -21,20 +21,12 @@ final booksProvider = FutureProvider<Books>((ref) async {
   final to = today.addDays(1).startInstant;
   // What only a business keeps posts by the open space's kind: noted when
   // the space opens by `noteSpaceKind`, a job, not here (DB-17).
-  final journal = await ref
-      .watch(journalRepositoryProvider)
-      .entries(converter: ref.watch(currencyConverterProvider), live: true);
+  // The live entries of the journal snapshot every money figure reads at
+  // this generation (doc 20 §7).
+  final snapshot = await readLedgerSnapshot(ref);
   // Followed as before: the books refresh when categories change.
   await ref.watch(categoriesProvider.future);
-  return Books.of(
-    const [],
-    accounts: const [],
-    categories: const {},
-    journal: [
-      for (final e in journal)
-        if (e.at.isBefore(to)) e,
-    ],
-  );
+  return booksBefore(snapshot.books, to);
 });
 
 /// Notes whether the open space is a business, which what only a business

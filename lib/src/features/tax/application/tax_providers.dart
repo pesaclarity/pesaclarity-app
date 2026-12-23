@@ -153,8 +153,6 @@ final withholdingClientsProvider =
       WithholdingClientsController.new,
     );
 
-const _whtCredit = BookAccount.fixed(BookAccountKind.withholdingTaxCredit);
-
 /// Money in, costs and tax paid in `[from, to)` from [books]. Tax paid is
 /// kept apart from costs, and what clients withheld apart from KRA
 /// payments.
@@ -170,7 +168,6 @@ TaxFigures taxFigures(
   final needsRate = <String, int>{};
   var costs = 0;
   var paid = 0;
-  var withheld = 0;
   final byCost = <BookAccount, int>{};
   for (final e in books.entries) {
     if (e.at.isBefore(from) || !e.at.isBefore(to)) continue;
@@ -194,17 +191,9 @@ TaxFigures taxFigures(
       switch (l.account.accountClass) {
         case BookAccountClass.income:
           income -= l.amountMinor;
-        // What clients withheld (DB-32): the Withholding tax credit's
-        // movement (consulting, and older withholding from DB-31's rule),
-        // and older withholding still booked as tax before that rule.
-        case BookAccountClass.asset when l.account == _whtCredit:
-          withheld += l.amountMinor;
+        // What clients withheld is apart ([withheldIn]), never paid.
         case BookAccountClass.expense when l.account == BookAccount.tax:
-          if (e.source == JournalSource.withheld) {
-            withheld += l.amountMinor;
-          } else {
-            paid += l.amountMinor;
-          }
+          if (e.source != JournalSource.withheld) paid += l.amountMinor;
         case BookAccountClass.expense:
           costs += l.amountMinor;
           byCost[l.account] = (byCost[l.account] ?? 0) + l.amountMinor;
@@ -219,7 +208,12 @@ TaxFigures taxFigures(
     incomeMinor: income,
     costsMinor: costs,
     paidToKraMinor: paid,
-    withheldMinor: withheld,
+    withheldMinor: withheldIn(
+      books.entries,
+      from: from,
+      to: to,
+      currency: currency,
+    ),
     costNames: [
       for (final c in largest.take(3)) bookAccountName(c.key, categoryNames),
     ],

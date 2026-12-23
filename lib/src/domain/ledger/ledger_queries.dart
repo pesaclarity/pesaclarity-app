@@ -6,6 +6,7 @@ import '../books/journal_balances.dart';
 import '../goals/net_worth.dart';
 import '../plan/month_plan.dart';
 import '../plan/plan_payment.dart';
+import '../tax/withheld.dart';
 import '../time/calendar.dart';
 import 'balances.dart';
 import 'financial_scope.dart';
@@ -114,6 +115,18 @@ class LoanRegisters {
   final int lentOutstandingAtMonthStartMinor;
 }
 
+/// The books of [live] entries dated before [to]: the Books screen's,
+/// which leaves out what is dated after today.
+Books booksBefore(Iterable<JournalEntry> live, DateTime to) => Books.of(
+  const [],
+  accounts: const [],
+  categories: const {},
+  journal: [
+    for (final e in live)
+      if (e.at.isBefore(to)) e,
+  ],
+);
+
 /// The adjustment entries that are a period's income, spending, fees or tax
 /// on accrual: interest a lender added or that was paid by hand, bills paid
 /// from outside the app, credit sales and purchases and withheld tax.
@@ -186,6 +199,12 @@ class LedgerQueries {
     categories: const {},
     journal: snapshot.books,
   );
+
+  final _booksBefore = <DateTime, Books>{};
+
+  /// The books of the live entries dated before [to] ([booksBefore]).
+  Books booksBeforeOf(DateTime to) =>
+      _booksBefore[to] ??= booksBefore(snapshot.books, to);
 
   LedgerFigure<T> _figure<T>(T value, Iterable<Incomplete> incomplete) =>
       LedgerFigure(value, generation: generation, incomplete: incomplete);
@@ -479,25 +498,17 @@ class LedgerQueries {
     const {},
   );
 
-  /// Withholding: tax clients kept back in the period, the debits to
-  /// Withholding tax credit (both paths, DB-31).
-  LedgerFigure<int> withholding(FinancialScope scope) {
-    var sum = 0;
-    for (final e in snapshot.books) {
-      if (e.currency != scope.currency ||
-          e.at.isBefore(scope.from) ||
-          !e.at.isBefore(scope.to)) {
-        continue;
-      }
-      for (final l in e.lines) {
-        if (l.account.kind == BookAccountKind.withholdingTaxCredit &&
-            l.amountMinor > 0) {
-          sum += l.amountMinor;
-        }
-      }
-    }
-    return _figure(sum, const {});
-  }
+  /// Withholding: tax clients kept back in the period, as the Tax screen
+  /// counts it ([withheldIn], DB-31, DB-32).
+  LedgerFigure<int> withholding(FinancialScope scope) => _figure(
+    withheldIn(
+      snapshot.books,
+      from: scope.from,
+      to: scope.to,
+      currency: scope.currency,
+    ),
+    const {},
+  );
 
   /// Cash received from clients in the period: what came into a money
   /// account or Payments to match against what a client owed, a client
