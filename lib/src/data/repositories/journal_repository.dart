@@ -22,6 +22,7 @@ import '../../domain/time/calendar.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import '../database/financial_tables.dart';
 import 'accounts_repository.dart';
 import 'app_settings_repository.dart';
 import 'balance_records_repository.dart';
@@ -1391,9 +1392,8 @@ String _shape(
 }
 
 /// Keeps a space database's journal posted as its records change: every
-/// write to transactions, payees, categories, accounts, declined transfers
-/// or the records adjustment entries are read from, from anywhere in the
-/// app, runs a [JournalRepository.sync].
+/// write to a table the journal posts from ([FinancialTables.journalTables]),
+/// from anywhere in the app, runs a [JournalRepository.sync].
 /// Syncs never overlap; changes during one run another after it.
 class JournalKeeper {
   JournalKeeper(this._db, {JournalRepository? journal})
@@ -1411,27 +1411,11 @@ class JournalKeeper {
   /// changed, including what was written while no keeper followed, such as
   /// from another space's screens.
   void start() {
-    // The consulting and adjustment journals post from more tables: a
-    // write to any of them reposts, so balances and month closes read
-    // stored postings that are up to date.
-    final posted = {
-      ...ConsultingJournal.dependencies,
-      ...BooksAdjustmentsJournal.dependencies,
-    };
-    _changes ??= _db
-        .tableUpdates(
-          TableUpdateQuery.onAllTables([
-            _db.transactions,
-            _db.payees,
-            _db.categories,
-            _db.accounts,
-            _db.declinedTransfers,
-            _db.balanceRecords,
-            for (final table in _db.allTables)
-              if (posted.contains(table.actualTableName)) table,
-          ]),
-        )
-        .listen((_) => poke());
+    // What the journal posts from, as the one list of money tables names
+    // it ([FinancialTables.journalUpdates]): the consulting and adjustment
+    // entries' tables, the rates and the currency setting too, so balances
+    // and month closes read stored postings that are up to date.
+    _changes ??= FinancialTables.journalUpdates(_db).listen((_) => poke());
   }
 
   /// Syncs now, or once more after the sync under way.
