@@ -1305,6 +1305,9 @@ Future<List<LedgerEntry>> handPaymentInterest(
             ..where(
               (p) =>
                   p.debtId.isNotNull() &
+                  // Linked to its transaction, whose interest part counts
+                  // instead (DB-1).
+                  p.transactionId.isNull() &
                   p.interestPartMinor.isBiggerThanValue(0) &
                   p.paidOn.isBiggerOrEqualValue(from) &
                   p.paidOn.isSmallerThanValue(to),

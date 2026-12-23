@@ -19,6 +19,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import '../helpers/balance_oracle.dart';
 import 'evidence_tombstones_schema_test.dart' show v100Downgrades;
+import 'links_and_foundations_schema_test.dart' show v101Downgrades;
 
 void main() {
   group('SQLCipher', () {
@@ -235,7 +236,7 @@ void main() {
     /// Fuliza and snacks had their own categories.
     Future<AppDatabase> version11() async {
       final old = AppDatabase(NativeDatabase(file));
-      for (final s in v100Downgrades) {
+      for (final s in [...v101Downgrades, ...v100Downgrades]) {
         await old.customStatement(s);
       }
       await old.customStatement(
@@ -931,7 +932,7 @@ void main() {
     /// Takes the current schema in [old] back to version 45, before money
     /// lent from a transaction.
     Future<void> toVersion45(AppDatabase old) async {
-      for (final s in v100Downgrades) {
+      for (final s in [...v101Downgrades, ...v100Downgrades]) {
         await old.customStatement(s);
       }
       await old.customStatement(
@@ -1926,9 +1927,11 @@ void main() {
       await reading(second);
       // One balance per pocket at a time.
       await expectLater(reading(first), throwsA(isA<SqliteException>()));
+      // Owner decision (23 Dec 2026): unexplained rise is not interest until
+      // confirmed: a new reading starts with no answer, not a default Yes.
       expect(
         (await db.select(db.savingsReadings).get()).every(
-          (r) => r.gapIsInterest,
+          (r) => r.gapIsInterest == null,
         ),
         isTrue,
       );

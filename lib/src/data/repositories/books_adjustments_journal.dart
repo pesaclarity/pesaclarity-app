@@ -169,12 +169,16 @@ class BooksAdjustmentsJournal {
         row.read<int>('id'),
     };
     final repaid = (await lentRepaid(_db)).byHandPayment;
+    // A hand record linked to the transaction that carried it is that
+    // transaction's note: the transaction posts it, once (DB-1, DB-2).
     return [
       for (final p
-          in await (_db.select(_db.loanPayments)..orderBy([
-                (p) => OrderingTerm.asc(p.paidOn),
-                (p) => OrderingTerm.asc(p.id),
-              ]))
+          in await (_db.select(_db.loanPayments)
+                ..where((p) => p.transactionId.isNull())
+                ..orderBy([
+                  (p) => OrderingTerm.asc(p.paidOn),
+                  (p) => OrderingTerm.asc(p.id),
+                ]))
               .get())
         if (p.debtId case final id? when borrowedInto.contains(id))
           HandRepayment(
