@@ -1715,15 +1715,18 @@ Future<JournalBalances> readJournalNow(ProviderReader read) =>
     _readJournal(read);
 
 Future<JournalBalances> _readJournal(ProviderReader get) async =>
-    (await _readSnapshot(get)).journal;
+    (await readLedgerSnapshotWith(get)).journal;
 
 /// The open space's journal at the generation the ledger is at, read once
 /// and shared ([journalSnapshotAtGenerationProvider]): what `LedgerQueries`
 /// reads. Its balances show Fuliza as [readJournal]'s do. Providers that
 /// call this watch `ledgerChangesProvider` themselves.
-Future<LedgerSnapshot> readLedgerSnapshot(Ref ref) => _readSnapshot(ref.watch);
+Future<LedgerSnapshot> readLedgerSnapshot(Ref ref) =>
+    readLedgerSnapshotWith(ref.watch);
 
-Future<LedgerSnapshot> _readSnapshot(ProviderReader get) async {
+/// As [readLedgerSnapshot], through [get]: `ref.watch` in a provider's
+/// build, `read` in a job.
+Future<LedgerSnapshot> readLedgerSnapshotWith(ProviderReader get) async {
   final journal = get(journalRepositoryProvider);
   final converter = get(currencyConverterProvider);
   final tracked = get(fulizaTrackedProvider.future);

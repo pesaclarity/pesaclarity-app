@@ -46,7 +46,7 @@ Future<HomePeriodView> _viewOf(
   final entries = await ref
       .watch(transactionsRepositoryProvider)
       .ledgerEntries(from: from, to: to);
-  final queries = await ref.watch(ledgerQueriesProvider.future);
+  final queries = await readLedgerQueries(ref);
   // As Activity: with Fuliza not tracked, its rows leave the days.
   final fulizaRows = ref.watch(fulizaTrackingProvider).value?.shown ?? true;
   return HomePeriodView.read(
