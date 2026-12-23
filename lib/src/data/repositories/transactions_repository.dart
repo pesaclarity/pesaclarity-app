@@ -644,6 +644,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
         )
         .get();
     final reversed = await _reversedPairs();
+    final guessed = await unconfirmedGuessIds(_db);
     final loanPartOf = await loanParts;
     // What money in paid off a loan the person lent, read only when some
     // is here.
@@ -683,6 +684,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
           },
           loanPartMinor: loanPartOf[row.data['id']! as int],
           inPersonalSpace: personal,
+          guessedPair: guessed.contains(row.data['id']),
           into: ownCurrency == null
               ? null
               : ownCurrency[row.data['account_id']! as int] ??
@@ -1649,6 +1651,7 @@ LedgerEntry _toLedgerEntry(
   int? loanPartMinor,
   bool inPersonalSpace = false,
   String? into,
+  bool guessedPair = false,
 }) {
   // Amounts in another currency are converted into [into], else the base
   // one, at the rate the person got or else the rates of their day; with
@@ -1730,7 +1733,10 @@ LedgerEntry _toLedgerEntry(
     isDailySpending: !held && (category?.isDailySpending ?? false),
     categoryIsAuto: !saved && !held && applied.isCategoryAuto,
     needsPurpose: applied.needsPurpose,
-    transferPairId: record.transferPairId,
+    // An unconfirmed guess from before pairs kept their proof reads as
+    // two ordinary transactions (C1); the link is kept for its question.
+    transferPairId: guessedPair ? null : record.transferPairId,
+    guessedPairId: guessedPair ? record.transferPairId : null,
     transferAccountId: record.transferAccountId,
     source: record.source,
     payeeName: applied.displayName,

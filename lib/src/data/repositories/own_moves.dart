@@ -111,9 +111,56 @@ LedgerEntry moveEntryOf(TransactionRecord record) => LedgerEntry(
 /// currencies is asked about when only its time and rate tied it.
 Future<Map<int, OwnMoveQuestion>> ownMoveQuestions(AppDatabase db) async {
   final t = db.transactions;
-  final rows = await (db.select(
-    t,
-  )..where((t) => t.transferPairId.isNotNull())).get();
+  return _questions(
+    db,
+    await (db.select(t)..where((t) => t.transferPairId.isNotNull())).get(),
+  );
+}
+
+/// The sides of every pair whose only proof is that it was kept from
+/// before the app kept how ([PairEvidence.legacy]) and that is still an
+/// unanswered guess ([ownMoveQuestions]), by id (audit C1). Until the
+/// person says Yes, such a pair is two ordinary transactions to every
+/// figure: `TransactionsRepository.ledgerEntries` reads it apart, and the
+/// stored link stays, so the question is still asked. Cheap when no pair
+/// is legacy: one query.
+Future<Set<int>> unconfirmedGuessIds(AppDatabase db) async {
+  final sides = await db
+      .customSelect(
+        'SELECT o.id AS o, i.id AS i FROM transfer_evidence e '
+        'JOIN transactions o ON o.id = e.outflow_id '
+        'AND o.transfer_pair_id = e.inflow_id '
+        'JOIN transactions i ON i.id = e.inflow_id '
+        'AND i.transfer_pair_id = e.outflow_id '
+        'WHERE e.evidence = ?',
+        variables: [Variable<String>(PairEvidence.legacy.name)],
+        readsFrom: {db.transferEvidence, db.transactions},
+      )
+      .get();
+  if (sides.isEmpty) return const {};
+  final ids = {
+    for (final r in sides) ...[r.read<int>('o'), r.read<int>('i')],
+  };
+  final t = db.transactions;
+  final rows = <TransactionRecord>[];
+  final list = ids.toList();
+  for (var i = 0; i < list.length; i += 500) {
+    final chunk = list.sublist(
+      i,
+      i + 500 > list.length ? list.length : i + 500,
+    );
+    rows.addAll(await (db.select(t)..where((t) => t.id.isIn(chunk))).get());
+  }
+  return (await _questions(db, rows, legacyOnly: true)).keys.toSet();
+}
+
+/// [ownMoveQuestions] among [rows]; with [legacyOnly], only pairs whose
+/// stored proof is [PairEvidence.legacy].
+Future<Map<int, OwnMoveQuestion>> _questions(
+  AppDatabase db,
+  List<TransactionRecord> rows, {
+  bool legacyOnly = false,
+}) async {
   if (rows.isEmpty) return const {};
   final byId = {for (final r in rows) r.id: r};
   final accounts = await db.select(db.accounts).get();
@@ -136,6 +183,7 @@ Future<Map<int, OwnMoveQuestion>> ownMoveQuestions(AppDatabase db) async {
     if (partner == null || partner.transferPairId != r.id) continue;
     final proof = evidence[TransferPair(r.id, partner.id)];
     if (proof != null && proof != PairEvidence.legacy) continue;
+    if (legacyOnly && proof != PairEvidence.legacy) continue;
     final out = moveEntryOf(r);
     final into = moveEntryOf(partner);
     if (isCrossCurrencyPair(out, into)) {

@@ -45,6 +45,7 @@ class LedgerEntry {
     this.categoryIsAuto = false,
     this.needsPurpose = false,
     this.transferPairId,
+    this.guessedPairId,
     this.transferAccountId,
     this.source = TransactionSource.sms,
     this.payeeName,
@@ -152,6 +153,13 @@ class LedgerEntry {
 
   /// The other half of an own-account transfer.
   final int? transferPairId;
+
+  /// The other half of a pair stored before the app kept what proves a
+  /// pair, still an unanswered guess (audit C1): the link is kept, and
+  /// "Was this a move between your accounts?" still asked, but until the
+  /// person says Yes this entry is an ordinary transaction to every
+  /// figure, so [transferPairId] is null.
+  final int? guessedPairId;
 
   /// The other account of an own transfer the person named, while (and
   /// after) it waits for its other side.
@@ -502,6 +510,7 @@ class LedgerEntry {
       categoryIsAuto: categoryIsAuto ?? this.categoryIsAuto,
       needsPurpose: needsPurpose,
       transferPairId: keep(transferPairId, this.transferPairId),
+      guessedPairId: guessedPairId,
       transferAccountId: keep(transferAccountId, this.transferAccountId),
       source: source,
       payeeName: payeeName,
