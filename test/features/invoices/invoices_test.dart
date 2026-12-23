@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/data/repositories/books_adjustments_journal.dart';
 import 'package:pesaclarity/src/data/repositories/hours_repository.dart';
 import 'package:pesaclarity/src/data/repositories/invoices_repository.dart';
 import 'package:pesaclarity/src/data/repositories/tax_repository.dart';
@@ -185,6 +186,9 @@ void main() {
 
     setUp(() async {
       db = openTestDatabase();
+      // Noted when the app opens the business space (LedgerJobs; reading
+      // the books no longer writes it, DB-17).
+      await BooksAdjustmentsJournal.noteActiveSpace(db, SpaceKind.business);
       files = _Files();
       await db
           .into(db.accounts)

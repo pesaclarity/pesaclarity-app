@@ -224,6 +224,10 @@ class AccountEdits {
       'WHERE account_id = ?',
       [toId, fromId],
     );
+    // Raw SQL tells no stream (DB-14).
+    _db.notifyUpdates({
+      TableUpdate.onTable(_db.movedTransactions, kind: UpdateKind.insert),
+    });
     await (_db.update(_db.accounts)
           ..where((a) => a.linkedAccountId.equals(fromId)))
         .write(AccountsCompanion(linkedAccountId: Value(toId)));

@@ -22,6 +22,7 @@ import '../../domain/time/calendar.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import '../database/financial_tables.dart';
 import '../mappers/account_mappers.dart';
 import '../mappers/category_mappers.dart';
 import '../mappers/payee_mappers.dart';
@@ -1805,82 +1806,10 @@ final transactionsRepositoryProvider = Provider<TransactionsRepository>(
 );
 
 /// Every change to the ledger's tables in [db], as `watchChanges` reports
-/// them.
-Stream<void> ledgerTableUpdates(AppDatabase db) => db.tableUpdates(
-  TableUpdateQuery.onAllTables([
-    db.transactions,
-    db.transactionTags,
-    db.transactionParts,
-    db.billParts,
-    db.declinedTransfers,
-    db.payees,
-    db.payeeIdentifiers,
-    db.categories,
-    db.accounts,
-    db.recurring,
-    db.budgetItems,
-    // What a budget holds: moved, split into parts, archived or rolled
-    // over (L1-15).
-    db.budgetMoves,
-    db.budgetParts,
-    db.budgetArchives,
-    db.budgetRollovers,
-    // What goals keep aside lowers On hand and Safe to spend.
-    db.goals,
-    // Bills marked paid without a transaction count as paid.
-    db.planPayments,
-    db.sales,
-    db.salePayments,
-    db.lentLoans,
-    db.loanPayments,
-    db.quickRecords,
-    db.debts,
-    db.debtInstalments,
-    // An interest adjustment changes what is owed (L1-8) and counts in
-    // money out (see `loanInterestAdjustments`).
-    db.debtInterestAdjustments,
-    db.items,
-    db.stockMoves,
-    db.itemMeasures,
-    db.saleLines,
-    db.tabs,
-    db.tabLines,
-    db.withheldTaxes,
-    db.hourEntries,
-    db.contracts,
-    db.contractProjects,
-    db.engagements,
-    db.milestones,
-    db.jobChanges,
-    db.invoices,
-    db.invoiceLines,
-    db.invoicePayments,
-    db.etimsCosts,
-    db.savingsPockets,
-    db.savingsEntries,
-    db.savingsReadings,
-    db.balanceRecords,
-    // What the consulting and adjustment journals post from.
-    db.invoiceWriteOffs,
-    db.clientCredits,
-    db.reimbursableExpenses,
-    db.fxSnapshots,
-    // Money-bearing business rows read by providers that refresh on
-    // ledgerChangesProvider.
-    db.clientReceipts,
-    db.clientReceiptEntries,
-    db.creditNotes,
-    db.creditNoteLines,
-    db.expenseAllocations,
-    db.taxObligations,
-    db.taxPaymentAllocations,
-    db.taxObligationAmendments,
-    db.dayCloses,
-    db.periodCloses,
-    db.reconciliationExceptions,
-    db.etimsDocuments,
-  ]),
-);
+/// them: every table [FinancialTables] names as money, the one list that
+/// also feeds `JournalKeeper` and the journal's generation (DB-11, DB-12,
+/// DB-13).
+Stream<void> ledgerTableUpdates(AppDatabase db) => FinancialTables.updates(db);
 
 /// Counts changes to the ledger, so providers that read it with one-off
 /// queries can watch this and recompute. While a long run of writes holds

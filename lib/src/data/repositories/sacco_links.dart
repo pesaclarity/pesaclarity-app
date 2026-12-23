@@ -59,10 +59,13 @@ String saccoNameKey(String name) => name
 /// Only reads and writes what is still unlinked, so running it again
 /// changes nothing.
 Future<void> mergeSaccos(AppDatabase db, DateTime now) async {
-  await db.customStatement(
+  // Raw SQL tells no stream what it wrote: each write names its table, so
+  // the journal and money views follow (DB-14).
+  await db.customInsert(
     'INSERT INTO sacco_details (account_id, shares_minor, check_off) '
     "SELECT id, 0, 0 FROM accounts WHERE type = 'sacco' AND product IS NULL "
     'AND id NOT IN (SELECT account_id FROM sacco_details)',
+    updates: {db.saccoDetails},
   );
   final loans = await db
       .customSelect(
@@ -104,16 +107,19 @@ Future<void> mergeSaccos(AppDatabase db, DateTime now) async {
           Variable.withString(currency),
           Variable.withDateTime(now),
         ],
+        updates: {db.accounts},
       );
-      await db.customStatement(
+      await db.customInsert(
         'INSERT INTO sacco_details (account_id, shares_minor, check_off) '
         'VALUES (?, 0, 0)',
-        [accountId],
+        variables: [Variable.withInt(accountId)],
+        updates: {db.saccoDetails},
       );
     }
-    await db.customStatement(
+    await db.customUpdate(
       'UPDATE sacco_details SET loan_debt_id = ? WHERE account_id = ?',
-      [id, accountId],
+      variables: [Variable.withInt(id), Variable.withInt(accountId)],
+      updates: {db.saccoDetails},
     );
   }
 }

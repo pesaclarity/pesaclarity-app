@@ -1,7 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/money/money.dart';
+import '../../../core/providers/provider_reader.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_providers.dart';
@@ -459,18 +459,14 @@ final waitingPaymentsProvider = FutureProvider<List<WaitingPayment>>((ref) {
   return ref.watch(salesControllerProvider).waiting();
 });
 
-/// Keeps matching waiting sales to payment messages as they come in, while
-/// a business is open.
-final saleMatcherProvider = Provider<void>((ref) {
-  if (ref.watch(activeSpaceProvider).kind != SpaceKind.business) return;
-  ref.listen(ledgerChangesProvider, (_, _) async {
-    try {
-      await ref.read(salesControllerProvider).matchWaiting();
-    } on Object catch (error) {
-      if (kDebugMode) debugPrint('Matching sales failed: $error');
-    }
-  }, fireImmediately: true);
-});
+/// Matches waiting sales to payment messages as they come in, while a
+/// business is open. A job (`LedgerJobs`): it runs when the app opens the
+/// space, after messages are read and after each change to the ledger,
+/// never while a screen reads (DB-17).
+Future<void> matchWaitingSales(ProviderReader read) async {
+  if (read(activeSpaceProvider).kind != SpaceKind.business) return;
+  await read(salesControllerProvider).matchWaiting();
+}
 
 /// Today's sales by how people paid, and what a usual day like it sells.
 class SalesToday {

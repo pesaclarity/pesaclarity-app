@@ -1,3 +1,7 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
 import '../../core/money/exchange_rates.dart';
 import '../../core/money/money.dart';
 import '../../domain/time/calendar.dart';
@@ -48,28 +52,37 @@ Future<CurrencyConverter> storedCurrencyConverter(AppDatabase db) async {
 final _stored = Expando<(String, CurrencyConverter)>();
 
 /// What changes when [storedCurrencyConverter] would convert differently:
-/// how many days of rates are kept and the latest day, the saved settings
-/// (base currency and the person's own rates), and the latest rates while
-/// no day's are kept. Rates are only ever added to a day that had none, so
-/// these change whenever they do.
+/// every day's kept rates, row by row, the saved settings (base currency
+/// and the person's own rates), and the latest rates while no day's are
+/// kept. A hash of the rows themselves, not only how many days there are:
+/// a day's rates written again (from a backup, another member or a repair)
+/// changes it, so the journal posts its exchanges again.
 Future<String> storedRatesSignature(AppDatabase db) async {
-  final kept = await db
+  final rows = await db
       .customSelect(
-        'SELECT COUNT(*) AS n, MAX(day) AS last FROM rate_snapshots',
+        'SELECT day, rates FROM rate_snapshots ORDER BY day, rowid',
         readsFrom: {db.rateSnapshots},
       )
-      .getSingle();
-  final n = kept.read<int>('n');
+      .get();
+  final kept = StringBuffer();
+  for (final row in rows) {
+    kept
+      ..write(row.read<String>('day'))
+      ..write('\u0000')
+      ..write(row.read<String>('rates'))
+      ..write('\u0000');
+  }
   Future<String> setting(String key) async =>
       (await (db.select(
         db.appSettings,
       )..where((s) => s.key.equals(key))).getSingleOrNull())?.value ??
       '';
   final saved = await setting(currencySettingsKey);
-  return '$n|${kept.readNullable<String>('last') ?? ''}|'
+  return '${rows.length}|'
+      '${sha256.convert(utf8.encode(kept.toString()))}|'
       // With nothing saved, the base is the app's default.
       '${saved.isEmpty ? BaseCurrency.code : saved}|'
-      '${n == 0 ? await setting(currencyRatesKey) : ''}';
+      '${rows.isEmpty ? await setting(currencyRatesKey) : ''}';
 }
 
 Future<CurrencyConverter> _readStoredConverter(AppDatabase db) async {

@@ -10,6 +10,7 @@ import '../../../shared/widgets/form_fields.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../balances/application/balances_providers.dart';
+import '../../ledger/application/ledger_jobs.dart';
 import '../application/money_between_spaces_providers.dart';
 import '../application/space_actions.dart';
 import '../application/space_manager.dart';
@@ -18,14 +19,15 @@ import '../application/spaces_providers.dart';
 /// The one-time repair of money between spaces (decision 0027, section 8),
 /// run once when Personal opens after the update. Null in other spaces.
 ///
-/// It waits for the repairs that run on opening ([pairHistoryOnceProvider]),
-/// so Personal's copies of messages stored in two spaces are taken out
-/// first and never at the same time; the repair itself does the other
-/// spaces before it turns moves into the owner's account.
+/// It waits for the ledger jobs' first run ([LedgerJobs.started]), which
+/// does the repairs that run on opening ([pairHistoryOnce]), so Personal's
+/// copies of messages stored in two spaces are taken out first and never
+/// at the same time; the repair itself does the other spaces before it
+/// turns moves into the owner's account.
 final moneyRepairProvider = FutureProvider<MoneyRepairState?>((ref) async {
   if (ref.watch(activeSpaceProvider).kind != SpaceKind.personal) return null;
   try {
-    await ref.read(pairHistoryOnceProvider.future);
+    await ref.read(ledgerJobsProvider).started;
   } on Object {
     // The repair runs what it needs of it itself.
   }

@@ -9,7 +9,7 @@ import '../database/database_providers.dart';
 abstract interface class DailyAmountsRepository {
   /// Keeps [dailyMinor] as [day]'s amount: the first value worked out on a
   /// day adds the row, and later ones replace it, so the day ends with its
-  /// last value.
+  /// last value. The amount already kept writes nothing.
   Future<void> record(CalendarDate day, int dailyMinor);
 
   /// The amounts kept for days in `[from, to)`, by day. Days with no row
@@ -23,17 +23,26 @@ class DriftDailyAmountsRepository implements DailyAmountsRepository {
   final AppDatabase _db;
 
   @override
-  Future<void> record(CalendarDate day, int dailyMinor) => _db
-      .into(_db.dailyAmounts)
-      .insert(
-        DailyAmountsCompanion.insert(
-          day: day.startInstant,
-          dailyMinor: dailyMinor,
-        ),
-        onConflict: DoUpdate(
-          (_) => DailyAmountsCompanion(dailyMinor: Value(dailyMinor)),
-        ),
-      );
+  Future<void> record(CalendarDate day, int dailyMinor) =>
+      _db.transaction(() async {
+        // The same amount again writes nothing, so the jobs that keep it
+        // settle rather than change the ledger again.
+        final kept = await (_db.select(
+          _db.dailyAmounts,
+        )..where((d) => d.day.equals(day.startInstant))).getSingleOrNull();
+        if (kept?.dailyMinor == dailyMinor) return;
+        await _db
+            .into(_db.dailyAmounts)
+            .insert(
+              DailyAmountsCompanion.insert(
+                day: day.startInstant,
+                dailyMinor: dailyMinor,
+              ),
+              onConflict: DoUpdate(
+                (_) => DailyAmountsCompanion(dailyMinor: Value(dailyMinor)),
+              ),
+            );
+      });
 
   @override
   Future<Map<CalendarDate, int>> between(
