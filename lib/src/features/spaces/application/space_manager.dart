@@ -202,13 +202,16 @@ class SpaceManager {
     final (db, close) = await _open(space.id);
     try {
       final range = from != null && to != null;
-      final parts = held == null || space.id == personalSpaceId
-          ? const <int, int>{}
-          : await ownersPartIn(
+      final kept = held == null || space.id == personalSpaceId
+          ? const <int, ({int minor, DateTime last})>{}
+          : await ownersPartsIn(
               db,
               from: range ? from : null,
               to: range ? to : null,
             );
+      final parts = {
+        for (final MapEntry(:key, :value) in kept.entries) key: value.minor,
+      };
       if (held == HeldOnClear.mine) {
         final personal = _ref.read(personalDatabaseProvider);
         final pay = await ensureCategory(personal, payFromBusinessSeed);
@@ -234,7 +237,7 @@ class SpaceManager {
       }
       if (range) {
         await clearSpaceRange(db, from, to);
-        if (held == HeldOnClear.apart) await keepOwnersPart(db, parts);
+        if (held == HeldOnClear.apart) await keepOwnersPart(db, kept);
         return false;
       }
       await setForeignKeys(db, on: false);
@@ -248,7 +251,7 @@ class SpaceManager {
             if (_keptOnClear.contains(table.actualTableName)) continue;
             await db.delete(table).go();
           }
-          if (held == HeldOnClear.apart) await keepOwnersPart(db, parts);
+          if (held == HeldOnClear.apart) await keepOwnersPart(db, kept);
           // The journal went with the records: post it again from the
           // accounts kept, each with its opening balance.
           await JournalRepository.markForRebuild(db);
