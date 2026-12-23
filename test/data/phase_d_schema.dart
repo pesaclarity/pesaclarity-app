@@ -9,7 +9,10 @@
 /// - D4 (DB-42, DB-43, C7): the tables the settings' money facts moved
 ///   to. The settings themselves were never removed, and are still
 ///   written, so version 101 reads what it always read.
+/// - D5 (DB-25): the savings pockets' reconciliation items. Version 101
+///   made the table but never wrote to it.
 final v102Downgrades = <String>[
+  "DELETE FROM reconciliation_items WHERE subject_kind = 'savings_pocket'",
   'DROP INDEX IF EXISTS dated_rates_key',
   'DROP TABLE IF EXISTS dated_rates',
   'DROP TABLE IF EXISTS own_rates',

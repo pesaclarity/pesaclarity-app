@@ -24,6 +24,7 @@ import '../repositories/own_moves.dart' show ownMoveAnswersKey;
 import '../repositories/plan_repository.dart';
 import '../repositories/rate_store.dart';
 import '../repositories/sacco_links.dart';
+import '../repositories/savings_links.dart' show backfillSavingsItems;
 import '../repositories/share_triggers.dart';
 import '../repositories/stored_currency.dart';
 import '../repositories/withholding_history.dart';
@@ -1154,6 +1155,12 @@ class AppDatabase extends _$AppDatabase {
   /// - D4 (DB-42, DB-43, C7): money facts held in settings blobs copied
   ///   into tables of their own ([_copySettingsIntoTables]). The settings
   ///   stay and are still written for one release.
+  /// - D5 (DB-25): each savings pocket's typed balance that showed a gap
+  ///   becomes a [reconciliationItems] row, resolved (interest,
+  ///   correction or opening, by evidence or the person) or open where
+  ///   nobody has said whether a rise was interest
+  ///   ([backfillSavingsItems]). The interest and correction entries are
+  ///   not touched: no figure moves.
   Future<void> _consolidatePhaseD(Migrator m) async {
     await moveLegacyWithholdingToCredit(this);
     await _createTablesIfMissing(m, [
@@ -1166,6 +1173,7 @@ class AppDatabase extends _$AppDatabase {
     ]);
     await _createIndexIfMissing(m, datedRatesKey);
     await _copySettingsIntoTables();
+    await backfillSavingsItems(this);
   }
 
   /// D4: each money fact a setting kept, copied as the app read it into

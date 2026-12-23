@@ -601,10 +601,19 @@ void main() {
       'money_allocations',
       'pending_settlements',
       'balance_observations',
-      'reconciliation_items',
     ]) {
       expect(await all(db, t), isEmpty, reason: t);
     }
+    // Owner decision (23 Dec 2026): version 102 (D5, DB-25) fills
+    // reconciliation_items with the savings pockets' typed-balance gaps
+    // (phase_d_savings_test.dart); nothing else is in it.
+    expect(
+      [
+        for (final r in await all(db, 'reconciliation_items'))
+          if (r['subject_kind'] != 'savings_pocket') r,
+      ],
+      isEmpty,
+    );
     // 10,000 out: allocations within it, in its currency, once per
     // target while live.
     const allocate =
