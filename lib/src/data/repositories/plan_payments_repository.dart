@@ -218,19 +218,22 @@ class PlanPaymentsRepository {
     ];
   }
 
-  /// The transaction that is payment [p], or null: one whose receipt
-  /// number is its reference, or an outflow of the same amount filed under
-  /// the bill's own category (by the person, the payee or a guess) within
-  /// [planMatchDays] of the day marked paid, on its account when one was
-  /// given. A payment of the same amount in another category is never
-  /// taken for the bill (P1). One already matched to another live payment
-  /// is never taken twice.
+  /// The transaction that is payment [p], or null, matched only on proof
+  /// (DB-19): one whose receipt number is its reference, or an outflow of
+  /// the same amount within [planMatchDays] of the day marked paid, on its
+  /// account when one was given, that the person filed under the bill's own
+  /// category or linked to the debt the bill repays. A category the app
+  /// guessed (the categoriser's suggestion or the payee's default) never
+  /// matches by itself: it is a likely duplicate for the person ([_look]).
+  /// A payment in another category is never taken for the bill (P1). One
+  /// already matched to another live payment is never taken twice.
   Future<int?> findMatch(PlanPayment p) async => (await _look(p)).match;
 
-  /// [findMatch], and when it finds nothing, a likely duplicate: an
-  /// outflow of the same amount under the bill's category further from the
-  /// day marked paid but in the month the bill is due (P2). It is left for
-  /// the person, never matched by itself.
+  /// [findMatch], and when it finds nothing, a likely duplicate, left for
+  /// the person and never matched by itself (DB-20): an outflow of the same
+  /// amount that the person filed under the bill's category further from
+  /// the day marked paid but in the month the bill is due (P2), or one the
+  /// app only guessed is in the bill's category, near or far.
   Future<({int? match, int? likely})> _look(PlanPayment p) async {
     final taken = {
       for (final o
@@ -259,7 +262,8 @@ class PlanPaymentsRepository {
       _db.recurring,
     )..where((r) => r.id.equals(p.recurringId))).getSingleOrNull();
     final category = bill?.categoryId;
-    if (category == null) return (match: null, likely: null);
+    final debt = bill?.debtId;
+    if (category == null && debt == null) return (match: null, likely: null);
     const window = Duration(days: planMatchDays);
     final soonest = p.paidOn.subtract(window);
     final latest = p.paidOn.add(window).add(const Duration(days: 1));
@@ -286,14 +290,24 @@ class PlanPaymentsRepository {
     for (final row in await query.get()) {
       final x = row.readTable(t);
       if (taken.contains(x.id)) continue;
-      final filed =
-          x.categoryOverrideId ??
-          row.readTableOrNull(_db.payees)?.defaultCategoryId ??
-          x.autoCategoryId;
-      if (filed != category) continue;
+      // Proof: the person filed it under the bill's category, or linked it
+      // to the debt the bill repays.
+      final proven =
+          (category != null && x.categoryOverrideId == category) ||
+          (debt != null && x.debtId == debt);
+      // A guess: what the payee's default or the categoriser suggests,
+      // with nothing the person chose.
+      final guessed =
+          !proven &&
+          category != null &&
+          x.categoryOverrideId == null &&
+          (row.readTableOrNull(_db.payees)?.defaultCategoryId ??
+                  x.autoCategoryId) ==
+              category;
+      if (!proven && !guessed) continue;
       final close =
           !x.occurredAt.isBefore(soonest) && x.occurredAt.isBefore(latest);
-      if (close) return (match: x.id, likely: null);
+      if (proven && close) return (match: x.id, likely: null);
       likely ??= x.id;
     }
     return (match: null, likely: likely);
@@ -328,8 +342,10 @@ class PlanPaymentsRepository {
 
   /// What bills marked paid add to each category of [plan] now, without
   /// changing anything: payments whose transaction has not been found, so
-  /// a bill marked paid is not still due and nothing counts twice. Plan
-  /// reads the same once [matchWaiting] has run.
+  /// a bill marked paid is not still due and nothing counts twice. Plan,
+  /// notifications and Safe to spend all read it. Only a match on proof
+  /// ([findMatch]) takes a mark's place; a likely duplicate leaves the
+  /// mark counting until the person answers (DB-20).
   Future<Map<int?, int>> markedPaidMinor(MonthPlan plan) async =>
       markedPaidTotals(await markedPaidBills(plan));
 
@@ -341,8 +357,9 @@ class PlanPaymentsRepository {
       if (PlanPaymentStatus.of(p.status) == PlanPaymentStatus.matched) {
         continue;
       }
-      final (:match, :likely) = await _look(p);
-      if (match ?? likely case final transaction?) found[p.id] = transaction;
+      if ((await _look(p)).match case final transaction?) {
+        found[p.id] = transaction;
+      }
     }
     return markedPaidBillsOf(plan, marked, found);
   }
@@ -350,10 +367,10 @@ class PlanPaymentsRepository {
   /// Bills marked paid with no transaction found for them, as spending
   /// paid from outside the app (L1-3), dated in `[from, to)`, oldest
   /// first: what Insights, Home and the books count, as Plan counts
-  /// [markedPaidMinor]. A payment counts while nothing is matched to it, or
-  /// found again as a possible duplicate, by the rules [matchWaiting]
-  /// keeps, so it never counts beside its transaction; an undone one never
-  /// counts. Each is on no account ([outsidePaymentEntryId]) and moves no
+  /// [markedPaidMinor]. A payment counts while nothing is matched to it on
+  /// proof, by the rules [matchWaiting] keeps, so it never counts beside
+  /// its transaction; a likely duplicate leaves it counting until the
+  /// person answers (DB-20). An undone one never counts. Each is on no account ([outsidePaymentEntryId]) and moves no
   /// balance. It is dated the day it was paid, kept inside the month the
   /// bill is due, where Plan counts it.
   Future<List<LedgerEntry>> outsidePayments({
@@ -388,8 +405,7 @@ class PlanPaymentsRepository {
           : paid;
       final at = day.startInstant;
       if (at.isBefore(from) || !at.isBefore(to)) continue;
-      final (:match, :likely) = await _look(p);
-      if (match != null || likely != null) continue;
+      if ((await _look(p)).match != null) continue;
       final category = categories[bill.categoryId];
       final parent = category?.parentId;
       out.add(

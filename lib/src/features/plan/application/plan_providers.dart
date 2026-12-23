@@ -213,7 +213,9 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
     plan,
     entries,
     journal: await readJournal(ref),
-    markedPaidMinor: markedPaidByCategory(plan, marked, duplicates),
+    // Only a match on proof takes a mark's place: a likely duplicate keeps
+    // the mark counting until the person answers (DB-20).
+    markedPaidMinor: await payments.markedPaidMinor(plan),
   );
   final debts = await ref.watch(debtsRepositoryProvider).debts(today: today);
   final hasDebt =
