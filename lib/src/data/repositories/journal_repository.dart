@@ -479,6 +479,10 @@ class JournalRepository {
   /// sync after the update reposts every guess once.
   Future<void> _markGuessesIfChanged() async {
     final now = await unconfirmedGuessIds(_db);
+    final seen = _seenGuesses;
+    if (seen != null && seen.length == now.length && seen.containsAll(now)) {
+      return;
+    }
     final settings = DriftAppSettingsRepository(_db);
     final before = {
       for (final id
@@ -490,7 +494,10 @@ class JournalRepository {
       ...now.difference(before),
       ...before.difference(now),
     }.toList();
-    if (changed.isEmpty) return;
+    if (changed.isEmpty) {
+      _seenGuesses = now;
+      return;
+    }
     for (var i = 0; i < changed.length; i += 500) {
       final chunk = changed.sublist(i, min(i + 500, changed.length));
       final accounts =
@@ -510,7 +517,12 @@ class JournalRepository {
     await settings.writeJson(_guessesPostedKey, {
       'ids': (now.toList()..sort()),
     });
+    _seenGuesses = now;
   }
+
+  /// The guessed pairs last posted from this repository, so an unchanged
+  /// set is not read from the settings again.
+  Set<int>? _seenGuesses;
 
   /// Marks the accounts of own transfers across currencies, and of
   /// transactions in another currency than their account, for reposting
