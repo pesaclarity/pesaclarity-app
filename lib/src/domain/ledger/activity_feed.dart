@@ -274,6 +274,14 @@ class WeekInOut {
     required this.outMinor,
   });
 
+  /// The week from [start] with [totals]' money in and out.
+  factory WeekInOut.ofTotals(CalendarDate start, LedgerTotals totals) =>
+      WeekInOut(
+        start: start,
+        inMinor: totals.moneyInMinor,
+        outMinor: totals.spendingMinor + totals.feesMinor,
+      );
+
   /// The day the week starts on.
   final CalendarDate start;
 
@@ -306,11 +314,7 @@ WeekInOut weekInOut(
     currency: currency,
     journal: journal,
   );
-  return WeekInOut(
-    start: start,
-    inMinor: totals.moneyInMinor,
-    outMinor: totals.spendingMinor + totals.feesMinor,
-  );
+  return WeekInOut.ofTotals(start, totals);
 }
 
 /// What each day of [shown] added or took: money in less spending and
@@ -321,13 +325,19 @@ Map<CalendarDate, int> dayNets(
   Iterable<LedgerEntry> history = const [],
   String? currency,
   JournalBalances? journal,
-}) => {
-  for (final MapEntry(key: day, value: t) in LedgerTotals.byDay(
+}) => netsByDay(
+  LedgerTotals.byDay(
     shown,
     history: history,
     currency: currency ?? BaseCurrency.code,
     journal: journal,
-  ).entries)
+  ),
+);
+
+/// What each day of [byDay] added or took: money in less spending and
+/// fees. Days that counted nothing are left out.
+Map<CalendarDate, int> netsByDay(Map<CalendarDate, LedgerTotals> byDay) => {
+  for (final MapEntry(key: day, value: t) in byDay.entries)
     if (t.moneyInMinor != 0 || t.spendingMinor + t.feesMinor != 0)
       day: t.moneyInMinor - (t.spendingMinor + t.feesMinor),
 };

@@ -306,11 +306,15 @@ class LedgerQueries {
     FinancialScope scope,
     Iterable<LedgerEntry> shown,
   ) {
-    final (_, view, _) = _select(scope);
+    final (selected, view, picked) = _select(scope);
+    // Each line as the scope's accounts see it: a move to an account not
+    // picked is money out or in, as in [totals].
+    final seen = picked == null ? null : {for (final e in selected) e.id: e};
     return LedgerTotals.byDay(
       [
         for (final e in shown)
-          if (scope.recon.admits(e)) e,
+          if (scope.recon.admits(e))
+            if (seen == null) e else ?seen[e.id],
       ],
       history: _history,
       currency: scope.currency,
