@@ -938,7 +938,8 @@ class JournalRepository {
   /// Each account's stored balance in each currency from entries dated
   /// before [at] (all of them without), positive in the account's normal
   /// direction. Reversals and the entries they cancel both count, so they
-  /// net out.
+  /// net out. What is stored, without a [sync]: a reader that needs what
+  /// was just written posted syncs first, as `closeMonth` does (DB-13).
   Future<Map<(BookAccount, String), int>> balances({DateTime? at}) async {
     final j = _db.journalEntries;
     final p = _db.postings;
