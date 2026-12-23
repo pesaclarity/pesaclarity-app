@@ -129,7 +129,7 @@ void main() {
         transactions: transactions,
         firstMonth: (await plan.firstPlanMonth())!,
         now: DateTime.utc(2026, 12, 1, 6),
-        markedPaid: payments.markedPaidMinor,
+        markedPaid: payments.markedPaid,
       );
       expect(await lines(_december), [decemberRent]);
       final frozen = (await plan.snapshot(_november))!;
@@ -147,7 +147,7 @@ void main() {
         await settleCarriedArrears(
           plan: plan,
           transactions: transactions,
-          markedPaid: payments.markedPaidMinor,
+          markedPaid: payments.markedPaid,
         ),
         isTrue,
       );

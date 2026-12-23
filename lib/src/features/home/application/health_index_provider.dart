@@ -60,7 +60,7 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
   final assessments = await ref.watch(leakageRepositoryProvider).all();
   Future<HealthIndex?> scoreOf(MonthPlan plan) async {
     if (!entries.any((e) => plan.month.contains(e.date))) return null;
-    final markedPaid = await payments.markedPaidBills(plan);
+    final markedPaid = await payments.markedPaid(plan);
     return HealthIndex.compute(
       HealthInputs.forMonth(
         plan: plan,
@@ -72,7 +72,8 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
         ),
         journal: journal,
         leakageAssessments: assessments,
-        markedPaid: markedPaid,
+        markedPaid: markedPaid.bills,
+        heldOut: markedPaid.heldOut,
       ),
     );
   }

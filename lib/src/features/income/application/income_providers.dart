@@ -351,11 +351,13 @@ Future<List<ScheduledFlow>> _scheduledFlowsIn(
   CalendarDate today,
 ) async {
   final plan = await plans.monthPlan(month);
+  final marked = await payments.markedPaid(plan);
   return scheduledFlows(
     plan,
     entries,
     today: today,
-    markedPaidMinor: await payments.markedPaidMinor(plan),
+    markedPaidMinor: marked.byCategory,
+    heldOut: marked.heldOut,
   );
 }
 
@@ -385,13 +387,15 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
       : today.addDays(rollingPlanDays);
   // A bill marked paid without a transaction is not still to pay.
   final payments = ref.watch(planPaymentsRepositoryProvider);
+  final marked = await payments.markedPaid(plan);
   final bills = [
     for (final f in [
       ...scheduledFlows(
         plan,
         entries,
         today: today,
-        markedPaidMinor: await payments.markedPaidMinor(plan),
+        markedPaidMinor: marked.byCategory,
+        heldOut: marked.heldOut,
       ),
       // The days planned can run past month end: the months after have
       // bills due in them too, as Coming up on Home shows.

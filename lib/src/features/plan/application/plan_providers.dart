@@ -62,7 +62,7 @@ Future<void> keepMonthsClosed(ProviderReader read) async {
     firstMonth: first,
     now: read(clockProvider)(),
     journal: await readJournalNow(read),
-    markedPaid: payments.markedPaidMinor,
+    markedPaid: payments.markedPaid,
   );
   final journal = await readJournalNow(read);
   // All of it or none: an arrear lowered in one month changes the next.
@@ -71,7 +71,7 @@ Future<void> keepMonthsClosed(ProviderReader read) async {
       plan: repository,
       transactions: transactions,
       journal: journal,
-      markedPaid: payments.markedPaidMinor,
+      markedPaid: payments.markedPaid,
     ),
   );
 }
@@ -111,6 +111,7 @@ class PlanView {
     this.snapshot,
     this.markedPaid = const [],
     this.possibleDuplicates = const {},
+    this.openGuesses = const {},
     this.leftOver = const {},
   });
 
@@ -124,6 +125,12 @@ class PlanView {
   /// Final marked payments whose transaction turned up anyway: payment id
   /// to transaction id. The transaction counts; the mark does not.
   final Map<int, int> possibleDuplicates;
+
+  /// Marked payments with a guessed duplicate whose "same payment?"
+  /// question is open: payment id to transaction id. The mark counts and
+  /// the guess is held out of its category until the person answers
+  /// (DB-20).
+  final Map<int, int> openGuesses;
 
   final MonthReview review;
   final List<PlanGroupTotal> groups;
@@ -211,13 +218,15 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
   final payments = ref.watch(planPaymentsRepositoryProvider);
   final (matches: _, :duplicates) = await payments.lookWaiting();
   final marked = await payments.inMonth(month);
+  // Only a match on proof takes a mark's place: while a likely duplicate's
+  // question is open the mark counts and the guess is held out (DB-20).
+  final markedPaid = await payments.markedPaid(plan);
   final review = MonthReview.of(
     plan,
     entries,
     journal: await readJournal(ref),
-    // Only a match on proof takes a mark's place: a likely duplicate keeps
-    // the mark counting until the person answers (DB-20).
-    markedPaidMinor: await payments.markedPaidMinor(plan),
+    markedPaidMinor: markedPaid.byCategory,
+    heldOut: markedPaid.heldOut,
   );
   final debts = await ref.watch(debtsRepositoryProvider).debts(today: today);
   final hasDebt =
@@ -239,6 +248,7 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
     snapshot: await repository.snapshot(month),
     markedPaid: marked,
     possibleDuplicates: duplicates,
+    openGuesses: await payments.openGuesses(),
     leftOver: await repository.leftOver(month),
   );
 });
@@ -438,14 +448,16 @@ final paydayProvider = FutureProvider<PaydayProposal?>((ref) async {
 
   final debtsRepository = ref.watch(debtsRepositoryProvider);
   final preference = await ref.watch(debtPreferenceProvider.future);
+  final marked = await ref
+      .watch(planPaymentsRepositoryProvider)
+      .markedPaid(plan);
   final checklist = PaydayChecklist.propose(
     review: MonthReview.of(
       plan,
       entries,
       journal: await readJournal(ref),
-      markedPaidMinor: await ref
-          .watch(planPaymentsRepositoryProvider)
-          .markedPaidMinor(plan),
+      markedPaidMinor: marked.byCategory,
+      heldOut: marked.heldOut,
     ),
     incomeMinor: payday.amountMinor,
     debts: await debtsRepository.debts(today: today),

@@ -50,6 +50,9 @@ abstract final class MarkPaidText {
   static const finalLabel = 'Confirmed as final';
   static const duplicate =
       'A message for this came anyway: it counts, this mark does not.';
+  static const samePayment = 'A payment like this came. Same payment?';
+  static const yesSame = 'Yes, same';
+  static const notSame = 'No';
   static const matchNow = 'Match now';
   static const confirmFinal = 'Confirm as final';
   static const noMatch = 'No matching message or statement line yet.';
@@ -305,6 +308,7 @@ Widget? markPaidRowFor(
     line: progress?.line ?? line,
     payment: payment,
     duplicateOf: payment == null ? null : view.possibleDuplicates[payment.id],
+    guess: payment == null ? null : view.openGuesses[payment.id],
     isPaid: progress?.isPaid ?? false,
     padding: padding,
   );
@@ -318,6 +322,7 @@ class MarkedPaidRow extends ConsumerWidget {
     required this.payment,
     required this.duplicateOf,
     required this.isPaid,
+    this.guess,
     this.padding = listPadding,
     super.key,
   });
@@ -331,6 +336,10 @@ class MarkedPaidRow extends ConsumerWidget {
   /// Around it: [listPadding] in a list, less in a sheet.
   final EdgeInsetsGeometry padding;
   final int? duplicateOf;
+
+  /// A transaction guessed as this payment, whose question is open
+  /// (DB-20).
+  final int? guess;
 
   /// Whether a transaction already paid it, so there is nothing to mark.
   final bool isPaid;
@@ -379,7 +388,27 @@ class MarkedPaidRow extends ConsumerWidget {
                 ? Tone.warning
                 : Tone.success,
           ),
-          if (duplicateOf != null) ...[
+          if (guess != null) ...[
+            const SizedBox(height: 6),
+            const Text(MarkPaidText.samePayment),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  key: Key('same-payment-yes-${p.id}'),
+                  onPressed: () => repo.sameAsGuess(p.id),
+                  child: const Text(MarkPaidText.yesSame),
+                ),
+                OutlinedButton(
+                  key: Key('same-payment-no-${p.id}'),
+                  onPressed: () => repo.notSamePayment(p.id),
+                  child: const Text(MarkPaidText.notSame),
+                ),
+              ],
+            ),
+          ] else if (duplicateOf != null) ...[
             const SizedBox(height: 6),
             const Text(MarkPaidText.duplicate),
           ],
