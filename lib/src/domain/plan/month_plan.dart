@@ -22,7 +22,12 @@ class PlanLine {
     this.isMarkedPaid = false,
     this.billName,
     this.isAbout = false,
+    this.colour,
   });
+
+  /// For a recurring bill, its colour on the bills calendar as a palette
+  /// key; null for the default.
+  final String? colour;
 
   /// For one part of a bill with parts, the bill's name, such as House;
   /// the line's [name] is the part's.
@@ -96,6 +101,7 @@ class MonthPlan {
                 dueDate: due,
                 billName: bill.name,
                 isAbout: part.isAbout,
+                colour: bill.colour,
               )
           else
             PlanLine(
@@ -105,6 +111,7 @@ class MonthPlan {
               categoryId: bill.categoryId,
               amountMinor: bill.amountMinor,
               dueDate: due,
+              colour: bill.colour,
             ),
       for (final item in items)
         if (item.month == month)

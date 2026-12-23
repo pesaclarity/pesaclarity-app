@@ -553,6 +553,11 @@ class PlanActions {
     );
   }
 
+  /// Gives recurring bill [id] palette key [colour] on the bills calendar;
+  /// null for the default.
+  Future<void> setRecurringColour(int id, String? colour) =>
+      _plan.setRecurringColour(id, colour);
+
   /// Stops recurring bill [id] from [from] onwards.
   Future<void> stopRecurring(int id, {required YearMonth from}) =>
       _plan.stopRecurring(id, from: from);

@@ -79,21 +79,33 @@ class HandRepaymentLinks {
   /// transaction is not a payment on the same loan, or is already linked
   /// to another record. An interest part typed on the record moves to the
   /// transaction when that has none, so it counts once.
-  Future<void> link(int paymentId, int transactionId) =>
-      _db.transaction(() async {
-        await _db.customStatement(
-          'UPDATE loan_payments SET transaction_id = ? WHERE id = ?',
-          [transactionId, paymentId],
-        );
-        await _moveInterest(transactionId);
-      });
+  Future<void> link(int paymentId, int transactionId) async {
+    await _db.transaction(() async {
+      await _db.customStatement(
+        'UPDATE loan_payments SET transaction_id = ? WHERE id = ?',
+        [transactionId, paymentId],
+      );
+      await _moveInterest(transactionId);
+    });
+    _changed();
+  }
 
   /// The person says hand record [paymentId] is a payment of its own: it
   /// counts on its own again. Its transaction keeps its interest part.
-  Future<void> unlink(int paymentId) => _db.customStatement(
-    'UPDATE loan_payments SET transaction_id = NULL WHERE id = ?',
-    [paymentId],
-  );
+  Future<void> unlink(int paymentId) async {
+    await _db.customStatement(
+      'UPDATE loan_payments SET transaction_id = NULL WHERE id = ?',
+      [paymentId],
+    );
+    _changed();
+  }
+
+  /// A raw statement tells no stream: Debts and every money view follow
+  /// these tables, so they are told here.
+  void _changed() => _db.notifyUpdates({
+    TableUpdate.onTable(_db.loanPayments),
+    TableUpdate.onTable(_db.transactions),
+  });
 
   Future<void> _moveInterest(int transactionId) => _db.customStatement(
     'UPDATE transactions SET interest_part_minor = (SELECT '

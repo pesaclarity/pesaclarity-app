@@ -107,7 +107,9 @@ class _NotYetSortedState extends ConsumerState<NotYetSortedScreen> {
                   spacing: 8,
                   children: [
                     for (final (kind, label) in [
-                      (null, 'All ${listed.length}'),
+                      // Owner decision (23 Dec 2026): All counts each
+                      // open Ask first question once, with the rows.
+                      (null, 'All ${listed.length + dupes.length}'),
                       (
                         UnsortedKind.noCategory,
                         'No category ${count(UnsortedKind.noCategory)}',

@@ -316,6 +316,7 @@ Widget? markPaidRowFor(
 
 /// Under a bill on Plan: "Mark paid", or what was marked with Undo, its
 /// state, and Match now / Confirm as final while it waits (mockup 17 A, C).
+/// While a guessed duplicate's question is open, only Yes and No show.
 class MarkedPaidRow extends ConsumerWidget {
   const MarkedPaidRow({
     required this.line,
@@ -412,68 +413,72 @@ class MarkedPaidRow extends ConsumerWidget {
             const SizedBox(height: 6),
             const Text(MarkPaidText.duplicate),
           ],
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (status == PlanPaymentStatus.waiting) ...[
-                OutlinedButton(
-                  key: Key('match-now-${p.id}'),
+          // Owner decision (23 Dec 2026, DB-20): while "Same payment?" is
+          // open, only its answers show; Match now would do what Yes does.
+          if (guess == null) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (status == PlanPaymentStatus.waiting) ...[
+                  OutlinedButton(
+                    key: Key('match-now-${p.id}'),
+                    onPressed: () async {
+                      final found = await repo.matchNow(p.id);
+                      if (!found && context.mounted) {
+                        showNote(context, MarkPaidText.noMatch);
+                      }
+                    },
+                    child: const Text(MarkPaidText.matchNow),
+                  ),
+                  OutlinedButton(
+                    key: Key('confirm-final-${p.id}'),
+                    onPressed: () async {
+                      await repo.confirmFinal(p.id);
+                    },
+                    child: const Text(MarkPaidText.confirmFinal),
+                  ),
+                ],
+                if (p.proofDocumentId != null) ...[
+                  OutlinedButton(
+                    key: Key('marked-proof-view-${p.id}'),
+                    onPressed: () async {
+                      final f = await repo.proof(p.id);
+                      if (f != null && context.mounted) {
+                        await showProofViewer(context, f);
+                      }
+                    },
+                    child: const Text(ProofText.view),
+                  ),
+                  TextButton(
+                    key: Key('marked-proof-remove-${p.id}'),
+                    onPressed: () async {
+                      if (await confirmRemoveProof(context)) {
+                        await repo.removeProof(p.id);
+                      }
+                    },
+                    child: const Text(ProofText.remove),
+                  ),
+                ] else
+                  OutlinedButton(
+                    key: Key('marked-proof-attach-${p.id}'),
+                    onPressed: () async {
+                      final f = await pickProof(context, ref, photo: false);
+                      if (f != null) await repo.attachProof(p.id, f);
+                    },
+                    child: const Text(MarkPaidText.attachProof),
+                  ),
+                TextButton(
+                  key: Key('marked-undo-${p.id}'),
                   onPressed: () async {
-                    final found = await repo.matchNow(p.id);
-                    if (!found && context.mounted) {
-                      showNote(context, MarkPaidText.noMatch);
-                    }
+                    await repo.undo(p.id);
                   },
-                  child: const Text(MarkPaidText.matchNow),
-                ),
-                OutlinedButton(
-                  key: Key('confirm-final-${p.id}'),
-                  onPressed: () async {
-                    await repo.confirmFinal(p.id);
-                  },
-                  child: const Text(MarkPaidText.confirmFinal),
+                  child: const Text(MarkPaidText.undo),
                 ),
               ],
-              if (p.proofDocumentId != null) ...[
-                OutlinedButton(
-                  key: Key('marked-proof-view-${p.id}'),
-                  onPressed: () async {
-                    final f = await repo.proof(p.id);
-                    if (f != null && context.mounted) {
-                      await showProofViewer(context, f);
-                    }
-                  },
-                  child: const Text(ProofText.view),
-                ),
-                TextButton(
-                  key: Key('marked-proof-remove-${p.id}'),
-                  onPressed: () async {
-                    if (await confirmRemoveProof(context)) {
-                      await repo.removeProof(p.id);
-                    }
-                  },
-                  child: const Text(ProofText.remove),
-                ),
-              ] else
-                OutlinedButton(
-                  key: Key('marked-proof-attach-${p.id}'),
-                  onPressed: () async {
-                    final f = await pickProof(context, ref, photo: false);
-                    if (f != null) await repo.attachProof(p.id, f);
-                  },
-                  child: const Text(MarkPaidText.attachProof),
-                ),
-              TextButton(
-                key: Key('marked-undo-${p.id}'),
-                onPressed: () async {
-                  await repo.undo(p.id);
-                },
-                child: const Text(MarkPaidText.undo),
-              ),
-            ],
-          ),
+            ),
+          ],
         ],
       ),
     );

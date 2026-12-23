@@ -83,7 +83,9 @@ void main() {
       'then offers the rest like it', (tester) async {
     await tester.runAsync(() => _seed(db));
     await _pump(tester, db, const NotYetSortedScreen());
-    expect(find.text('All 4'), findsOneWidget);
+    // Owner decision (23 Dec 2026): All counts the open Example Saver
+    // duplicate question too, once: four rows and one question.
+    expect(find.text('All 5'), findsOneWidget);
     expect(find.byKey(const Key('skip-unsorted-1')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('skip-unsorted-3')));
@@ -95,7 +97,8 @@ void main() {
 
     await tester.tap(find.text('Skip 2'));
     await settleFrames(tester);
-    expect(find.text('All 1'), findsOneWidget);
+    // Owner decision (23 Dec 2026): Example Friend and the question.
+    expect(find.text('All 2'), findsOneWidget);
     final skipped = await tester.runAsync(
       () => db.select(db.skippedItems).get(),
     );

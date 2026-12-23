@@ -11,6 +11,7 @@ import '../../../domain/time/calendar.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
+import '../../../shared/widgets/colour_row.dart';
 import '../../../shared/widgets/form_fields.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../debts/presentation/debts_screen.dart' show monthLabel;
@@ -114,6 +115,10 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
   bool _paid = false;
   bool _saving = false;
 
+  /// The bill's colour on the bills calendar, a palette key; null for the
+  /// default.
+  String? _colour;
+
   bool get _isEditing => widget.line != null;
 
   /// New budget or new bill: always repeating, so no Repeats / One-off.
@@ -148,6 +153,7 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
     _categoryId = bill?.categoryId ?? line?.categoryId ?? draft?.categoryId;
     _frequency = bill?.frequency ?? RecurrenceFrequency.monthly;
     _paid = line?.isMarkedPaid ?? false;
+    _colour = bill?.colour;
     final today = CalendarDate.local(ref.read(clockProvider)());
     _startDate =
         bill?.startDate ??
@@ -265,6 +271,15 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
                 if (date != null) setState(() => _startDate = date);
               },
             ),
+            const SizedBox(height: 16),
+            // Owner decision (23 Dec 2026): the bill's dot on the bills
+            // calendar; Default is the dot as it is today.
+            ColourRow(
+              key: const Key('plan-item-colour'),
+              defaultColour: theme.colorScheme.onSurface,
+              selected: _colour,
+              onChanged: (key) => setState(() => _colour = key),
+            ),
           ] else
             SwitchListTile.adaptive(
               contentPadding: EdgeInsets.zero,
@@ -327,7 +342,7 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
     final line = widget.line;
 
     if (_kind == _Kind.repeats) {
-      await actions.saveRecurring(
+      final id = await actions.saveRecurring(
         id: widget.bill?.id,
         name: name,
         categoryId: _categoryId,
@@ -338,6 +353,9 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
             : _startDate,
         endDate: widget.bill?.endDate,
       );
+      if (!budget && _colour != widget.bill?.colour) {
+        await actions.setRecurringColour(id, _colour);
+      }
     } else {
       await actions.saveBudgetItem(
         plan.BudgetItem(
