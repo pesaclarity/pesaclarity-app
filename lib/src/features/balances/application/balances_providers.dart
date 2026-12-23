@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ujumbe/ujumbe.dart' show engineVersion;
 
+import '../../../core/providers/provider_reader.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_providers.dart';
@@ -467,23 +468,27 @@ final onHandProvider = FutureProvider<OnHand?>((ref) async {
 /// puts right what earlier versions counted twice, within the space and
 /// with the other spaces, and matches own transfers over the whole history
 /// (see [repairBalancesOnce]; decision 0030).
-final pairHistoryOnceProvider = FutureProvider<void>((ref) async {
+///
+/// A job (`LedgerJobs`): it runs once when the app opens a space, never
+/// while a screen reads (DB-17).
+Future<void> pairHistoryOnce(ProviderReader read) async {
   const key = 'ledger.ownTransfersPaired';
   const version = 2;
+  final db = read(appDatabaseProvider);
   // Corrections an earlier version recorded between two balances of one
   // minute close their gap.
-  await stateSameMinuteCorrectionsOnce(ref.watch(appDatabaseProvider));
-  final spaces = ref.watch(spaceDatabasesProvider);
+  await stateSameMinuteCorrectionsOnce(db);
+  final spaces = read(spaceDatabasesProvider);
   await repairBalancesOnce(
-    ref.watch(appDatabaseProvider),
-    readers: ref.watch(readersVersionProvider),
+    db,
+    readers: read(readersVersionProvider),
     spaces: (
-      here: ref.watch(activeSpaceIdProvider),
+      here: read(activeSpaceIdProvider),
       ids: [for (final space in await spaces.listed()) space.id],
       open: spaces.open,
     ),
   );
-  final settings = ref.watch(appSettingsRepositoryProvider);
+  final settings = read(appSettingsRepositoryProvider);
   // The journal is posted again once after an update that changed what a
   // transaction posts: version 1 cancels a payment and the reversal that
   // names it, and counts what a customer paid beyond what they owed as
@@ -491,14 +496,14 @@ final pairHistoryOnceProvider = FutureProvider<void>((ref) async {
   const postedKey = 'ledger.journalPosted';
   final posted = (await settings.readJson(postedKey))?['version'];
   if (posted is! int || posted < 1) {
-    await JournalRepository.markForRebuild(ref.watch(appDatabaseProvider));
+    await JournalRepository.markForRebuild(db);
     await settings.writeJson(postedKey, {'version': 1});
   }
   final done = (await settings.readJson(key))?['version'];
   if (done is int && done >= version) return;
-  await ref.watch(transactionsRepositoryProvider).pairOwnTransfers();
+  await read(transactionsRepositoryProvider).pairOwnTransfers();
   await settings.writeJson(key, {'version': version});
-});
+}
 
 /// The bundled readers' versions (see [readersVersion]): when they change,
 /// own transfers are matched again over the whole history.

@@ -412,11 +412,16 @@ class PlanPaymentsRepository {
     return out..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
   }
 
-  /// Matches every waiting payment that has its transaction now. A final
-  /// payment is not matched; one whose transaction turns up anyway is
-  /// returned as a possible duplicate (payment id to transaction id), as
-  /// is a waiting payment with only a likely duplicate ([_look]).
-  Future<Map<int, int>> matchWaiting() async {
+  /// What [matchWaiting] finds now, without changing anything: each
+  /// waiting payment whose transaction has come, to be matched
+  /// ([matches]), and the payments found again as possible duplicates
+  /// ([duplicates]), payment id to transaction id. A final payment is not
+  /// matched; one whose transaction turns up anyway is a possible
+  /// duplicate, as is a waiting payment with only a likely duplicate
+  /// ([_look]). Plan reads this; the matching runs in `LedgerJobs` (DB-17).
+  Future<({Map<int, int> matches, Map<int, int> duplicates})>
+  lookWaiting() async {
+    final matches = <int, int>{};
     final duplicates = <int, int>{};
     final live = await _withLostMatches(
       await (_db.select(
@@ -430,10 +435,20 @@ class PlanPaymentsRepository {
       final (:match, :likely) = await _look(p);
       if (match != null &&
           PlanPaymentStatus.of(p.status) == PlanPaymentStatus.waiting) {
-        await this.match(p.id, match);
+        matches[p.id] = match;
       } else if (match ?? likely case final found?) {
         duplicates[p.id] = found;
       }
+    }
+    return (matches: matches, duplicates: duplicates);
+  }
+
+  /// Matches every waiting payment that has its transaction now, as
+  /// [lookWaiting] finds them, and returns the possible duplicates.
+  Future<Map<int, int>> matchWaiting() async {
+    final (:matches, :duplicates) = await lookWaiting();
+    for (final MapEntry(key: payment, value: transaction) in matches.entries) {
+      await match(payment, transaction);
     }
     return duplicates;
   }

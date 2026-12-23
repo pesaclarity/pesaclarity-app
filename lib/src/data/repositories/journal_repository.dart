@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 
 import '../../core/money/exchange_rates.dart';
+import '../../core/providers/provider_reader.dart';
 import '../../domain/books/adjustment_postings.dart';
 import '../../domain/books/book_account.dart';
 import '../../domain/books/books.dart';
@@ -228,6 +229,14 @@ class JournalRepository {
   /// accounts of own transfers across currencies and of transactions in
   /// another currency than their account when the rates they were posted
   /// at changed.
+  ///
+  /// Reading the journal ([entries], [balances], [read]) syncs first, and
+  /// that is the one write a read may make, by design (doc 20, DB-17): the
+  /// journal is a cache derived from the records, rebuildable at any time
+  /// ([rebuild]), and a sync only brings it up to date with them. It
+  /// never changes a record, a balance the person set or anything they
+  /// decided. Every other job that writes runs in `LedgerJobs`, never
+  /// while a screen reads.
   Future<JournalSync> sync() => _db.transaction(() async {
     await _markExchangesIfRatesChanged();
     final consulting = await _consultingChanged();
@@ -1526,12 +1535,19 @@ final _latestJournalProvider = Provider<_LatestJournal>(
 /// while a recent Fuliza message is stored, even with "Track Fuliza" off
 /// (D12); with none, Fuliza is not tracked in any way. The postings are
 /// the same either way.
-Future<JournalBalances> readJournal(Ref ref) async {
-  final journal = ref.watch(journalRepositoryProvider);
-  final converter = ref.watch(currencyConverterProvider);
-  final tracked = ref.watch(fulizaTrackedProvider.future);
-  final db = ref.watch(appDatabaseProvider);
-  final balances = await ref.watch(
+Future<JournalBalances> readJournal(Ref ref) => _readJournal(ref.watch);
+
+/// As [readJournal], for a job that runs outside any provider's build
+/// (`LedgerJobs`): it reads the same balances and follows nothing.
+Future<JournalBalances> readJournalNow(ProviderReader read) =>
+    _readJournal(read);
+
+Future<JournalBalances> _readJournal(ProviderReader get) async {
+  final journal = get(journalRepositoryProvider);
+  final converter = get(currencyConverterProvider);
+  final tracked = get(fulizaTrackedProvider.future);
+  final db = get(appDatabaseProvider);
+  final balances = await get(
     journalAtGenerationProvider((journal.generation, converter, journal))
         .future,
   );

@@ -9,17 +9,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/spaces/business_setup.dart';
 import '../domain/spaces/space.dart';
-import '../features/balances/application/balances_providers.dart';
 import '../features/currency/application/currency_controller.dart';
 import '../features/goals/presentation/goal_mini_bar.dart';
 import '../features/home/presentation/add_menu.dart';
 import '../features/home/presentation/ledger_header.dart';
-import '../features/invoices/application/invoice_providers.dart';
+import '../features/ledger/application/ledger_jobs.dart';
 import '../features/privacy/application/consent_controller.dart';
 import '../features/privacy/presentation/policy_review_screen.dart';
 import '../features/reminders/application/reminders_controller.dart';
 import '../features/sales/application/pay_yourself.dart';
-import '../features/sales/application/sales_providers.dart';
 import '../features/sms/application/sms_capture_providers.dart';
 import '../features/spaces/application/business_setup_providers.dart';
 import '../features/spaces/application/spaces_providers.dart';
@@ -288,12 +286,12 @@ class _AppShellState extends ConsumerState<AppShell> {
   Widget build(BuildContext context) {
     final navigationShell = widget.navigationShell;
     ref.listen(liveSmsCaptureProvider, (_, _) {});
-    ref.listen(pairHistoryOnceProvider, (_, _) {});
+    // Matching, month closes and repairs: run by the jobs, never by a
+    // screen reading (DB-17).
+    ref.listen(ledgerJobsProvider, (_, _) {});
     ref.listen(reminderSyncProvider, (_, _) {});
     ref.listen(ratesRefreshProvider, (_, _) {});
-    ref.listen(saleMatcherProvider, (_, _) {});
     ref.listen(splitPartsPlacerProvider, (_, _) {});
-    ref.listen(invoiceMatcherProvider, (_, _) {});
     ref.listen(personalPayMatcherProvider, (_, _) {});
     openYourYearOnce(context, ref);
     // Records from before money between spaces, put right once, and what
