@@ -233,11 +233,21 @@ class DriftCategoriesRepository implements CategoriesRepository {
     }
     // Remembered splits name categories inside their rule.
     await moveSplitRuleCategory(_db, from: id, to: parentId);
-    // Month-end results are kept per top-level category already.
-    await _db.customStatement(
-      'DELETE FROM budget_snapshots WHERE category_id = ?',
-      [id],
-    );
+    // Month-end results are frozen history and are never deleted. A
+    // subcategory with frozen results is archived rather than
+    // removed, so they keep pointing at it and still read under its name;
+    // everything else has moved to the parent, so it holds nothing.
+    final frozen =
+        await (_db.select(_db.budgetSnapshots)
+              ..where((b) => b.categoryId.equals(id))
+              ..limit(1))
+            .getSingleOrNull();
+    if (frozen != null) {
+      await (_db.update(_db.categories)..where((c) => c.id.equals(id))).write(
+        CategoriesCompanion(archivedAt: Value(DateTime.now().toUtc())),
+      );
+      return;
+    }
     await (_db.delete(_db.categories)..where((c) => c.id.equals(id))).go();
   });
 

@@ -28,6 +28,7 @@ import 'balance_records_repository.dart';
 import 'books_adjustments_journal.dart';
 import 'consulting_journal.dart';
 import 'fuliza_tracking.dart';
+import 'own_moves.dart' show unconfirmedGuessIds;
 import 'split_repository.dart';
 import 'transactions_repository.dart';
 
@@ -229,6 +230,7 @@ class JournalRepository {
   /// at changed.
   Future<JournalSync> sync() => _db.transaction(() async {
     await _markExchangesIfRatesChanged();
+    await _markGuessesIfChanged();
     final consulting = await _consultingChanged();
     final dirty = {
       for (final d in await _db.select(_db.journalDirty).get()) d.accountId,
@@ -249,6 +251,7 @@ class JournalRepository {
   /// Reposts every account, and reverses entries that belong to none.
   Future<JournalSync> rebuild() => _db.transaction(() async {
     await _markExchangesIfRatesChanged();
+    await _markGuessesIfChanged();
     await _consultingChanged();
     final done = await _repost(null);
     await _db.delete(_db.journalDirty).go();
@@ -471,6 +474,62 @@ class JournalRepository {
   /// another currency took from it, so the accounts of such payments are
   /// posted again once after the update.
   static const _ratesUse = 2;
+
+  static const _guessesPostedKey = 'journal.unconfirmedGuesses';
+
+  /// Marks for reposting the accounts of every transaction that became, or
+  /// stopped being, a side of an unconfirmed guess from before pairs kept
+  /// their proof ([unconfirmedGuessIds], audit C1) since it was last
+  /// posted. Such a pair posts as two ordinary transactions until the
+  /// person says Yes; an answer for one sender can settle other pairs
+  /// without touching their rows, so the set itself is compared. The first
+  /// sync after the update reposts every guess once.
+  Future<void> _markGuessesIfChanged() async {
+    final now = await unconfirmedGuessIds(_db);
+    final seen = _seenGuesses;
+    if (seen != null && seen.length == now.length && seen.containsAll(now)) {
+      return;
+    }
+    final settings = DriftAppSettingsRepository(_db);
+    final before = {
+      for (final id
+          in ((await settings.readJson(_guessesPostedKey))?['ids'] as List?) ??
+              const [])
+        if (id is int) id,
+    };
+    final changed = {
+      ...now.difference(before),
+      ...before.difference(now),
+    }.toList();
+    if (changed.isEmpty) {
+      _seenGuesses = now;
+      return;
+    }
+    for (var i = 0; i < changed.length; i += 500) {
+      final chunk = changed.sublist(i, min(i + 500, changed.length));
+      final accounts =
+          await (_db.selectOnly(_db.transactions, distinct: true)
+                ..addColumns([_db.transactions.accountId])
+                ..where(_db.transactions.id.isIn(chunk)))
+              .map((row) => row.read(_db.transactions.accountId)!)
+              .get();
+      for (final id in accounts) {
+        await _db
+            .into(_db.journalDirty)
+            .insertOnConflictUpdate(
+              JournalDirtyCompanion(accountId: Value(id)),
+            );
+      }
+    }
+    await settings.writeJson(_guessesPostedKey, {
+      'ids': (now.toList()..sort()),
+    });
+    _seenGuesses = now;
+  }
+
+  /// The guessed pairs last posted from this repository, so an unchanged
+  /// set is not read from the settings again.
+  Set<int>? _seenGuesses;
 
   /// Marks the accounts of own transfers across currencies, and of
   /// transactions in another currency than their account, for reposting

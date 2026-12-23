@@ -230,21 +230,24 @@ List<ActivityDay> buildActivityFeed(
   final shownIds = {for (final e in list) e.id};
   final byId = {for (final e in all) e.id: e, for (final e in list) e.id: e};
 
+  // An unconfirmed guess from before pairs kept their proof (C1) still
+  // shows as one move, so its question is asked there, though it counts as
+  // two ordinary transactions until the person says Yes.
+  int? pairOf(LedgerEntry e) => e.transferPairId ?? e.guessedPairId;
   final kept = [
     for (final e in list)
-      if (!(e.isInflow &&
-          e.transferPairId != null &&
-          shownIds.contains(e.transferPairId)))
-        e,
+      if (!(e.isInflow && pairOf(e) != null && shownIds.contains(pairOf(e)))) e,
   ];
 
   final days = <CalendarDate, List<ActivityLine>>{};
   final order = <CalendarDate>[];
   for (final line in collapseNoise(kept)) {
     final ActivityLine mapped;
-    if (line is EntryLine && roleOf(line.entry) == LedgerRole.ownTransfer) {
+    if (line is EntryLine &&
+        (roleOf(line.entry) == LedgerRole.ownTransfer ||
+            line.entry.guessedPairId != null)) {
       final entry = line.entry;
-      final partner = byId[entry.transferPairId];
+      final partner = byId[pairOf(entry)];
       mapped = entry.isOutflow
           ? OwnTransferLine(outflow: entry, inflow: partner)
           : OwnTransferLine(outflow: partner, inflow: entry);

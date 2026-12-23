@@ -43,10 +43,11 @@ class CategoryBreakdownScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
-    final time = ref.watch(insightsFilterProvider).time;
+    final filter = ref.watch(insightsFilterProvider);
+    final time = filter.time;
     final names = ref.watch(categoryNamesProvider).value ?? const {};
     final name = names[categoryId] ?? 'Category';
-    final async = ref.watch(categoryBreakdownProvider((categoryId, time)));
+    final async = ref.watch(categoryBreakdownProvider((categoryId, filter)));
     final today = CalendarDate.local(ref.watch(clockProvider)());
     final appBar = AppBar(title: Text(name));
     final breakdown = async.value;
@@ -57,7 +58,7 @@ class CategoryBreakdownScreen extends ConsumerWidget {
             ? ErrorView(
                 '$name could not load.',
                 onRetry: () => ref.invalidate(
-                  categoryBreakdownProvider((categoryId, time)),
+                  categoryBreakdownProvider((categoryId, filter)),
                 ),
               )
             : const LoadingView(),
@@ -80,6 +81,7 @@ class CategoryBreakdownScreen extends ConsumerWidget {
             from: window.start,
             to: today.isBefore(last) ? today : last,
             categoryId: row.subcategoryId ?? categoryId,
+            type: filter.moneyIn ? ActivityType.moneyIn : ActivityType.all,
           ),
         ),
       );
@@ -109,7 +111,10 @@ class CategoryBreakdownScreen extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Spent on $name', style: theme.textTheme.titleSmall),
+                  Text(
+                    filter.moneyIn ? 'Money in, $name' : 'Spent on $name',
+                    style: theme.textTheme.titleSmall,
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     shownMoney(

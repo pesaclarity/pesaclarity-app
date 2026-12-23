@@ -121,8 +121,9 @@ abstract final class BalanceText {
   static const fromMpesa = 'From M-Pesa';
   static const waitingHeader = 'Today';
   static String waitingNote(String name) =>
-      'Sent from M-Pesa to your $name paybill. Counted now; swapped for the '
-      "bank's own message when it comes.";
+      'Sent from M-Pesa to your $name paybill. On its way, not in the '
+      "balance until the bank's own message comes.";
+  static String onItsWay(String amount) => '+$amount on its way';
 
   // Balance check.
   static const checkTitle = 'Balance check';

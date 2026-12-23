@@ -1,11 +1,14 @@
+import '../books/journal_balances.dart';
 import '../ledger/activity_feed.dart';
 import '../ledger/ledger_entry.dart';
-import '../ledger/ledger_role.dart';
+import '../ledger/ledger_totals.dart';
 import '../time/calendar.dart';
 
 /// Patterns read from spending for Home, Insights and Activity's search:
 /// the week just gone, payees paid again and again, the dearest day of the
-/// week and the payees a search could mean.
+/// week and the payees a search could mean. With the space's journal, what
+/// each payment spent is its journal entry's posted spending
+/// ([postedSpendingOf], DB-26), as every other spending figure reads it.
 
 /// Weeks before last week that "usual" averages over.
 const usualWeeks = 4;
@@ -62,13 +65,14 @@ YourWeek? yourWeekOf(
   Iterable<LedgerEntry> entries, {
   required CalendarDate today,
   int? weekStartsOn,
+  JournalBalances? journal,
 }) {
   final thisWeek = startOfWeek(today, weekStartsOn);
   if (thisWeek != today) return null;
   final start = today.addDays(-7);
   final weeks = List.filled(usualWeeks + 1, 0);
   for (final e in entries) {
-    final spent = spendingOf(e);
+    final spent = postedSpendingOf(e, journal);
     if (spent == 0) continue;
     final back = _day(e).daysUntil(today);
     if (back < 1) continue;
@@ -130,12 +134,13 @@ List<RepeatPayee> onRepeat(
   Iterable<LedgerEntry> entries, {
   required YearMonth month,
   int limit = 3,
+  JournalBalances? journal,
 }) {
   // Payments and their total by payee, by month.
   final counts = <String, Map<YearMonth, int>>{};
   final totals = <String, int>{};
   for (final e in entries) {
-    final spent = spendingOf(e);
+    final spent = postedSpendingOf(e, journal);
     final name = patternName(e);
     if (spent <= 0 || name == null) continue;
     final at = _day(e).yearMonth;
@@ -207,12 +212,13 @@ const weekdayMinWeeks = weekdayWeeks ~/ 2;
 DearestWeekday? dearestWeekdayOf(
   Iterable<LedgerEntry> entries, {
   required CalendarDate today,
+  JournalBalances? journal,
 }) {
   final from = today.addDays(-7 * weekdayWeeks);
   final sums = <int, int>{};
   final days = <int, Set<CalendarDate>>{};
   for (final e in entries) {
-    final spent = spendingOf(e);
+    final spent = postedSpendingOf(e, journal);
     final day = _day(e);
     if (spent <= 0 || day.isBefore(from) || !day.isBefore(today)) continue;
     sums[day.weekday] = (sums[day.weekday] ?? 0) + spent;

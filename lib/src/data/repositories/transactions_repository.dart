@@ -628,7 +628,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
           'JOIN loan_payments lp ON lp.lent_loan_id = l.id '
           'AND lp.paid_on = t.occurred_at '
           "WHERE q.transaction_id = t.id AND q.kind = 'gotPaid'), 0) "
-          'END AS customer_paid '
+          'END AS customer_paid, '
+          // Paired on a legacy guess alone, checked below (C1).
+          'EXISTS (SELECT 1 FROM transfer_evidence e '
+          "WHERE e.evidence = 'legacy' AND t.transfer_pair_id IS NOT NULL "
+          'AND (e.outflow_id = t.id OR e.inflow_id = t.id)) AS legacy_pair '
           'FROM transactions t LEFT OUTER JOIN payees p ON p.id = t.payee_id '
           'WHERE $inRange'
           '${tagId == null ? '' : ' AND EXISTS (SELECT 1 FROM transaction_tags l '
@@ -640,10 +644,15 @@ class DriftTransactionsRepository implements TransactionsRepository {
             _db.payees,
             _db.transactionTags,
             _db.debts,
+            _db.transferEvidence,
           },
         )
         .get();
     final reversed = await _reversedPairs();
+    // Read only when a pair here rests on a legacy guess.
+    final guessed = rows.any((r) => r.data['legacy_pair'] == 1)
+        ? await unconfirmedGuessIds(_db)
+        : const <int>{};
     final loanPartOf = await loanParts;
     // What money in paid off a loan the person lent, read only when some
     // is here.
@@ -683,6 +692,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
           },
           loanPartMinor: loanPartOf[row.data['id']! as int],
           inPersonalSpace: personal,
+          guessedPair: guessed.contains(row.data['id']),
           into: ownCurrency == null
               ? null
               : ownCurrency[row.data['account_id']! as int] ??
@@ -1649,6 +1659,7 @@ LedgerEntry _toLedgerEntry(
   int? loanPartMinor,
   bool inPersonalSpace = false,
   String? into,
+  bool guessedPair = false,
 }) {
   // Amounts in another currency are converted into [into], else the base
   // one, at the rate the person got or else the rates of their day; with
@@ -1730,7 +1741,10 @@ LedgerEntry _toLedgerEntry(
     isDailySpending: !held && (category?.isDailySpending ?? false),
     categoryIsAuto: !saved && !held && applied.isCategoryAuto,
     needsPurpose: applied.needsPurpose,
-    transferPairId: record.transferPairId,
+    // An unconfirmed guess from before pairs kept their proof reads as
+    // two ordinary transactions (C1); the link is kept for its question.
+    transferPairId: guessedPair ? null : record.transferPairId,
+    guessedPairId: guessedPair ? record.transferPairId : null,
     transferAccountId: record.transferAccountId,
     source: record.source,
     payeeName: applied.displayName,

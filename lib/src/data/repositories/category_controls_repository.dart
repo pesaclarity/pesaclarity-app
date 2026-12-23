@@ -186,10 +186,31 @@ class CategoryControlsRepository {
                 mergedAt: at,
               ),
             );
+        // A day-to-day budget archived from a month (budget_archives) keeps
+        // its retired lines and its archive (DB-23): moving the lines would
+        // bring them back to life in the target's budget, and moving the
+        // archive would retire the target's own budget with them. Lines
+        // from before the archive's month move as everything else does.
+        final retiredFrom = await _db
+            .customSelect(
+              'SELECT MIN(from_month) AS m FROM budget_archives '
+              'WHERE category_id = ? AND restored_at IS NULL',
+              variables: [Variable(fromId)],
+            )
+            .map((r) => r.read<int?>('m'))
+            .getSingle();
+        String retiredKept(String table) => switch ((table, retiredFrom)) {
+          (_, null) => '',
+          ('budget_items', final m?) => ' AND month < $m',
+          ('recurring', _) => ' AND 0',
+          _ => '',
+        };
         for (final (table, column) in _moving) {
+          final keep = retiredKept(table);
           final rows = await _db
               .customSelect(
-                'SELECT ${_idOf(table)} AS id FROM $table WHERE $column = ?',
+                'SELECT ${_idOf(table)} AS id FROM $table WHERE $column = ?'
+                '$keep',
                 variables: [Variable(fromId)],
               )
               .get();
@@ -205,7 +226,7 @@ class CategoryControlsRepository {
                 );
           }
           await _db.customStatement(
-            'UPDATE $table SET $column = ? WHERE $column = ?',
+            'UPDATE $table SET $column = ? WHERE $column = ?$keep',
             [intoId, fromId],
           );
         }

@@ -1097,7 +1097,9 @@ class _ActivityRow extends StatelessWidget {
   /// Swiping left splits money out into parts, as the transaction's own
   /// Split button does.
   SwipeAction? _splitAction(BuildContext context, LedgerEntry entry) =>
-      entry.isInflow || entry.transferPairId != null
+      entry.isInflow ||
+          entry.transferPairId != null ||
+          entry.guessedPairId != null
       ? null
       : (
           label: SplitText.action,

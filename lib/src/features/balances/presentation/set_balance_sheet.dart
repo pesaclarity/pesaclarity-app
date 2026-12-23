@@ -43,7 +43,7 @@ class _SetBalanceSheetState extends ConsumerState<SetBalanceSheet> {
       _ => '',
     },
   );
-  late var _owes = widget.balance.heldMinor < 0;
+  late var _owes = widget.balance.statedAgainstMinor < 0;
   var _saving = false;
 
   @override
@@ -75,7 +75,9 @@ class _SetBalanceSheetState extends ConsumerState<SetBalanceSheet> {
     final stated = _stated!;
     // A bank of unknown balance books no correction: its history is
     // placed by working back from what the person typed.
-    final difference = _balance.unknown ? 0 : stated - _balance.heldMinor;
+    final difference = _balance.unknown
+        ? 0
+        : stated - _balance.statedAgainstMinor;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     if (difference == 0 && !_balance.unknown) {
@@ -145,7 +147,9 @@ class _SetBalanceSheetState extends ConsumerState<SetBalanceSheet> {
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
     final stated = _stated;
-    final difference = stated == null ? null : stated - _balance.heldMinor;
+    final difference = stated == null
+        ? null
+        : stated - _balance.statedAgainstMinor;
     String money(int minor) => shownMoney(context, minor, currency: _currency);
     final name = _balance.account.name;
     if (_balance.unknown) return _today(theme, colors, name);
@@ -163,7 +167,7 @@ class _SetBalanceSheetState extends ConsumerState<SetBalanceSheet> {
                 LabelValueRow(
                   key: const Key('set-balance-app-shows'),
                   label: BalanceText.appShows,
-                  value: money(_balance.heldMinor),
+                  value: money(_balance.statedAgainstMinor),
                 ),
                 if (difference != null && difference != 0)
                   LabelValueRow(

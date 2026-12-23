@@ -72,12 +72,16 @@ Future<void> recordBalanceToday(
 }) => repository.setBalance(
   balance.account.id,
   statedMinor: statedMinor,
-  differenceMinor: balance.unknown ? 0 : statedMinor - balance.heldMinor,
+  differenceMinor: balance.unknown
+      ? 0
+      : statedMinor - balance.statedAgainstMinor,
   at: at,
   currency: balance.opening.currency,
 );
 
 /// "Yes, matches": the balance [balance] shows is right now, a checkpoint
-/// that changes nothing and starts the month before asking again.
+/// that changes nothing and starts the month before asking again. Money
+/// on its way is in what it states, as in any balance stated after the
+/// money left ([AccountBalance.statedAgainstMinor]).
 Future<void> confirmStillRight(WidgetRef ref, AccountBalance balance) =>
-    setBalanceToday(ref, balance, balance.heldMinor);
+    setBalanceToday(ref, balance, balance.statedAgainstMinor);
