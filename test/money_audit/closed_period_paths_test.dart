@@ -386,7 +386,11 @@ void _adjustmentPaths() {
           sign: -1,
         ),
         'withheld tax': (
-          account: BookAccount.tax,
+          // Owner decision (23 Dec 2026, DB-31): new withholding posts as a
+          // Withholding tax credit, an asset, not as a tax expense.
+          account: const BookAccount.fixed(
+            BookAccountKind.withholdingTaxCredit,
+          ),
           add: (m) => seed.withheld(inOctober, m),
           edit: (id, m) =>
               (db.update(db.withheldTaxes)..where((r) => r.id.equals(id)))
