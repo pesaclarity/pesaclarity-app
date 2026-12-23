@@ -92,6 +92,8 @@ final yearReviewProvider = FutureProvider.family<YearReview?, int>((
   ref,
   year,
 ) async {
+  // The open space's records: a change there changes its year (DB-15).
+  ref.watch(ledgerChangesProvider);
   final today = ref.watch(wrapTodayProvider);
   final databases = ref.watch(spaceDatabasesProvider);
   final converter = ref.watch(currencyConverterProvider);

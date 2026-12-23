@@ -220,7 +220,7 @@ void main() {
       overrides: [appDatabaseProvider.overrideWithValue(db)],
     );
     addTearDown(container.dispose);
-    await container.read(pairHistoryOnceProvider.future);
+    await pairHistoryOnce(container.read);
     expect((await all()).values.every((r) => r.transferPairId != null), isTrue);
     final setting = await (db.select(
       db.appSettings,

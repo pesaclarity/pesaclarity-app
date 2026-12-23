@@ -16,16 +16,18 @@ class PocketReading {
   const PocketReading({
     required this.at,
     required this.balanceMinor,
-    this.gapIsInterest = true,
+    this.gapIsInterest,
     this.fromMessage = false,
   });
 
   final DateTime at;
   final int balanceMinor;
 
-  /// False once the person says what the balance shows beyond the records
-  /// is not interest.
-  final bool gapIsInterest;
+  /// Whether what the balance shows beyond the records is interest: true
+  /// once the person says so, or a message states interest; false once
+  /// they say it is not; null while nobody has said. Only true makes
+  /// interest (E1, E2, DB-25).
+  final bool? gapIsInterest;
 
   /// Read from a message: a balance only, which says nothing about why it
   /// moved. A missed deposit message looks exactly like interest, so a gap
@@ -43,6 +45,8 @@ class ReadingOutcome {
     required this.interestMinor,
     required this.correctionMinor,
     required this.isFirst,
+    this.unansweredRiseMinor = 0,
+    this.withinInterestCeiling = false,
   });
 
   final DateTime at;
@@ -63,6 +67,16 @@ class ReadingOutcome {
 
   /// Whether this is the pocket's first typed balance.
   final bool isFirst;
+
+  /// A rise nobody has said is interest or not (its reading's
+  /// [PocketReading.gapIsInterest] is null): part of [correctionMinor],
+  /// never income, until the person answers "Was it interest?".
+  final int unansweredRiseMinor;
+
+  /// A hint only, for how the question reads: whether [unansweredRiseMinor]
+  /// is no more than the balance could have earned
+  /// ([interestCeilingMinor]). It never changes a figure.
+  final bool withinInterestCeiling;
 
   int get gapMinor => balanceMinor - expectedMinor;
 
@@ -137,17 +151,21 @@ int interestCeilingMinor(int balanceMinor, DateTime from, DateTime to) {
 /// - The first balance is never interest: what it shows beyond the records
 ///   was there before they start (the messages read may go back only a few
 ///   months).
-/// - A gap a message balance shows, one the person said is not interest,
-///   and one at a time in [noInterestAt] (seconds since the epoch) is a
-///   correction.
-/// - Any other gap first takes back an earlier change nothing explained
-///   that went the other way, such as a withdrawal recorded a few minutes
-///   after the balance that already showed it.
-/// - What is left of a rise is interest when the balance could have earned
-///   it ([interestCeilingMinor]); a bigger rise, such as a deposit nobody
-///   recorded, is a change nothing explains, never income.
-/// - What is left of a fall takes back interest shown before (a value that
-///   went up and down again earned nothing), then is a correction.
+/// - A gap the person said is not interest is a correction.
+/// - A gap a message balance shows, and one at a time in [noInterestAt]
+///   (seconds since the epoch), is a change nothing explains.
+/// - A rise nobody has said anything about (owner decision, 23 Dec 2026) is
+///   a change nothing explains, never income, until the person answers:
+///   a deposit nobody recorded looks exactly like interest. What a rise of
+///   that kind could have earned ([interestCeilingMinor]) is kept as a
+///   hint for the question only ([ReadingOutcome.withinInterestCeiling]).
+/// - Any other gap (a rise the person said is interest, or a fall) first
+///   takes back an earlier change nothing explained that went the other
+///   way, such as a withdrawal recorded a few minutes after the balance
+///   that already showed it. What is left of a rise is interest, whatever
+///   its size; what is left of a fall takes back interest shown before (a
+///   value that went up and down again earned nothing, E2), then is a
+///   correction. A fall never makes interest of its own.
 ///
 /// Nothing here is fixed when a balance is typed: when an older payment
 /// turns up later, the interest of the balance that already held it
@@ -185,11 +203,30 @@ PocketSettlement settlePocket({
     final isFirst = outcomes.isEmpty;
     final gap = reading.balanceMinor - running;
     var interest = 0;
-    if (isFirst || !reading.gapIsInterest || gap == 0) {
+    var unanswered = 0;
+    var withinCeiling = false;
+    if (isFirst || reading.gapIsInterest == false || gap == 0) {
       // Was there before, or the person's own answer.
     } else if (reading.fromMessage ||
         noInterestAt.contains(_second(reading.at))) {
       unexplained += gap;
+    } else if (reading.gapIsInterest == null && gap > 0) {
+      // Nobody has said: never income until the person answers. What is
+      // asked about is what a Yes would make interest: the rise left once
+      // it takes back an earlier unexplained fall.
+      final left = unexplained < 0 ? gap + unexplained : gap;
+      unexplained += gap;
+      if (left > 0) {
+        unanswered = left;
+        final previous = outcomes.last;
+        withinCeiling =
+            left <=
+            interestCeilingMinor(
+              previous.balanceMinor > running ? previous.balanceMinor : running,
+              previous.at,
+              reading.at,
+            );
+      }
     } else {
       var left = gap;
       // Takes back an earlier unexplained change the other way.
@@ -199,18 +236,8 @@ PocketSettlement settlePocket({
         left -= back;
       }
       if (left > 0) {
-        final previous = outcomes.last;
-        final ceiling = interestCeilingMinor(
-          previous.balanceMinor > running ? previous.balanceMinor : running,
-          previous.at,
-          reading.at,
-        );
-        if (left <= ceiling) {
-          interest = left;
-          shown += left;
-        } else {
-          unexplained += left;
-        }
+        interest = left;
+        shown += left;
       } else if (left < 0) {
         final back = -left < shown ? -left : shown;
         interest = -back;
@@ -226,6 +253,8 @@ PocketSettlement settlePocket({
         interestMinor: interest,
         correctionMinor: gap - interest,
         isFirst: isFirst,
+        unansweredRiseMinor: unanswered,
+        withinInterestCeiling: withinCeiling,
       ),
     );
     running = reading.balanceMinor;
@@ -250,6 +279,8 @@ class UpdateOutcome {
     required this.wasThereBeforeMinor,
     required this.otherChangesMinor,
     required this.pocketIds,
+    this.unansweredRiseMinor = 0,
+    this.withinInterestCeiling = false,
   });
 
   final DateTime at;
@@ -264,6 +295,15 @@ class UpdateOutcome {
 
   /// The pockets a balance was typed for.
   final List<int> pocketIds;
+
+  /// What the update's balances rose by that nobody has said is interest
+  /// or not ([ReadingOutcome.unansweredRiseMinor]), added up: the "+X" of
+  /// "Was the +X interest?". Part of [otherChangesMinor].
+  final int unansweredRiseMinor;
+
+  /// A hint only: whether every unanswered rise is within what its balance
+  /// could have earned.
+  final bool withinInterestCeiling;
 
   /// What the update records beside interest, signed: one correction.
   int get correctionMinor => wasThereBeforeMinor + otherChangesMinor;
@@ -347,6 +387,8 @@ AccountSettlement settleAccount({
                           interestMinor: 0,
                           correctionMinor: o.gapMinor,
                           isFirst: o.isFirst,
+                          unansweredRiseMinor: o.unansweredRiseMinor,
+                          withinInterestCeiling: o.withinInterestCeiling,
                         )
                       : o,
               ]),
@@ -385,6 +427,13 @@ AccountSettlement settleAccount({
             (sum, o) => sum + o.$2.otherChangeMinor,
           ),
           pocketIds: [for (final o in byTime[time]!) o.$1]..sort(),
+          unansweredRiseMinor: byTime[time]!.fold(
+            0,
+            (sum, o) => sum + o.$2.unansweredRiseMinor,
+          ),
+          withinInterestCeiling: byTime[time]!.every(
+            (o) => o.$2.unansweredRiseMinor == 0 || o.$2.withinInterestCeiling,
+          ),
         ),
     ],
   );

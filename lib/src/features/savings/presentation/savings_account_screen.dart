@@ -153,6 +153,10 @@ class _BodyState extends ConsumerState<_Body> {
       ),
       children: [
         _BalanceCard(account: account, today: today),
+        if (_question(account) case final update?) ...[
+          const SizedBox(height: Layout.cardGap),
+          _InterestQuestion(update: update, account: account),
+        ],
         const SizedBox(height: Layout.cardGap),
         _TotalsCard(account, today: today),
         if ((account.product?.goalsByCode ?? true) &&
@@ -227,6 +231,70 @@ class _BodyState extends ConsumerState<_Body> {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// The newest update whose rise nobody has said is interest or not, to
+/// ask about; null when there is none. A balance its messages print is
+/// never asked about: it says nothing about why it moved.
+UpdateOutcome? _question(SavingsAccountSummary account) {
+  if (account.product?.balanceInMessages ?? false) return null;
+  // Newest first.
+  for (final u in account.updates) {
+    if (u.unansweredRiseMinor > 0) return u;
+  }
+  return null;
+}
+
+/// "Was the +X interest?" for one update (owner decision, 23 Dec 2026: a
+/// rise nobody explained is not interest until the person says so). Yes
+/// makes it interest; No leaves it a correction. Never income until then.
+class _InterestQuestion extends ConsumerWidget {
+  const _InterestQuestion({required this.update, required this.account});
+
+  final UpdateOutcome update;
+  final SavingsAccountSummary account;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    Future<void> answer(bool isInterest) => ref
+        .read(savingsActionsProvider)
+        .confirmGap(account.accountId, update.at, isInterest);
+    return Card(
+      key: Key('savings-interest-${update.at.millisecondsSinceEpoch}'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              SavingsText.wasInterest(
+                _signed(context, update.unansweredRiseMinor, account.currency),
+              ),
+              style: theme.textTheme.bodyMedium!.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  key: const Key('savings-interest-no'),
+                  onPressed: () => answer(false),
+                  child: const Text(SavingsText.no),
+                ),
+                TextButton(
+                  key: const Key('savings-interest-yes'),
+                  onPressed: () => answer(true),
+                  child: const Text(SavingsText.yes),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

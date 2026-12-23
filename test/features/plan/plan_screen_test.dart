@@ -12,6 +12,7 @@ import 'package:pesaclarity/src/data/repositories/plan_repository.dart';
 import 'package:pesaclarity/src/domain/ledger/activity_feed.dart';
 import 'package:pesaclarity/src/domain/plan/plan_groups.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
+import 'package:pesaclarity/src/features/ledger/application/ledger_jobs.dart';
 import 'package:pesaclarity/src/features/plan/presentation/bills_calendar_view.dart';
 import 'package:pesaclarity/src/features/plan/presentation/payday_screen.dart';
 import 'package:pesaclarity/src/features/plan/presentation/plan_screen.dart';
@@ -349,9 +350,20 @@ void main() {
     tester,
   ) async {
     final db = openTestDatabase();
-    await tester.runAsync(
-      () => seedNovember(db, start: DateTime.utc(2026, 10)),
-    );
+    await tester.runAsync(() async {
+      await seedNovember(db, start: DateTime.utc(2026, 10));
+      // The ledger jobs close finished months as the app opens; reading
+      // Plan does not (DB-17).
+      final app = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          clockProvider.overrideWithValue(() => now),
+        ],
+      );
+      await app.read(ledgerJobsProvider).run();
+      await app.read(ledgerJobsProvider).stop();
+      app.dispose();
+    });
     await pumpScreen(tester, db, const PlanScreen());
 
     // October's rent was never paid, so it is carried into November.

@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
-import '../../../data/repositories/daily_amounts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
@@ -446,16 +445,8 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
         : null,
     balanceUnknown: !onHand.known,
   );
-  // Kept so a day can later be judged against its own amount; the last
-  // value of the day wins. Someone on Home's monthly figure keeps that
-  // figure's daily amount instead (`monthlyDailyAmountProvider`).
-  final monthlyBudget = await plans.dayToDayBudgetMinor(today.yearMonth);
-  if (!result.balanceUnknown &&
-      !monthlyPlanFits(sources, hasBudget: monthlyBudget > 0)) {
-    await ref
-        .read(dailyAmountsRepositoryProvider)
-        .record(today, result.dailyMinor);
-  }
+  // Today's daily amount is kept by `keepTodaysDailyAmount`, a job:
+  // reading this writes nothing (DB-17).
   return result;
 });
 

@@ -13,15 +13,18 @@ import 'package:pesaclarity/src/domain/plan/plan_inputs.dart' as inputs;
 import 'package:pesaclarity/src/domain/plan/upcoming_bills.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/home/application/upcoming_bills_provider.dart';
+import 'package:pesaclarity/src/features/ledger/application/ledger_jobs.dart';
 import 'package:pesaclarity/src/features/plan/application/month_close.dart';
 import 'package:pesaclarity/src/features/plan/application/plan_providers.dart';
 
 import '../../helpers/test_app.dart';
 
 // Made-up money: rent of KES 20,000 to EXAMPLE LANDLORD, due on the 30th,
-// and an M-Pesa line. A month is frozen the first time Plan is read after
-// it ends, and its unpaid bills go to the next month as arrears. Money can
-// still reach the closed month after that.
+// and an M-Pesa line. A month is frozen the first time the ledger jobs run
+// after it ends (when the app opens, after messages are read and after
+// each change; never by reading Plan, DB-17), and its unpaid bills go to
+// the next month as arrears. Money can still reach the closed month after
+// that.
 
 final _october = YearMonth(2026, 10);
 final _november = YearMonth(2026, 11);
@@ -171,8 +174,12 @@ void main() {
     });
   });
 
-  group('through Plan, as the app reads it', () {
+  group('through the ledger jobs and Plan, as the app runs them', () {
     late ProviderContainer container;
+
+    /// The ledger jobs run, as the app runs them when it opens and after
+    /// each change (DB-17).
+    Future<void> jobsRun() => container.read(ledgerJobsProvider).run();
 
     setUp(() {
       container = ProviderContainer(
@@ -187,7 +194,9 @@ void main() {
     test('rent paid on the 29th, its message read after the month was '
         'frozen: no arrear is left in December', () async {
       await rentFrom(CalendarDate(2026, 11, 30));
-      // Home reads Plan as the app opens, which freezes November.
+      // The jobs run as the app opens, which freezes November; Home reads
+      // Plan.
+      await jobsRun();
       container.listen(planViewProvider(_december), (_, _) {});
       container.listen(upcomingBillsProvider, (_, _) {});
       var view = await container.read(planViewProvider(_december).future);
@@ -200,7 +209,8 @@ void main() {
       // The scan started by the same app open now reads the message for
       // the rent paid on Sunday 29 November.
       await pay(DateTime.utc(2026, 11, 29, 9), 2000000, category: rent);
-      // Lets the database's change notices reach the providers.
+      // The jobs run after the change, and the providers follow.
+      await jobsRun();
       await pumpEventQueue();
 
       view = await container.read(planViewProvider(_december).future);
@@ -231,12 +241,14 @@ void main() {
 
     test('rent that was not paid stays as an arrear', () async {
       await rentFrom(CalendarDate(2026, 11, 30));
+      await jobsRun();
       container.listen(planViewProvider(_december), (_, _) {});
       await container.read(planViewProvider(_december).future);
 
       // Other money moves; nothing pays November's rent.
       await pay(DateTime.utc(2026, 11, 29, 9), 150000);
       await pay(DateTime.utc(2026, 12, 1, 9), 2000000, category: rent);
+      await jobsRun();
       await pumpEventQueue();
 
       final view = await container.read(planViewProvider(_december).future);
@@ -246,8 +258,8 @@ void main() {
       );
     });
 
-    test('an arrear already left in December goes the next time Plan '
-        'loads', () async {
+    test('an arrear already left in December goes the next time the jobs '
+        'run', () async {
       // November was frozen before its rent's message was read, and the
       // message is in by now.
       await rentFrom(CalendarDate(2026, 11, 30));
@@ -255,6 +267,7 @@ void main() {
       await pay(DateTime.utc(2026, 11, 29, 9), 2000000, category: rent);
       expect(await lines(_december), [decemberRent, arrear]);
 
+      await jobsRun();
       final view = await container.read(planViewProvider(_december).future);
       expect(
         [for (final l in view.plan.lines) (l.name, l.amountMinor, l.source)],

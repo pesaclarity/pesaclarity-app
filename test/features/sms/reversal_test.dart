@@ -130,7 +130,7 @@ void main() {
       'version': balancesRepairVersion,
       'readers': c.read(readersVersionProvider),
     });
-    await c.read(pairHistoryOnceProvider.future);
+    await pairHistoryOnce(c.read);
 
     expect((await november()).unsorted, 0);
   });

@@ -62,8 +62,6 @@ class PersonalHome extends ConsumerWidget {
     final over = ref.watch(overBudgetAlertsProvider);
     final bills = ref.watch(upcomingBillsProvider).value ?? const [];
     final isNew = view != null && !view.hasRecords;
-    // On the monthly figure, keeps today's daily amount for the streak.
-    ref.watch(monthlyDailyAmountProvider);
 
     Widget pad(Widget child) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),

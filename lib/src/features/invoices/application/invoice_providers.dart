@@ -1,7 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/money/money.dart';
+import '../../../core/providers/provider_reader.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/currency/currency_service.dart'
     show currencyConverterProvider;
@@ -401,14 +401,11 @@ final invoicesControllerProvider = Provider<InvoicesController>(
   InvoicesController.new,
 );
 
-/// Settles invoices as payment messages come in; the app shell keeps it.
-final invoiceMatcherProvider = Provider<void>((ref) {
-  if (ref.watch(activeSpaceProvider).kind != SpaceKind.business) return;
-  ref.listen(ledgerChangesProvider, (_, _) async {
-    try {
-      await ref.read(invoicesControllerProvider).matchPayments();
-    } on Object catch (error) {
-      if (kDebugMode) debugPrint('Matching invoices failed: $error');
-    }
-  }, fireImmediately: true);
-});
+/// Settles invoices as payment messages come in, while a business is open.
+/// A job (`LedgerJobs`): it runs when the app opens the space, after
+/// messages are read and after each change to the ledger, never while a
+/// screen reads (DB-17).
+Future<void> matchInvoicePayments(ProviderReader read) async {
+  if (read(activeSpaceProvider).kind != SpaceKind.business) return;
+  await read(invoicesControllerProvider).matchPayments();
+}

@@ -8,6 +8,7 @@ import 'package:pesaclarity/src/data/repositories/debts_repository.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
 import '../domain/fixtures.dart';
+import 'links_and_foundations_schema_test.dart' show v101Downgrades;
 
 // Version 67 onwards (interest screens): additive, idempotent, nothing
 // deleted, and what debts owe the same before and after.
@@ -41,7 +42,7 @@ void main() {
           ),
         );
     // Back to how the old version kept it.
-    for (final statement in downgrades(version)) {
+    for (final statement in [...v101Downgrades, ...downgrades(version)]) {
       await db.customStatement(statement);
     }
     await db.customStatement('PRAGMA user_version = $version');
@@ -87,10 +88,11 @@ void main() {
 }
 
 /// Statements that take a current database back to what [version] kept.
+/// (Each goes only below the version that added it: 67, 68 and 69.)
 List<String> downgrades(int version) => [
-  'ALTER TABLE loan_payments DROP COLUMN interest_part_minor',
-  'ALTER TABLE debts DROP COLUMN interest_method',
-  'DROP TABLE account_rates',
+  if (version < 67) 'ALTER TABLE loan_payments DROP COLUMN interest_part_minor',
+  if (version < 68) 'ALTER TABLE debts DROP COLUMN interest_method',
+  if (version < 69) 'DROP TABLE account_rates',
 ];
 
 /// Checks what each step after version 66 leaves behind.

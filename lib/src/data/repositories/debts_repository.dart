@@ -558,30 +558,15 @@ class DriftDebtsRepository implements DebtsRepository {
         ref: RepaymentRef.message(row.id, interestMinor: row.interestPartMinor),
       ));
     }
+    // A repayment recorded by hand that is linked to the transaction that
+    // carried it is that transaction's note, never a second repayment
+    // (DB-1, DB-2, D9): the transaction counts and the row is skipped.
+    // One not linked counts on its own; a likely match is offered to link
+    // (`handRepaymentLinkSuggestions`).
     final manual = await (_db.select(
       _db.loanPayments,
-    )..where((p) => p.debtId.isNotNull())).get();
-    // A repayment recorded by hand that its message also brought (same
-    // debt, amount and day) is one repayment (D9): the message's is kept,
-    // each message standing for one hand record at most.
-    final byMessage = {
-      for (final MapEntry(:key, :value) in byDebt.entries) key: [...value],
-    };
-    bool alsoByMessage(LoanPaymentRecord row) {
-      final messages = byMessage[row.debtId!];
-      if (messages == null) return false;
-      final day = CalendarDate.local(row.paidOn);
-      final i = messages.indexWhere(
-        (m) =>
-            m.amountMinor == row.amountMinor && CalendarDate.local(m.at) == day,
-      );
-      if (i < 0) return false;
-      messages.removeAt(i);
-      return true;
-    }
-
+    )..where((p) => p.debtId.isNotNull() & p.transactionId.isNull())).get();
     for (final row in manual) {
-      if (alsoByMessage(row)) continue;
       (byDebt[row.debtId!] ??= []).add((
         at: row.paidOn,
         amountMinor: row.amountMinor,
