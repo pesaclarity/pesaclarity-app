@@ -1391,8 +1391,9 @@ String _shape(
 }
 
 /// Keeps a space database's journal posted as its records change: every
-/// write to transactions, payees, categories, accounts or declined
-/// transfers, from anywhere in the app, runs a [JournalRepository.sync].
+/// write to transactions, payees, categories, accounts, declined transfers
+/// or the records adjustment entries are read from, from anywhere in the
+/// app, runs a [JournalRepository.sync].
 /// Syncs never overlap; changes during one run another after it.
 class JournalKeeper {
   JournalKeeper(this._db, {JournalRepository? journal})
@@ -1410,6 +1411,13 @@ class JournalKeeper {
   /// changed, including what was written while no keeper followed, such as
   /// from another space's screens.
   void start() {
+    // The consulting and adjustment journals post from more tables: a
+    // write to any of them reposts, so balances and month closes read
+    // stored postings that are up to date.
+    final posted = {
+      ...ConsultingJournal.dependencies,
+      ...BooksAdjustmentsJournal.dependencies,
+    };
     _changes ??= _db
         .tableUpdates(
           TableUpdateQuery.onAllTables([
@@ -1419,6 +1427,8 @@ class JournalKeeper {
             _db.accounts,
             _db.declinedTransfers,
             _db.balanceRecords,
+            for (final table in _db.allTables)
+              if (posted.contains(table.actualTableName)) table,
           ]),
         )
         .listen((_) => poke());

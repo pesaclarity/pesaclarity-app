@@ -237,7 +237,7 @@ Every test asserts the **correct** behaviour; a failure is the defect.
 | December fees | 0.00 | **30.00** |
 | November Financial costs | 31.00 | **1.00** |
 
-- **Test:** `test_audit/lin_personal_insights_filter_test.dart`, 3 tests, **all fail** (expected 3100, actual 100; expected 0, actual 3000; expected 3100, actual 100).
+- **Test:** `test/features/insights/insights_account_pick_rules_test.dart`, 3 tests, **all fail** (expected 3100, actual 100; expected 0, actual 3000; expected 3100, actual 100).
 - **Fix direction:** always pass the journal. Apply the account scope as a record filter (`onPicked`), and for the shared layer as `accountScope` on the query (§5).
 
 ### L1-2 (DB-24) — Your year counts at transaction level, not by the journal/Home rules (Medium)
@@ -250,14 +250,14 @@ Every test asserts the **correct** behaviour; a failure is the defect.
 | Money out | 4,010 | **10,020** (savings, Fuliza principal, draw fee) |
 | Kept % | 91 | **85** |
 
-- **Test:** `test_audit/lin_personal_year_test.dart`: 3 fail, 1 control passes. This confirms E-H7 and extends E10.
+- **Test:** `test/features/wrapped/year_ledger_level_test.dart`: 3 fail, 1 control passes. This confirms E-H7 and extends E10.
 - **Fix direction:** compute Your year as Σ of the same `periodTotals` query as Home, month by month (§5). Keep "cash moved" (ledger level) only as a separately named card if it is wanted at all.
 
 ### L1-3 (DB-18, DB-19) — Plan payments are budget actuals outside the journal; matching is by amount only (Medium)
 - **Code:** `domain/plan/month_plan.dart:345` (`actuals = {...markedPaidMinor}`), `plan_providers.dart:204-212`, `plan_payments_repository.dart:189-235` (`findMatch`: same amount within ±3 days, any account, any payee, any category).
 - **Example A:** rent of 32,000 marked paid from an account not in the app, with no transaction. Plan's December actual is 32,000. Insights' December spending is 0, and so are Home money out and the journal. Invariant 08 §4.4 ("Plan Σ category actual = Insights spending") is broken.
 - **Example B:** the same marked-paid rent, then an unrelated 32,000 phone purchase at EXAMPLE PHONES, filed under electronics, on 2 Dec. `matchWaiting` (run inside `planViewProvider`) matches the phone to the rent. The rent actual drops from 32,000 to **0** (the bill shows unpaid again), and the person's mark is consumed by an unrelated payment.
-- **Test:** `test_audit/lin_personal_plan_payments_test.dart`, 2 tests, **both fail** (expected 0 / actual 3,200,000; expected 3,200,000 / actual 0).
+- **Test:** `test/features/plan/plan_payments_lineage_test.dart`, 2 tests, **both fail** (expected 0 / actual 3,200,000; expected 3,200,000 / actual 0).
 - **Fix direction:** treat a payment from outside the app as an **external financial event**: a journal entry against an "Outside the app" money account or a manual expense with evidence `userAsserted`. Plan, Insights and Home then all count it once. Otherwise, keep plan_payments as a *bill status* (operational) that never adds to actuals. Match only by receipt reference, or by a person-confirmed pick of amount + payee/category.
 
 ### L1-4 (widens doc 19 D12) — "Track Fuliza" changes liabilities and net position on six pages (High; D12 extended)
@@ -274,31 +274,31 @@ Every test asserts the **correct** behaviour; a failure is the defect.
 | Home money out (journal parts) | includes the 10 access fee | **still includes it** (control passes) |
 
   The charge stays in money out while the debt it belongs to disappears. Safe to spend (`_onHand`), Until next money (`fulizaOwedMinor`), the cash flow forecast, the Spaces balance and Ask balances read the same JB and are affected the same way (not separately tested). Health's savings figure (`totalWalletAt`) is not affected.
-- **Test:** `test_audit/lin_personal_fuliza_visibility_test.dart`: 5 fail, 2 controls pass.
+- **Test:** `test/features/balances/fuliza_visibility_lineage_test.dart`: 5 fail, 2 controls pass.
 - **Fix direction:** `fulizaShown` becomes a presentation flag passed to widgets. `JournalBalances.withFuliza` is removed from every accounting read (§5 `includeLiabilities` is not a parameter).
 
 ### L1-5 (DB-15) — Safe to spend keeps a stale On hand after a rainy-day move (Medium)
 - **Code:** `safe_to_spend_provider.dart:84` `ref.read(rainyDayFundProvider.future)`. The fund lives in `app_settings`, which is not in `ledgerTableUpdates` (`transactions_repository.dart:1531-1575`). `week_by_week_screen.dart:105,115` moves the fund and invalidates nothing. `onHandProvider` (`balances_providers.dart:451`) and `untilNextMoneyProvider` (`income_providers.dart:382`) `watch` it. `accountsRepositoryProvider` is also `ref.read` (`:71`), which is harmless because it is a repository.
 - **Example:** On hand is 20,000 and a food budget of 25,000. The person puts 5,000 into the rainy day fund. Home On hand becomes 15,000; Safe to spend's `onHandMinor` stays **20,000**, so the cap allows money that is set aside. The Ask safe-to-spend answer (`app_ask_data_source.dart:61`) inherits the stale value.
-- **Test:** `test_audit/lin_personal_stale_test.dart` test 1, **fails** (expected 1,500,000, actual 2,000,000).
+- **Test:** `test/features/home/stale_reads_test.dart` test 1, **fails** (expected 1,500,000, actual 2,000,000).
 - **Value change flag:** fixing it changes the Safe to spend *value* (input only, formula untouched).
 
 ### L1-6 (DB-25) — Savings interest held twice; the Savings screen and Home diverge after a reclassification (Medium)
 - **Code:** the Savings screen and the M-Pesa family read the readings settlement (`savings_account.dart:253`, `mpesa_family_providers.dart:68-74`). Home, Insights and tax read the Txn row `_settle` wrote (`savings_links.dart:1263-1300`). `_settle` keeps amount and direction in step but never reads back the row's category or hidden flag, and the settlement never reads the row.
 - **Example:** 30,000 is paid into Chumz. Typed balances of 30,000 (1 Nov) and 30,150 (20 Nov) give 150 of interest; both paths agree (control passes). The person files the interest row as their own move. Home and Insights November income becomes 0. The Savings screen and M-Pesa family "returns this month" still say **150**.
-- **Test:** `test_audit/lin_personal_savings_interest_test.dart`: 1 fails, 1 control passes.
+- **Test:** `test/data/savings_interest_lineage_audit_test.dart`: 1 fails, 1 control passes.
 - **Fix direction:** one owner per fact. Readings are *observations* (immutable evidence); interest is a journal posting with evidence status (doc 19 §6.1). Savings and family figures read the posting (`flow(interestIncome, account=savingsAccount)`), never re-derive it.
 
 ### L1-7 (DB-26) — "Money in" on Insights is not Home's money in (Low/Medium)
 - **Code:** `spending_charts.dart:148-149,274-283` (`incomePartsOf` = `incomeOf`, role path, no journal) and `month_look_back.dart:58`, against `LedgerTotals.moneyInMinor`, whose doc says it is what "every money in figure shows (Home, Activity, Insights…)" (`ledger_totals.dart:120-124`).
 - **Example:** a 50,000 salary plus 2,000 from an unnamed sender in November. Home money in is 52,000; the Insights Money in chart shows **50,000**.
-- **Test:** `test_audit/lin_personal_money_in_test.dart`, **fails**.
+- **Test:** `test/domain/insights/money_in_matches_home_test.dart`, **fails**.
 - **Fix direction:** either label the Insights flow "Income" (a defined metric), or have it read `moneyIn` from the shared query. Both are acceptable; today it is labelled as money in and uses the role path.
 
 ### L1-8 (DB-11) — Goals net worth and Debts keep the old debt after an interest adjustment (Medium)
 - **Code:** `debt_interest_adjustments` is not in `ledgerTableUpdates`. `saveInterestAdjustment` (`ledger_controls_actions.dart:68-83`) invalidates only `loansToCheckProvider`.
 - **Example:** a loan of 100,000; the lender says 110,000; the person adds the 10,000 adjustment. The repository balance is 110,000, while Goals net worth still subtracts **100,000** and the Debts list shows 100,000.
-- **Test:** `test_audit/lin_personal_stale_test.dart` test 2, **fails**.
+- **Test:** `test/features/home/stale_reads_test.dart` test 2, **fails**.
 
 ### L1-9 (DB-16) — Interest recognised on Debts and in the journal never reaches Home, Insights or Plan (Medium)
 - **Code:** the interest adjustment posts `Dr loan interest / Cr Borrowed` (`adjustment_postings.dart:160-173`), but `JournalRepository.read` drops every `adjustmentSources` entry (`journal_repository.dart:858-862`; set at `adjustment_postings.dart:16-25`). Hand-payment interest (also an adjustment source) is re-added to Home and Insights as synthetic entries (`home_period_providers.dart:50`, `transactions_repository.dart:593-597`). The same kind of cost therefore takes two different routes. Fuliza daily charges are counted the day the journal posts them.
@@ -405,13 +405,13 @@ Each change needs the owner's approval before it ships.
 
 | File | Tests | Result |
 |---|---|---|
-| `test_audit/lin_personal_insights_filter_test.dart` | 3 | 3 fail (L1-1) |
-| `test_audit/lin_personal_year_test.dart` | 4 | 3 fail, 1 control passes (L1-2) |
-| `test_audit/lin_personal_plan_payments_test.dart` | 2 | 2 fail (L1-3) |
-| `test_audit/lin_personal_fuliza_visibility_test.dart` | 7 | 5 fail, 2 controls pass (L1-4) |
-| `test_audit/lin_personal_stale_test.dart` | 2 | 2 fail (L1-5, L1-8) |
-| `test_audit/lin_personal_savings_interest_test.dart` | 2 | 1 fails, 1 control passes (L1-6) |
-| `test_audit/lin_personal_money_in_test.dart` | 1 | 1 fails (L1-7) |
+| `test/features/insights/insights_account_pick_rules_test.dart` | 3 | 3 fail (L1-1) |
+| `test/features/wrapped/year_ledger_level_test.dart` | 4 | 3 fail, 1 control passes (L1-2) |
+| `test/features/plan/plan_payments_lineage_test.dart` | 2 | 2 fail (L1-3) |
+| `test/features/balances/fuliza_visibility_lineage_test.dart` | 7 | 5 fail, 2 controls pass (L1-4) |
+| `test/features/home/stale_reads_test.dart` | 2 | 2 fail (L1-5, L1-8) |
+| `test/data/savings_interest_lineage_audit_test.dart` | 2 | 1 fails, 1 control passes (L1-6) |
+| `test/domain/insights/money_in_matches_home_test.dart` | 1 | 1 fails (L1-7) |
 | `test_audit/lin_personal_loan_interest_test.dart` | 1 | 1 fails (L1-9) |
 | **Total** | **22** | **18 fail by design, 4 pass** |
 

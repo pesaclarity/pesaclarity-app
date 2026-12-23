@@ -55,7 +55,8 @@ class MonthLookBack {
       if (!inMonth && !before.contains(date)) continue;
       final out = spendingPartsOf(e, fuliza, journal: journal);
       final outMinor = out.fold(0, (sum, p) => sum + p.$2);
-      final inMinor = incomeOf(e);
+      // Money in as Home shows it (L1-7).
+      final inMinor = moneyInOf(e);
       if (!inMonth) {
         spentBefore += outMinor;
         incomeBefore += inMinor;

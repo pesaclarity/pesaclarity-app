@@ -29,6 +29,10 @@ class CategoryControlsRepository {
     // A budget's parts follow their subcategory.
     ('budget_parts', 'category_id'),
     ('budget_rollovers', 'category_id'),
+    // Money moved between budgets follows them, so a merged-away budget
+    // leaves no plan line behind (P5).
+    ('budget_moves', 'from_category_id'),
+    ('budget_moves', 'to_category_id'),
     ('transaction_parts', 'category_id'),
     ('bill_parts', 'category_id'),
     ('quick_records', 'category_id'),

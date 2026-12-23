@@ -4,7 +4,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/savings/savings_pockets.dart';
 
-import '../test/domain/fixtures.dart';
+import '../fixtures.dart';
 
 void main() {
   test('a unit-trust value that rises then falls back shows no net income', () {

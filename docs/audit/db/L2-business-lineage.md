@@ -20,7 +20,7 @@ Defects already in doc 19 are cited by ID, not re-reported.
 | Confirmed inconsistencies (new, each with a failing-by-design test) | **12** (L2-1 … L2-12) |
 | Failing tests asserting the correct result | **17** |
 | Passing control tests | **3** |
-| Test files | 7 + helper (`test_audit/lin_biz_helpers.dart`) |
+| Test files | 7 + helper (`test/helpers/lin_biz_helpers.dart`) |
 | Hypotheses / policy gaps (not confirmed by test) | 9 (L2-H1 … L2-H9) |
 | `flutter analyze --no-pub --fatal-infos --fatal-warnings test_audit/lin_biz_*` | No issues found |
 
@@ -272,11 +272,11 @@ listed figure without a manual invalidate.
 | `test_audit/lin_biz_home_received_test.dart` | 3 | 2 fail (L2-1), 1 control pass |
 | `test_audit/lin_biz_owed_paths_test.dart` | 4 | 3 fail (L2-2 ×2, L2-12), 1 control pass |
 | `test_audit/lin_biz_wht_paths_test.dart` | 4 | 3 fail (L2-3, L2-4, L2-5), 1 control pass |
-| `test_audit/lin_biz_invalidation_test.dart` | 5 | 5 fail (L2-8 ×3, L2-9 ×2) |
+| `test/data/ledger_invalidation/lin_biz_invalidation_test.dart` | 5 | 5 fail (L2-8 ×3, L2-9 ×2) |
 | `test_audit/lin_biz_profit_paths_test.dart` | 2 | 2 fail (L2-6, L2-7) |
 | `test_audit/lin_biz_export_vs_screen_test.dart` | 1 | 1 fail (L2-10) |
 | `test_audit/lin_biz_stock_value_test.dart` | 1 | 1 fail (L2-11) |
-| `test_audit/lin_biz_helpers.dart` | helper | — |
+| `test/helpers/lin_biz_helpers.dart` | helper | — |
 
 Command: `flutter test --no-pub test_audit/lin_biz_*_test.dart` → `+3 -17`.
 Analyzer: `flutter analyze --no-pub --fatal-infos --fatal-warnings test_audit/lin_biz_*` → No issues found.

@@ -1389,8 +1389,10 @@ class ShareRepository {
             : 0);
     items.sort((a, b) => rank(a).compareTo(rank(b)));
     final members = log.members;
+    final written = <String>{};
     for (final (entity, uid) in items) {
       if (entity.logOnly) continue;
+      written.add(shareTables[entity.name]!);
       final fields = log.fields(entity, uid);
       if (fields == null) {
         await _deleteRow(entity, uid);
@@ -1400,6 +1402,11 @@ class ShareRepository {
       }
     }
     await _db.delete(_db.shareDirty).go();
+    // The rows above go in with raw SQL, which drift does not report: say
+    // which tables changed, so Home, Activity and the journal recompute.
+    if (written.isNotEmpty) {
+      _db.notifyUpdates({for (final t in written) TableUpdate(t)});
+    }
   }
 
   int _order(ShareEntity e) {

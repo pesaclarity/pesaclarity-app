@@ -12,7 +12,7 @@ import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
 
-import '../test/helpers/test_app.dart';
+import 'test_app.dart';
 
 /// "Today" for every lineage repro: late November 2026.
 final linNow = DateTime.utc(2026, 11, 27, 9);

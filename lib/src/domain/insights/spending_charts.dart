@@ -122,7 +122,7 @@ class SpendingChart {
 
   /// Charts [window] against [previous] from [history], which should reach
   /// back to the start of [previous] and a month before it. With
-  /// [moneyIn], income by category in place of spending.
+  /// [moneyIn], money in by category in place of spending.
   factory SpendingChart.forWindow(
     Iterable<LedgerEntry> history, {
     required ChartWindow window,
@@ -146,7 +146,7 @@ class SpendingChart {
       final inWindow = window.contains(date);
       if (!inWindow && !before.contains(date)) continue;
       final parts = moneyIn
-          ? incomePartsOf(entry)
+          ? moneyInPartsOf(entry)
           : spendingPartsOf(entry, fuliza, journal: journal);
       if (parts.isEmpty) continue;
       if (inWindow) {
@@ -295,10 +295,11 @@ List<(SliceKey, int)> spendingPartsOf(
   return parts;
 }
 
-/// The income in [entry], by its category: money in less money given
-/// back, as Insights counts it with money in chosen.
-List<(SliceKey, int)> incomePartsOf(LedgerEntry entry) {
-  final amount = incomeOf(entry);
+/// The money in [entry], by its category, as Insights counts it with
+/// money in chosen: what arrived ([moneyInOf]), income and money from
+/// people not named yet, the figure Home's money in shows (L1-7).
+List<(SliceKey, int)> moneyInPartsOf(LedgerEntry entry) {
+  final amount = moneyInOf(entry);
   if (amount == 0) return const [];
   final key = entry.categoryId == null
       ? const UncategorisedSlice()

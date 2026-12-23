@@ -20,7 +20,7 @@ import 'package:pesaclarity/src/features/business_insights/application/business_
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
 
 import '../test/domain/fixtures.dart';
-import 'lin_biz_helpers.dart';
+import '../test/helpers/lin_biz_helpers.dart';
 
 const _stall = Space(
   id: 'lin-biz',
