@@ -545,10 +545,6 @@ class ShareRepository {
           );
           log.add(c);
           await _log(c);
-          await (_db.delete(
-                _db.shareSeen,
-              )..where((r) => r.entity.equals(entity.name) & r.uid.equals(uid)))
-              .go();
           count++;
         }
         continue;

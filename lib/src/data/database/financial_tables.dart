@@ -122,8 +122,12 @@ abstract final class FinancialTables {
     'etims_documents': 'documents with amounts sent to eTIMS',
     'client_receipts': 'what clients paid',
     'client_receipt_entries': 'what clients paid, by entry',
-    'credit_notes': 'what an invoice was reduced by',
-    'credit_note_lines': 'what an invoice was reduced by',
+    'credit_notes':
+        'what an invoice was reduced by; retiring (DB-40): never written '
+        'or read, a credit note is an invoice write-off',
+    'credit_note_lines':
+        'what an invoice was reduced by; retiring (DB-40): never written '
+        'or read',
     'expense_allocations': 'expenses billed to clients',
     'clients': 'who owes what, by name',
     'vendors': 'who is owed what, by name',
@@ -178,7 +182,7 @@ abstract final class FinancialTables {
     'set_aside_messages': 'message identities only',
     'review_items': 'messages no reader could read',
     'reader_templates': 'how to read messages',
-    'parser_packs': 'how to read messages',
+    'parser_packs': 'how to read messages; retiring (DB-40): never read',
     'selected_institutions': 'which senders to read',
     'skipped_items': 'a skipped item stays in totals and Activity',
     'split_rules':
@@ -201,7 +205,7 @@ abstract final class FinancialTables {
     'share_state': 'sharing bookkeeping',
     'share_peers': 'sharing bookkeeping',
     'share_dirty': 'sharing bookkeeping',
-    'share_seen': 'sharing bookkeeping',
+    'share_seen': 'sharing bookkeeping; retiring (DB-40): never read',
     'share_files': 'sharing bookkeeping',
   };
 

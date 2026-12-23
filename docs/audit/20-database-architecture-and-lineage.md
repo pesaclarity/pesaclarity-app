@@ -541,6 +541,17 @@ Full rows, with the reason and the doc 19 or DB link for each table, are in T1 ย
 | Invoices, HourEntries, Milestones, RetainerSchedules, Engagements | Retain | Declare the undeclared FKs (T3 ยง1) in one rebuild step | yes | T3 H5 |
 | ParserPacks, ShareSeen, CreditNotes, CreditNoteLines | Retire | Drop after two releases with no reads; keep in the restore path | yes | DB-40 |
 
+### 6.1 Phase D status (schema version 102)
+
+Nothing below drops a table or a column. Where data moved, the old place stays and is still written for one release, or is frozen, and retires after two releases with no reads.
+
+- **WithheldTaxes (DB-31).** Withholding once booked as Tax expense is moved to Withholding tax credit by a reversal and a repost of each such entry, both dated in the current open period; a closed period is never rewritten. The `books.withheldBookedAsTaxThrough` setting is no longer read or written.
+- **RateSnapshots, AppSettings (DB-42, DB-43, C7).** Exchange rates live in `dated_rates`, one exact, dated store of integer ratios (`day` rows from `rate_snapshots`, `latest` rows from `currency.rates`), and own rates in `own_rates`. Own-move answers (`own_move_answers`), goals kept aside (`kept_aside_goals`) and turned-down likely matches (`dismissed_matches`, Plan and Debts) have tables of their own. Every reader reads the tables; `rate_snapshots` and the settings are still written beside them for one release.
+- **BudgetItems (DB-43).** Carried arrears moved from the `plan.carried_arrears` JSON to `carried_arrears` (with `frozen_minor` and `left_minor`), not to a column on `budget_items`: an arrear can outlive its budget item, so it keeps the item's id without a foreign key.
+- **SavingsEntries (DB-25).** Each typed balance with a gap is a `reconciliation_items` row (`savings_pocket`): resolved as interest, correction or opening, by evidence or the person, or open while a rise is unanswered. The interest and correction entries still carry the postings; moving the postings onto the items is still to do.
+- **ParserPacks, ShareSeen, CreditNotes, CreditNoteLines (DB-40).** Retiring: no reads or writes in the app (the one leftover delete on `share_seen` is gone). Each is marked in `tables.dart` and in `FinancialTables`. The dead `ConsultingBillingRepository.position()` and `journal()` engines are marked retiring too; only the money audit tests call them, so they go once those tests read the journal's query layer.
+- **Items (DB-35).** The stock value is read from the moves. The `stock_milli` and `average_cost_minor` writes stay: the cost each sale takes comes from the running average, not from the moves alone.
+
 ---
 
 ## 7. Shared query architecture

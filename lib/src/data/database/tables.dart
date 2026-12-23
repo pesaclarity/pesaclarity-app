@@ -1213,6 +1213,10 @@ class Imports extends Table {
 }
 
 /// Installed SMS parser packs from the ujumbe package.
+///
+/// Retiring (DB-40, doc 20 §6): nothing in the app writes or reads it.
+/// It stays, unread, and is kept in the restore path; it may be dropped
+/// after two releases with no reads, never before.
 class ParserPacks extends Table {
   TextColumn get packId => text()();
   TextColumn get version => text()();
@@ -2330,6 +2334,10 @@ class ShareDirty extends Table {
 
 /// Each shared record's fields as last put in the log, to tell what
 /// changed.
+///
+/// Retiring (DB-40, doc 20 §6): nothing in the app writes or reads it.
+/// It stays, unread, and is kept in the restore path; it may be dropped
+/// after two releases with no reads, never before.
 @DataClassName('ShareSeenRow')
 class ShareSeen extends Table {
   TextColumn get entity => text()();
@@ -2816,6 +2824,12 @@ class InvoiceWriteOffs extends Table {
 }
 
 /// A credit note against an invoice.
+///
+/// Retiring (DB-40, doc 20 §6): nothing in the app writes or reads it.
+/// It stays, unread, and is kept in the restore path; it may be dropped
+/// after two releases with no reads, never before. A credit note is
+/// kept as an invoice write-off (`invoice_write_offs`); a row arriving
+/// here by restore or sync is not read.
 @DataClassName('CreditNoteRecord')
 @TableIndex(name: 'credit_notes_request', columns: {#requestId}, unique: true)
 class CreditNotes extends Table {
@@ -2833,6 +2847,10 @@ class CreditNotes extends Table {
   List<String> get customConstraints => ['CHECK (amount_minor > 0)'];
 }
 
+/// A line of a credit note.
+/// Retiring (DB-40, doc 20 §6): nothing in the app writes or reads it.
+/// It stays, unread, and is kept in the restore path; it may be dropped
+/// after two releases with no reads, never before.
 @DataClassName('CreditNoteLineRecord')
 class CreditNoteLines extends Table {
   IntColumn get id => integer().autoIncrement()();

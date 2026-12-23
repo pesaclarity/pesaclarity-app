@@ -1442,6 +1442,10 @@ class ConsultingBillingRepository {
   /// written off and realised FX for [clientId] in [currency], side by
   /// side (doc 16 §9), as at the end of [asOf]: work and events dated
   /// after it are left out, so a later event never changes the report.
+  ///
+  /// Retiring (DB-40): no screen or provider reads it; only the money audit
+  /// tests do, as a cross-check of the consulting figures. It goes once
+  /// those checks read the journal's query layer instead.
   Future<BillingPosition> position(
     int clientId,
     String currency, {
@@ -1514,6 +1518,10 @@ class ConsultingBillingRepository {
   /// The double entries for [invoiceId] as its rows stand: issue, each
   /// allocation and reversal, each write-off and reversal. Read-time,
   /// like the business books (doc 15 §A.1); balanced per currency.
+  ///
+  /// Retiring (DB-40): a second read-time journal that no screen reads;
+  /// only tests do. The stored journal (`journal_entries`, `postings`) is
+  /// the one the app reads. It goes with [position].
   Future<List<BillingPosting>> journal(int invoiceId) async {
     final inv = await _invoice(invoiceId);
     if (inv.status != 'issued') return const [];
