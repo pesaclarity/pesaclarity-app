@@ -154,13 +154,17 @@ part 'app_database.g.dart';
     CorrectionTrail,
     TransferEvidence,
     Tombstones,
+    MoneyAllocations,
+    PendingSettlements,
+    BalanceObservations,
+    ReconciliationItems,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 100;
+  static const latestSchemaVersion = 101;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -191,6 +195,7 @@ class AppDatabase extends _$AppDatabase {
       // A new file has no journal to check, so no report either.
       await createJournalGuard(this);
       await createIntegrityTriggers(this);
+      await createVersion101Triggers(this);
     },
     onUpgrade: (m, from, to) async {
       // All or nothing: drift does not wrap the steps in a transaction, so
@@ -987,6 +992,15 @@ class AppDatabase extends _$AppDatabase {
           if (from < 100 && _at(100)) {
             await transaction(() => _addEvidenceAndTombstones(m));
           }
+          // A savings rise nobody explained is not interest until the
+          // person says so (E1, E2, DB-25); a hand loan repayment names
+          // the transaction that carried it (DB-1, DB-2); more rules the
+          // money tables keep themselves (DB-10, DB-36); the empty tables
+          // later consolidation builds on (doc 20 §5); and calendar
+          // colours. Nothing stored changes meaning.
+          if (from < 101 && _at(101)) {
+            await transaction(() => _addLinksAndFoundations(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1055,6 +1069,58 @@ class AppDatabase extends _$AppDatabase {
       "TRIM(COALESCE(${field('receiptNo')}, '')) <> '')",
     );
     await createIntegrityTriggers(this);
+  }
+
+  /// Version 101. Safe to run more than once; nothing stored changes
+  /// meaning:
+  ///
+  /// - `savings_readings.gap_is_interest` becomes nullable (null: nobody
+  ///   said) by a rebuild that copies every row exactly as stored, so a
+  ///   reading kept before keeps its answer. Skipped when the column is
+  ///   already nullable.
+  /// - `loan_payments.transaction_id`, filled only where exactly one
+  ///   transaction on the same loan, of the same amount and on the same
+  ///   local day, could be the hand record's, and that transaction could be
+  ///   no other hand record's: the rule the Debts register already merged
+  ///   them by (D9). An interest part typed on the hand record moves to
+  ///   that transaction only when the transaction has none.
+  /// - `recurring.colour` and `hour_entries.colour`.
+  /// - `quick_records.lent_loan_id` (DB-33), empty: nothing is backfilled.
+  /// - [moneyAllocations], [pendingSettlements], [balanceObservations] and
+  ///   [reconciliationItems], empty.
+  /// - The triggers of [createVersion101Triggers], on new writes only.
+  Future<void> _addLinksAndFoundations(Migrator m) async {
+    if (await _exists('table', savingsReadings.actualTableName)) {
+      final notNull = await customSelect(
+        "SELECT \"notnull\" AS n FROM pragma_table_info('savings_readings') "
+        "WHERE name = 'gap_is_interest'",
+      ).map((r) => r.read<int>('n')).getSingleOrNull();
+      if (notNull == 1) await m.alterTable(TableMigration(savingsReadings));
+    }
+    await _addColumnIfMissing(m, loanPayments, loanPayments.transactionId);
+    await _addColumnIfMissing(m, recurring, recurring.colour);
+    await _addColumnIfMissing(m, hourEntries, hourEntries.colour);
+    await _addColumnIfMissing(m, quickRecords, quickRecords.lentLoanId);
+    await _createTablesIfMissing(m, [
+      moneyAllocations,
+      pendingSettlements,
+      balanceObservations,
+      reconciliationItems,
+    ]);
+    for (final index in [
+      moneyAllocationsTransaction,
+      moneyAllocationsTarget,
+      balanceObservationsAccount,
+      balanceObservationsDebt,
+      reconciliationItemsSubject,
+    ]) {
+      await _createIndexIfMissing(m, index);
+    }
+    // Links made before the triggers exist, so the backfill is not refused
+    // by its own rules.
+    await customStatement(backfillHandRepaymentLinksSql);
+    await customStatement(moveHandInterestToLinkedSql);
+    await createVersion101Triggers(this);
   }
 
   /// Debt balances, payees, custom order and family instalments.

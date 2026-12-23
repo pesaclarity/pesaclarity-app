@@ -1220,7 +1220,7 @@ _settled(AppDatabase db, int accountId) async {
         PocketReading(
           at: r.at,
           balanceMinor: r.balanceMinor,
-          gapIsInterest: r.gapIsInterest,
+          gapIsInterest: r.gapIsInterest ?? true,
           fromMessage: r.fromMessage,
         ),
       );
