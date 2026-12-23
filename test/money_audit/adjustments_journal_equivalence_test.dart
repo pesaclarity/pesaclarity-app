@@ -2,7 +2,6 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/money/exchange_rates.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
-import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/data/repositories/books_adjustments_journal.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/domain/books/adjustment_postings.dart';
@@ -123,15 +122,6 @@ void main() {
     names = {
       for (final c in await db.select(db.categories).get()) c.id: c.name,
     };
-    // Existing data: this withholding was posted as tax before DB-31, and
-    // keeps those postings (owner decision: never rewritten). The app finds
-    // the boundary once from the journal it had; here it is noted as the
-    // earlier app left it.
-    final lastWithheld = (await db.select(db.withheldTaxes).get())
-        .map((w) => w.id)
-        .reduce((a, b) => a > b ? a : b);
-    await DriftAppSettingsRepository(db)
-        .writeJson('books.withheldBookedAsTaxThrough', {'id': lastWithheld});
   });
   tearDown(() => db.close());
 

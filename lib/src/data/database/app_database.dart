@@ -17,6 +17,7 @@ import '../repositories/journal_guard.dart';
 import '../repositories/journal_repository.dart';
 import '../repositories/sacco_links.dart';
 import '../repositories/share_triggers.dart';
+import '../repositories/withholding_history.dart';
 import 'integrity_triggers.dart';
 import 'tables.dart';
 import 'upgrade_guard.dart';
@@ -164,7 +165,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 101;
+  static const latestSchemaVersion = 102;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1001,6 +1002,12 @@ class AppDatabase extends _$AppDatabase {
           if (from < 101 && _at(101)) {
             await transaction(() => _addLinksAndFoundations(m));
           }
+          // Phase D (doc 20 §5, §6): money facts move into the structure
+          // that owns them. Nothing is dropped, deleted or edited: rows are
+          // added, copied or derived, and the old tables and settings stay.
+          if (from < 102 && _at(102)) {
+            await transaction(() => _consolidatePhaseD(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1121,6 +1128,16 @@ class AppDatabase extends _$AppDatabase {
     await customStatement(backfillHandRepaymentLinksSql);
     await customStatement(moveHandInterestToLinkedSql);
     await createVersion101Triggers(this);
+  }
+
+  /// Version 102, Phase D. Safe to run more than once:
+  ///
+  /// - D6 (DB-31): withholding posted as a tax expense before DB-31 moves
+  ///   to the Withholding tax credit by a dated correction in the open
+  ///   month ([moveLegacyWithholdingToCredit]); closed and filed months
+  ///   are never written into.
+  Future<void> _consolidatePhaseD(Migrator m) async {
+    await moveLegacyWithholdingToCredit(this);
   }
 
   /// Debt balances, payees, custom order and family instalments.

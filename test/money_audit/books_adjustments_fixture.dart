@@ -436,8 +436,14 @@ Future<List<JournalEntry>> legacyAdjustments(
           sourceId: w.sourceId,
           at: w.at,
           currency: w.currency,
+          // Owner decision (23 Dec 2026, DB-31): every withholding follows
+          // one rule, a Withholding tax credit; what the earlier books put
+          // on Tax moves to the credit in the open month (version 102).
           lines: [
-            JournalLine(BookAccount.tax, w.amountMinor),
+            JournalLine(
+              const BookAccount.fixed(BookAccountKind.withholdingTaxCredit),
+              w.amountMinor,
+            ),
             JournalLine(BookAccount.owedToYou, -w.amountMinor),
           ],
         ),

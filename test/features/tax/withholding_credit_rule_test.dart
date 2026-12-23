@@ -1,12 +1,16 @@
 // DB-31: new withholding on the older invoice and sale paths posts as a
 // Withholding tax credit, as consulting does; withholding already posted
-// as a tax expense keeps its postings (never rewritten, owner decision).
+// as a tax expense moves to the credit by a dated correction in the open
+// month, its own month never rewritten (owner decision, 23 Dec 2026).
 // Figures worked out by hand. Synthetic data only.
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/tax_repository.dart';
+import 'package:pesaclarity/src/data/repositories/withholding_history.dart';
+import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/books/application/books_providers.dart';
@@ -62,34 +66,63 @@ void main() {
     });
   });
 
-  test('3,000 already posted as tax stays as tax; a later 2,000 is a '
-      'credit; withheld counts 5,000', () async {
-    // As the earlier app did: the first withholding posted as tax.
-    await withhold(300000, 10);
-    await DriftAppSettingsRepository(db).writeJson(key, {'id': 1});
-    expect(await balances(), {
-      'tax': 300000,
-      'whtCredit': 0,
-      'owedToYou': -300000,
-    });
-    final entriesBefore = await db.select(db.journalEntries).get();
-    // After the upgrade the remembered boundary is lost and found again
-    // from the journal: the posted entry is the boundary.
-    await (db.delete(db.appSettings)..where((s) => s.key.equals(key))).go();
+  // Owner decision (23 Dec 2026, DB-31): what was posted as tax moves to
+  // the credit by a dated correction in the open month, never in its own
+  // month. (This test used to keep it on Tax for good, by the marker
+  // `books.withheldBookedAsTaxThrough`, now read no more.)
+  test('3,000 posted as tax by the earlier app moves to the credit in the '
+      'open month; a later 2,000 is a credit; withheld counts 5,000', () async {
+    // As the earlier app left it: the first withholding posted as tax.
+    final id = await db
+        .into(db.withheldTaxes)
+        .insert(
+          WithheldTaxesCompanion.insert(
+            person: 'Sample Traders',
+            amountMinor: 300000,
+            at: DateTime.utc(2026, 11, 10, 8),
+          ),
+        );
+    final entry = await db
+        .into(db.journalEntries)
+        .insert(
+          JournalEntriesCompanion.insert(
+            occurredAt: DateTime.utc(2026, 11, 10, 8),
+            sourceKind: JournalSource.withheld,
+            sourceId: id,
+            memo: Value('withheld/$id/withheld/KES'),
+            recordedAt: DateTime.utc(2026, 11, 10, 8),
+          ),
+        );
+    for (final (account, minor) in [
+      (BookAccount.tax, 300000),
+      (BookAccount.owedToYou, -300000),
+    ]) {
+      await db
+          .into(db.postings)
+          .insert(
+            PostingsCompanion.insert(
+              entryId: entry,
+              account: account.key,
+              amountMinor: minor,
+              currency: 'KES',
+            ),
+          );
+    }
+    await DriftAppSettingsRepository(db).writeJson(key, {'id': id});
+    // Version 102's step, on the day the app updates.
+    expect(await moveLegacyWithholdingToCredit(db, now: linNow), 1);
     await withhold(200000, 20);
     expect(await balances(), {
-      'tax': 300000,
-      'whtCredit': 200000,
+      'tax': 0,
+      'whtCredit': 500000,
       'owedToYou': -500000,
     });
-    // Nothing posted earlier was reversed or rewritten.
-    final before = {for (final e in entriesBefore) e.id};
-    final after = await db.select(db.journalEntries).get();
-    expect([
-      for (final a in after)
-        if (before.contains(a.reverses)) a.id,
-    ], isEmpty);
-    expect(await DriftAppSettingsRepository(db).readJson(key), {'id': 1});
+    // Only the entry posted as tax was reversed, in the open month.
+    final reversals = await (db.select(
+      db.journalEntries,
+    )..where((j) => j.reverses.isNotNull())).get();
+    expect([for (final r in reversals) r.reverses], [entry]);
+    expect(reversals.map((r) => CalendarDate.local(r.occurredAt)), [linToday]);
     final books = await linContainer(db).read(booksProvider.future);
     expect(
       taxFigures(

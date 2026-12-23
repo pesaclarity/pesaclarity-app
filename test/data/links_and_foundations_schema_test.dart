@@ -295,7 +295,7 @@ void main() {
     addTearDown(db.close);
 
     final v = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(v.data.values.single, 101);
+    expect(v.data.values.single, AppDatabase.latestSchemaVersion);
     expect(await all(db, 'savings_readings'), f.readingsBefore);
     expect(
       [for (final r in await all(db, 'savings_readings')) r['gap_is_interest']],

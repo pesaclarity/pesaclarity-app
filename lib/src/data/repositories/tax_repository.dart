@@ -7,7 +7,6 @@ import '../../domain/consulting/billing/fx_choice.dart';
 import '../../domain/tax/withheld.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
-import 'app_settings_repository.dart';
 import 'quick_records_repository.dart';
 
 /// Withholding tax kept back by clients, with its certificates.
@@ -193,34 +192,11 @@ class DriftTaxRepository implements TaxRepository {
       t.id: t.taxKesRateMicros!,
   };
 
-  /// Where the last withholding already posted as a tax expense is
-  /// remembered (DB-31).
-  static const _bookedAsTaxKey = 'books.withheldBookedAsTaxThrough';
-
-  /// The last withholding id already posted as a tax expense: found once,
-  /// from the journal, and remembered, so what was posted stays as it is
-  /// and every later withholding posts as a credit.
-  Future<int> _bookedAsTaxThrough() async {
-    final settings = DriftAppSettingsRepository(_db);
-    if ((await settings.readJson(_bookedAsTaxKey))?['id'] case final int id) {
-      return id;
-    }
-    final row = await _db
-        .customSelect(
-          'SELECT MAX(source_id) AS id FROM journal_entries '
-          'WHERE source_kind = ?',
-          variables: [Variable(JournalSource.withheld.name)],
-          readsFrom: {_db.journalEntries},
-        )
-        .getSingle();
-    final id = row.read<int?>('id') ?? 0;
-    await settings.writeJson(_bookedAsTaxKey, {'id': id});
-    return id;
-  }
-
   @override
   Future<List<WithheldTax>> bookEntries() async {
-    final asTax = await _bookedAsTaxThrough();
+    // One rule (DB-31): the marker `books.withheldBookedAsTaxThrough` is
+    // read no more. What it kept on Tax moved to the Withholding tax
+    // credit at version 102; the setting stays where it is, unread.
     return [
       // Consulting withholding posts with its invoice, never here.
       for (final w
@@ -233,7 +209,6 @@ class DriftTaxRepository implements TaxRepository {
           at: w.at,
           amountMinor: w.amountMinor,
           currency: w.currency,
-          bookedAsTax: w.id <= asTax,
         ),
     ];
   }
