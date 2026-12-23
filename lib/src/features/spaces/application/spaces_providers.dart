@@ -11,12 +11,15 @@ import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/category_template_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
+import '../../../domain/books/business_report.dart' show ReportPeriod;
 import '../../../domain/income/income_sources.dart';
 import '../../../domain/spaces/line_routing.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../domain/spaces/space_summary.dart';
 import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
+import '../../business_insights/application/business_report_providers.dart'
+    show businessProfitProvider;
 import '../../income/application/income_providers.dart';
 import '../../payees/application/payee_providers.dart';
 import '../../tax/application/tax_providers.dart';
@@ -242,7 +245,7 @@ final spaceSummaryProvider = FutureProvider<SpaceSummary?>((ref) async {
       .watch(transactionsRepositoryProvider)
       .categoryEntries(from: from, to: today.addDays(1).startInstant);
   final categories = await ref.watch(categoriesProvider.future);
-  return SpaceSummary.of(
+  final summary = SpaceSummary.of(
     space.kind,
     entries,
     today: today,
@@ -258,4 +261,11 @@ final spaceSummaryProvider = FutureProvider<SpaceSummary?>((ref) async {
             where: (_) => true,
           ),
   );
+  if (space.kind != SpaceKind.business) return summary;
+  // A business's profit is its books' (DB-8): Home, the Pay yourself sheet
+  // and Insights read one figure, on accrual, consulting included.
+  final pnl = await ref.watch(
+    businessProfitProvider(ReportPeriod.thisMonth(today)).future,
+  );
+  return summary.withTotals(inMinor: pnl.incomeMinor, outMinor: pnl.costsMinor);
 });
