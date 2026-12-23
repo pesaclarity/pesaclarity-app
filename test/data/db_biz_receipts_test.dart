@@ -14,7 +14,7 @@ import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/spaces/space_categories.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
-import '../test/helpers/test_app.dart';
+import '../helpers/test_app.dart';
 
 void main() {
   late AppDatabase db;

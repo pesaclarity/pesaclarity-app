@@ -12,6 +12,7 @@ import '../../../data/repositories/quick_records_repository.dart';
 import '../../../data/repositories/sales_repository.dart';
 import '../../../data/repositories/stock_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
+import '../../../data/repositories/transaction_claims.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/sales/sale_matching.dart';
@@ -253,10 +254,9 @@ class SalesController {
       for (final a in await _ref.read(accountsRepositoryProvider).openings())
         a.id: a.type,
     };
-    final linked = {
-      ...await _sales.linkedTransactions(),
-      ...await _records.linkedTransactions(),
-    };
+    // Money already claimed anywhere, invoices and client credits too
+    // (DB-3).
+    final linked = (await transactionClaims(_db)).keys.toSet();
     final out = [
       for (final e in entries)
         if (e.isInflow &&
@@ -346,10 +346,9 @@ class SalesController {
       for (final a in await _ref.read(accountsRepositoryProvider).openings())
         a.id: a.type,
     };
-    final linked = {
-      ...await _sales.linkedTransactions(),
-      ...await _records.linkedTransactions(),
-    };
+    // Money already claimed anywhere, invoices and client credits too
+    // (DB-3).
+    final linked = (await transactionClaims(_db)).keys.toSet();
     return [
       for (final e in entries)
         if (e.isInflow &&

@@ -8,6 +8,7 @@ import '../../domain/sales/sale_matching.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'transaction_claims.dart';
 
 /// Bought, Got paid and Paid from a business's Today.
 ///
@@ -470,12 +471,11 @@ class DriftQuickRecordsRepository implements QuickRecordsRepository {
       _db.transaction(() async {
         final r = await _record(recordId);
         if (r == null || r.transactionId != null) return;
-        // One payment settles one record: a second would take the same
-        // money off what a customer owes twice.
-        final taken = await (_db.select(
-          _db.quickRecords,
-        )..where((q) => q.transactionId.equals(transactionId))).get();
-        if (taken.isNotEmpty) return;
+        // One payment settles one record, and a payment a sale, an invoice
+        // or a client's credit already took is not this record's (DB-3): a
+        // second claim would count the same money twice.
+        final claims = await transactionClaims(_db, only: transactionId);
+        if ((claims[transactionId] ?? 0) > 0) return;
         await _apply(r, transactionId);
       });
 

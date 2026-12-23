@@ -14,6 +14,7 @@ import '../../domain/money/amount_checks.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'transaction_claims.dart';
 
 /// A calendar day as kept in the billing tables: `yyyymmdd`.
 int dayKey(CalendarDate d) => d.year * 10000 + d.month * 100 + d.day;
@@ -2474,20 +2475,10 @@ class ConsultingBillingRepository {
     }
   }
 
-  /// What [transactionId]'s live allocations and credits already take.
-  Future<int> _takenFrom(int transactionId) async {
-    var taken = 0;
-    for (final p in await _livePaymentsOf(transactionId)) {
-      if ((p.kind ?? 'payment') != 'payment') continue;
-      taken += p.receivedMinor;
-    }
-    for (final c in await (_db.select(
-      _db.clientCredits,
-    )..where((c) => c.transactionId.equals(transactionId))).get()) {
-      if (c.amountMinor > 0) taken += c.amountMinor;
-    }
-    return taken;
-  }
+  /// What [transactionId] is already claimed for anywhere: consulting
+  /// payments and credits, sales, quick records and receipts (DB-3).
+  Future<int> _takenFrom(int transactionId) async =>
+      (await transactionClaims(_db, only: transactionId))[transactionId] ?? 0;
 
   /// Whether [transactionId] may also pay [invoiceId]: whatever it already
   /// pays or credits is that invoice's client's.

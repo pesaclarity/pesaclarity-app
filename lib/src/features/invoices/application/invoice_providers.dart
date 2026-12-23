@@ -5,14 +5,14 @@ import '../../../core/money/money.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/currency/currency_service.dart'
     show currencyConverterProvider;
+import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/documents_repository.dart';
 import '../../../data/repositories/hours_repository.dart';
 import '../../../data/repositories/invoices_repository.dart';
-import '../../../data/repositories/quick_records_repository.dart';
-import '../../../data/repositories/sales_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
+import '../../../data/repositories/transaction_claims.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/documents/invoice.dart';
 import '../../../domain/documents/invoice_payment.dart';
@@ -389,10 +389,10 @@ class InvoicesController {
   }
 }
 
-/// The money in already taken for a sale, a record or an invoice.
+/// The money in already taken for a sale, a record, an invoice or a
+/// client's credit (DB-3).
 Future<Set<int>> linkedMoneyIn(Ref ref) async => {
-  ...await ref.read(salesRepositoryProvider).linkedTransactions(),
-  ...await ref.read(quickRecordsRepositoryProvider).linkedTransactions(),
+  ...(await transactionClaims(ref.read(appDatabaseProvider))).keys,
   for (final p in await ref.read(invoicesRepositoryProvider).payments())
     ?p.transactionId,
 };
