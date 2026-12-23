@@ -25,6 +25,7 @@ import '../../business_insights/application/business_report_providers.dart';
 import '../../currency/application/currency_controller.dart';
 import '../../home/application/safe_to_spend_provider.dart';
 import '../../home/application/upcoming_bills_provider.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 import '../../lending/application/lending_providers.dart';
 import '../../people/application/people_providers.dart';
 import '../../spaces/application/spaces_providers.dart';
@@ -168,6 +169,27 @@ class AppAskDataSource implements AskDataSource {
           .read(converter: _ref.read(currencyConverterProvider)),
     );
     return leakage.feesMinor + leakage.fulizaMinor;
+  }
+
+  /// From the ledger's query layer, as Home reads them (DB-27).
+  @override
+  Future<AskFlowTotals?> flowTotals(AskPeriod period) async {
+    final queries = await readLedgerQueriesNow(_ref.read);
+    final totals = queries
+        .totals(
+          FinancialScope(
+            spaceId: _ref.read(activeSpaceIdProvider),
+            from: period.fromInstant,
+            to: period.toInstant,
+            asOf: _ref.read(clockProvider)(),
+          ),
+        )
+        .value;
+    return AskFlowTotals(
+      moneyInMinor: totals.moneyInMinor,
+      spendingMinor: totals.spendingMinor,
+      moneyOutMinor: totals.spendingMinor + totals.feesMinor,
+    );
   }
 
   @override
