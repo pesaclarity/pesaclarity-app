@@ -207,8 +207,13 @@ class _DuplicateTile extends ConsumerWidget {
         ListTile(
           title: Text('Looks like a duplicate', style: TextStyle(color: error)),
           subtitle: Text(
-            '$amount ${e.isInflow ? 'from' : 'to'} ${item.name} twice on '
-            '${shortDate(e.date)}. Skipping would keep both in your totals.',
+            item.duplicateByCard
+                ? 'A card payment in another currency and a debit close to '
+                      'it on ${shortDate(e.date)} may be one payment. '
+                      'Skipping would keep both in your totals.'
+                : '$amount ${e.isInflow ? 'from' : 'to'} ${item.name} twice '
+                      'on ${shortDate(e.date)}. Skipping would keep both in '
+                      'your totals.',
           ),
         ),
         Padding(

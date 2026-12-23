@@ -377,9 +377,11 @@ Future<void> _unpairFromOtherAccount(
 /// both came from one pack in [cardTwinPacks], are plain money out of the
 /// same account within [twinWindow], one
 /// in the account's currency and one not, neither already merged, and the
-/// rate they imply is within [cardRateToleranceBasisPoints] of the day's.
-/// Without that day's rate nothing is merged: the foreign amount then stays
-/// out of totals, so it is not counted twice either.
+/// debit is exactly the card amount at the day's rate ([cardAmountsAgree]).
+/// Anything less sure stays two transactions, asked about in Not yet
+/// sorted as a likely duplicate ([mayBeCardTwins], A12). Without that
+/// day's rate nothing is merged: the foreign amount then stays out of
+/// totals, so it is not counted twice either.
 Future<TransactionRecord?> findCardTwin(
   AppDatabase db,
   TransactionsCompanion row,

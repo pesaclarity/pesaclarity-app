@@ -7,6 +7,7 @@ import '../../../data/repositories/skipped_items_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/ledger/ledger_role.dart';
+import '../../../domain/ledger/message_twins.dart';
 import 'sort_from_providers.dart';
 
 export '../../../domain/review/skipped_item.dart';
@@ -49,7 +50,12 @@ enum UnsortedKind {
 
 /// One row of Not yet sorted.
 class UnsortedItem {
-  const UnsortedItem(this.entry, this.kind, {this.duplicateOf});
+  const UnsortedItem(
+    this.entry,
+    this.kind, {
+    this.duplicateOf,
+    this.duplicateByCard = false,
+  });
 
   final LedgerEntry entry;
   final UnsortedKind kind;
@@ -57,6 +63,10 @@ class UnsortedItem {
   /// Another row that looks like the same payment; such a pair is never
   /// skipped, only kept both or one removed.
   final int? duplicateOf;
+
+  /// [duplicateOf] is a card payment in another currency and a debit close
+  /// to it, not the same amount twice ([mayBeCardTwins]).
+  final bool duplicateByCard;
 
   /// Who it was with, as the message printed it.
   String get name =>
@@ -134,9 +144,35 @@ final allUnsortedItemsProvider = FutureProvider<List<UnsortedItem>>((
       rows.add((e, UnsortedKind.noCategory));
     }
   }
+  final twin = likelyDuplicates([for (final (e, _) in rows) e], kept);
+  final byId = {for (final (e, _) in rows) e.id: e};
+  String paidIn(LedgerEntry e) => e.originalCurrency ?? e.currency;
+  return [
+    for (final (e, kind) in rows)
+      UnsortedItem(
+        e,
+        kind,
+        duplicateOf: twin[e.id],
+        duplicateByCard:
+            twin[e.id] != null && paidIn(byId[twin[e.id]]!) != paidIn(e),
+      ),
+  ]..sort((a, b) => b.entry.occurredAt.compareTo(a.entry.occurredAt));
+});
+
+/// The rows of [rows] that look like one payment kept twice, each to the
+/// other, leaving out pairs in [kept] ([KeptBothController.pairKey]): two
+/// rows on the same account, day and amount, the same way, with the same
+/// name; or a card payment in another currency and an account debit
+/// close to it that were not merged, as their amounts only roughly agree
+/// ([mayBeCardTwins], A12), when neither is already in a pair.
+Map<int, int> likelyDuplicates(List<LedgerEntry> rows, Set<String> kept) {
   final seen = <String, int>{};
   final twin = <int, int>{};
-  for (final (e, _) in rows) {
+  bool open(int a, int b) =>
+      !twin.containsKey(a) &&
+      !twin.containsKey(b) &&
+      !kept.contains(KeptBothController.pairKey(a, b));
+  for (final e in rows) {
     final key =
         '${e.accountId}|${e.date}|${e.amountMinor}|${e.direction}|'
         '${(e.counterpartyName ?? e.payeeName ?? '').toLowerCase()}';
@@ -149,8 +185,15 @@ final allUnsortedItemsProvider = FutureProvider<List<UnsortedItem>>((
       seen[key] = e.id;
     }
   }
-  return [
-    for (final (e, kind) in rows)
-      UnsortedItem(e, kind, duplicateOf: twin[e.id]),
-  ]..sort((a, b) => b.entry.occurredAt.compareTo(a.entry.occurredAt));
-});
+  for (final (i, a) in rows.indexed) {
+    if (twin.containsKey(a.id)) continue;
+    for (final b in rows.skip(i + 1)) {
+      if (open(a.id, b.id) && mayBeCardTwins(a, b)) {
+        twin[a.id] = b.id;
+        twin[b.id] = a.id;
+        break;
+      }
+    }
+  }
+  return twin;
+}

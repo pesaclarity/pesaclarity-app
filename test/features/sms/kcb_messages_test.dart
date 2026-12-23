@@ -11,6 +11,7 @@ import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/accounts/domain/institution.dart';
+import 'package:pesaclarity/src/features/review/application/skip_providers.dart';
 import 'package:pesaclarity/src/features/sms/application/sms_ingestor.dart';
 import 'package:ujumbe/ujumbe.dart';
 
@@ -684,10 +685,20 @@ void main() {
     });
 
     for (final cardFirst in [true, false]) {
-      test('with its KES debit, one payment at the rate got '
+      test('with a KES debit of exactly the day\'s amount, one payment '
           '(${cardFirst ? 'card' : 'debit'} first)', () async {
+        // USD 42.50 at 0.0078 a shilling is KES 5,448.72 to the cent.
         final ingest = withRates();
-        final messages = [card(), cardDebit()];
+        final messages = [
+          card(),
+          _movement(
+            'debited',
+            '5,448.72',
+            'Card Purchase',
+            '21:06:10',
+            date: '22 OCT 2026',
+          ),
+        ];
         for (final m in cardFirst ? messages : messages.reversed) {
           await ingest.ingest([m], _kcb);
         }
@@ -698,9 +709,31 @@ void main() {
         final [entry] = await inKes();
         expect(entry.originalCurrency, 'USD');
         expect(entry.originalAmountMinor, 4250);
-        // KES 5,482.50, as near as the rate's millionths keep it.
-        expect(entry.amountMinor, closeTo(548250, 5));
+        expect(entry.amountMinor, closeTo(544872, 5));
         expect((await account('kcb')).currency, 'KES');
+      });
+
+      test('with a KES debit only close to it, two rows asked about as a '
+          'likely duplicate (${cardFirst ? 'card' : 'debit'} first)', () async {
+        // Encoded the defect (A12): this test expected KES 5,482.50 (0.6%
+        // from the day's KES 5,448.72) to merge into the card payment.
+        // Amounts that only roughly agree stay two, and Not yet sorted
+        // asks whether they are one.
+        final ingest = withRates();
+        final messages = [card(), cardDebit()];
+        for (final m in cardFirst ? messages : messages.reversed) {
+          await ingest.ingest([m], _kcb);
+        }
+        final stored = await rows();
+        expect(stored, hasLength(2));
+        expect(
+          {for (final r in stored) (r.currency, r.amountMinor)},
+          {('USD', 4250), ('KES', 548250)},
+        );
+        expect(stored.every((r) => r.fxRateMicros == null), isTrue);
+        final entries = await inKes();
+        final twins = likelyDuplicates(entries, const {});
+        expect(twins, {stored[0].id: stored[1].id, stored[1].id: stored[0].id});
       });
     }
 
