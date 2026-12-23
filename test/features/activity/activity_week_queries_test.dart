@@ -111,7 +111,7 @@ Future<void> _seed(AppDatabase db) async {
       statementDate: CalendarDate(2026, 11, 18),
     ),
     reason: 'Interest the app had not recorded',
-    at: eat(2026, 11, 18, 12),
+    at: eat(2026, 11, 18),
   );
 }
 
