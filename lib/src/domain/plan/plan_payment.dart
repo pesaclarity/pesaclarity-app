@@ -89,6 +89,24 @@ class MarkedPaidBill {
   final int amountMinor;
 }
 
+/// Bills marked paid that count now, and the transactions held out of the
+/// categories meanwhile (DB-20): one the app only guessed is a bill's
+/// payment, whose "same payment?" question is still open. While it is
+/// open the mark counts and the guess does not, so the payment counts
+/// once. Yes matches the guess to the mark, which then stops counting;
+/// No lets the guess count as any other payment.
+class BillsMarkedPaid {
+  const BillsMarkedPaid({this.bills = const [], this.heldOut = const {}});
+
+  final List<MarkedPaidBill> bills;
+
+  /// Transaction ids left out of every category actual while open.
+  final Set<int> heldOut;
+
+  /// What [bills] add to each category ([markedPaidTotals]).
+  Map<int?, int> get byCategory => markedPaidTotals(bills);
+}
+
 /// What [bills] add to each category, counting only those paid on or before
 /// [upTo] when it is given.
 Map<int?, int> markedPaidTotals(

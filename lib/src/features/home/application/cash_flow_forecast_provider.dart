@@ -35,6 +35,9 @@ final cashFlowForecastProvider = FutureProvider<CashFlowForecast?>((ref) async {
       .watch(planRepositoryProvider)
       .monthPlan(today.yearMonth);
 
+  final marked = await ref
+      .watch(planPaymentsRepositoryProvider)
+      .markedPaid(plan);
   return CashFlowForecast.project(
     // Worked from the owner's own part (decision 0027, owner's decision 3).
     balanceMinor:
@@ -44,10 +47,10 @@ final cashFlowForecastProvider = FutureProvider<CashFlowForecast?>((ref) async {
     today: today,
     plan: plan,
     entries: entries,
-    // A bill marked paid is not still to come.
-    markedPaidMinor: await ref
-        .watch(planPaymentsRepositoryProvider)
-        .markedPaidMinor(plan),
+    // A bill marked paid is not still to come, and a guess at its payment
+    // does not count beside it (DB-20).
+    markedPaidMinor: marked.byCategory,
+    heldOut: marked.heldOut,
     historyFrom: CalendarDate.local(opened),
     // My plan's own daily pace, when set, replaces the learnt one.
     pace: (await ref.watch(myPlanProvider.future)).ownPace,

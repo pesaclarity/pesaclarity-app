@@ -63,6 +63,7 @@ class HealthInputs {
     JournalBalances? journal,
     Iterable<LeakageAssessment> leakageAssessments = const [],
     Iterable<MarkedPaidBill> markedPaid = const [],
+    Set<int> heldOut = const {},
   }) {
     currency ??= BaseCurrency.code;
     final month = plan.month;
@@ -81,6 +82,7 @@ class HealthInputs {
       currency: currency,
       journal: journal,
       markedPaidMinor: markedPaidTotals(markedPaid),
+      heldOut: heldOut,
     );
     final judgedTo = asOf ?? month.lastDay;
 
@@ -107,6 +109,7 @@ class HealthInputs {
       currency,
       journal,
       markedPaid,
+      heldOut,
     );
 
     final byType = plan.plannedByType;
@@ -197,6 +200,7 @@ class HealthInputs {
   String currency,
   JournalBalances? journal,
   Iterable<MarkedPaidBill> markedPaid,
+  Set<int> heldOut,
 ) {
   final byDueDate = <CalendarDate, List<PlanLine>>{};
   for (final line in plan.outgoingLines) {
@@ -220,6 +224,7 @@ class HealthInputs {
       journal: journal,
       // A bill marked paid by its due date was paid on time.
       markedPaidMinor: markedPaidTotals(markedPaid, upTo: date),
+      heldOut: heldOut,
     );
     final paid = Set<PlanLine>.identity()
       ..addAll([
