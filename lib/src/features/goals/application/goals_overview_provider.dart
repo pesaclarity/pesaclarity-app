@@ -2,12 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/money/money.dart';
 import '../../../core/time/clock.dart';
-import '../../../data/currency/currency_service.dart';
+import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/goals_repository.dart';
-import '../../../data/repositories/journal_repository.dart';
-import '../../../data/repositories/ledger_history.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/debts/payoff_plan.dart';
 import '../../../domain/goals/debt_progress.dart';
@@ -16,6 +14,7 @@ import '../../../domain/goals/savings_goal.dart';
 import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
 import '../../debts/application/debt_plan_provider.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 import '../../lending/application/lending_providers.dart';
 import 'goals_aside_providers.dart';
 
@@ -67,49 +66,41 @@ final goalsOverviewProvider = FutureProvider<GoalsOverview>((ref) async {
   );
 
   final untracked = await ref.watch(untrackedAccountIdsProvider.future);
-  final accounts = [
-    for (final a in await ref.watch(accountsRepositoryProvider).openings())
-      if (!untracked.contains(a.id)) a,
-  ];
-  final journal = await readJournal(ref);
-
-  final transactions = ref.watch(transactionsRepositoryProvider);
-  // Every entry since the oldest account opened: whether a bank's balance
-  // is anchored at all (E4).
-  var from = month.startInstant;
-  for (final a in accounts) {
-    if (a.openingDate.isBefore(from)) from = a.openingDate;
-  }
-  final history = await readLedgerHistory(ref, from: from, to: now);
+  // Net worth from the query layer, at this generation's journal and
+  // ledger (doc 20 §7). Debts and lending come from their registers until
+  // loans post per loan.
+  final queries = await readLedgerQueries(ref, untracked: untracked);
+  final journal = queries.journal;
   final repaid = await debtsRepository.repaidBetweenByCurrency(
     month.startInstant,
     now,
   );
   final base = BaseCurrency.code;
-  final netWorth = NetWorth.at(
-    now: now,
-    accounts: accounts,
-    balances: journal,
-    entries: history,
-    converter: ref.watch(currencyConverterProvider),
-    debtsOwedMinor: progress.remainingMinor,
-    debtsOwedElsewhere: progress.remainingElsewhere,
-    fulizaInDebtsMinor: progress.fulizaMinor,
-    debtsRepaidThisMonthMinor: repaid[base] ?? 0,
-    debtsRepaidThisMonthElsewhere: {
-      for (final MapEntry(:key, :value) in repaid.entries)
-        if (key != base) key: value,
-    },
-    debtsTakenThisMonthMinor: borrowedInto(
-      accounts,
-      await transactions.ledgerEntries(from: month.startInstant, to: now),
-    ),
-    lentOutstandingMinor: lending.owedToYouMinor,
-    lentOutstandingAtMonthStartMinor: lending.lent.fold(
-      0,
-      (sum, l) => sum + l.outstandingAt(month.firstDay),
-    ),
-  );
+  final netWorth = queries
+      .netWorth(
+        FinancialScope(
+          spaceId: ref.watch(activeSpaceIdProvider),
+          from: month.startInstant,
+          to: now,
+          asOf: now,
+        ),
+        registers: LoanRegisters(
+          debtsOwedMinor: progress.remainingMinor,
+          debtsOwedElsewhere: progress.remainingElsewhere,
+          fulizaInDebtsMinor: progress.fulizaMinor,
+          debtsRepaidThisMonthMinor: repaid[base] ?? 0,
+          debtsRepaidThisMonthElsewhere: {
+            for (final MapEntry(:key, :value) in repaid.entries)
+              if (key != base) key: value,
+          },
+          lentOutstandingMinor: lending.owedToYouMinor,
+          lentOutstandingAtMonthStartMinor: lending.lent.fold(
+            0,
+            (sum, l) => sum + l.outstandingAt(month.firstDay),
+          ),
+        ),
+      )
+      .value;
   final names = {
     for (final a in await ref.watch(accountsRepositoryProvider).all())
       a.id: a.name,
