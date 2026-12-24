@@ -345,10 +345,14 @@ class DriftBalancesRepository implements BalancesRepository {
         final setAside = hashes.isEmpty
             ? const <String>{}
             : {
-                for (final m in await (_db.select(
-                  _db.setAsideMessages,
-                )..where((m) => m.messageHash.isIn(hashes))).get())
-                  m.messageHash,
+                for (final m
+                    in await (_db.select(_db.evidence)..where(
+                          (m) =>
+                              m.kind.equals('set_aside') &
+                              m.messageHash.isIn(hashes),
+                        ))
+                        .get())
+                  m.messageHash!,
               };
         final removed = RemovedCopy(
           copyId: copyId,

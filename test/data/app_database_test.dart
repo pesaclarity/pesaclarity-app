@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/connection.dart';
 import 'package:pesaclarity/src/data/database/database_key_store.dart';
+import 'package:pesaclarity/src/data/database/integrity_triggers.dart'
+    show checkpointTriggers;
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/institutions_repository.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
@@ -2030,6 +2032,11 @@ void main() {
             );
       }
       await old.customStatement('DROP TABLE declined_transfers');
+      // A version 32 file has no version 103 triggers, which name the
+      // columns dropped below.
+      for (final trigger in checkpointTriggers) {
+        await old.customStatement('DROP TRIGGER $trigger');
+      }
       // transfer_account_id stays: SQLite cannot drop a foreign key column,
       // and the step adds it only when missing.
       for (final column in [

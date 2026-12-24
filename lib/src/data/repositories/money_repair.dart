@@ -48,7 +48,7 @@ class MoneyRepair {
   /// Whether anything is there to repair: markers in Personal, or an
   /// account in another space that is Personal's line.
   Future<bool> needed() async {
-    if ((await personal.select(personal.movedTransactions).get()).isNotEmpty) {
+    if ((await _markers()).isNotEmpty) {
       return true;
     }
     final lines = await _personalLines();
@@ -91,8 +91,21 @@ class MoneyRepair {
     ];
   }
 
+  /// Personal's markers, read from the one evidence record (D1);
+  /// `moved_transactions` is still written beside it.
+  Future<List<MovedTransaction>> _markers() async => [
+    for (final e in await (personal.select(
+      personal.evidence,
+    )..where((e) => e.kind.equals('moved'))).get())
+      MovedTransaction(
+        accountId: e.accountId!,
+        dedupeKey: e.dedupeKey!,
+        spaceId: e.spaceId!,
+      ),
+  ];
+
   Future<MoneyRepairResult> run() async {
-    final markers = await personal.select(personal.movedTransactions).get();
+    final markers = await _markers();
     final listed = {for (final s in spaces) s.id: s};
     final personalLines = await _personalLines();
     final switched = <String, int>{};

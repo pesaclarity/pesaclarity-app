@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/accounts/sacco.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'loan_ledger.dart';
 import 'sacco_links.dart';
 
 export '../../domain/accounts/sacco.dart'
@@ -216,6 +217,13 @@ class SaccoRepository {
         ),
       );
     }
+    // The loan's stated balance is evidence too (D2).
+    await observeDebtBalance(
+      _db,
+      debtId: debtId,
+      balanceMinor: loan.owedMinor,
+      at: at,
+    );
     await (_db.update(
       _db.saccoDetails,
     )..where((s) => s.accountId.equals(accountId))).write(

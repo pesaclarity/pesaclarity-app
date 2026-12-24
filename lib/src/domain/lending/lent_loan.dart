@@ -18,8 +18,23 @@ class LentLoan {
     this.note,
     String? currency,
     this.payments = const [],
+    this.ledger,
   }) : currency = currency ?? BaseCurrency.code,
        amountMinor = positive(amountMinor, 'amountMinor');
+
+  /// The loan's sub-ledger in the journal, `OwedToYou(loan)` (D2, doc 20
+  /// §5): each line what it added to what is owed back, dated. What is
+  /// outstanding is read from it; [payments] stay as the register's
+  /// cross-check and for the history shown. Null where the register is
+  /// the figure itself (a Business's customers).
+  final List<({CalendarDate date, int amountMinor})>? ledger;
+
+  /// What the register works out is still owed: the amount less what was
+  /// paid back.
+  int get registerOutstandingMinor {
+    final paid = payments.fold(0, (sum, p) => sum + p.amountMinor);
+    return paid >= amountMinor ? 0 : amountMinor - paid;
+  }
 
   final int id;
   final String person;
@@ -34,18 +49,40 @@ class LentLoan {
 
   /// Where the loan stands on [today], with the due date as the one agreed
   /// instalment.
-  FamilyLoanStatus status(CalendarDate today) => FamilyLoanStatus.of(
-    amountMinor: amountMinor,
-    agreed: [
-      if (dueDate case final due?)
-        DebtInstalment(dueDate: due, amountMinor: amountMinor),
-    ],
-    payments: payments,
-    today: today,
-  );
+  /// With a [ledger], what the journal holds as paid back is the amount
+  /// less what it holds outstanding.
+  FamilyLoanStatus status(CalendarDate today) {
+    final ledger = this.ledger;
+    final repaid = ledger == null
+        ? null
+        : amountMinor - ledger.fold<int>(0, (s, l) => s + l.amountMinor);
+    return FamilyLoanStatus.of(
+      amountMinor: amountMinor,
+      agreed: [
+        if (dueDate case final due?)
+          DebtInstalment(dueDate: due, amountMinor: amountMinor),
+      ],
+      payments: repaid == null
+          ? payments
+          : [
+              if (repaid > 0)
+                LoanPayment(
+                  date: payments.lastOrNull?.date ?? lentOn,
+                  amountMinor: repaid,
+                ),
+            ],
+      today: today,
+    );
+  }
 
   /// Still owed at the start of [date]: nothing before it was lent.
   int outstandingAt(CalendarDate date) {
+    if (ledger case final lines?) {
+      final held = lines
+          .where((l) => l.date.isBefore(date))
+          .fold<int>(0, (s, l) => s + l.amountMinor);
+      return held > 0 ? held : 0;
+    }
     if (!lentOn.isBefore(date)) return 0;
     final paid = payments
         .where((p) => p.date.isBefore(date))

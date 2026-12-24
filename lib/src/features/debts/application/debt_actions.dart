@@ -40,6 +40,14 @@ class DebtActions {
   Future<void> confirmBalance(int debtId, int balanceMinor, DateTime asOf) =>
       _repo.confirmBalance(debtId, balanceMinor, asOf);
 
+  /// The person's answer to "Repaid outside messages?" on [debtId], on
+  /// [at].
+  Future<void> answerGap(
+    int debtId, {
+    required bool repaidOutside,
+    required DateTime at,
+  }) => _repo.answerGap(debtId, repaidOutside: repaidOutside, at: at);
+
   /// The instalments agreed on a family or friend loan.
   Future<void> setInstalments(int debtId, Iterable<DebtInstalment> agreed) =>
       _repo.setInstalments(debtId, agreed);

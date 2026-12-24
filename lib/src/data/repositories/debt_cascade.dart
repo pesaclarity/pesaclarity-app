@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../database/app_database.dart';
+import 'loan_ledger.dart';
 
 /// Everything that hangs off a debt, removed or let go with it.
 ///
@@ -30,6 +31,8 @@ Future<void> removeDebtAndLinks(AppDatabase db, int debtId) async {
   }
   await (db.delete(db.recurring)..where((r) => r.debtId.equals(debtId))).go();
 
+  // Its stated balances go with it; its open items are dismissed, kept.
+  await letGoOfDebtEvidence(db, debtId);
   // Instalments and hand-recorded payments cascade; quick records and a
   // SACCO's loan link are set to null by their keys.
   await (db.delete(db.debts)..where((d) => d.id.equals(debtId))).go();

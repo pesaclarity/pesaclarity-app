@@ -576,3 +576,402 @@ Future<void> createVersion101Triggers(AppDatabase db) async {
     await db.customStatement(s);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Version 103, Phase D2 (DB-1, DB-28–30, doc 20 §5): each loan repayment
+// recorded by hand is a money allocation, kept in step with `loan_payments`
+// by the database itself so every write path (the app, a restore, a shared
+// change) keeps both. `loan_payments` stays as it is and is still written.
+
+/// Now, as the database stores times (whole seconds since 1970, UTC).
+const _now = "CAST(strftime('%s', 'now') AS INTEGER)";
+
+/// Allocates each hand record that [where] picks (`lp`) and that has no live
+/// allocation: to the transaction that carried it when linked
+/// (`transaction:<id>`, in that transaction's currency, only while it fits
+/// within the transaction's live allocations), else to money from outside
+/// the app (`outside:loan_payment:<id>`, in its loan's currency). Safe to
+/// run again: a record already allocated is skipped.
+String allocateLoanPaymentsSql(String where) =>
+    'INSERT INTO money_allocations (event_key, transaction_id, target_kind, '
+    'target_id, amount_minor, currency, request_id, created_at) SELECT CASE '
+    "WHEN t.id IS NOT NULL THEN 'transaction:' || t.id ELSE "
+    "'outside:loan_payment:' || lp.id END, t.id, 'loan_payment', lp.id, "
+    "lp.amount_minor, COALESCE(t.currency, d.currency, l.currency, 'KES'), "
+    'NULL, $_now FROM loan_payments lp LEFT JOIN transactions t ON t.id = '
+    'lp.transaction_id LEFT JOIN debts d ON d.id = lp.debt_id LEFT JOIN '
+    'lent_loans l ON l.id = lp.lent_loan_id WHERE ($where) AND '
+    'lp.amount_minor > 0 AND NOT EXISTS (SELECT 1 FROM money_allocations a '
+    "WHERE a.target_kind = 'loan_payment' AND a.target_id = lp.id AND "
+    'a.undone_at IS NULL) AND (t.id IS NULL OR (SELECT '
+    'COALESCE(SUM(a.amount_minor), 0) FROM money_allocations a WHERE '
+    'a.transaction_id = t.id AND a.undone_at IS NULL) + lp.amount_minor <= '
+    't.amount_minor) ORDER BY lp.id';
+
+/// Undoes the live allocation of hand record [id] (an SQL expression).
+String _undoLoanPayment(String id) =>
+    'UPDATE money_allocations SET undone_at = $_now WHERE target_kind = '
+    "'loan_payment' AND target_id = $id AND undone_at IS NULL;";
+
+final version103TriggerStatements = [
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_allocation_insert AFTER '
+      'INSERT ON loan_payments BEGIN '
+      "${allocateLoanPaymentsSql('lp.id = NEW.id')}; END",
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_allocation_update AFTER '
+      'UPDATE OF transaction_id, amount_minor, debt_id, lent_loan_id ON '
+      'loan_payments WHEN NEW.transaction_id IS NOT OLD.transaction_id OR '
+      'NEW.amount_minor IS NOT OLD.amount_minor OR NEW.debt_id IS NOT '
+      'OLD.debt_id OR NEW.lent_loan_id IS NOT OLD.lent_loan_id BEGIN '
+      "${_undoLoanPayment('NEW.id')} "
+      "${allocateLoanPaymentsSql('lp.id = NEW.id')}; END",
+  'CREATE TRIGGER IF NOT EXISTS loan_payments_allocation_delete AFTER '
+      'DELETE ON loan_payments BEGIN ${_undoLoanPayment('OLD.id')} END',
+  // An allocation outlives the transaction it named, undone: its copy keeps
+  // what was allocated (by its event key) without the key to a transaction
+  // that is gone, which the database would refuse.
+  'CREATE TRIGGER IF NOT EXISTS money_allocations_transaction_gone BEFORE '
+      'DELETE ON transactions WHEN EXISTS (SELECT 1 FROM money_allocations '
+      'WHERE transaction_id = OLD.id) BEGIN INSERT INTO money_allocations '
+      '(event_key, transaction_id, target_kind, target_id, amount_minor, '
+      'currency, request_id, created_at, undone_at) SELECT event_key, NULL, '
+      'target_kind, target_id, amount_minor, currency, NULL, created_at, '
+      'COALESCE(undone_at, $_now) FROM money_allocations WHERE '
+      'transaction_id = OLD.id ORDER BY id; DELETE FROM money_allocations '
+      'WHERE transaction_id = OLD.id; END',
+  // A balance printed on a message goes with its message, as the message's
+  // own columns do: the observation is evidence of that message only. An
+  // item that ended at it keeps its amount and lets go of it.
+  'CREATE TRIGGER IF NOT EXISTS balance_observations_transaction_gone '
+      'BEFORE DELETE ON transactions WHEN EXISTS (SELECT 1 FROM '
+      'balance_observations WHERE transaction_id = OLD.id) BEGIN UPDATE '
+      'reconciliation_items SET to_observation_id = NULL WHERE '
+      'to_observation_id IN (SELECT id FROM balance_observations WHERE '
+      'transaction_id = OLD.id); DELETE FROM balance_observations WHERE '
+      'transaction_id = OLD.id; END',
+];
+
+/// A record that claims money from a transaction (D3, DB-3, DB-5–7): its
+/// table, the allocation's target kind and id, the amount it claims and
+/// the currency it claims in (null: the transaction's own), and when it is
+/// live. Each claims through one live money allocation.
+typedef ClaimTable = ({
+  String table,
+  String kind,
+  String target,
+  String amount,
+  String? currency,
+  String live,
+});
+
+/// The claims version 103 allocates, in the order the step takes them.
+/// A receipt outside an invoice claims on its first time entry, the only
+/// kind of target the allocations know for it; with no entry yet it is
+/// not allocated (and counts from its own row).
+const claimTables = <ClaimTable>[
+  (
+    table: 'sale_payments',
+    kind: 'sale_payment',
+    target: 'c.id',
+    amount: 'c.amount_minor',
+    currency: null,
+    live: '1',
+  ),
+  (
+    table: 'quick_records',
+    kind: 'quick_record',
+    target: 'c.id',
+    amount: 'c.amount_minor',
+    currency: 'c.currency',
+    live: '1',
+  ),
+  (
+    table: 'invoice_payments',
+    kind: 'invoice_payment',
+    target: 'c.id',
+    amount: 'c.received_minor',
+    currency: 'c.received_currency',
+    live:
+        "COALESCE(c.kind, 'payment') = 'payment' AND c.reverses_id IS NULL "
+        'AND NOT EXISTS (SELECT 1 FROM invoice_payments x WHERE '
+        'x.reverses_id = c.id)',
+  ),
+  (
+    table: 'client_receipts',
+    kind: 'client_receipt_entry',
+    target:
+        '(SELECT MIN(e.hour_entry_id) FROM client_receipt_entries e WHERE '
+        'e.receipt_id = c.id)',
+    amount: 'c.amount_minor',
+    currency: 'c.currency',
+    live: '1',
+  ),
+];
+
+/// Allocates the live claims of [claim] that [where] picks, on their
+/// transaction: once each, in the transaction's currency, and only within
+/// what the transaction holds. A claim that does not fit (a second claim
+/// on money already claimed, or another currency) is left as it is: it
+/// still counts from its own row (`transactionClaims`) and nothing is
+/// refused.
+String allocateClaimSql(ClaimTable claim, String where) {
+  final currency = claim.currency;
+  return 'INSERT INTO money_allocations (event_key, transaction_id, '
+      'target_kind, target_id, amount_minor, currency, request_id, '
+      "created_at) SELECT 'transaction:' || t.id, t.id, '${claim.kind}', "
+      '${claim.target}, ${claim.amount}, t.currency, NULL, $_now FROM '
+      '${claim.table} c JOIN transactions t ON t.id = c.transaction_id '
+      'WHERE ($where) AND (${claim.live}) AND ${claim.amount} > 0 AND '
+      '${claim.target} IS NOT NULL AND '
+      '${currency == null ? '1' : '$currency = t.currency'} AND NOT EXISTS '
+      '(SELECT 1 FROM money_allocations a WHERE a.target_kind = '
+      "'${claim.kind}' AND a.target_id = ${claim.target} AND a.undone_at IS "
+      'NULL) AND (SELECT COALESCE(SUM(a.amount_minor), 0) FROM '
+      'money_allocations a WHERE a.transaction_id = t.id AND a.undone_at IS '
+      'NULL) + ${claim.amount} <= t.amount_minor';
+}
+
+String _undoClaim(String kind, String target) =>
+    'UPDATE money_allocations SET undone_at = $_now WHERE target_kind = '
+    "'$kind' AND target_id $target AND undone_at IS NULL;";
+
+final _claimTriggerStatements = [
+  for (final c in claimTables.take(2)) ...[
+    'CREATE TRIGGER IF NOT EXISTS ${c.table}_allocation_insert AFTER INSERT '
+        'ON ${c.table} WHEN NEW.transaction_id IS NOT NULL BEGIN '
+        "${allocateClaimSql(c, 'c.id = NEW.id')}; END",
+    'CREATE TRIGGER IF NOT EXISTS ${c.table}_allocation_update AFTER UPDATE '
+        'ON ${c.table} WHEN NEW.transaction_id IS NOT OLD.transaction_id OR '
+        'NEW.amount_minor IS NOT OLD.amount_minor'
+        '${c.currency == null ? '' : ' OR NEW.currency IS NOT OLD.currency'}'
+        " BEGIN ${_undoClaim(c.kind, '= NEW.id')} "
+        "${allocateClaimSql(c, 'c.id = NEW.id')}; END",
+    'CREATE TRIGGER IF NOT EXISTS ${c.table}_allocation_delete AFTER DELETE '
+        "ON ${c.table} BEGIN ${_undoClaim(c.kind, '= OLD.id')} END",
+  ],
+  // An invoice payment: a reversal undoes what it reverses; taking the
+  // reversal away gives it back.
+  'CREATE TRIGGER IF NOT EXISTS invoice_payments_allocation_insert AFTER '
+      'INSERT ON invoice_payments BEGIN '
+      "${_undoClaim('invoice_payment', '= NEW.reverses_id')} "
+      "${allocateClaimSql(claimTables[2], 'c.id = NEW.id')}; END",
+  'CREATE TRIGGER IF NOT EXISTS invoice_payments_allocation_update AFTER '
+      'UPDATE ON invoice_payments WHEN NEW.transaction_id IS NOT '
+      'OLD.transaction_id OR NEW.received_minor IS NOT OLD.received_minor OR '
+      'NEW.received_currency IS NOT OLD.received_currency OR NEW.kind IS NOT '
+      'OLD.kind OR NEW.reverses_id IS NOT OLD.reverses_id BEGIN '
+      "${_undoClaim('invoice_payment', 'IN (NEW.id, NEW.reverses_id)')} "
+      "${allocateClaimSql(claimTables[2], 'c.id IN (NEW.id, OLD.reverses_id)')}; END",
+  'CREATE TRIGGER IF NOT EXISTS invoice_payments_allocation_delete AFTER '
+      'DELETE ON invoice_payments BEGIN '
+      "${_undoClaim('invoice_payment', '= OLD.id')} "
+      "${allocateClaimSql(claimTables[2], 'c.id = OLD.reverses_id')}; END",
+  // A receipt outside an invoice, still written beside its allocation.
+  'CREATE TRIGGER IF NOT EXISTS client_receipts_allocation_update AFTER '
+      'UPDATE ON client_receipts WHEN NEW.transaction_id IS NOT '
+      'OLD.transaction_id OR NEW.amount_minor IS NOT OLD.amount_minor OR '
+      'NEW.currency IS NOT OLD.currency BEGIN '
+      "${_undoClaim('client_receipt_entry', 'IN (SELECT hour_entry_id FROM client_receipt_entries WHERE receipt_id = NEW.id)')} "
+      "${allocateClaimSql(claimTables[3], 'c.id = NEW.id')}; END",
+  'CREATE TRIGGER IF NOT EXISTS client_receipts_allocation_delete BEFORE '
+      'DELETE ON client_receipts BEGIN '
+      "${_undoClaim('client_receipt_entry', 'IN (SELECT hour_entry_id FROM client_receipt_entries WHERE receipt_id = OLD.id)')} "
+      'END',
+  'CREATE TRIGGER IF NOT EXISTS client_receipt_entries_allocation AFTER '
+      'INSERT ON client_receipt_entries BEGIN '
+      "${allocateClaimSql(claimTables[3], 'c.id = NEW.receipt_id')}; END",
+  // `kind` is never empty (DB-6): a payment written without one is a
+  // payment, and none is emptied.
+  'CREATE TRIGGER IF NOT EXISTS invoice_payments_kind_set AFTER INSERT ON '
+      'invoice_payments WHEN NEW.kind IS NULL BEGIN UPDATE invoice_payments '
+      "SET kind = 'payment' WHERE id = NEW.id; END",
+  'CREATE TRIGGER IF NOT EXISTS invoice_payments_kind_kept BEFORE UPDATE OF '
+      'kind ON invoice_payments WHEN NEW.kind IS NULL BEGIN SELECT '
+      "RAISE(ABORT, 'invoice_payments: kind is never empty'); END",
+];
+
+/// The names of [version103TriggerStatements].
+const version103Triggers = [
+  'loan_payments_allocation_insert',
+  'loan_payments_allocation_update',
+  'loan_payments_allocation_delete',
+  'money_allocations_transaction_gone',
+  'balance_observations_transaction_gone',
+  // D3.
+  'sale_payments_allocation_insert',
+  'sale_payments_allocation_update',
+  'sale_payments_allocation_delete',
+  'quick_records_allocation_insert',
+  'quick_records_allocation_update',
+  'quick_records_allocation_delete',
+  'invoice_payments_allocation_insert',
+  'invoice_payments_allocation_update',
+  'invoice_payments_allocation_delete',
+  'client_receipts_allocation_update',
+  'client_receipts_allocation_delete',
+  'client_receipt_entries_allocation',
+  'invoice_payments_kind_set',
+  'invoice_payments_kind_kept',
+];
+
+/// Makes the triggers of [version103TriggerStatements]. Safe to run again.
+Future<void> createVersion103Triggers(AppDatabase db) async {
+  for (final s in [
+    ...version103TriggerStatements,
+    ..._claimTriggerStatements,
+  ]) {
+    await db.customStatement(s);
+  }
+}
+
+// Version 103, D1 (DB-41, A13, C1): `evidence` kept in step with the five
+// tables it folds, which stay and are still written.
+
+/// One table folded into `evidence`: its name, the evidence kind, and the
+/// evidence columns' values from a row of it (`NEW.`, `OLD.` or `r.`).
+typedef _Folded = ({
+  String table,
+  String Function(String r) key,
+  String Function(String r) values,
+});
+
+const _evidenceColumns =
+    'kind, key, transaction_id, pair_transaction_id, account_id, '
+    'message_hash, twin_message_hash, dedupe_key, receipt_no, amount_minor, '
+    'direction, transaction_kind, occurred_at, space_id, snapshot_json, '
+    'recorded_at';
+
+final _folded = <_Folded>[
+  (
+    table: 'set_aside_messages',
+    key: (r) => "'set_aside:' || ${r}message_hash",
+    values: (r) =>
+        "'set_aside', 'set_aside:' || ${r}message_hash, NULL, NULL, NULL, "
+        '${r}message_hash, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '
+        'NULL, NULL',
+  ),
+  (
+    table: 'moved_transactions',
+    key: (r) => "'moved:' || ${r}account_id || ':' || ${r}dedupe_key",
+    values: (r) =>
+        "'moved', 'moved:' || ${r}account_id || ':' || ${r}dedupe_key, NULL, "
+        'NULL, ${r}account_id, NULL, NULL, ${r}dedupe_key, NULL, NULL, NULL, '
+        'NULL, NULL, ${r}space_id, NULL, NULL',
+  ),
+  (
+    table: 'tombstones',
+    key: (r) => "'tombstone:' || ${r}transaction_id",
+    values: (r) =>
+        "'tombstone', 'tombstone:' || ${r}transaction_id, "
+        '${r}transaction_id, NULL, ${r}account_id, ${r}message_hash, '
+        '${r}twin_message_hash, NULL, ${r}receipt_no, ${r}amount_minor, '
+        '${r}direction, ${r}kind, ${r}occurred_at, NULL, NULL, '
+        '${r}deleted_at',
+  ),
+  (
+    table: 'deleted_transactions',
+    key: (r) => "'deleted:' || ${r}transaction_id",
+    values: (r) =>
+        "'deleted', 'deleted:' || ${r}transaction_id, ${r}transaction_id, "
+        'NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '
+        '${r}occurred_at, NULL, ${r}snapshot, ${r}deleted_at',
+  ),
+  (
+    table: 'declined_transfers',
+    key: (r) => "'declined_pair:' || ${r}outflow_id || ':' || ${r}inflow_id",
+    values: (r) =>
+        "'declined_pair', 'declined_pair:' || ${r}outflow_id || ':' || "
+        '${r}inflow_id, ${r}outflow_id, ${r}inflow_id, NULL, NULL, NULL, '
+        'NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL',
+  ),
+];
+
+/// Version 103's copy: every row of the folded tables into `evidence`,
+/// once. Safe to run again.
+final foldIntoEvidenceSql = [
+  for (final f in _folded)
+    'INSERT OR IGNORE INTO evidence ($_evidenceColumns) SELECT '
+        '${f.values('r.')} FROM ${f.table} r',
+];
+
+final _evidenceTriggerStatements = [
+  for (final f in _folded) ...[
+    'CREATE TRIGGER IF NOT EXISTS ${f.table}_evidence_insert AFTER INSERT '
+        'ON ${f.table} BEGIN INSERT OR REPLACE INTO evidence '
+        '($_evidenceColumns) VALUES (${f.values('NEW.')}); END',
+    'CREATE TRIGGER IF NOT EXISTS ${f.table}_evidence_update AFTER UPDATE '
+        'ON ${f.table} BEGIN DELETE FROM evidence WHERE key = '
+        "${f.key('OLD.')}; INSERT OR REPLACE INTO evidence "
+        '($_evidenceColumns) VALUES (${f.values('NEW.')}); END',
+    'CREATE TRIGGER IF NOT EXISTS ${f.table}_evidence_delete AFTER DELETE '
+        'ON ${f.table} BEGIN DELETE FROM evidence WHERE key = '
+        "${f.key('OLD.')}; END",
+  ],
+];
+
+/// The names of the triggers that keep `evidence` in step.
+final evidenceTriggers = [
+  for (final f in _folded)
+    for (final w in ['insert', 'update', 'delete']) '${f.table}_evidence_$w',
+];
+
+/// Makes the triggers that keep `evidence` in step. Safe to run again.
+Future<void> createEvidenceTriggers(AppDatabase db) async {
+  for (final s in _evidenceTriggerStatements) {
+    await db.customStatement(s);
+  }
+}
+
+// Version 103, D8 (DB-37, E5): each transaction's checkpoint balances as
+// account observations, kept in step with the columns, which stay and are
+// still what the journal and the balance check read.
+
+/// The observations of transaction rows [where] picks (alias `t`): the
+/// balance its message printed (`message`) and one read or typed while
+/// checking it (`typed`), in the account's currency.
+String observeCheckpointsSql(String where) =>
+    'INSERT INTO balance_observations (account_id, at, balance_minor, '
+    'currency, kind, transaction_id, recorded_at) SELECT t.account_id, '
+    't.occurred_at, v.balance, COALESCE((SELECT a.currency FROM accounts a '
+    'WHERE a.id = t.account_id), t.currency), v.kind, t.id, $_now FROM '
+    "transactions t JOIN (SELECT id, 'message' AS kind, "
+    'balance_after_minor AS balance FROM transactions WHERE '
+    "balance_after_minor IS NOT NULL UNION ALL SELECT id, 'typed', "
+    'claimed_balance_minor FROM transactions WHERE claimed_balance_minor IS '
+    'NOT NULL) v ON v.id = t.id WHERE ($where) AND NOT EXISTS (SELECT 1 '
+    'FROM balance_observations o WHERE o.transaction_id = t.id AND '
+    'o.account_id IS NOT NULL AND o.kind = v.kind) ORDER BY t.id, v.kind';
+
+String _forgetCheckpoints(String id) =>
+    'UPDATE reconciliation_items SET to_observation_id = NULL WHERE '
+    'to_observation_id IN (SELECT id FROM balance_observations WHERE '
+    "transaction_id = $id AND account_id IS NOT NULL AND kind IN ('message', "
+    "'typed')); DELETE FROM balance_observations WHERE transaction_id = $id "
+    "AND account_id IS NOT NULL AND kind IN ('message', 'typed');";
+
+final _checkpointTriggerStatements = [
+  'CREATE TRIGGER IF NOT EXISTS transactions_checkpoint_observe AFTER '
+      'INSERT ON transactions WHEN NEW.balance_after_minor IS NOT NULL OR '
+      'NEW.claimed_balance_minor IS NOT NULL BEGIN '
+      "${observeCheckpointsSql('t.id = NEW.id')}; END",
+  'CREATE TRIGGER IF NOT EXISTS transactions_checkpoint_update AFTER UPDATE '
+      'OF balance_after_minor, claimed_balance_minor, occurred_at, '
+      'account_id ON transactions WHEN NEW.balance_after_minor IS NOT '
+      'OLD.balance_after_minor OR NEW.claimed_balance_minor IS NOT '
+      'OLD.claimed_balance_minor OR NEW.occurred_at IS NOT OLD.occurred_at '
+      'OR NEW.account_id IS NOT OLD.account_id BEGIN '
+      "${_forgetCheckpoints('NEW.id')} "
+      "${observeCheckpointsSql('t.id = NEW.id')}; END",
+];
+
+/// The names of the checkpoint triggers.
+const checkpointTriggers = [
+  'transactions_checkpoint_observe',
+  'transactions_checkpoint_update',
+];
+
+/// Makes the checkpoint triggers. Safe to run again.
+Future<void> createCheckpointTriggers(AppDatabase db) async {
+  for (final s in _checkpointTriggerStatements) {
+    await db.customStatement(s);
+  }
+}

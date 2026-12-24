@@ -29,6 +29,7 @@ import '../mappers/payee_mappers.dart';
 import '../mappers/transaction_mappers.dart';
 import 'ledger_change_gate.dart';
 import 'lending_repository.dart';
+import 'loan_ledger.dart' show paidFromOutside;
 import 'message_links.dart';
 import 'message_twins_store.dart';
 import 'own_moves.dart';
@@ -485,9 +486,16 @@ class DriftTransactionsRepository implements TransactionsRepository {
   /// here keeps what the account needs (decision 0027). Moves from before
   /// that are remembered apart until the repair.
   Future<bool> _wasMoved(int accountId, String key) async =>
-      await (_db.select(_db.movedTransactions)..where(
-                (m) => m.accountId.equals(accountId) & m.dedupeKey.equals(key),
-              ))
+      // From the one evidence record (D1); moved_transactions is still
+      // written beside it.
+      await (_db.select(_db.evidence)
+                ..where(
+                  (m) =>
+                      m.kind.equals('moved') &
+                      m.accountId.equals(accountId) &
+                      m.dedupeKey.equals(key),
+                )
+                ..limit(1))
               .getSingleOrNull() !=
           null ||
       await (_db.select(_db.balanceRecords)
@@ -1208,8 +1216,12 @@ class DriftTransactionsRepository implements TransactionsRepository {
 
   @override
   Future<Set<TransferPair>> declinedTransfers() async => {
-    for (final d in await _db.select(_db.declinedTransfers).get())
-      TransferPair(d.outflowId, d.inflowId),
+    // From the one evidence record (D1); declined_transfers is still
+    // written beside it.
+    for (final d in await (_db.select(
+      _db.evidence,
+    )..where((e) => e.kind.equals('declined_pair'))).get())
+      TransferPair(d.transactionId!, d.pairTransactionId!),
   };
 
   @override
@@ -1307,7 +1319,7 @@ Future<List<LedgerEntry>> handPaymentInterest(
                   p.debtId.isNotNull() &
                   // Linked to its transaction, whose interest part counts
                   // instead (DB-1).
-                  p.transactionId.isNull() &
+                  paidFromOutside(db, p) &
                   p.interestPartMinor.isBiggerThanValue(0) &
                   p.paidOn.isBiggerOrEqualValue(from) &
                   p.paidOn.isSmallerThanValue(to),

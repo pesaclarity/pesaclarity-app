@@ -98,6 +98,11 @@ abstract final class FinancialTables {
     'moved_transactions':
         'payments moved to another space stay out of this one on a rescan',
     'tombstones': 'what was deleted stays out of the totals on a rescan (A13)',
+    // Version 103, D1: read in place of the five tables it folds, kept in
+    // step with them by triggers.
+    'evidence':
+        'what was deleted, moved or set aside, and pairs declined, stay out '
+        'of the totals on a rescan (DB-41, A13, C1)',
     'deleted_transactions': 'Recently deleted, with its amounts',
     'correction_trail': 'each balance correction, kept for good',
     'leakage_assessments': 'confirmed leakage counts in Insights',
@@ -141,7 +146,8 @@ abstract final class FinancialTables {
     'reconciliation_exceptions': 'differences found against statements',
     // Schema v101 foundations (doc 20 §5): they hold amounts, so a write
     // refreshes money views from the first reader on.
-    'money_allocations': 'which records a payment is allocated to',
+    // money_allocations is in journalTables since version 103: a hand
+    // repayment paid from outside the app posts from its allocation (D2).
     'pending_settlements': 'money sent and not yet arrived',
     'balance_observations': 'balances messages, statements or people gave',
     'reconciliation_items': 'differences between balances, and their answers',

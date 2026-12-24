@@ -31,8 +31,11 @@ import 'spaces_providers.dart';
 /// categories. Every other table is its records.
 const _keptOnClear = {
   'app_settings',
-  // Cleared records stay cleared when messages are read again.
+  // Cleared records stay cleared when messages are read again; the one
+  // evidence record (D1) keeps them as set_aside_messages does, and lets
+  // go of the rest as their own tables are cleared.
   'set_aside_messages',
+  'evidence',
   'accounts',
   'categories',
   'tags',

@@ -162,17 +162,19 @@ Future<LeakRepair> _repairAgainst(
     }
   }
   // What the reading space moved here, or set aside.
+  // From the one evidence record (D1).
   final movedHere = {
     for (final m in await (reader.select(
-      reader.movedTransactions,
-    )..where((m) => m.spaceId.equals(here))).get())
-      m.dedupeKey,
+      reader.evidence,
+    )..where((m) => m.kind.equals('moved') & m.spaceId.equals(here))).get())
+      m.dedupeKey!,
   };
   final setAside = <String>{
     for (final chunk in _chunks(hashes))
-      ...await (reader.select(reader.setAsideMessages)
-            ..where((m) => m.messageHash.isIn(chunk)))
-          .map((m) => m.messageHash)
+      ...await (reader.select(reader.evidence)..where(
+            (m) => m.kind.equals('set_aside') & m.messageHash.isIn(chunk),
+          ))
+          .map((m) => m.messageHash!)
           .get(),
   };
   final ownHere = await _personSet(db, [for (final (c, _) in candidates) c]);

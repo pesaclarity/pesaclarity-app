@@ -59,9 +59,16 @@ Future<List<WrapInvoice>> wrapInvoices(
   // through its sale), live only: a reversed one and its reversal drop out
   // (DB-6).
   final paidOnInvoice = <int, List<(DateTime, int)>>{};
-  for (final p in await DriftInvoicesRepository(db).payments()) {
+  final invoiceRepo = DriftInvoicesRepository(db);
+  final throughSales = await invoiceRepo.paidThroughSales();
+  for (final p in await invoiceRepo.payments()) {
     final i = invoices.where((i) => i.id == p.invoiceId).firstOrNull;
-    if (i == null || (p.onSale && i.saleId != null)) continue;
+    // Money a Customer paid took counts through the sale (D3, in place of
+    // the retired on_sale flag).
+    if (i == null ||
+        (i.saleId != null && throughSales.contains(p.transactionId))) {
+      continue;
+    }
     paidOnInvoice.putIfAbsent(i.id, () => []).add((
       p.paidOn.startInstant,
       p.appliedMinor,

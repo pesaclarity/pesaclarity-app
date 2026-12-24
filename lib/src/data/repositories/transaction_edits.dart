@@ -461,34 +461,40 @@ class TransactionEdits {
   });
 
   /// What Recently deleted keeps, newest deletion first.
-  Stream<List<KeptDeletion>> watchDeleted() =>
-      (_db.select(_db.deletedTransactions)..orderBy([
-            (d) => OrderingTerm.desc(d.deletedAt),
-            (d) => OrderingTerm.desc(d.transactionId),
-          ]))
-          .watch()
-          .map(
-            (rows) => [
-              for (final r in rows)
-                KeptDeletion(
-                  DeletedTransaction.fromJson(
-                    (jsonDecode(r.snapshot) as Map).cast<String, Object?>(),
-                  ),
-                  deletedAt: r.deletedAt,
-                ),
-            ],
-          );
+  /// Read from the one evidence record (D1), refreshed by each write to
+  /// `deleted_transactions`, which is still written beside it.
+  Stream<List<KeptDeletion>> watchDeleted() => _db
+      .customSelect(
+        'SELECT snapshot_json, recorded_at FROM evidence WHERE kind = '
+        "'deleted' ORDER BY recorded_at DESC, transaction_id DESC",
+        readsFrom: {_db.deletedTransactions, _db.evidence},
+      )
+      .watch()
+      .map(
+        (rows) => [
+          for (final r in rows)
+            KeptDeletion(
+              DeletedTransaction.fromJson(
+                (jsonDecode(r.read<String>('snapshot_json')) as Map)
+                    .cast<String, Object?>(),
+              ),
+              deletedAt: r.read<DateTime>('recorded_at'),
+            ),
+        ],
+      );
 
   /// Puts back what Recently deleted kept of transaction [id] (see
   /// [restore]). Returns false when it cannot.
   Future<bool> restoreDeleted(int id) => _db.transaction(() async {
-    final kept = await (_db.select(
-      _db.deletedTransactions,
-    )..where((d) => d.transactionId.equals(id))).getSingleOrNull();
+    final kept =
+        await (_db.select(_db.evidence)..where(
+              (d) => d.kind.equals('deleted') & d.transactionId.equals(id),
+            ))
+            .getSingleOrNull();
     if (kept == null) return false;
     return restore(
       DeletedTransaction.fromJson(
-        (jsonDecode(kept.snapshot) as Map).cast<String, Object?>(),
+        (jsonDecode(kept.snapshotJson!) as Map).cast<String, Object?>(),
       ),
     );
   });

@@ -291,7 +291,8 @@ void main() {
     expect(await lifetime(retried, _tax), 0);
     expect(await lifetime(retried, _wht), 1150000);
     final v = await retried.customSelect('PRAGMA user_version').getSingle();
-    expect(v.read<int>('user_version'), 102);
+    // The retry runs every later step too (version 103: D2).
+    expect(v.read<int>('user_version'), AppDatabase.latestSchemaVersion);
   });
 
   test('the correction lands in the first open month when this month is '

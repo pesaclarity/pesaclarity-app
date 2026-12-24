@@ -151,6 +151,7 @@ void main() {
       100,
       101,
       102,
+      103,
     ]) {
       test('failing at step $step: old version, readable, retried', () async {
         final file = await oldFile(1);
@@ -179,6 +180,7 @@ void main() {
       (84, 87),
       (99, 101),
       (101, 102),
+      (102, 103),
     ]) {
       test('from $from, killed at step $step: the journal undoes it', () async {
         final file = await oldFile(from);

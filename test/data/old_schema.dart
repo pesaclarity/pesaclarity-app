@@ -30,6 +30,7 @@ import 'work_times_test.dart' as v90;
 
 /// The statements that take the current schema back to [version].
 List<String> downgradesTo(int version) => [
+  if (version < 103) ...v102.v103Downgrades,
   if (version < 102) ...v102.v102Downgrades,
   if (version < 101) ...v101.v101Downgrades,
   if (version < 100) ...v100.v100Downgrades,
