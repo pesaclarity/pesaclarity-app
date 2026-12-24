@@ -131,13 +131,17 @@ class _BalanceGapCard extends ConsumerWidget {
     }
     Future<void> answer(bool yes) async {
       final container = ProviderScope.containerOf(context, listen: false);
-      await container
-          .read(debtActionsProvider)
-          .answerGap(
-            debt.id,
-            repaidOutside: yes,
-            at: container.read(clockProvider)(),
-          );
+      try {
+        await container
+            .read(debtActionsProvider)
+            .answerGap(
+              debt.id,
+              repaidOutside: yes,
+              at: container.read(clockProvider)(),
+            );
+      } on StateError {
+        // Answered already (a second tap): nothing more to do.
+      }
       refreshDebts(container);
     }
 
