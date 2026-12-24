@@ -38,6 +38,24 @@ class HandRepaymentLinks {
   /// as the same payment.
   static const suggestWithin = Duration(days: 3);
 
+  /// The account name and source of each of [transactionIds], for the
+  /// card that names where a suggested payment came from. Read only.
+  Future<Map<int, (String, TransactionSource)>> carriedBy(
+    Iterable<int> transactionIds,
+  ) async {
+    final t = _db.transactions;
+    final rows = await (_db.select(t).join([
+      innerJoin(_db.accounts, _db.accounts.id.equalsExp(t.accountId)),
+    ])..where(t.id.isIn(transactionIds))).get();
+    return {
+      for (final r in rows)
+        r.readTable(t).id: (
+          r.readTable(_db.accounts).name,
+          r.readTable(t).source,
+        ),
+    };
+  }
+
   /// Hand records and transactions on the same loan, of the same amount,
   /// within [suggestWithin] of each other, neither linked yet, nearest
   /// first for each record. Read only.

@@ -1,4 +1,3 @@
-import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/database/app_database.dart';
@@ -43,17 +42,9 @@ final handRepaymentAsksProvider =
             s,
       ];
       if (found.isEmpty) return const [];
-      final t = db.transactions;
-      final rows = await (db.select(t).join([
-        innerJoin(db.accounts, db.accounts.id.equalsExp(t.accountId)),
-      ])..where(t.id.isIn([for (final s in found) s.transactionId]))).get();
-      final carried = {
-        for (final r in rows)
-          r.readTable(t).id: (
-            r.readTable(db.accounts).name,
-            r.readTable(t).source,
-          ),
-      };
+      final carried = await ref.read(handRepaymentLinksProvider).carriedBy([
+        for (final s in found) s.transactionId,
+      ]);
       // One card per hand record: its nearest transaction.
       final asked = <int>{};
       return [
