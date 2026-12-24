@@ -12,7 +12,7 @@ Date: 2026-12-23. Completion record for the owner's brief of 23 Dec 2026 (financ
 |---|---|
 | Baseline | v0.8.0 (`pubspec.yaml` 0.8.0+34), `dev` at `ae9ffb9` (PR #643 merged). Schema v100, 125 tables |
 | Branch | `feat/financial-integrity-completion`, head `c8d7b12`. 89 commits (`git log --no-merges ae9ffb9..c8d7b12`), merged through 17 merge commits |
-| End state | Schema v102, 135 tables. No table or column dropped |
+| End state | Schema v103. No table or column dropped |
 | Rules | Synthetic data only. No silent rewrite of financial history. An expected value changes only if it encoded the defect or an owner decision, and each such test is marked (§3). Safe to spend's formula is unchanged |
 
 **Verified at the baseline, not changed here.** These were fixed in #643 and were checked again against `ae9ffb9`. They appear in §4 as accepted policies, with their tests:
@@ -87,6 +87,10 @@ I did not re-run the tests against the base commit. "Fails without it" is taken 
 | DB-36 | A journal entry could be reversed twice; postings could be edited | Fixed (new writes) | `5f92763` | `links_and_foundations_schema_test.dart` "rows that already break a rule stay and are listed; only a new write that breaks one is refused" |
 | DB-42, DB-43 | Money facts in settings JSON; exchange rates kept in many places | Partly fixed | `6542cf3` (group D4) | `test/data/phase_d_settings_test.dart` "a version-101 file: every money fact is in its table, as the app read it, and converts exactly as before", "the settings are still written beside the tables (dual write)". **Missing:** the settings are still written for one release. `transactions.fx_rate_micros`, `tax_kes_rate_micros`, `postings.rate_micros`, `fx_snapshots` and `invoices.fx_rate_micros` still hold rates. Other DB-43 items (`transactions.goal_id`, split rules lost on payee merge, `recurring.debt_id` worked out by name) are not touched |
 | C7 | Rates kept as rounded micros drift | Open | `6542cf3` (store only) | `dated_rates` keeps exact integer ratios, but postings still convert with `rate_micros`. `test_audit/c7_rate_micros_drift_test.dart` still fails (run at `c8d7b12`): C7a KES 130,005.20 for 130,000.00; C7b 99,996.00 for 100,000.00 |
+| DB-28, DB-29, DB-30, D14 | Loans lived only in their registers; stated balances overwrote what the records showed; lent loans never opened in the journal | Fixed | `e572149`, `5a06598`, `249e905` (v103, group D2) | `test/data/phase_d_loan_gap_test.dart` (3 tests), `test/data/phase_d_loans_test.dart`, `test/widget/loan_gap_test.dart`, `test/data/hand_repayments_journal_test.dart` (Owed to you 600,000, marked "Encoded the defect (D14)") |
+| DB-5, DB-6, DB-7 | Client money claimed in four places with no shared rule | Fixed | `fbd95cf` (v103, group D3) | `test/data/phase_d_claims_test.dart` (6 tests) |
+| DB-41, A13 | Deleted, moved, set-aside and declined records kept in five tables | Fixed | `56908ab` (v103, group D1) | `test/data/phase_d_evidence_test.dart` (rescan adds 0 after the upgrade) |
+| DB-37, DB-39 | Checkpoints and stored gaps held on rows instead of observations | Partly fixed | `22c46ac` (v103, group D8) | `test/data/phase_d_observations_test.dart`. Readers not switched; see §8 |
 
 ### 2.3 Doc 19 findings (ingestion, openings, transfers, Fuliza)
 
@@ -205,6 +209,10 @@ Version 1 (the old 1% figures) stays in the table, marked unverified, and explai
 | v102, group D6 | `44c2d6a` | — | Each live withholding entry still debiting Tax is reversed and posted again as Dr Withholding tax credit, both dated in the open month. `books.withheldBookedAsTaxThrough` stays in `app_settings`, unread |
 | v102, group D4 | `6542cf3` | `dated_rates` (exact integer ratios, kinds `day` and `latest`), `own_rates`, `own_move_answers`, `carried_arrears` (`frozen_minor`, `left_minor`), `kept_aside_goals`, `dismissed_matches` | Copies the settings JSON and `rate_snapshots` into the tables |
 | v102, group D5 | `4f7fa8a` | — | One `reconciliation_items` row (`savings_pocket`) per savings gap: opening, interest, correction, or open while unanswered. No posting moves |
+| v103, group D2 | `e572149`, `5a06598`, `249e905` | `JournalSource.loanOpening`, `JournalSource.loanCorrection`; v103 triggers incl. `balance_observations_transaction_gone` | Each hand repayment becomes a `money_allocations` row (`loan_payment`), on its transaction or on `outside:loan_payment:<id>`. Loans open in the journal. Stated balances become `balance_observations` (`lender`/`message`). A gap between the lender's figure and the journal is one open `reconciliation_items` row per debt. **Screens show the lender's stated balance, as v102 did** (owner decision 24 Dec 2026); "Repaid outside messages?" Yes posts one `loanCorrection` in the open period, No marks it disputed |
+| v103, group D3 | `fbd95cf` | insert/update/delete triggers per claim table; `invoice_payments_kind_set`, `invoice_payments_kind_kept` | Claims from `sale_payments`, `quick_records`, `invoice_payments`, `client_receipts` allocated row by row into `money_allocations`; `kind IS NULL` → `'payment'`. `on_sale` written, no longer read. Totals unchanged |
+| v103, group D1 | `56908ab` | `evidence` (kinds `set_aside`, `moved`, `tombstone`, `deleted`, `declined_pair`; unique key; 4 indexes) | Every row of the five old tables copied in and kept in step by triggers (dual-write). Every reader reads `evidence`. No separate `pair_evidence`: proven pairs stay in `transfer_evidence` (v100) |
+| v103, group D8 (partial) | `22c46ac` | triggers `transactions_checkpoint_observe`, `transactions_checkpoint_update` | `balance_after_minor` and `claimed_balance_minor` copied into `balance_observations` (`message`, `typed`). Activity stops reading `transactions.goal_id`. Readers of the checkpoint columns not switched (see §8) |
 | group D7 | `bcba19b` | none (no schema change) | Marks `parser_packs`, `share_seen`, `credit_notes`, `credit_note_lines` retiring; removes the last `share_seen` write |
 
 **Nothing is dropped.** Old tables, columns and settings stay readable and in the restore path. **Retirement:** each old place goes only after two releases with no reads.
@@ -220,6 +228,10 @@ Version 1 (the old 1% figures) stays in the table, marked unverified, and explai
 | D4 | as above | `phase_d_settings_test` "a version-101 file: every money fact is in its table … converts exactly as before" (USD 100 on 17 Nov = KES 12,800; none expected) | "a step that fails part way leaves the file at version 101 with nothing copied; a run after succeeds" | "running the step again adds nothing (idempotent)" | "the downgrade fixture takes away exactly what D4 made" |
 | D5 | as above | `phase_d_savings_test` "a version-101 file gets the items; every figure is as before (expected difference: none)" | "a step that fails part way leaves the file at version 101; a run after succeeds" | "running the step again changes nothing (idempotent)" | `phase_d_schema.dart` removes the items |
 | D7 | — | no behaviour change | — | — | — |
+| D2 | as above | `phase_d_loan_gap_test` (v102 file: SACCO says 12,000, records 17,500, November closed): 12,000 on Debts, Goals, Ask and the query layer; one open item; Yes → journal 12,000, correction dated 15 Dec; No → disputed, nothing posted. `phase_d_loans_test` (7 tests) | in `phase_d_loans_test` | in `phase_d_loans_test` | `v103Downgrades` |
+| D3 | as above | `phase_d_claims_test` (6 tests; expected difference: none) | yes | yes | `v103Downgrades` |
+| D1 | as above | `phase_d_evidence_test`: deleted, moved (key and other space) and declined pair taken to v102 and upgraded; evidence identical, rescan adds 0, declined pair not paired again | yes | yes | `v103Downgrades` |
+| D8 | as above | `phase_d_observations_test`: observations identical, journal balances unchanged | yes | yes | `v103Downgrades` |
 
 The backup cases start from v1, 50, 79 and 86. No backup case starts from v100 or v101.
 
@@ -301,7 +313,9 @@ All screens use existing components and palette colours. Classic is the default,
 
 | Item | Detail |
 |---|---|
-| Phase D groups D1, D2, D3, D8 | _Placeholder: in progress on a separate branch; status to be filled in._ |
+| D2 lender says more than records | The gap stays an open item; no question is shown ("Add interest" explains it today). Needs an owner decision |
+| D2 leftovers | Per-loan account keys, an Outside the app contra account for hand repayments, D4's "post only the unallocated remainder" rule. Fuliza, supplier debts, customer credits and Business-space loans still read the register; other-currency lines are left out |
+| D8 not done | Imports' gap cannot be recomputed (statement lines are not kept; labelled "as at import"). DailyAmounts stays a snapshot (recomputing would change past verdicts and Safe to spend). SACCO shares as dated observations wait (needs a `balance_observations` rebuild; owner: later). Checkpoint readers (journal, balance check) still read the columns. Identity columns not copied into `evidence`. `transactions.goal_id` still read by the space-leak repair |
 | Ledger-change stream during the currency settle | An update can be dropped while the currency settings settle |
 | Unlistened provider reads | A provider read that nothing listens to can hang |
 | Concurrent non-open space connections | Concurrent connections to spaces other than the open one are not serialised |
@@ -332,8 +346,8 @@ All screens use existing components and palette colours. Classic is the default,
 
 | Check | Result | Where |
 |---|---|---|
-| Full suite | 6,275 passed, 343 skipped, 0 failed | `c8d7b12` |
-| `flutter analyze --no-pub lib test test_audit` | No issues found | `c8d7b12` |
+| Full suite | 6,308 passed, 343 skipped, 0 failed | `33b1445` |
+| `flutter analyze --no-pub lib test test_audit` | No issues found | `33b1445` |
 | Accessibility (`tool/accessibility.sh`) | 3,081 passed; contrast 1,348 / 1,348 | `fic-ui2`. **Must be re-run on the final head** |
 | `test_audit/db_biz_withholding_test.dart`, `db_biz_legacy_view_test.dart` | 5 passed, 2 failed (T3-L3, T3-W3; §8) | `c8d7b12`, run for this document |
 | `test_audit/c7_rate_micros_drift_test.dart` | 2 failed (C7a, C7b; §2.2) | `c8d7b12`, run for this document |
