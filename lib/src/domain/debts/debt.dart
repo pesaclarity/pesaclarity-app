@@ -31,8 +31,10 @@ class Debt {
     this.interestMethod = InterestMethod.reducing,
     this.borrowedMinor,
     int overpaidMinor = 0,
-    this.registerBalanceMinor,
+    this.recordsBalanceMinor,
     this.unexplainedMinor = 0,
+    this.gapItemId,
+    this.gapDisputed = false,
   }) : currency = currency ?? BaseCurrency.code,
        overpaidMinor = notNegative(overpaidMinor, 'overpaidMinor'),
        isFormal = isFormal ?? type != DebtType.family,
@@ -52,17 +54,27 @@ class Debt {
   /// zero and this says by how much the lender was overpaid.
   final int overpaidMinor;
 
-  /// What the loan register works out is owed (the starting or stated
-  /// balance less principal repaid since), kept as a cross-check of
-  /// [balanceMinor], which the journal's sub-ledger for the debt gives
-  /// (D2, doc 20 §5). Null where the register is the figure itself.
-  final int? registerBalanceMinor;
+  /// What the person's own records add up to: the debt's sub-ledger in
+  /// the journal (D2, doc 20 §5), signed (below zero: overpaid). Null
+  /// where the debt has none (Fuliza, a supplier, a Business). Where the
+  /// lender stated a balance, [balanceMinor] is the lender's figure (owner
+  /// decision, 24 Dec 2026) and this may differ from it until the person
+  /// answers the gap ([gapItemId]).
+  final int? recordsBalanceMinor;
 
-  /// What the lender's stated balances show beyond the journal that
-  /// nobody has explained yet, signed (above zero: the lender says more is
-  /// owed): the sum of the debt's open reconciliation items. Never part of
-  /// [balanceMinor].
+  /// What the lender's latest stated balance shows beyond the person's
+  /// records that nobody has answered yet, signed (above zero: the lender
+  /// says more is owed): the sum of the debt's open reconciliation items.
   final int unexplainedMinor;
+
+  /// The open reconciliation item for the lender's latest stated balance,
+  /// when one is waiting for the person's answer ("Repaid outside
+  /// messages?").
+  final int? gapItemId;
+
+  /// Whether the person said No to the latest gap: the lender's figure
+  /// still shows, with what their records add up to beside it.
+  final bool gapDisputed;
   final String lender;
   final DebtType type;
 

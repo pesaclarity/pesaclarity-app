@@ -13,6 +13,7 @@ import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import 'debt_cascade.dart';
+import 'journal_repository.dart';
 import 'loan_ledger.dart';
 import 'transactions_repository.dart';
 
@@ -100,6 +101,16 @@ abstract interface class DebtsRepository {
   /// starting balance, less the repayments linked since. Family loans carry
   /// the instalments still to pay as of [today].
   Future<List<Debt>> debts({required CalendarDate today});
+
+  /// The person's answer to "Repaid outside messages?" for debt [debtId]'s
+  /// open gap ([Debt.gapItemId]), on [at]: Yes brings their records to the
+  /// lender's figure with a dated correction; No keeps the lender's figure
+  /// and the records beside it ([answerDebtGap]).
+  Future<void> answerGap(
+    int debtId, {
+    required bool repaidOutside,
+    required DateTime at,
+  });
 
   /// Where a family or friend loan stands. Null for an unknown debt.
   Future<FamilyLoanStatus?> familyStatus(int debtId, CalendarDate today);
@@ -346,6 +357,24 @@ class DriftDebtsRepository implements DebtsRepository {
   }
 
   @override
+  Future<void> answerGap(
+    int debtId, {
+    required bool repaidOutside,
+    required DateTime at,
+  }) async {
+    // The items as the books stand now.
+    await JournalRepository(_db).sync();
+    final itemId = (await debtGaps(_db))[debtId]?.openItemId;
+    if (itemId == null) throw StateError('No open gap on debt $debtId');
+    await answerDebtGap(
+      _db,
+      itemId: itemId,
+      repaidOutside: repaidOutside,
+      at: at,
+    );
+  }
+
+  @override
   Future<List<Debt>> debts({required CalendarDate today}) async {
     final rows = await (_db.select(
       _db.debts,
@@ -358,14 +387,11 @@ class DriftDebtsRepository implements DebtsRepository {
     for (final a in await _db.select(_db.debtInterestAdjustments).get()) {
       (adjusted[a.debtId] ??= []).add(a);
     }
-    // What each debt owes is its sub-ledger in the journal (D2): the
-    // register stays as a cross-check only.
+    // Each debt's sub-ledger in the journal (D2): what the person's
+    // records add up to. A debt the lender stated a balance for shows the
+    // lender's figure (owner decision, 24 Dec 2026); its gap is asked.
     final ledgers = await readLoanSubLedgers(_db);
-    final unexplained = <int, int>{};
-    for (final item in await openDebtItems(_db)) {
-      unexplained[item.subjectId] =
-          (unexplained[item.subjectId] ?? 0) + item.amountMinor;
-    }
+    final gaps = await debtGaps(_db);
 
     return [
       for (final row in rows)
@@ -382,7 +408,7 @@ class DriftDebtsRepository implements DebtsRepository {
           ledgerOwedMinor: ledgers != null && ledgers.hasDebt(row.id)
               ? ledgers.owed(row.id)
               : null,
-          unexplainedMinor: unexplained[row.id] ?? 0,
+          gap: gaps[row.id],
         ),
     ];
   }
@@ -412,10 +438,13 @@ class DriftDebtsRepository implements DebtsRepository {
             !CalendarDate.local(r.at).isAfter(statementDate))
           r,
     ];
-    // With a sub-ledger, what the app holds on the statement day is the
-    // journal's (D2): the lender's figure is checked against what Debts
-    // shows. The repayments counted are listed as before.
-    final ledgers = await readLoanSubLedgers(_db);
+    // The lender's figure is checked against what Debts shows: the stated
+    // balance where there is one (owner decision, 24 Dec 2026), else the
+    // journal's sub-ledger on the statement day (D2). The repayments
+    // counted are listed as before.
+    final ledgers = row.balanceMinor != null
+        ? null
+        : await readLoanSubLedgers(_db);
     final journalOwed = ledgers != null && ledgers.hasDebt(debtId)
         ? ledgers.owedOn(debtId, statementDate.addDays(1).startInstant)
         : null;
@@ -652,7 +681,7 @@ Debt _toDebt(
   DueSource? dueSource,
   List<DebtInterestAdjustment> adjustments = const [],
   int? ledgerOwedMinor,
-  int unexplainedMinor = 0,
+  ({int unexplainedMinor, int? openItemId, bool disputed})? gap,
 }) {
   final asOf = row.balanceAsOf;
   final base =
@@ -662,9 +691,12 @@ Debt _toDebt(
       .where((r) => asOf == null || !r.at.isBefore(asOf))
       .fold(0, (sum, r) => sum + r.amountMinor - r.interestMinor);
   final register = base - repaid;
-  // The journal's sub-ledger when the debt has one (D2), else the
-  // register's. Paid beyond what was owed: shown, never lost (D10).
-  final net = ledgerOwedMinor ?? register;
+  // The lender's latest stated balance less what was repaid since, where
+  // the lender stated one (owner decision, 24 Dec 2026: as before version
+  // 103); else the journal's sub-ledger when the debt has one (D2), which
+  // equals the register; else the register. Paid beyond what was owed:
+  // shown, never lost (D10).
+  final net = row.balanceMinor == null ? ledgerOwedMinor ?? register : register;
   final owed = net > 0 ? net : 0;
   final overpaid = net < 0 ? -net : 0;
 
@@ -704,10 +736,10 @@ Debt _toDebt(
     interestMethod: row.interestMethod ?? InterestMethod.reducing,
     borrowedMinor: row.startingBalanceMinor,
     overpaidMinor: overpaid,
-    registerBalanceMinor: ledgerOwedMinor == null
-        ? null
-        : (register > 0 ? register : 0),
-    unexplainedMinor: unexplainedMinor,
+    recordsBalanceMinor: ledgerOwedMinor,
+    unexplainedMinor: ledgerOwedMinor == null ? 0 : gap?.unexplainedMinor ?? 0,
+    gapItemId: ledgerOwedMinor == null ? null : gap?.openItemId,
+    gapDisputed: ledgerOwedMinor != null && (gap?.disputed ?? false),
   );
 }
 

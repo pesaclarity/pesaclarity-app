@@ -25,7 +25,8 @@ import 'transactions_repository.dart';
 /// own entry: stock bought to sell, interest paid by hand, what was owed
 /// before the records (a business only), credit sales, credit purchases,
 /// stock moves, withheld tax (a business only), loan interest
-/// adjustments and bills paid from outside the app, as journal entries with
+/// adjustments, loans repaid outside messages and bills paid from outside
+/// the app, as journal entries with
 /// deterministic identities ([adjustmentIdentity]).
 class BooksAdjustmentsJournal {
   BooksAdjustmentsJournal(this._db);
@@ -97,6 +98,11 @@ class BooksAdjustmentsJournal {
       for (final e in await _outsidePayments())
         'outside ${e.id} ${e.occurredAt.toIso8601String()} ${e.amountMinor} '
             '${e.categoryId}',
+      // A loan repaid outside messages is the person's answer on a debt
+      // item, which the tables above do not hold.
+      for (final c in await loans.loanCorrections(_db))
+        'corrected ${c.itemId} ${c.at.toIso8601String()} ${c.amountMinor} '
+            '${c.currency}',
     ],
   );
 
@@ -351,6 +357,7 @@ class BooksAdjustmentsJournal {
           : const [],
       outsidePayments: await _outsidePayments(),
       loanOpenings: business ? const [] : await _loanOpenings(byId),
+      loanCorrections: business ? const [] : await loans.loanCorrections(_db),
     );
   }
 }

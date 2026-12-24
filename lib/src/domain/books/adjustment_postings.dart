@@ -24,6 +24,7 @@ const adjustmentSources = {
   JournalSource.interestAdjustment,
   JournalSource.outsidePayment,
   JournalSource.loanOpening,
+  JournalSource.loanCorrection,
 };
 
 /// An adjustment entry's identity, in the style of the consulting ones:
@@ -76,6 +77,24 @@ class LoanOpening {
   String get event => toYou ? 'lent' : 'debt';
 }
 
+/// A debt's records brought to its lender's stated balance, once the
+/// person said the gap was repaid outside messages: [amountMinor] (above
+/// zero) less is owed, paid from outside the app, on [at]. [itemId] is the
+/// reconciliation item the person answered.
+class LoanCorrection {
+  const LoanCorrection({
+    required this.itemId,
+    required this.at,
+    required this.currency,
+    required this.amountMinor,
+  });
+
+  final int itemId;
+  final DateTime at;
+  final String currency;
+  final int amountMinor;
+}
+
 /// The journal entries of the given records, in a fixed order: the same
 /// lines the Books used to add at read time.
 List<JournalEntry> adjustmentEntries({
@@ -91,6 +110,7 @@ List<JournalEntry> adjustmentEntries({
   Iterable<OwedBefore> owedBefore = const [],
   Iterable<LedgerEntry> outsidePayments = const [],
   Iterable<LoanOpening> loanOpenings = const [],
+  Iterable<LoanCorrection> loanCorrections = const [],
 }) {
   JournalEntry entry(
     JournalSource source,
@@ -216,6 +236,21 @@ List<JournalEntry> adjustmentEntries({
                 BookAccount.borrowed,
                 o.amountMinor,
               ),
+    // Repaid outside messages (owner decision, 24 Dec 2026): the debt's
+    // sub-ledger falls to the lender's figure, paid from outside the app,
+    // as a bill paid outside the app is.
+    for (final c in loanCorrections)
+      if (c.amountMinor > 0)
+        entry(
+          JournalSource.loanCorrection,
+          c.itemId,
+          'repaid',
+          c.at,
+          c.currency,
+          BookAccount.borrowed,
+          BookAccount.outsideTheApp,
+          c.amountMinor,
+        ),
     // Owed from before the records: opens with the books.
     for (final o in owedBefore)
       o.toYou

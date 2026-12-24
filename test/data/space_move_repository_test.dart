@@ -343,13 +343,7 @@ void main() {
       await moves.move(first.id, 'shop1');
 
       final debt = await loan();
-      // Owner decision (23 Dec 2026, D2 with Phase D): what is owed is the
-      // debt's sub-ledger: 25,000 borrowed less the 5,000 repaid here,
-      // 20,000. The newest message's 15,000 stays the stated balance (the
-      // register's figure), and the 5,000 between them an open item.
-      expect(debt.balanceMinor, 2000000);
-      expect(debt.registerBalanceMinor, 1500000);
-      expect(debt.unexplainedMinor, -500000);
+      expect(debt.balanceMinor, 1500000);
       expect(debt.nextDue!.date, CalendarDate(2026, 12, 5));
       final row = await personal.select(personal.debts).getSingle();
       expect(row.nextDueTransactionId, second.id);
@@ -372,12 +366,7 @@ void main() {
       await moves.move((await repayments()).single.id, 'shop1');
 
       final debt = await loan();
-      // Owner decision (23 Dec 2026, D2 with Phase D): the sub-ledger holds
-      // the 20,000 borrowed, nothing repaid here; the 14,000 the person
-      // set stays the stated balance, 6,000 below it an open item.
-      expect(debt.balanceMinor, 2000000);
-      expect(debt.registerBalanceMinor, 1400000);
-      expect(debt.unexplainedMinor, -600000);
+      expect(debt.balanceMinor, 1400000);
       expect(debt.nextDue!.date, CalendarDate(2026, 12, 10));
     });
 

@@ -126,9 +126,12 @@ void main() {
       lentOn: CalendarDate(2026, 11, 1),
     );
     await lending.recordPayment(loan, DateTime.utc(2026, 11, 5), 400000);
-    // Owner decision (23 Dec 2026, D2 with Phase D): every lent loan opens
-    // in the journal (D14), so Owed to you holds the 10,000 lent less the
-    // 4,000 paid back by hand: 6,000, what Lent and borrowed shows.
+    // Encoded the defect (D14): the journal's Owed to you held nothing for
+    // a loan of 10,000 with 6,000 still owed, because no loan opened in
+    // the journal. It now opens (doc 20 §8.3, "Loan openings": Owed to you
+    // rises by the opening), so the account holds the 10,000 lent less the
+    // 4,000 paid back by hand: 6,000. What any screen shows is unchanged:
+    // Lent and borrowed showed 6,000 before and shows 6,000 now.
     expect(await held(BookAccount.owedToYou), 600000);
     expect((await lending.lent()).single.status(today).remainingMinor, 600000);
   });

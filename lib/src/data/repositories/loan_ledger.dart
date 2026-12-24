@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 
 import '../../core/money/money.dart';
+import '../../domain/books/adjustment_postings.dart' show LoanCorrection;
 import '../../domain/books/book_account.dart';
 import '../../domain/books/books.dart';
 import '../../domain/spaces/space.dart';
@@ -18,13 +19,23 @@ import 'journal_repository.dart';
 // - its repayments recorded by hand, posted as money from outside the app
 //   (`loan_payments`, through their `money_allocations`);
 // - its dated interest adjustments (debts only);
-// - its opening ([JournalSource.loanOpening]).
+// - its opening ([JournalSource.loanOpening]);
+// - what the person said was repaid outside messages
+//   ([JournalSource.loanCorrection]).
 //
 // Attribution by the entry's own source keeps every stored entry as it
 // was posted: nothing is reposted for the sub-ledgers, and no closed month
-// is written into. The register (`debts.starting_balance_minor`,
-// `debts.balance_minor`, the lent amount and the payments) stays as a
-// cross-check only.
+// is written into.
+//
+// What a debt shows (owner decision, 24 Dec 2026): the lender's latest
+// stated balance wherever there is one, as the register works it out (the
+// stated balance less principal repaid since), exactly as before version
+// 103; otherwise the sub-ledger, which then equals the register. A gap
+// between the stated balance and the sub-ledger is an open reconciliation
+// item, asked on the loan as "Repaid outside messages?": Yes posts a
+// dated correction in the open period that brings the sub-ledger to the
+// lender's figure; No keeps the lender's figure and shows the records
+// beside it. No figure changes on the upgrade.
 
 /// Debt types whose money the journal keeps elsewhere, so they keep the
 /// register's figure: Fuliza (Fuliza owed on each M-Pesa account, D12) and
@@ -190,6 +201,17 @@ Future<LoanSubLedgers?> readLoanSubLedgers(
             .get())
       r.read<int>('id'): r.read<int>('debt_id'),
   };
+  final corrected = {
+    for (final r
+        in await db
+            .customSelect(
+              'SELECT id, subject_id FROM reconciliation_items WHERE '
+              'subject_kind = ?',
+              variables: const [Variable(debtSubject)],
+            )
+            .get())
+      r.read<int>('id'): r.read<int>('subject_id'),
+  };
   final debts = <int, List<LoanLine>>{
     for (final id in loans.debts.keys) id: <LoanLine>[],
   };
@@ -222,6 +244,7 @@ Future<LoanSubLedgers?> readLoanSubLedgers(
       JournalSource.transaction => (txDebt[sourceId], txLent[sourceId]),
       JournalSource.handPayment => (handDebt[sourceId], handLent[sourceId]),
       JournalSource.interestAdjustment => (adjusted[sourceId], null),
+      JournalSource.loanCorrection => (corrected[sourceId], null),
       JournalSource.loanOpening =>
         memo != null && memo.contains('/lent/')
             ? (null, sourceId)
@@ -344,7 +367,9 @@ const _debtAgreedReason = 'No longer a difference: the books now agree';
 /// difference, signed (above zero: the lender says more is owed). It is
 /// never posted on its own: the journal stays as the records post it until
 /// the person explains the difference (an interest adjustment, a missing
-/// repayment). An open item the books come to agree with, or that a later
+/// repayment, or Yes to "Repaid outside messages?", [answerDebtGap]).
+/// Debts shows the lender's figure meanwhile. An open item the books come
+/// to agree with, or that a later
 /// stated balance replaces, is dismissed with a reason, never deleted; an
 /// item the person resolved or dismissed is left as they left it. Writes
 /// only what changed.
@@ -470,6 +495,143 @@ Future<List<ReconciliationItemRow>> openDebtItems(
           )
           ..orderBy([(r) => OrderingTerm.asc(r.toAt)]))
         .get();
+
+/// The reason a debt item the person said No to is dismissed with: the
+/// lender's figure stands, and the records differ.
+const debtDisputedReason = 'Disputed: not repaid outside messages';
+
+/// Where each debt's latest stated balance stands against the person's
+/// records, by debt id: what is still unanswered (the sum of its open
+/// items, signed), the open item to ask about (the newest), and whether
+/// the person said No to the newest item.
+Future<Map<int, ({int unexplainedMinor, int? openItemId, bool disputed})>>
+debtGaps(AppDatabase db) async {
+  final out = <int, ({int unexplainedMinor, int? openItemId, bool disputed})>{};
+  for (final r
+      in await (db.select(db.reconciliationItems)
+            ..where((r) => r.subjectKind.equals(debtSubject))
+            ..orderBy([
+              (r) => OrderingTerm.asc(r.toAt),
+              (r) => OrderingTerm.asc(r.id),
+            ]))
+          .get()) {
+    final was = out[r.subjectId];
+    final open = r.status == 'open';
+    out[r.subjectId] = (
+      unexplainedMinor:
+          (was?.unexplainedMinor ?? 0) + (open ? r.amountMinor : 0),
+      openItemId: open ? r.id : was?.openItemId,
+      disputed:
+          r.status == 'dismissed' &&
+          r.resolvedBy == 'person' &&
+          r.reason == debtDisputedReason,
+    );
+  }
+  return out;
+}
+
+/// The person's answer to "Repaid outside messages?" for the open debt
+/// item [itemId] (owner decision, 24 Dec 2026), on [at]. Refused
+/// ([StateError]) unless the item is a debt's, still open, and (for Yes)
+/// the lender says less is owed than the records hold.
+///
+/// - [repaidOutside] true (Yes): the item is resolved by the person as a
+///   missing repayment, and the journal posts one correction for it
+///   ([JournalSource.loanCorrection]), dated [at] in the open period (or
+///   the first open month after a closed one, as every posting is): the
+///   debt's sub-ledger then holds the lender's figure.
+/// - false (No): the item is dismissed by the person as disputed. Nothing
+///   is posted; the lender's figure still shows, with the records beside
+///   it.
+///
+/// The stated balance and every record stay as they were.
+Future<void> answerDebtGap(
+  AppDatabase db, {
+  required int itemId,
+  required bool repaidOutside,
+  required DateTime at,
+}) => db.transaction(() async {
+  final journal = JournalRepository(db);
+  // The item as the books stand now.
+  await journal.sync();
+  final item = await (db.select(
+    db.reconciliationItems,
+  )..where((r) => r.id.equals(itemId))).getSingleOrNull();
+  if (item == null || item.subjectKind != debtSubject) {
+    throw StateError('No debt item $itemId');
+  }
+  if (item.status != 'open') throw StateError('Item $itemId was answered');
+  if (repaidOutside && item.amountMinor >= 0) {
+    throw StateError('The lender says more is owed: nothing was repaid');
+  }
+  final update = db.update(db.reconciliationItems)
+    ..where((r) => r.id.equals(itemId));
+  if (!repaidOutside) {
+    await update.write(
+      ReconciliationItemsCompanion(
+        status: const Value('dismissed'),
+        resolvedBy: const Value('person'),
+        reason: const Value(debtDisputedReason),
+        resolvedAt: Value(at),
+      ),
+    );
+    return;
+  }
+  await update.write(
+    ReconciliationItemsCompanion(
+      status: const Value('resolved'),
+      resolution: const Value('missing_transaction'),
+      resolvedBy: const Value('person'),
+      reason: Value('Repaid outside messages: ${-item.amountMinor}'),
+      resolvedAt: Value(at),
+    ),
+  );
+  await journal.sync();
+  final entry = await db
+      .customSelect(
+        'SELECT id FROM journal_entries WHERE source_kind = ? AND '
+        'source_id = ? AND reverses IS NULL AND id NOT IN (SELECT reverses '
+        'FROM journal_entries WHERE reverses IS NOT NULL) ORDER BY id DESC '
+        'LIMIT 1',
+        variables: [
+          Variable(JournalSource.loanCorrection.name),
+          Variable(itemId),
+        ],
+      )
+      .map((r) => r.read<int>('id'))
+      .getSingleOrNull();
+  await update.write(
+    ReconciliationItemsCompanion(journalEntryId: Value(entry)),
+  );
+});
+
+/// What the journal posts for the debt items the person answered Yes
+/// ([answerDebtGap]): one correction each, for a debt that still has a
+/// sub-ledger, in its currency.
+Future<List<LoanCorrection>> loanCorrections(AppDatabase db) async {
+  final loans = await subLedgerLoans(db);
+  if (loans.debts.isEmpty) return const [];
+  return [
+    for (final r
+        in await (db.select(db.reconciliationItems)
+              ..where(
+                (r) =>
+                    r.subjectKind.equals(debtSubject) &
+                    r.status.equals('resolved') &
+                    r.resolution.equals('missing_transaction') &
+                    r.resolvedBy.equals('person'),
+              )
+              ..orderBy([(r) => OrderingTerm.asc(r.id)]))
+            .get())
+      if (loans.debts[r.subjectId] == r.currency && r.amountMinor < 0)
+        LoanCorrection(
+          itemId: r.id,
+          at: r.resolvedAt!,
+          currency: r.currency,
+          amountMinor: -r.amountMinor,
+        ),
+  ];
+}
 
 /// What removing debt [debtId] does to its evidence: its open items are
 /// dismissed (the debt is gone, not explained) and let go of their

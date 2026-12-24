@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
-import 'package:pesaclarity/src/data/repositories/loan_ledger.dart';
 import 'package:pesaclarity/src/domain/debts/next_due.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/debts/presentation/debts_screen.dart';
@@ -78,16 +77,6 @@ void main() {
         nextDueSetAt: Value(paidAt),
         nextDueTransactionId: Value(fromMessage ? repayment : null),
       ),
-    );
-    // The lender's printed balance is an observation, as reading the
-    // message records it (D2, linkLoanRepayment).
-    await observeDebtBalance(
-      db,
-      debtId: debt,
-      balanceMinor: 1200000,
-      at: paidAt.add(const Duration(seconds: 1)),
-      transactionId: fromMessage ? repayment : null,
-      recordedAt: paidAt,
     );
     return debt;
   }
@@ -228,16 +217,9 @@ void main() {
       await settle(tester);
 
       expect(find.text('Outstanding balance'), findsOneWidget);
-      // Owner decision (23 Dec 2026, D2 with Phase D): the balance is the
-      // debt's sub-ledger in the journal, 20,000 less the 2,500 repaid:
-      // KES 17,500. The lender's 12,000 is a stated balance beside it, and
-      // the 5,500 between them an open item, never posted.
-      expect(find.text('KES 17,500'), findsOneWidget);
-      expect(find.text('Lender says KES 12,000'), findsOneWidget);
+      expect(find.text('KES 12,000'), findsOneWidget);
       expect(
-        // 2,500 of 20,000 is 12.5%; 17,500 at 13% a year, 2,500 a month,
-        // takes eight payments counted from November: Jun 2027.
-        find.text('12% paid · 13% p.a. · cleared Jun 2027'),
+        find.text('40% paid · 13% p.a. · cleared Mar 2027'),
         findsOneWidget,
       );
       expect(find.text('Next payment'), findsOneWidget);
@@ -285,9 +267,7 @@ void main() {
       expect(date.top, greaterThan(tester.getRect(find.text('Due')).bottom));
       expect(date.right, closeTo(card.right - 16, 1));
       for (final value in [
-        // Owner decision (23 Dec 2026, D2 with Phase D): the balance shown
-        // is the journal's KES 17,500 (see above).
-        find.text('KES 17,500'),
+        find.text('KES 12,000'),
         ...find
             .text('KES 2,500')
             .evaluate()

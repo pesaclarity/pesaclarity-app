@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/time/clock.dart';
 import '../../../domain/debts/debt.dart';
 import '../../../domain/debts/next_due.dart';
 import '../../../domain/enums.dart' show TransactionSource;
@@ -18,6 +19,7 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../accounts/application/institution_catalogue.dart';
 import '../../savings/presentation/savings_prompt_card.dart' show AskCard;
+import '../application/debt_actions.dart';
 import '../application/debts_overview_provider.dart';
 import '../application/hand_repayment_suggestions.dart';
 import 'debt_payment_sheet.dart';
@@ -86,6 +88,7 @@ class LoanDetailScreen extends ConsumerWidget {
                   paidFraction: overview.paidFraction(debt),
                   cleared: overview.plan.debt(debt.id).paidOffIn,
                 ),
+                _BalanceGapCard(debt: debt),
                 _SameRepaymentCards(debtId: debt.id, today: overview.today),
                 if (debt.balanceMinor > 0) ...[
                   const SizedBox(height: Layout.cardGap),
@@ -106,6 +109,59 @@ class LoanDetailScreen extends ConsumerWidget {
                   _Repayments(debt: debt, today: overview.today),
               ],
             ),
+    );
+  }
+}
+
+/// Asks about a gap between the lender's stated balance and the person's
+/// records where the lender says less is owed (owner decision, 24 Dec
+/// 2026): Yes brings the records to the lender's figure; No keeps both.
+class _BalanceGapCard extends ConsumerWidget {
+  const _BalanceGapCard({required this.debt});
+
+  final Debt debt;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final records = debt.recordsBalanceMinor;
+    if (debt.gapItemId == null ||
+        debt.unexplainedMinor >= 0 ||
+        records == null) {
+      return const SizedBox.shrink();
+    }
+    Future<void> answer(bool yes) async {
+      final container = ProviderScope.containerOf(context, listen: false);
+      await container
+          .read(debtActionsProvider)
+          .answerGap(
+            debt.id,
+            repaidOutside: yes,
+            at: container.read(clockProvider)(),
+          );
+      refreshDebts(container);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: Layout.cardGap),
+      child: AskCard(
+        key: Key('loan-gap-${debt.id}'),
+        attached: false,
+        icon: null,
+        title: 'Repaid outside messages?',
+        // The lender's figure is the balance above it.
+        body:
+            'Your records: ${shownMoney(context, math.max(records, 0), withCurrency: true)}',
+        primary: OutlinedButton(
+          key: const Key('loan-gap-yes'),
+          onPressed: () => answer(true),
+          child: const Text('Yes'),
+        ),
+        secondary: TextButton(
+          key: const Key('loan-gap-no'),
+          onPressed: () => answer(false),
+          child: const Text('No'),
+        ),
+      ),
     );
   }
 }
@@ -224,15 +280,16 @@ class _BalanceCard extends StatelessWidget {
                 ),
               ),
             ],
-            // A stated balance the journal does not hold is an open item,
-            // never part of the balance (D2): what the lender's figure
-            // comes to today, beside it.
-            if (debt.unexplainedMinor != 0 &&
-                debt.registerBalanceMinor != null) ...[
+            // The balance is the lender's figure (owner decision, 24 Dec
+            // 2026). Once the person said the gap was not repaid outside
+            // messages, what their records add up to shows beside it.
+            if (debt.gapDisputed ? debt.recordsBalanceMinor : null
+                case final records?
+                when math.max(records, 0) != debt.balanceMinor) ...[
               const SizedBox(height: 4),
               Text(
-                'Lender says ${shownMoney(context, debt.registerBalanceMinor! < 0 ? 0 : debt.registerBalanceMinor!, withCurrency: true)}',
-                key: const Key('loan-lender-says'),
+                'Your records: ${shownMoney(context, math.max(records, 0), withCurrency: true)}',
+                key: const Key('loan-your-records'),
                 style: theme.textTheme.bodyMedium!.copyWith(
                   color: colors.textMuted,
                 ),

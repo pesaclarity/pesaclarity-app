@@ -101,6 +101,14 @@ enum JournalSource {
   /// [JournalEntry.memo] says which (`loanOpening/5/debt/KES`,
   /// `loanOpening/7/lent/KES`).
   loanOpening,
+
+  /// A loan repaid outside messages (owner decision, 24 Dec 2026): the
+  /// person said Yes to "Repaid outside messages?" for a gap between a
+  /// lender's stated balance and their records. Brings the debt's
+  /// sub-ledger to the lender's figure, from money outside the app, dated
+  /// when they answered (in the open period). [JournalEntry.sourceId] is
+  /// the reconciliation item's id.
+  loanCorrection,
 }
 
 /// A loan's interest adjustment as the books post it.
@@ -351,7 +359,8 @@ class Books {
       JournalSource.interestAdjustment ||
       JournalSource.fulizaCharge ||
       JournalSource.consulting ||
-      JournalSource.outsidePayment => 1,
+      JournalSource.outsidePayment ||
+      JournalSource.loanCorrection => 1,
       JournalSource.balanceDifference => 2,
     };
     out.sort((a, b) {

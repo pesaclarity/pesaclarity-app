@@ -15,11 +15,11 @@
 // - Example Friend borrowed 10,000 by hand on 1 Oct and paid 4,000 back by
 //   hand on 5 Nov.
 //
-// Expected differences from version 102 (the loan registers), one: Example
-// Sacco owes 30,000 in the books where the register said 27,000. The
-// SACCO's 27,000 is a stated balance, an open item of -3,000 until the
-// person explains it (owner decision: SACCO check-off writes no inferred
-// repayments). Every other loan is as the register had it.
+// Expected differences from version 102 in what any screen shows: none.
+// Example Sacco's records add up to 30,000 where the SACCO says 27,000:
+// Debts shows the SACCO's 27,000 as version 102 did (owner decision, 24
+// Dec 2026), and the 3,000 between them is an open item until the person
+// answers it (SACCO check-off writes no inferred repayments).
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -106,10 +106,10 @@ Future<void> _seed(AppDatabase db) async {
   await lending.recordPayment(friend, DateTime.utc(2026, 11, 5, 6), 400000);
 }
 
-/// Each debt as Debts shows it: (lender, owed, register, unexplained).
+/// Each debt as Debts shows it: (lender, owed, records, unexplained).
 Future<List<(String, int, int?, int)>> _debts(AppDatabase db) async => [
   for (final d in await DriftDebtsRepository(db).debts(today: _today))
-    (d.lender, d.balanceMinor, d.registerBalanceMinor, d.unexplainedMinor),
+    (d.lender, d.balanceMinor, d.recordsBalanceMinor, d.unexplainedMinor),
 ];
 
 /// The journal's live postings, without ids or times of writing.
@@ -177,13 +177,13 @@ void main() {
     });
     tearDown(() => db.close());
 
-    test('Debts reads the journal; the one difference from the register is '
-        "the SACCO's stated balance, an open item", () async {
+    test("Debts shows each lender's figure; the SACCO's gap against the "
+        'records is an open item', () async {
       expect(await _debts(db), [
         // 50,000 less 5,000 and 2,000: as the lender says.
         ('Example Bank loan', 4300000, 4300000, 0),
-        // The SACCO says 27,000; the books hold 30,000.
-        ('Example Sacco', 3000000, 2700000, -300000),
+        // The SACCO says 27,000, which shows; the records hold 30,000.
+        ('Example Sacco', 2700000, 3000000, -300000),
         // 10,000 less the 1,000 typed and read once.
         ('Example Lender', 900000, 900000, 0),
       ]);
@@ -235,8 +235,8 @@ void main() {
       await DriftDebtsRepository(db)
           .recordPayment(id, DateTime.utc(2026, 10, 31, 6), 300000);
       await JournalRepository(db).sync();
-      // 30,000 less 3,000: 27,000 in the books. The register counts only
-      // what was repaid after its stated 27,000 of 1 Nov, so it agrees.
+      // 30,000 less 3,000: 27,000 in the records, as the SACCO says (the
+      // repayment is before its stated 27,000 of 1 Nov, which holds it).
       expect((await _debts(db))[sacco], ('Example Sacco', 2700000, 2700000, 0));
       final item = await (db.select(
         db.reconciliationItems,
