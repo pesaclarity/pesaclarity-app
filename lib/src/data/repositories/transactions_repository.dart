@@ -22,12 +22,14 @@ import '../../domain/time/calendar.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import '../database/financial_tables.dart';
 import '../mappers/account_mappers.dart';
 import '../mappers/category_mappers.dart';
 import '../mappers/payee_mappers.dart';
 import '../mappers/transaction_mappers.dart';
 import 'ledger_change_gate.dart';
 import 'lending_repository.dart';
+import 'loan_ledger.dart' show paidFromOutside;
 import 'message_links.dart';
 import 'message_twins_store.dart';
 import 'own_moves.dart';
@@ -484,9 +486,16 @@ class DriftTransactionsRepository implements TransactionsRepository {
   /// here keeps what the account needs (decision 0027). Moves from before
   /// that are remembered apart until the repair.
   Future<bool> _wasMoved(int accountId, String key) async =>
-      await (_db.select(_db.movedTransactions)..where(
-                (m) => m.accountId.equals(accountId) & m.dedupeKey.equals(key),
-              ))
+      // From the one evidence record (D1); moved_transactions is still
+      // written beside it.
+      await (_db.select(_db.evidence)
+                ..where(
+                  (m) =>
+                      m.kind.equals('moved') &
+                      m.accountId.equals(accountId) &
+                      m.dedupeKey.equals(key),
+                )
+                ..limit(1))
               .getSingleOrNull() !=
           null ||
       await (_db.select(_db.balanceRecords)
@@ -628,7 +637,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
           'JOIN loan_payments lp ON lp.lent_loan_id = l.id '
           'AND lp.paid_on = t.occurred_at '
           "WHERE q.transaction_id = t.id AND q.kind = 'gotPaid'), 0) "
-          'END AS customer_paid '
+          'END AS customer_paid, '
+          // Paired on a legacy guess alone, checked below (C1).
+          'EXISTS (SELECT 1 FROM transfer_evidence e '
+          "WHERE e.evidence = 'legacy' AND t.transfer_pair_id IS NOT NULL "
+          'AND (e.outflow_id = t.id OR e.inflow_id = t.id)) AS legacy_pair '
           'FROM transactions t LEFT OUTER JOIN payees p ON p.id = t.payee_id '
           'WHERE $inRange'
           '${tagId == null ? '' : ' AND EXISTS (SELECT 1 FROM transaction_tags l '
@@ -640,10 +653,15 @@ class DriftTransactionsRepository implements TransactionsRepository {
             _db.payees,
             _db.transactionTags,
             _db.debts,
+            _db.transferEvidence,
           },
         )
         .get();
     final reversed = await _reversedPairs();
+    // Read only when a pair here rests on a legacy guess.
+    final guessed = rows.any((r) => r.data['legacy_pair'] == 1)
+        ? await unconfirmedGuessIds(_db)
+        : const <int>{};
     final loanPartOf = await loanParts;
     // What money in paid off a loan the person lent, read only when some
     // is here.
@@ -683,6 +701,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
           },
           loanPartMinor: loanPartOf[row.data['id']! as int],
           inPersonalSpace: personal,
+          guessedPair: guessed.contains(row.data['id']),
           into: ownCurrency == null
               ? null
               : ownCurrency[row.data['account_id']! as int] ??
@@ -1197,8 +1216,12 @@ class DriftTransactionsRepository implements TransactionsRepository {
 
   @override
   Future<Set<TransferPair>> declinedTransfers() async => {
-    for (final d in await _db.select(_db.declinedTransfers).get())
-      TransferPair(d.outflowId, d.inflowId),
+    // From the one evidence record (D1); declined_transfers is still
+    // written beside it.
+    for (final d in await (_db.select(
+      _db.evidence,
+    )..where((e) => e.kind.equals('declined_pair'))).get())
+      TransferPair(d.transactionId!, d.pairTransactionId!),
   };
 
   @override
@@ -1294,6 +1317,9 @@ Future<List<LedgerEntry>> handPaymentInterest(
             ..where(
               (p) =>
                   p.debtId.isNotNull() &
+                  // Linked to its transaction, whose interest part counts
+                  // instead (DB-1).
+                  paidFromOutside(db, p) &
                   p.interestPartMinor.isBiggerThanValue(0) &
                   p.paidOn.isBiggerOrEqualValue(from) &
                   p.paidOn.isSmallerThanValue(to),
@@ -1649,6 +1675,7 @@ LedgerEntry _toLedgerEntry(
   int? loanPartMinor,
   bool inPersonalSpace = false,
   String? into,
+  bool guessedPair = false,
 }) {
   // Amounts in another currency are converted into [into], else the base
   // one, at the rate the person got or else the rates of their day; with
@@ -1730,7 +1757,10 @@ LedgerEntry _toLedgerEntry(
     isDailySpending: !held && (category?.isDailySpending ?? false),
     categoryIsAuto: !saved && !held && applied.isCategoryAuto,
     needsPurpose: applied.needsPurpose,
-    transferPairId: record.transferPairId,
+    // An unconfirmed guess from before pairs kept their proof reads as
+    // two ordinary transactions (C1); the link is kept for its question.
+    transferPairId: guessedPair ? null : record.transferPairId,
+    guessedPairId: guessedPair ? record.transferPairId : null,
     transferAccountId: record.transferAccountId,
     source: record.source,
     payeeName: applied.displayName,
@@ -1791,82 +1821,10 @@ final transactionsRepositoryProvider = Provider<TransactionsRepository>(
 );
 
 /// Every change to the ledger's tables in [db], as `watchChanges` reports
-/// them.
-Stream<void> ledgerTableUpdates(AppDatabase db) => db.tableUpdates(
-  TableUpdateQuery.onAllTables([
-    db.transactions,
-    db.transactionTags,
-    db.transactionParts,
-    db.billParts,
-    db.declinedTransfers,
-    db.payees,
-    db.payeeIdentifiers,
-    db.categories,
-    db.accounts,
-    db.recurring,
-    db.budgetItems,
-    // What a budget holds: moved, split into parts, archived or rolled
-    // over (L1-15).
-    db.budgetMoves,
-    db.budgetParts,
-    db.budgetArchives,
-    db.budgetRollovers,
-    // What goals keep aside lowers On hand and Safe to spend.
-    db.goals,
-    // Bills marked paid without a transaction count as paid.
-    db.planPayments,
-    db.sales,
-    db.salePayments,
-    db.lentLoans,
-    db.loanPayments,
-    db.quickRecords,
-    db.debts,
-    db.debtInstalments,
-    // An interest adjustment changes what is owed (L1-8) and counts in
-    // money out (see `loanInterestAdjustments`).
-    db.debtInterestAdjustments,
-    db.items,
-    db.stockMoves,
-    db.itemMeasures,
-    db.saleLines,
-    db.tabs,
-    db.tabLines,
-    db.withheldTaxes,
-    db.hourEntries,
-    db.contracts,
-    db.contractProjects,
-    db.engagements,
-    db.milestones,
-    db.jobChanges,
-    db.invoices,
-    db.invoiceLines,
-    db.invoicePayments,
-    db.etimsCosts,
-    db.savingsPockets,
-    db.savingsEntries,
-    db.savingsReadings,
-    db.balanceRecords,
-    // What the consulting and adjustment journals post from.
-    db.invoiceWriteOffs,
-    db.clientCredits,
-    db.reimbursableExpenses,
-    db.fxSnapshots,
-    // Money-bearing business rows read by providers that refresh on
-    // ledgerChangesProvider.
-    db.clientReceipts,
-    db.clientReceiptEntries,
-    db.creditNotes,
-    db.creditNoteLines,
-    db.expenseAllocations,
-    db.taxObligations,
-    db.taxPaymentAllocations,
-    db.taxObligationAmendments,
-    db.dayCloses,
-    db.periodCloses,
-    db.reconciliationExceptions,
-    db.etimsDocuments,
-  ]),
-);
+/// them: every table [FinancialTables] names as money, the one list that
+/// also feeds `JournalKeeper` and the journal's generation (DB-11, DB-12,
+/// DB-13).
+Stream<void> ledgerTableUpdates(AppDatabase db) => FinancialTables.updates(db);
 
 /// Counts changes to the ledger, so providers that read it with one-off
 /// queries can watch this and recompute. While a long run of writes holds

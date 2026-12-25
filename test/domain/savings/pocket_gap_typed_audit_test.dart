@@ -47,8 +47,13 @@ void main() {
         _typed(eat(2026, 10, 1), 10000),
         // Typed at 09:02 from the savings app, which already shows 8,000.
         _typed(eat(2026, 10, 10, 9, 2), 8000),
-        // A month later with 40 of real interest.
-        _typed(eat(2026, 11, 10), 8040),
+        // A month later with 40 of real interest, as the person says.
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        PocketReading(
+          at: eat(2026, 11, 10),
+          balanceMinor: kes(8040),
+          gapIsInterest: true,
+        ),
       ],
     );
     expect(
@@ -58,5 +63,23 @@ void main() {
           'actual interest: ${pocket.interestMinor / 100}; '
           'corrections: ${pocket.otherChangesMinor / 100}',
     );
+  });
+
+  test('before the person answers, the same rise is no interest; the '
+      'question is the 40 a Yes would make interest', () {
+    final pocket = settlePocket(
+      flows: [_in(eat(2026, 9, 1), 10000), _out(eat(2026, 10, 10, 9, 5), 2000)],
+      readings: [
+        _typed(eat(2026, 10, 1), 10000),
+        _typed(eat(2026, 10, 10, 9, 2), 8000),
+        _typed(eat(2026, 11, 10), 8040),
+      ],
+    );
+    expect(pocket.interestMinor, 0);
+    // 8,040 held: 10,000 in, 2,000 out, 40 nothing explains yet.
+    expect(pocket.balanceMinor, kes(8040));
+    expect(pocket.otherChangesMinor, kes(40));
+    expect(pocket.outcomes.last.unansweredRiseMinor, kes(40));
+    expect(pocket.outcomes.last.withinInterestCeiling, isTrue);
   });
 }

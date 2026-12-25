@@ -15,6 +15,7 @@ class Item {
     this.averageCostMinor = 0,
     this.warnBelowMilli,
     this.grouping,
+    this.movesValueMinor,
   });
 
   final int id;
@@ -46,15 +47,31 @@ class Item {
     averageCostMinor: averageCostMinor,
     warnBelowMilli: warnBelowMilli,
     grouping: grouping,
+    movesValueMinor: movesValueMinor,
   );
+
+  /// What its stock moves add up to, as the books' Stock counts it; null
+  /// when not read with its moves.
+  final int? movesValueMinor;
 
   /// Below "warn me below".
   bool get isLow =>
       isProduct && warnBelowMilli != null && stockMilli < warnBelowMilli!;
 
-  /// What the stock on hand cost.
-  int get valueMinor =>
+  /// What the stock on hand cost: what its moves add up to, as the
+  /// balance sheet's Stock (DB-35); the cache only when the moves were
+  /// not read.
+  int get valueMinor => !isProduct ? 0 : movesValueMinor ?? cachedValueMinor;
+
+  /// The kept quantity at the kept average cost: a check on the moves.
+  int get cachedValueMinor =>
       isProduct && stockMilli > 0 ? costOf(stockMilli, averageCostMinor) : 0;
+
+  /// The kept quantity and average disagree with the moves.
+  bool get valueDisagrees =>
+      isProduct &&
+      movesValueMinor != null &&
+      movesValueMinor != cachedValueMinor;
 
   /// Price less average cost, per unit.
   int? get profitPerUnitMinor => priceMinor == null
@@ -66,6 +83,12 @@ class Item {
 /// cent.
 int costOf(int quantityMilli, int perUnitMinor) =>
     (quantityMilli * perUnitMinor / milli).round();
+
+/// What taking [stockMilli] down to [afterMilli] at [perUnitMinor] a unit
+/// costs: the change in the rounded value, so the moves of an item add up
+/// to its value exactly, never drifting by a cent a move (DB-35).
+int costTaken(int stockMilli, int afterMilli, int perUnitMinor) =>
+    (costOf(stockMilli, perUnitMinor) - costOf(afterMilli, perUnitMinor)).abs();
 
 /// The average cost a unit after buying [quantityMilli] for [paidMinor]
 /// with [stockMilli] already there at [averageMinor] each. Stock below

@@ -2,21 +2,33 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../../core/money/exchange_rates.dart';
 import '../../core/perf/startup_timeline.dart';
 import '../../domain/books/books.dart';
 import '../../domain/categories/default_categories.dart';
 import '../../domain/categories/system_categories.dart';
 import '../../domain/enums.dart';
 import '../../domain/people/reminder_text.dart';
+import '../../domain/plan/month_snapshot.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
+import '../../domain/time/calendar.dart';
+import '../repositories/app_settings_repository.dart';
 import '../repositories/billing_triggers.dart';
 import '../repositories/debt_cascade.dart';
 import '../repositories/firefly_triggers.dart';
 import '../repositories/journal_guard.dart';
 import '../repositories/journal_repository.dart';
+import '../repositories/ledger_answers.dart';
+import '../repositories/loan_ledger.dart' show observeStatedDebtBalancesSql;
+import '../repositories/own_moves.dart' show ownMoveAnswersKey;
+import '../repositories/plan_repository.dart';
+import '../repositories/rate_store.dart';
 import '../repositories/sacco_links.dart';
+import '../repositories/savings_links.dart' show backfillSavingsItems;
 import '../repositories/share_triggers.dart';
+import '../repositories/stored_currency.dart';
+import '../repositories/withholding_history.dart';
 import 'integrity_triggers.dart';
 import 'tables.dart';
 import 'upgrade_guard.dart';
@@ -154,13 +166,24 @@ part 'app_database.g.dart';
     CorrectionTrail,
     TransferEvidence,
     Tombstones,
+    MoneyAllocations,
+    PendingSettlements,
+    BalanceObservations,
+    ReconciliationItems,
+    DatedRates,
+    OwnRates,
+    OwnMoveAnswers,
+    CarriedArrears,
+    KeptAsideGoals,
+    DismissedMatches,
+    Evidence,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 100;
+  static const latestSchemaVersion = 103;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -191,6 +214,10 @@ class AppDatabase extends _$AppDatabase {
       // A new file has no journal to check, so no report either.
       await createJournalGuard(this);
       await createIntegrityTriggers(this);
+      await createVersion101Triggers(this);
+      await createVersion103Triggers(this);
+      await createEvidenceTriggers(this);
+      await createCheckpointTriggers(this);
     },
     onUpgrade: (m, from, to) async {
       // All or nothing: drift does not wrap the steps in a transaction, so
@@ -987,6 +1014,29 @@ class AppDatabase extends _$AppDatabase {
           if (from < 100 && _at(100)) {
             await transaction(() => _addEvidenceAndTombstones(m));
           }
+          // A savings rise nobody explained is not interest until the
+          // person says so (E1, E2, DB-25); a hand loan repayment names
+          // the transaction that carried it (DB-1, DB-2); more rules the
+          // money tables keep themselves (DB-10, DB-36); the empty tables
+          // later consolidation builds on (doc 20 §5); and calendar
+          // colours. Nothing stored changes meaning.
+          if (from < 101 && _at(101)) {
+            await transaction(() => _addLinksAndFoundations(m));
+          }
+          // Phase D (doc 20 §5, §6): money facts move into the structure
+          // that owns them. Nothing is dropped, deleted or edited: rows are
+          // added, copied or derived, and the old tables and settings stay.
+          if (from < 102 && _at(102)) {
+            await transaction(() => _consolidatePhaseD(m));
+          }
+          // Phase D, second part (doc 20 §5, §6): loans post per loan, a
+          // claim on money is one allocation, evidence is one record, and
+          // observations leave the rows they were printed on. Nothing is
+          // dropped: the old tables and columns stay, still written or
+          // frozen.
+          if (from < 103 && _at(103)) {
+            await transaction(() => _consolidatePhaseD2(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1055,6 +1105,231 @@ class AppDatabase extends _$AppDatabase {
       "TRIM(COALESCE(${field('receiptNo')}, '')) <> '')",
     );
     await createIntegrityTriggers(this);
+  }
+
+  /// Version 101. Safe to run more than once; nothing stored changes
+  /// meaning:
+  ///
+  /// - `savings_readings.gap_is_interest` becomes nullable (null: nobody
+  ///   said) by a rebuild that copies every row exactly as stored, so a
+  ///   reading kept before keeps its answer. Skipped when the column is
+  ///   already nullable.
+  /// - `loan_payments.transaction_id`, filled only where exactly one
+  ///   transaction on the same loan, of the same amount and on the same
+  ///   local day, could be the hand record's, and that transaction could be
+  ///   no other hand record's: the rule the Debts register already merged
+  ///   them by (D9). An interest part typed on the hand record moves to
+  ///   that transaction only when the transaction has none.
+  /// - `recurring.colour` and `hour_entries.colour`.
+  /// - `quick_records.lent_loan_id` (DB-33), empty: nothing is backfilled.
+  /// - [moneyAllocations], [pendingSettlements], [balanceObservations] and
+  ///   [reconciliationItems], empty.
+  /// - The triggers of [createVersion101Triggers], on new writes only.
+  Future<void> _addLinksAndFoundations(Migrator m) async {
+    if (await _exists('table', savingsReadings.actualTableName)) {
+      final notNull = await customSelect(
+        "SELECT \"notnull\" AS n FROM pragma_table_info('savings_readings') "
+        "WHERE name = 'gap_is_interest'",
+      ).map((r) => r.read<int>('n')).getSingleOrNull();
+      if (notNull == 1) await m.alterTable(TableMigration(savingsReadings));
+    }
+    await _addColumnIfMissing(m, loanPayments, loanPayments.transactionId);
+    await _addColumnIfMissing(m, recurring, recurring.colour);
+    await _addColumnIfMissing(m, hourEntries, hourEntries.colour);
+    await _addColumnIfMissing(m, quickRecords, quickRecords.lentLoanId);
+    await _createTablesIfMissing(m, [
+      moneyAllocations,
+      pendingSettlements,
+      balanceObservations,
+      reconciliationItems,
+    ]);
+    for (final index in [
+      moneyAllocationsTransaction,
+      moneyAllocationsTarget,
+      balanceObservationsAccount,
+      balanceObservationsDebt,
+      reconciliationItemsSubject,
+    ]) {
+      await _createIndexIfMissing(m, index);
+    }
+    // Links made before the triggers exist, so the backfill is not refused
+    // by its own rules.
+    await customStatement(backfillHandRepaymentLinksSql);
+    await customStatement(moveHandInterestToLinkedSql);
+    await createVersion101Triggers(this);
+  }
+
+  /// Version 102, Phase D. Safe to run more than once:
+  ///
+  /// - D6 (DB-31): withholding posted as a tax expense before DB-31 moves
+  ///   to the Withholding tax credit by a dated correction in the open
+  ///   month ([moveLegacyWithholdingToCredit]); closed and filed months
+  ///   are never written into.
+  /// - D4 (DB-42, DB-43, C7): money facts held in settings blobs copied
+  ///   into tables of their own ([_copySettingsIntoTables]). The settings
+  ///   stay and are still written for one release.
+  /// - D5 (DB-25): each savings pocket's typed balance that showed a gap
+  ///   becomes a [reconciliationItems] row, resolved (interest,
+  ///   correction or opening, by evidence or the person) or open where
+  ///   nobody has said whether a rise was interest
+  ///   ([backfillSavingsItems]). The interest and correction entries are
+  ///   not touched: no figure moves.
+  Future<void> _consolidatePhaseD(Migrator m) async {
+    await moveLegacyWithholdingToCredit(this);
+    await _createTablesIfMissing(m, [
+      datedRates,
+      ownRates,
+      ownMoveAnswers,
+      carriedArrears,
+      keptAsideGoals,
+      dismissedMatches,
+    ]);
+    await _createIndexIfMissing(m, datedRatesKey);
+    await _copySettingsIntoTables();
+    await backfillSavingsItems(this);
+  }
+
+  /// Version 103, Phase D (second part). Safe to run more than once:
+  ///
+  /// - D2 (DB-1, DB-28–30, D14): each loan repayment recorded by hand
+  ///   becomes a [moneyAllocations] row, to the transaction that carried it
+  ///   or to money from outside the app, kept in step by the triggers of
+  ///   [createVersion103Triggers]; each debt's stated balance becomes a
+  ///   [balanceObservations] row. The journal posts each loan's opening at
+  ///   its next sync; the accounts of loan transactions are marked so it
+  ///   does at once, with Borrowed before the records.
+  /// - D3 (DB-3, DB-5–7): every invoice payment has a `kind` (a payment
+  ///   written without one is a payment), and each record that claims
+  ///   money from a transaction (a sale payment, a quick record, a live
+  ///   invoice payment, a receipt outside an invoice) claims it through
+  ///   one [moneyAllocations] row, in that order and by id, as far as the
+  ///   transaction holds. A claim that does not fit is left as it is and
+  ///   still counts from its own row, so no figure moves.
+  /// - D8 (DB-37, E5): each transaction's checkpoint balance (printed:
+  ///   `message`; read or typed while checking: `typed`) is copied into
+  ///   [balanceObservations] for its account, and kept in step by
+  ///   triggers. The columns stay, and are still what the journal and the
+  ///   balance check read.
+  /// - D1 (DB-41, A13, C1): [evidence], made here, holds every row of
+  ///   the five tables it folds (set-aside messages, moved transactions,
+  ///   tombstones, Recently deleted and declined transfers), which stay
+  ///   and are still written; triggers keep it in step with them.
+  Future<void> _consolidatePhaseD2(Migrator m) async {
+    await _createTablesIfMissing(m, [evidence]);
+    for (final index in [
+      evidenceMessage,
+      evidenceTwin,
+      evidenceKindTransaction,
+      evidenceReceipt,
+    ]) {
+      await _createIndexIfMissing(m, index);
+    }
+    for (final sql in foldIntoEvidenceSql) {
+      await customStatement(sql);
+    }
+    await createEvidenceTriggers(this);
+    await customStatement(observeCheckpointsSql('1'));
+    await createCheckpointTriggers(this);
+    // Before the triggers, which would allocate on the change of kind.
+    await customStatement(
+      "UPDATE invoice_payments SET kind = 'payment' WHERE kind IS NULL",
+    );
+    await createVersion103Triggers(this);
+    await customStatement(allocateLoanPaymentsSql('1'));
+    for (final claim in claimTables) {
+      for (final row in await customSelect(
+        'SELECT id FROM ${claim.table} WHERE transaction_id IS NOT NULL '
+        'ORDER BY id',
+      ).get()) {
+        await customStatement(
+          allocateClaimSql(claim, 'c.id = ${row.read<int>('id')}'),
+        );
+      }
+    }
+    for (final sql in observeStatedDebtBalancesSql) {
+      await customStatement(sql);
+    }
+    await customStatement(
+      'INSERT INTO journal_dirty (account_id) SELECT DISTINCT account_id '
+      'FROM transactions WHERE (debt_id IS NOT NULL OR lent_loan_id IS NOT '
+      'NULL) AND account_id NOT IN (SELECT account_id FROM journal_dirty)',
+    );
+  }
+
+  /// D4: each money fact a setting kept, copied as the app read it into
+  /// its table: every day's rates (from `rate_snapshots`), the latest rates
+  /// and the person's own rates, as exact ratios; own-move answers; Plan's
+  /// carried arrears; goals kept aside; and the likely matches the person
+  /// turned down. A table that already holds rows is not copied into
+  /// again, so the step is safe to run more than once; nothing is removed
+  /// from where it came from.
+  Future<void> _copySettingsIntoTables() async {
+    final settings = DriftAppSettingsRepository(this);
+    for (final row in await select(rateSnapshots).get()) {
+      final day = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(row.day);
+      final rates = switch (_decode(row.rates)) {
+        final Map<String, Object?> json => ExchangeRates.fromSaved(json),
+        _ => null,
+      };
+      if (day == null || rates == null) continue;
+      await RateStore.copyDay(
+        this,
+        CalendarDate(
+          int.parse(day[1]!),
+          int.parse(day[2]!),
+          int.parse(day[3]!),
+        ),
+        rates,
+      );
+    }
+    final hasLatest =
+        await (selectOnly(datedRates)
+              ..addColumns([datedRates.id])
+              ..where(datedRates.kind.equals('latest'))
+              ..limit(1))
+            .getSingleOrNull();
+    if (hasLatest == null) {
+      if (await settings.readJson(currencyRatesKey) case final json?) {
+        if (ExchangeRates.fromSaved(json) case final rates?) {
+          await RateStore.copyLatest(this, rates);
+        }
+      }
+    }
+    final currency = await settings.readJson(currencySettingsKey);
+    if ((await select(ownRates).get()).isEmpty) {
+      await RateStore.setOwn(
+        this,
+        savedBaseCurrency(currency),
+        savedOwnRates(currency),
+      );
+    }
+    await customStatement(
+      'INSERT OR IGNORE INTO own_move_answers (sender_key, yes) SELECT '
+      'j.key, j.value FROM app_settings s, json_each(s.value) j WHERE '
+      "s.key = ? AND json_valid(s.value) AND j.type IN ('true', 'false')",
+      [ownMoveAnswersKey],
+    );
+    if ((await select(carriedArrears).get()).isEmpty) {
+      final row =
+          await (select(appSettings)..where(
+                (s) => s.key.equals(DriftPlanRepository.carriedArrearsKey),
+              ))
+              .getSingleOrNull();
+      if (_decode(row?.value ?? '') case final List<Object?> list) {
+        await writeCarriedArrears(this, [
+          for (final json in list) ?CarriedArrear.fromJson(json),
+        ]);
+      }
+    }
+    await LedgerAnswers.copyFromSettings(this);
+  }
+
+  static Object? _decode(String text) {
+    try {
+      return jsonDecode(text);
+    } on FormatException {
+      return null;
+    }
   }
 
   /// Debt balances, payees, custom order and family instalments.

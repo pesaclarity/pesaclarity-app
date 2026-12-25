@@ -1,7 +1,6 @@
 import '../../core/money/money.dart';
 import '../books/journal_balances.dart';
 import '../ledger/activity_feed.dart';
-import '../ledger/fuliza.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_totals.dart';
 import '../time/calendar.dart';
@@ -113,7 +112,7 @@ List<Finding> findingsFor(
 }) {
   currency ??= BaseCurrency.code;
   final all = history.where((e) => e.currency == currency).toList();
-  final fuliza = FulizaLedger.of(all);
+  final fuliza = fulizaLedgerOf(all, journal);
 
   final CalendarDate start;
   final CalendarDate end;
@@ -156,13 +155,13 @@ List<Finding> findingsFor(
     }
     for (final (key, amount)
         in moneyIn
-            ? moneyInPartsOf(entry)
+            ? moneyInPartsOf(entry, journal: journal)
             : spendingPartsOf(entry, fuliza, journal: journal)) {
       bucket[key] = (bucket[key] ?? 0) + amount;
     }
   }
   if (!moneyIn) {
-    for (final (date, minor) in fulizaChargesByDay(journal, currency)) {
+    for (final (date, minor) in fulizaChargesByDay(journal, currency, fuliza)) {
       final bucket = inRange(date, start, end)
           ? now
           : inRange(date, lastStart, lastEnd)

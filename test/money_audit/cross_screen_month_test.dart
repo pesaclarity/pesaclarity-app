@@ -132,9 +132,21 @@ void main() {
       fee: kes(23),
       categoryId: power,
     );
-    // Fuliza: 300 drawn, 303 paid back (3 is its fee).
-    await add(mpesa, 6, kes(300), inn, TransactionKind.fulizaDraw);
-    // Its message says nothing is left: the evidence the 3 was a charge.
+    // Fuliza: 300 drawn, 303 paid back (3 is its fee). The draw's message
+    // prints its 3 access fee and 303 owed: the evidence the 3 was a
+    // charge (D2, D8: a charge only from what a message says, never from
+    // an unverified price list).
+    await add(
+      mpesa,
+      6,
+      kes(300),
+      inn,
+      TransactionKind.fulizaDraw,
+      fee: kes(3),
+      source: TransactionSource.sms,
+      owedAfter: kes(303),
+    );
+    // Its repayment's message says nothing is left.
     await add(
       mpesa,
       7,

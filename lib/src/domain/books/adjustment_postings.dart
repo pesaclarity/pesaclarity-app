@@ -23,6 +23,8 @@ const adjustmentSources = {
   JournalSource.withheld,
   JournalSource.interestAdjustment,
   JournalSource.outsidePayment,
+  JournalSource.loanOpening,
+  JournalSource.loanCorrection,
 };
 
 /// An adjustment entry's identity, in the style of the consulting ones:
@@ -53,6 +55,46 @@ class HandRepayment {
   final bool toYou;
 }
 
+/// What a loan stood at when the books start beyond what its own
+/// transactions borrowed or lent (D14): a debt in Debts ([toYou] false)
+/// or money lent ([toYou] true), in the loan's currency. Above zero.
+class LoanOpening {
+  const LoanOpening({
+    required this.loanId,
+    required this.at,
+    required this.currency,
+    required this.amountMinor,
+    required this.toYou,
+  });
+
+  final int loanId;
+  final DateTime at;
+  final String currency;
+  final int amountMinor;
+  final bool toYou;
+
+  /// The event name in the entry's identity: `debt` or `lent`.
+  String get event => toYou ? 'lent' : 'debt';
+}
+
+/// A debt's records brought to its lender's stated balance, once the
+/// person said the gap was repaid outside messages: [amountMinor] (above
+/// zero) less is owed, paid from outside the app, on [at]. [itemId] is the
+/// reconciliation item the person answered.
+class LoanCorrection {
+  const LoanCorrection({
+    required this.itemId,
+    required this.at,
+    required this.currency,
+    required this.amountMinor,
+  });
+
+  final int itemId;
+  final DateTime at;
+  final String currency;
+  final int amountMinor;
+}
+
 /// The journal entries of the given records, in a fixed order: the same
 /// lines the Books used to add at read time.
 List<JournalEntry> adjustmentEntries({
@@ -67,6 +109,8 @@ List<JournalEntry> adjustmentEntries({
   Iterable<HandRepayment> handRepayments = const [],
   Iterable<OwedBefore> owedBefore = const [],
   Iterable<LedgerEntry> outsidePayments = const [],
+  Iterable<LoanOpening> loanOpenings = const [],
+  Iterable<LoanCorrection> loanCorrections = const [],
 }) {
   JournalEntry entry(
     JournalSource source,
@@ -166,6 +210,47 @@ List<JournalEntry> adjustmentEntries({
                 BookAccount.openingBalances,
                 r.amountMinor,
               ),
+    // A loan's opening (D14): what it stood at beyond what its own
+    // transactions borrowed or lent, from the person's own money outside
+    // the books, as an opening does. Each loan's sub-ledger starts here.
+    for (final o in loanOpenings)
+      if (o.amountMinor > 0)
+        o.toYou
+            ? entry(
+                JournalSource.loanOpening,
+                o.loanId,
+                o.event,
+                o.at,
+                o.currency,
+                BookAccount.owedToYou,
+                BookAccount.openingBalances,
+                o.amountMinor,
+              )
+            : entry(
+                JournalSource.loanOpening,
+                o.loanId,
+                o.event,
+                o.at,
+                o.currency,
+                BookAccount.openingBalances,
+                BookAccount.borrowed,
+                o.amountMinor,
+              ),
+    // Repaid outside messages (owner decision, 24 Dec 2026): the debt's
+    // sub-ledger falls to the lender's figure, paid from outside the app,
+    // as a bill paid outside the app is.
+    for (final c in loanCorrections)
+      if (c.amountMinor > 0)
+        entry(
+          JournalSource.loanCorrection,
+          c.itemId,
+          'repaid',
+          c.at,
+          c.currency,
+          BookAccount.borrowed,
+          BookAccount.outsideTheApp,
+          c.amountMinor,
+        ),
     // Owed from before the records: opens with the books.
     for (final o in owedBefore)
       o.toYou
@@ -216,7 +301,10 @@ List<JournalEntry> adjustmentEntries({
         p.amountMinor,
       ),
     for (final m in stock) _stockEntry(m),
-    // Tax a client kept back: tax paid, off what they owe.
+    // Tax a client kept back: a Withholding tax credit, off what they
+    // owe, as consulting posts it (DB-31). One rule for every withholding:
+    // what was posted as tax before it moved to the credit in the open
+    // month at version 102 (`moveLegacyWithholdingToCredit`).
     for (final w in withheld)
       entry(
         JournalSource.withheld,
@@ -224,7 +312,7 @@ List<JournalEntry> adjustmentEntries({
         'withheld',
         w.at,
         w.currency,
-        BookAccount.tax,
+        const BookAccount.fixed(BookAccountKind.withholdingTaxCredit),
         BookAccount.owedToYou,
         w.amountMinor,
       ),

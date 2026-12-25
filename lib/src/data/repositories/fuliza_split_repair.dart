@@ -1,7 +1,6 @@
 import 'package:drift/drift.dart';
 
 import '../../domain/accounts/mpesa_lines.dart' show mpesaInstitutionId;
-import '../../domain/ledger/fuliza_terms.dart';
 import '../../domain/ledger/message_identity.dart';
 import '../database/app_database.dart';
 
@@ -14,11 +13,14 @@ import '../database/app_database.dart';
 ///
 /// * a payment that took in the notice keeps what the notice brought (what
 ///   Fuliza is owed, its due date and, when the payment printed no cost of
-///   its own, the access fee): the draw is written again from them, with
-///   Fuliza's access fee. The payment's balance tells whether the cost was
-///   its own: with Fuliza paying it all, only a cost of its own came out of
-///   the wallet. Without balances to tell, a payment to a till, which costs
-///   the payer nothing, gave its cost back;
+///   its own, the access fee): the draw is written again from them. The
+///   payment's balance tells whether the cost was its own: with Fuliza
+///   paying it all, only a cost of its own came out of the wallet. Without
+///   balances to tell, a payment to a till, which costs the payer nothing,
+///   gave its cost back. Only a cost the notice printed goes to the draw;
+///   when nothing shows the notice printed one, the draw carries none and
+///   what Fuliza charged stays unexplained until M-Pesa's next figure
+///   shows it. No fee is ever estimated (audit D2, D8);
 /// * a Fuliza draw that took in the payment keeps the payment's balance and
 ///   name: the payment is written again with them, of no kind and with no
 ///   cost, which its message alone knows;
@@ -81,14 +83,13 @@ Future<int> splitFulizaNotices(AppDatabase db) async {
           !isFuliza(r.kind) &&
           r.owedAfterMinor != null) {
         // Only Fuliza's notice prints what is owed on M-Pesa: the payment
-        // took it in.
-        final fee = fulizaTerms.accessFee(r.amountMinor);
-        // The payment's cost is the notice's access fee unless it was the
-        // payment's own.
+        // took it in. Its cost is the notice's access fee unless it was the
+        // payment's own; a cost of its own leaves the draw's fee unknown.
         final feeFromNotice =
-            r.feeMinor == fee &&
+            r.feeMinor > 0 &&
             !(await _walletPaidOwnCost(db, r) ??
                 r.kind != TransactionKind.till);
+        final fee = feeFromNotice ? r.feeMinor : 0;
         await db
             .into(t)
             .insert(

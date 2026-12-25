@@ -188,13 +188,21 @@ void main() {
     expect(await old.spaceKind(), SpaceKind.personal, reason: 'never marked');
     await AdjustmentSeed(old).withheld(d(10, 2), 11500);
     final j = JournalRepository(old, clock: () => DateTime.utc(2026, 12, 2));
-    Future<int> taxPosted() async =>
-        booksOf(await j.entries(live: true))
-            .balanceOf(BookAccount.tax, currency: 'KES');
+    // Owner decision (23 Dec 2026, DB-31): withholding never posted before
+    // posts as a Withholding tax credit (an asset), not as tax.
+    const whtCredit = BookAccount.fixed(BookAccountKind.withholdingTaxCredit);
+    Future<(int, int)> posted() async {
+      final b = booksOf(await j.entries(live: true));
+      return (
+        b.balanceOf(whtCredit, currency: 'KES'),
+        b.balanceOf(BookAccount.tax, currency: 'KES'),
+      );
+    }
+
     await BooksAdjustmentsJournal.noteActiveSpace(old, SpaceKind.business);
-    expect(await taxPosted(), 11500);
+    expect(await posted(), (11500, 0));
     // Marked later: still posted, once.
     await old.becomeSpace(SpaceKind.business);
-    expect(await taxPosted(), 11500);
+    expect(await posted(), (11500, 0));
   });
 }

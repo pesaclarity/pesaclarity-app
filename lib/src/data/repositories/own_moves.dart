@@ -12,8 +12,10 @@ import 'savings_links.dart';
 
 export '../../domain/ledger/own_move_question.dart';
 
-/// Where a space's settings keep the person's answers to "Was this a move
+/// Where a space's settings kept the person's answers to "Was this a move
 /// between your accounts?", by sender ([moveSenderKey]): true for Yes.
+/// Still written for one release; read from [OwnMoveAnswers] since
+/// version 102 (DB-43).
 const ownMoveAnswersKey = 'ledger.ownMoveAnswers';
 
 /// The person's own numbers and accounts, from [accounts] (decision 0030,
@@ -53,25 +55,38 @@ Future<Map<String, String>> readLinePhones(AppDatabase db) async {
   };
 }
 
-/// The answers the person gave, by sender.
-Future<Map<String, bool>> readOwnMoveAnswers(AppDatabase db) async {
-  final json = await DriftAppSettingsRepository(db).readJson(ownMoveAnswersKey);
-  return {
-    for (final MapEntry(:key, :value) in (json ?? const {}).entries)
-      if (value is bool) key: value,
-  };
-}
+/// The answers the person gave, by sender: from [OwnMoveAnswers] (version
+/// 102, DB-43), no longer the setting.
+Future<Map<String, bool>> readOwnMoveAnswers(AppDatabase db) async => {
+  for (final r in await db.select(db.ownMoveAnswers).get()) r.senderKey: r.yes,
+};
 
-/// Remembers [yes] as the answer for every move with [senderKey].
+/// Remembers [yes] as the answer for every move with [senderKey], in
+/// [OwnMoveAnswers] and, for one release, the [ownMoveAnswersKey] setting
+/// as before, so a file taken back to version 101 still has it.
 Future<void> rememberOwnMoveAnswer(
   AppDatabase db,
   String senderKey, {
   required bool yes,
-}) async {
-  final answers = await readOwnMoveAnswers(db);
-  answers[senderKey] = yes;
-  await DriftAppSettingsRepository(db).writeJson(ownMoveAnswersKey, answers);
-}
+  DateTime? at,
+}) => db.transaction(() async {
+  await db
+      .into(db.ownMoveAnswers)
+      .insertOnConflictUpdate(
+        OwnMoveAnswersCompanion.insert(
+          senderKey: senderKey,
+          yes: yes,
+          answeredAt: Value(at ?? DateTime.now()),
+        ),
+      );
+  final settings = DriftAppSettingsRepository(db);
+  final kept = await settings.readJson(ownMoveAnswersKey);
+  await settings.writeJson(ownMoveAnswersKey, {
+    for (final MapEntry(:key, :value) in (kept ?? const {}).entries)
+      if (value is bool) key: value,
+    senderKey: yes,
+  });
+});
 
 /// How each pair in [db] was proven ([PairEvidence]), by its two sides.
 /// A row may outlive its pair; readers check the sides still point at each
@@ -111,9 +126,56 @@ LedgerEntry moveEntryOf(TransactionRecord record) => LedgerEntry(
 /// currencies is asked about when only its time and rate tied it.
 Future<Map<int, OwnMoveQuestion>> ownMoveQuestions(AppDatabase db) async {
   final t = db.transactions;
-  final rows = await (db.select(
-    t,
-  )..where((t) => t.transferPairId.isNotNull())).get();
+  return _questions(
+    db,
+    await (db.select(t)..where((t) => t.transferPairId.isNotNull())).get(),
+  );
+}
+
+/// The sides of every pair whose only proof is that it was kept from
+/// before the app kept how ([PairEvidence.legacy]) and that is still an
+/// unanswered guess ([ownMoveQuestions]), by id (audit C1). Until the
+/// person says Yes, such a pair is two ordinary transactions to every
+/// figure: `TransactionsRepository.ledgerEntries` reads it apart, and the
+/// stored link stays, so the question is still asked. Cheap when no pair
+/// is legacy: one query.
+Future<Set<int>> unconfirmedGuessIds(AppDatabase db) async {
+  final sides = await db
+      .customSelect(
+        'SELECT o.id AS o, i.id AS i FROM transfer_evidence e '
+        'JOIN transactions o ON o.id = e.outflow_id '
+        'AND o.transfer_pair_id = e.inflow_id '
+        'JOIN transactions i ON i.id = e.inflow_id '
+        'AND i.transfer_pair_id = e.outflow_id '
+        'WHERE e.evidence = ?',
+        variables: [Variable<String>(PairEvidence.legacy.name)],
+        readsFrom: {db.transferEvidence, db.transactions},
+      )
+      .get();
+  if (sides.isEmpty) return const {};
+  final ids = {
+    for (final r in sides) ...[r.read<int>('o'), r.read<int>('i')],
+  };
+  final t = db.transactions;
+  final rows = <TransactionRecord>[];
+  final list = ids.toList();
+  for (var i = 0; i < list.length; i += 500) {
+    final chunk = list.sublist(
+      i,
+      i + 500 > list.length ? list.length : i + 500,
+    );
+    rows.addAll(await (db.select(t)..where((t) => t.id.isIn(chunk))).get());
+  }
+  return (await _questions(db, rows, legacyOnly: true)).keys.toSet();
+}
+
+/// [ownMoveQuestions] among [rows]; with [legacyOnly], only pairs whose
+/// stored proof is [PairEvidence.legacy].
+Future<Map<int, OwnMoveQuestion>> _questions(
+  AppDatabase db,
+  List<TransactionRecord> rows, {
+  bool legacyOnly = false,
+}) async {
   if (rows.isEmpty) return const {};
   final byId = {for (final r in rows) r.id: r};
   final accounts = await db.select(db.accounts).get();
@@ -136,6 +198,7 @@ Future<Map<int, OwnMoveQuestion>> ownMoveQuestions(AppDatabase db) async {
     if (partner == null || partner.transferPairId != r.id) continue;
     final proof = evidence[TransferPair(r.id, partner.id)];
     if (proof != null && proof != PairEvidence.legacy) continue;
+    if (legacyOnly && proof != PairEvidence.legacy) continue;
     final out = moveEntryOf(r);
     final into = moveEntryOf(partner);
     if (isCrossCurrencyPair(out, into)) {

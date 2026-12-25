@@ -9,8 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
-import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/data/repositories/goals_repository.dart';
+import 'package:pesaclarity/src/data/repositories/ledger_answers.dart';
 import 'package:pesaclarity/src/domain/goals/goals_aside.dart';
 import 'package:pesaclarity/src/domain/goals/savings_goal.dart';
 import 'package:pesaclarity/src/domain/habits/no_spend_days.dart';
@@ -193,9 +193,9 @@ void main() {
         savedMinor: kes(20000),
         targetDate: CalendarDate(2027, 1, 31),
       );
-      await DriftAppSettingsRepository(db).writeJson(
-        KeptAsideController.settingsKey,
-        const KeptAsideSettings().withKept(id, kept: true).toJson(),
+      await LedgerAnswers.saveKeptAside(
+        db,
+        const KeptAsideSettings().withKept(id, kept: true),
       );
       kept = (await goals.goals()).single;
     },

@@ -82,6 +82,12 @@ void main() {
 
     await debts.confirmBalance(id, 5000, DateTime.utc(2026, 11, 5, 10));
     expect((await debts.debts(today: today)).single.balanceMinor, 5000);
+    // The lender's 5,000 shows (owner decision, 24 Dec 2026); the records'
+    // 78,000 stays, and the 73,000 between them is asked about.
+    final stated = (await debts.debts(today: today)).single;
+    expect(stated.recordsBalanceMinor, 78000);
+    expect(stated.unexplainedMinor, -73000);
+    expect(stated.gapItemId, isNotNull);
   });
 
   test('a family loan carries its unpaid instalments', () async {

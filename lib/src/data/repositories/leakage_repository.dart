@@ -265,12 +265,7 @@ class LeakageRepository {
       var waiting = false;
       for (final t in f.targets) {
         final now = known[(t.transactionId, t.component, null)];
-        final state = switch (now) {
-          null => LeakageState.potential,
-          (LeakageState.dismissed, final hash) when hash != f.evidenceHash =>
-            LeakageState.potential,
-          (final s, _) => s,
-        };
+        final state = _stateOf(now, f);
         // A confirmed component, or a dismissed one with the same evidence,
         // is the person's and is left alone.
         if (state != LeakageState.potential) continue;
@@ -295,6 +290,33 @@ class LeakageRepository {
     }
     return open;
   });
+
+  /// The findings of [findings] still waiting for review, as [raise] would
+  /// return them, without recording anything.
+  Future<List<LeakageFinding>> waiting(List<LeakageFinding> findings) async {
+    final known = await states();
+    return [
+      for (final f in findings)
+        if (f.targets.any(
+          (t) =>
+              _stateOf(known[(t.transactionId, t.component, null)], f) ==
+              LeakageState.potential,
+        ))
+          f,
+    ];
+  }
+
+  /// A target's state for finding [f], given what is stored ([now]): new
+  /// ones, and dismissed ones whose evidence changed, wait as potential.
+  static LeakageState _stateOf(
+    (LeakageState, String?)? now,
+    LeakageFinding f,
+  ) => switch (now) {
+    null => LeakageState.potential,
+    (LeakageState.dismissed, final hash) when hash != f.evidenceHash =>
+      LeakageState.potential,
+    (final s, _) => s,
+  };
 
   /// Confirms or dismisses every component of [finding].
   Future<void> decide(

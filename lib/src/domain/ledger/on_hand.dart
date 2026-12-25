@@ -25,9 +25,9 @@ class OnHand {
   /// counts from the start of the day, so Home follows the figure the
   /// person just typed. A bank nothing anchors yet ([isUnanchored]) is
   /// left out: what its entries add up to from zero is no balance. Money
-  /// waiting for a bank's message counts on the bank, as on Balances.
-  /// [goalsKeptMinor] is what the goals kept aside
-  /// hold (see `GoalsAside`).
+  /// waiting for a bank's message is on its way, not available, so it is
+  /// left out here, as from the Balances total (C4, I9).
+  /// [goalsKeptMinor] is what the goals kept aside hold (see `GoalsAside`).
   ///
   /// Every figure is in [currency] (the base currency without it): an
   /// account in another currency counts at the [converter]'s rate for the

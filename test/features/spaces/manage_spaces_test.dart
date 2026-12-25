@@ -300,11 +300,14 @@ void main() {
         chumzId,
         balanceByPocket: {pocket: 101000},
         at: DateTime.utc(2026, 10, 30),
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       await savings.updateBalances(
         chumzId,
         balanceByPocket: {pocket: 152000},
         at: DateTime.utc(2026, 11, 10),
+        gapIsInterest: true,
       );
       expect((await savings.account(chumzId))!.interestMinor, 2000);
 

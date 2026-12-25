@@ -184,11 +184,15 @@ class FamilyRecords {
       ziidi,
       balanceByPocket: {pocket: kes(20120)},
       at: eat(2026, 10, 31, 20),
+      // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+      gapIsInterest: true,
     );
     await savings.updateBalances(
       ziidi,
       balanceByPocket: {pocket: kes(25300)},
       at: eat(2026, 11, 20, 20),
+      // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+      gapIsInterest: true,
     );
     await savings.dispose();
     return FamilySeeded(ziidi: ziidi, mshwari: mshwari);

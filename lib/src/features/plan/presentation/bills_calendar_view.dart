@@ -13,6 +13,7 @@ import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/sections.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
+import '../../../theme/calendar_palette.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../settings/application/week_start_provider.dart';
@@ -149,8 +150,13 @@ class _MonthGrid extends ConsumerWidget {
                 SizedBox(
                   height: 5,
                   child: switch (due) {
+                    // A bill's own colour, or the default (owner decision,
+                    // 23 Dec 2026).
                     true => dot(
-                      inMonth ? theme.colorScheme.onSurface : colors.textMuted,
+                      inMonth
+                          ? calendarColour(bills.colourOn(date)) ??
+                                theme.colorScheme.onSurface
+                          : colors.textMuted,
                     ),
                     false => dot(colors.textMuted),
                     null => null,

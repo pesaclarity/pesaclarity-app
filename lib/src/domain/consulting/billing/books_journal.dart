@@ -116,29 +116,55 @@ List<ConsultingJournalEntry> consultingJournalEntries(
   ];
 }
 
-/// [e], a transaction's entry, with [linkedMinor] of its income (money
-/// in, positive) or of its spending (a refund out, negative) moved to
-/// Payments to match (doc 18 §7.3): the consulting posting of the
-/// allocation clears it, so the money counts once, as a settled
-/// receivable, never as income as well. What the entry does not hold is
-/// left alone: Payments to match then shows it.
+/// The kinds that are a transaction's own money side (its account, a
+/// Fuliza draw, its fees, an exchange leg, a share held for another
+/// space): never the part a consulting allocation takes over.
+const _moneySide = {
+  BookAccountKind.money,
+  BookAccountKind.ownersAccount,
+  BookAccountKind.heldForSpace,
+  BookAccountKind.paidBySpace,
+  BookAccountKind.fulizaOwed,
+  BookAccountKind.fulizaCharges,
+  BookAccountKind.fees,
+  BookAccountKind.exchangeCost,
+  BookAccountKind.currencyExchange,
+  BookAccountKind.paymentsToMatch,
+};
+
+/// [e], a transaction's entry, with [linkedMinor] of its money in
+/// (positive) or out (a refund, negative) moved to Payments to match
+/// (doc 18 §7.3, doc 20 §6): the entry posts only what no consulting
+/// allocation takes, and the allocation's own posting clears Payments to
+/// match, so the money counts once. The allocated part comes off the
+/// income (or spending) first, then off whatever else the entry's
+/// category posted against, such as Owed to you for a receipt filed as
+/// Customer payments (DB-4); never off the money side. What the entry
+/// does not hold is left alone: Payments to match then shows it.
 JournalEntry replaceLinkedIncome(JournalEntry e, int linkedMinor) {
   if (linkedMinor == 0) return e;
   final income = linkedMinor > 0;
   var left = linkedMinor.abs();
-  final lines = <JournalLine>[];
-  for (final l in e.lines) {
+  final lines = [...e.lines];
+  bool counter(JournalLine l) =>
+      !_moneySide.contains(l.account.kind) &&
+      (income ? l.amountMinor < 0 : l.amountMinor > 0);
+  bool profitLine(JournalLine l) {
     final cls = l.account.accountClass;
-    final hit = income
-        ? cls == BookAccountClass.income && l.amountMinor < 0
-        : cls == BookAccountClass.expense && l.amountMinor > 0;
-    if (!hit || left == 0) {
-      lines.add(l);
-      continue;
+    return cls == BookAccountClass.income || cls == BookAccountClass.expense;
+  }
+
+  for (final firstPass in const [true, false]) {
+    for (final (i, l) in lines.indexed) {
+      if (left == 0) break;
+      if (!counter(l) || profitLine(l) != firstPass) continue;
+      final take = l.amountMinor.abs() < left ? l.amountMinor.abs() : left;
+      left -= take;
+      lines[i] = JournalLine(
+        l.account,
+        l.amountMinor + (income ? take : -take),
+      );
     }
-    final take = l.amountMinor.abs() < left ? l.amountMinor.abs() : left;
-    left -= take;
-    lines.add(JournalLine(l.account, l.amountMinor + (income ? take : -take)));
   }
   final moved = linkedMinor.abs() - left;
   if (moved == 0) return e;

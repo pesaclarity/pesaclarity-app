@@ -58,8 +58,9 @@ final rowOriginProvider = FutureProvider.autoDispose.family<RowChanges?, int>((
     canHide: canHideFromTotals(
       origin,
       role,
-      linked:
-          row.lentLoanId != null || row.debtId != null || row.goalId != null,
+      // transactions.goal_id is retiring (D8, DB-43): no goal reads it,
+      // so it links the row to nothing.
+      linked: row.lentLoanId != null || row.debtId != null,
     ),
   );
 });

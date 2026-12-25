@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/time/clock.dart';
 import '../../../domain/debts/debt.dart';
 import '../../../domain/debts/next_due.dart';
+import '../../../domain/enums.dart' show TransactionSource;
 import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_labels.dart';
 import '../../../shared/format/date_labels.dart' show relativeDays, weekdayName;
@@ -16,7 +18,10 @@ import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../accounts/application/institution_catalogue.dart';
+import '../../savings/presentation/savings_prompt_card.dart' show AskCard;
+import '../application/debt_actions.dart';
 import '../application/debts_overview_provider.dart';
+import '../application/hand_repayment_suggestions.dart';
 import 'debt_payment_sheet.dart';
 import 'debt_sheet.dart';
 import 'debts_screen.dart' show debtRateLabel;
@@ -83,6 +88,8 @@ class LoanDetailScreen extends ConsumerWidget {
                   paidFraction: overview.paidFraction(debt),
                   cleared: overview.plan.debt(debt.id).paidOffIn,
                 ),
+                _BalanceGapCard(debt: debt),
+                _SameRepaymentCards(debtId: debt.id, today: overview.today),
                 if (debt.balanceMinor > 0) ...[
                   const SizedBox(height: Layout.cardGap),
                   FilledButton(
@@ -102,6 +109,114 @@ class LoanDetailScreen extends ConsumerWidget {
                   _Repayments(debt: debt, today: overview.today),
               ],
             ),
+    );
+  }
+}
+
+/// Asks about a gap between the lender's stated balance and the person's
+/// records where the lender says less is owed (owner decision, 24 Dec
+/// 2026): Yes brings the records to the lender's figure; No keeps both.
+class _BalanceGapCard extends ConsumerWidget {
+  const _BalanceGapCard({required this.debt});
+
+  final Debt debt;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final records = debt.recordsBalanceMinor;
+    if (debt.gapItemId == null ||
+        debt.unexplainedMinor >= 0 ||
+        records == null) {
+      return const SizedBox.shrink();
+    }
+    Future<void> answer(bool yes) async {
+      final container = ProviderScope.containerOf(context, listen: false);
+      try {
+        await container
+            .read(debtActionsProvider)
+            .answerGap(
+              debt.id,
+              repaidOutside: yes,
+              at: container.read(clockProvider)(),
+            );
+      } on StateError {
+        // Answered already (a second tap): nothing more to do.
+      }
+      refreshDebts(container);
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(top: Layout.cardGap),
+      child: AskCard(
+        key: Key('loan-gap-${debt.id}'),
+        attached: false,
+        icon: null,
+        title: 'Repaid outside messages?',
+        // The lender's figure is the balance above it.
+        body:
+            'Your records: ${shownMoney(context, math.max(records, 0), withCurrency: true)}',
+        primary: OutlinedButton(
+          key: const Key('loan-gap-yes'),
+          onPressed: () => answer(true),
+          child: const Text('Yes'),
+        ),
+        secondary: TextButton(
+          key: const Key('loan-gap-no'),
+          onPressed: () => answer(false),
+          child: const Text('No'),
+        ),
+      ),
+    );
+  }
+}
+
+/// One card per repayment typed by hand that may be the same payment as a
+/// message or statement line on this loan (DB-1, DB-2): Link counts it
+/// once; Not the same keeps both and stops asking about the pair.
+class _SameRepaymentCards extends ConsumerWidget {
+  const _SameRepaymentCards({required this.debtId, required this.today});
+
+  final int debtId;
+  final CalendarDate today;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final asks = ref.watch(handRepaymentAsksProvider(debtId)).value;
+    if (asks == null || asks.isEmpty) return const SizedBox.shrink();
+    final actions = ref.read(handRepaymentAskActionsProvider);
+    String day(CalendarDate d) => dayLabel(d, thisYear: today.year);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final ask in asks) ...[
+          const SizedBox(height: Layout.cardGap),
+          AskCard(
+            key: Key('same-repayment-${ask.paymentId}-${ask.transactionId}'),
+            attached: false,
+            icon: null,
+            title: 'Same repayment?',
+            body: [
+              '${shownMoney(context, ask.amountMinor, withCurrency: true)} '
+                  'typed on ${day(ask.typedOn)}',
+              '${ask.accountName}${switch (ask.source) {
+                TransactionSource.sms => ' message',
+                TransactionSource.statement => ' statement',
+                TransactionSource.manual => '',
+              }} ${day(ask.carriedOn)}',
+            ].join(' · '),
+            primary: OutlinedButton(
+              key: Key('same-repayment-link-${ask.paymentId}'),
+              onPressed: () => actions.link(ask),
+              child: const Text('Link'),
+            ),
+            secondary: TextButton(
+              key: Key('same-repayment-not-${ask.paymentId}'),
+              onPressed: () => actions.notSame(ask),
+              child: const Text('Not the same'),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -166,6 +281,21 @@ class _BalanceCard extends StatelessWidget {
                 key: const Key('loan-overpaid'),
                 style: theme.textTheme.bodyMedium!.copyWith(
                   color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+            // The balance is the lender's figure (owner decision, 24 Dec
+            // 2026). Once the person said the gap was not repaid outside
+            // messages, what their records add up to shows beside it.
+            if (debt.gapDisputed ? debt.recordsBalanceMinor : null
+                case final records?
+                when math.max(records, 0) != debt.balanceMinor) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Your records: ${shownMoney(context, math.max(records, 0), withCurrency: true)}',
+                key: const Key('loan-your-records'),
+                style: theme.textTheme.bodyMedium!.copyWith(
+                  color: colors.textMuted,
                 ),
               ),
             ],

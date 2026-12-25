@@ -12,8 +12,10 @@ import '../../domain/consulting/billing/ledger.dart';
 import '../../domain/consulting/billing/legacy_report.dart';
 import '../../domain/money/amount_checks.dart';
 import '../../domain/time/calendar.dart';
+import '../../domain/time/calendar_colour.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'transaction_claims.dart';
 
 /// A calendar day as kept in the billing tables: `yyyymmdd`.
 int dayKey(CalendarDate d) => d.year * 10000 + d.month * 100 + d.day;
@@ -1440,6 +1442,10 @@ class ConsultingBillingRepository {
   /// written off and realised FX for [clientId] in [currency], side by
   /// side (doc 16 §9), as at the end of [asOf]: work and events dated
   /// after it are left out, so a later event never changes the report.
+  ///
+  /// Retiring (DB-40): no screen or provider reads it; only the money audit
+  /// tests do, as a cross-check of the consulting figures. It goes once
+  /// those checks read the journal's query layer instead.
   Future<BillingPosition> position(
     int clientId,
     String currency, {
@@ -1512,6 +1518,10 @@ class ConsultingBillingRepository {
   /// The double entries for [invoiceId] as its rows stand: issue, each
   /// allocation and reversal, each write-off and reversal. Read-time,
   /// like the business books (doc 15 §A.1); balanced per currency.
+  ///
+  /// Retiring (DB-40): a second read-time journal that no screen reads;
+  /// only tests do. The stored journal (`journal_entries`, `postings`) is
+  /// the one the app reads. It goes with [position].
   Future<List<BillingPosting>> journal(int invoiceId) async {
     final inv = await _invoice(invoiceId);
     if (inv.status != 'issued') return const [];
@@ -1754,19 +1764,55 @@ class ConsultingBillingRepository {
   // Reads and edits for the consulting screens (doc 16 §13).
 
   /// Money received from clients from [from] to [to], both included, per
-  /// currency. Never summed across currencies.
+  /// currency in the currency that landed (DB-7). Never summed across
+  /// currencies. Counted once each:
+  ///  * live cash payments on invoices (`kind` payment or older rows),
+  ///    at what landed; a reversed payment and its reversal cancel, and a
+  ///    payment made from the client's credit is not new money;
+  ///  * receipts kept as the client's credit (an overpayment or a receipt
+  ///    not yet applied), unless reversed;
+  ///  * receipts outside an invoice, unless the same transaction is
+  ///    already counted above.
+  /// Withholding and bank charges are not money received.
   Future<Map<String, int>> receivedBetween(
     CalendarDate from,
     CalendarDate to,
   ) async {
-    final rows =
-        await (_db.select(_db.clientReceipts)..where(
-              (r) => r.receivedOn.isBetweenValues(dayKey(from), dayKey(to)),
-            ))
-            .get();
+    final lo = dayKey(from);
+    final hi = dayKey(to);
+    bool within(int day) => day >= lo && day <= hi;
     final out = <String, int>{};
-    for (final r in rows) {
-      out[r.currency] = (out[r.currency] ?? 0) + r.amountMinor;
+    void add(String currency, int minor) =>
+        out[currency] = (out[currency] ?? 0) + minor;
+    final counted = <int>{};
+    final payments = await _db.select(_db.invoicePayments).get();
+    final reversed = {for (final p in payments) ?p.reversesId};
+    final credits = await _db.select(_db.clientCredits).get();
+    final creditReversed = {for (final c in credits) ?c.reversesId};
+    final fromCredit = {
+      for (final c in credits)
+        if (c.kind == 'applied') ?c.paymentId,
+    };
+    for (final p in payments) {
+      if (p.reversesId != null || reversed.contains(p.id)) continue;
+      if ((p.kind ?? 'payment') != 'payment') continue;
+      if (fromCredit.contains(p.id)) continue;
+      if (p.transactionId case final t?) counted.add(t);
+      if (!within(dayKey(CalendarDate.local(p.paidOn)))) continue;
+      add(p.receivedCurrency, p.receivedMinor);
+    }
+    for (final c in credits) {
+      if (c.kind != 'overpayment' && c.kind != 'unapplied') continue;
+      if (c.amountMinor <= 0 || c.reversesId != null) continue;
+      if (creditReversed.contains(c.id)) continue;
+      if (c.transactionId case final t?) counted.add(t);
+      if (within(c.onDay)) add(c.currency, c.amountMinor);
+    }
+    for (final r in await (_db.select(
+      _db.clientReceipts,
+    )..where((r) => r.receivedOn.isBetweenValues(lo, hi))).get()) {
+      if (r.transactionId case final t? when counted.contains(t)) continue;
+      add(r.currency, r.amountMinor);
     }
     return out;
   }
@@ -1892,6 +1938,17 @@ class ConsultingBillingRepository {
       ),
     );
   });
+
+  /// The colour entries [ids] show in on the Work calendar, as a palette
+  /// key (see `checkCalendarColour`), or null for the default. Billed and
+  /// settled entries take one too: a colour is no part of what was billed.
+  /// Throws an [ArgumentError] for anything but a palette key.
+  Future<void> setEntryColour(List<int> ids, String? colour) async {
+    checkCalendarColour(colour);
+    await (_db.update(_db.hourEntries)..where((h) => h.id.isIn(ids))).write(
+      HourEntriesCompanion(colour: Value(colour)),
+    );
+  }
 
   /// Removes unbilled entries [ids].
   Future<void> deleteEntries(List<int> ids) => _db.transaction(() async {
@@ -2438,20 +2495,10 @@ class ConsultingBillingRepository {
     }
   }
 
-  /// What [transactionId]'s live allocations and credits already take.
-  Future<int> _takenFrom(int transactionId) async {
-    var taken = 0;
-    for (final p in await _livePaymentsOf(transactionId)) {
-      if ((p.kind ?? 'payment') != 'payment') continue;
-      taken += p.receivedMinor;
-    }
-    for (final c in await (_db.select(
-      _db.clientCredits,
-    )..where((c) => c.transactionId.equals(transactionId))).get()) {
-      if (c.amountMinor > 0) taken += c.amountMinor;
-    }
-    return taken;
-  }
+  /// What [transactionId] is already claimed for anywhere: consulting
+  /// payments and credits, sales, quick records and receipts (DB-3).
+  Future<int> _takenFrom(int transactionId) async =>
+      (await transactionClaims(_db, only: transactionId))[transactionId] ?? 0;
 
   /// Whether [transactionId] may also pay [invoiceId]: whatever it already
   /// pays or credits is that invoice's client's.

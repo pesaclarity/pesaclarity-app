@@ -6,6 +6,7 @@ import '../../domain/ledger/balances.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import 'accounts_repository.dart';
+import 'loan_ledger.dart' show observeDebtBalance;
 
 /// Moves the new agent withdrawal or deposit [id] into or out of the
 /// person's cash account: its other side is written on the cash account
@@ -224,6 +225,17 @@ Future<void> linkLoanRepayment(AppDatabase db, int id) async {
   if (owed != null && (asOf == null || !after.isBefore(asOf))) {
     await (db.update(db.debts)..where((d) => d.id.equals(debt!.id))).write(
       DebtsCompanion(balanceMinor: Value(owed), balanceAsOf: Value(after)),
+    );
+  }
+  // What the lender printed is evidence (D2): an observation on the debt,
+  // never a posting, whether or not it is the newest.
+  if (owed != null) {
+    await observeDebtBalance(
+      db,
+      debtId: debt.id,
+      balanceMinor: owed,
+      at: after,
+      transactionId: id,
     );
   }
   final due = row.owedDueAt;

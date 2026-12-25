@@ -12,6 +12,7 @@ import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import 'correction_trail.dart';
+import 'hand_repayment_links.dart';
 import 'loan_links_repository.dart';
 import 'quiet_account_sides.dart';
 import 'sacco_links.dart';
@@ -460,34 +461,40 @@ class TransactionEdits {
   });
 
   /// What Recently deleted keeps, newest deletion first.
-  Stream<List<KeptDeletion>> watchDeleted() =>
-      (_db.select(_db.deletedTransactions)..orderBy([
-            (d) => OrderingTerm.desc(d.deletedAt),
-            (d) => OrderingTerm.desc(d.transactionId),
-          ]))
-          .watch()
-          .map(
-            (rows) => [
-              for (final r in rows)
-                KeptDeletion(
-                  DeletedTransaction.fromJson(
-                    (jsonDecode(r.snapshot) as Map).cast<String, Object?>(),
-                  ),
-                  deletedAt: r.deletedAt,
-                ),
-            ],
-          );
+  /// Read from the one evidence record (D1), refreshed by each write to
+  /// `deleted_transactions`, which is still written beside it.
+  Stream<List<KeptDeletion>> watchDeleted() => _db
+      .customSelect(
+        'SELECT snapshot_json, recorded_at FROM evidence WHERE kind = '
+        "'deleted' ORDER BY recorded_at DESC, transaction_id DESC",
+        readsFrom: {_db.deletedTransactions, _db.evidence},
+      )
+      .watch()
+      .map(
+        (rows) => [
+          for (final r in rows)
+            KeptDeletion(
+              DeletedTransaction.fromJson(
+                (jsonDecode(r.read<String>('snapshot_json')) as Map)
+                    .cast<String, Object?>(),
+              ),
+              deletedAt: r.read<DateTime>('recorded_at'),
+            ),
+        ],
+      );
 
   /// Puts back what Recently deleted kept of transaction [id] (see
   /// [restore]). Returns false when it cannot.
   Future<bool> restoreDeleted(int id) => _db.transaction(() async {
-    final kept = await (_db.select(
-      _db.deletedTransactions,
-    )..where((d) => d.transactionId.equals(id))).getSingleOrNull();
+    final kept =
+        await (_db.select(_db.evidence)..where(
+              (d) => d.kind.equals('deleted') & d.transactionId.equals(id),
+            ))
+            .getSingleOrNull();
     if (kept == null) return false;
     return restore(
       DeletedTransaction.fromJson(
-        (jsonDecode(kept.snapshot) as Map).cast<String, Object?>(),
+        (jsonDecode(kept.snapshotJson!) as Map).cast<String, Object?>(),
       ),
     );
   });
@@ -525,12 +532,16 @@ class TransactionEdits {
         await _db.into(_db.debtInstalments).insertOnConflictUpdate(i);
       }
     }
+    // Each comes back unlinked; its link to the transaction that carried
+    // it is put back below, once that transaction names the loan again.
     for (final p in deleted.loanPayments) {
       if (!await has('lent_loans', p.lentLoanId) &&
           !await has('debts', p.debtId)) {
         continue;
       }
-      await _db.into(_db.loanPayments).insertOnConflictUpdate(p);
+      await _db
+          .into(_db.loanPayments)
+          .insertOnConflictUpdate(p.copyWith(transactionId: const Value(null)));
     }
     if (deleted.loan case final loan?) {
       for (final MapEntry(key: other, value: category)
@@ -549,6 +560,11 @@ class TransactionEdits {
       await (_db.update(_db.transactions)
             ..where((t) => t.id.isIn(deleted.paidDebt) & t.debtId.isNull()))
           .write(TransactionsCompanion(debtId: Value(debt.id)));
+    }
+    for (final p in deleted.loanPayments) {
+      if (p.transactionId case final linked?) {
+        await relinkHandRepayment(_db, p.id, linked);
+      }
     }
 
     // Its own transfer comes back when the other side is still free.

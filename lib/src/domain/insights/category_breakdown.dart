@@ -1,7 +1,7 @@
 import '../../core/money/money.dart';
 import '../books/journal_balances.dart';
-import '../ledger/fuliza.dart';
 import '../ledger/ledger_entry.dart';
+import '../ledger/ledger_totals.dart';
 import 'spending_charts.dart';
 
 /// One line of a category's breakdown: a subcategory, or the parent's own
@@ -21,18 +21,21 @@ class CategoryBreakdown {
 
   /// [categoryId]'s spending in [window] of [period] from [history], which
   /// should reach back to the previous window and a month before it, as
-  /// [SpendingChart.of] wants.
+  /// [SpendingChart.of] wants. With [moneyIn], its money in instead, as
+  /// the chart counts it with money in chosen, so the slice tapped and the
+  /// breakdown it opens always agree (DB-9).
   factory CategoryBreakdown.of(
     Iterable<LedgerEntry> history, {
     required int categoryId,
     required ChartWindow window,
     required ChartWindow previous,
+    bool moneyIn = false,
     String? currency,
     JournalBalances? journal,
   }) {
     currency ??= BaseCurrency.code;
     final all = history.where((e) => e.currency == currency).toList();
-    final fuliza = FulizaLedger.of(all);
+    final fuliza = fulizaLedgerOf(all, journal);
     final slice = CategorySlice(categoryId);
     final amounts = <int?, int>{};
     final counts = <int?, int>{};
@@ -42,11 +45,10 @@ class CategoryBreakdown {
       final inWindow = window.contains(entry.date);
       if (!inWindow && !previous.contains(entry.date)) continue;
       var amount = 0;
-      for (final (key, minor) in spendingPartsOf(
-        entry,
-        fuliza,
-        journal: journal,
-      )) {
+      for (final (key, minor)
+          in moneyIn
+              ? moneyInPartsOf(entry, journal: journal)
+              : spendingPartsOf(entry, fuliza, journal: journal)) {
         if (key == slice) amount += minor;
       }
       if (amount == 0) continue;

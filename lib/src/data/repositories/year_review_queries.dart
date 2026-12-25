@@ -27,9 +27,23 @@ Future<List<WrapInvoice>> wrapInvoices(
     db.salePayments,
   )..where((p) => p.saleId.isIn(saleIds))).get();
   final loans = {for (final p in payments) ?p.lentLoanId};
-  final later = await (db.select(
-    db.loanPayments,
-  )..where((p) => p.lentLoanId.isIn(loans))).get();
+  // Paid later: by hand, and by money in linked to the credit. A hand
+  // record linked to its money in is that money's note, counted once
+  // (DB-1).
+  final later = <(int, DateTime, int)>[
+    for (final l in await (db.select(
+      db.loanPayments,
+    )..where((p) => p.lentLoanId.isIn(loans) & p.transactionId.isNull())).get())
+      (l.lentLoanId!, l.paidOn, l.amountMinor),
+    for (final t
+        in await (db.select(db.transactions)..where(
+              (t) =>
+                  t.lentLoanId.isIn(loans) &
+                  t.direction.equalsValue(TransactionDirection.inflow),
+            ))
+            .get())
+      (t.lentLoanId!, t.occurredAt, t.amountMinor),
+  ];
   final paidBySale = <int, List<(DateTime, int)>>{};
   for (final p in payments) {
     final list = paidBySale.putIfAbsent(p.saleId, () => []);
@@ -37,12 +51,32 @@ Future<List<WrapInvoice>> wrapInvoices(
       list.add((sales[p.saleId]!.soldAt, p.amountMinor));
       continue;
     }
-    for (final l in later) {
-      if (l.lentLoanId == p.lentLoanId) list.add((l.paidOn, l.amountMinor));
+    for (final (loan, at, minor) in later) {
+      if (loan == p.lentLoanId) list.add((at, minor));
     }
   }
-  CalendarDate? paidOn(int? saleId, int total) {
-    final list = [...?paidBySale[saleId]]..sort((a, b) => a.$1.compareTo(b.$1));
+  // Payments recorded on the invoice itself (consulting, or a payment not
+  // through its sale), live only: a reversed one and its reversal drop out
+  // (DB-6).
+  final paidOnInvoice = <int, List<(DateTime, int)>>{};
+  final invoiceRepo = DriftInvoicesRepository(db);
+  final throughSales = await invoiceRepo.paidThroughSales();
+  for (final p in await invoiceRepo.payments()) {
+    final i = invoices.where((i) => i.id == p.invoiceId).firstOrNull;
+    // Money a Customer paid took counts through the sale (D3, in place of
+    // the retired on_sale flag).
+    if (i == null ||
+        (i.saleId != null && throughSales.contains(p.transactionId))) {
+      continue;
+    }
+    paidOnInvoice.putIfAbsent(i.id, () => []).add((
+      p.paidOn.startInstant,
+      p.appliedMinor,
+    ));
+  }
+  CalendarDate? paidOn(int id, int? saleId, int total) {
+    final list = [...?paidBySale[saleId], ...?paidOnInvoice[id]]
+      ..sort((a, b) => a.$1.compareTo(b.$1));
     var sum = 0;
     for (final (at, minor) in list) {
       sum += minor;
@@ -58,7 +92,7 @@ Future<List<WrapInvoice>> wrapInvoices(
         dueOn: i.dueOn,
         amountMinor: i.totals.toPayMinor,
         currency: i.currency,
-        paidOn: paidOn(i.saleId, i.totals.toPayMinor),
+        paidOn: paidOn(i.id, i.saleId, i.totals.toPayMinor),
       ),
   ];
 }

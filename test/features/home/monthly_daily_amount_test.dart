@@ -12,6 +12,7 @@ import 'package:pesaclarity/src/features/habits/presentation/within_daily_amount
 import 'package:pesaclarity/src/features/home/application/home_safe_provider.dart';
 import 'package:pesaclarity/src/features/home/application/safe_to_spend_provider.dart';
 import 'package:pesaclarity/src/features/income/application/income_providers.dart';
+import 'package:pesaclarity/src/features/ledger/application/ledger_jobs.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../../helpers/test_app.dart';
@@ -86,6 +87,9 @@ Future<int?> _daily(Future<ProviderContainer> at) async {
   final safe = await c.read(safeToSpendTodayProvider.future);
   expect(safe, isNotNull);
   expect(c.read(homeSafeProvider).monthly, isNotNull);
+  // The ledger jobs keep the day's amount, as the app runs them when it
+  // opens and after each change; reading Home does not (DB-17).
+  await c.read(ledgerJobsProvider).run();
   return c.read(monthlyDailyAmountProvider.future);
 }
 

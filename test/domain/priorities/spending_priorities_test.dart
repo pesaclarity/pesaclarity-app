@@ -124,10 +124,14 @@ void main() {
     expect(b.byPriority[SpendingPriority.luxury], kes(4500));
     // 1,800 unclassified, less the 1,000 refund.
     expect(b.unclassifiedMinor, kes(800));
-    // 70 + 30 fees, the 400 charge and 40 of Fuliza fees: only 40 of the
-    // 300 the repayment paid beyond the draw fits Fuliza's 1% a day over
-    // two days (audit D2; this counted 300).
-    expect(b.financialCostsMinor, kes(540));
+    // 70 + 30 fees and the 400 charge, and Fuliza's daily charges.
+    // Encoded the defect (D2, D8): this counted 40 of Fuliza fees (540)
+    // from an unsourced 1% a day.
+    // Owner decision (23 Dec 2026, D2/D8): under Safaricom's tariff 2,000
+    // owed is in the 1,501-2,500 band, 24.00 a day; 1 and 2 Oct explain 48
+    // of the 300 the repayment paid beyond the draw (252 stays
+    // unexplained): 500 + 48.
+    expect(b.financialCostsMinor, kes(548));
     expect(b.financialCostsMinor, insights.leakage.costsMinor);
   });
 }

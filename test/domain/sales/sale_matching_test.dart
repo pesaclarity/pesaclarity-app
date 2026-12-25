@@ -17,12 +17,18 @@ void main() {
   };
   final soldAt = eat(2026, 11, 5, 14, 40);
 
+  // Encoded the defect (DB-19): these records and messages named no one,
+  // and matched on amount and time alone. Owner decision (23 Dec 2026):
+  // a message matches on its receipt code or the customer's phone or name
+  // only, so each record here names its customer and each message its
+  // payer; what each test checks is otherwise unchanged.
   WaitingPayment waiting(
     int id, {
     int amount = 18000,
     SalePaymentMethod method = SalePaymentMethod.mpesa,
     DateTime? at,
     WaitingKind kind = WaitingKind.sale,
+    String party = 'Achieng',
   }) => WaitingPayment(
     id: id,
     kind: kind,
@@ -31,6 +37,7 @@ void main() {
     currency: 'KES',
     at: at ?? soldAt,
     categoryId: sales,
+    party: party,
   );
 
   LedgerEntry paid(
@@ -42,6 +49,7 @@ void main() {
     bool auto = false,
     int? pair,
     bool out = false,
+    String from = 'ACHIENG OTIENO',
   }) => LedgerEntry(
     id: id,
     accountId: accountId,
@@ -52,6 +60,7 @@ void main() {
     categoryId: categoryId,
     categoryIsAuto: auto,
     transferPairId: pair,
+    counterpartyName: from,
   );
 
   Map<int, int> match(
@@ -109,20 +118,29 @@ void main() {
     expect(match([waiting(1)], [paid(100)], linked: {100}), isEmpty);
     expect(match([waiting(1)], [paid(100, pair: 5)]), isEmpty);
     expect(match([waiting(1)], [paid(100, categoryId: 3)]), isEmpty);
-    // A guess from the categoriser, or Sales already, is fine.
-    expect(match([waiting(1)], [paid(100, categoryId: 3, auto: true)]), {
+    // Encoded the defect (DB-19): a categoriser's guess of another
+    // category was matched on amount and time; the app reads it as
+    // something else, so it is a suggestion only. A guess of Sales, or
+    // Sales already, is fine.
+    expect(
+      match([waiting(1)], [paid(100, categoryId: 3, auto: true)]),
+      isEmpty,
+    );
+    expect(match([waiting(1)], [paid(100, categoryId: sales, auto: true)]), {
       1: 100,
     });
     expect(match([waiting(1)], [paid(100, categoryId: sales)]), {1: 100});
   });
 
-  test('each payment pays one sale, the oldest sale first, closest first', () {
+  test('each payment pays one sale, the oldest sale first', () {
     final early = soldAt.subtract(const Duration(minutes: 30));
+    // Encoded the defect (DB-19): the closest in time used to decide
+    // between two sales of the same amount; now the payer does.
     expect(
       match(
-        [waiting(2), waiting(1, at: early)],
+        [waiting(2, party: 'Baraka'), waiting(1, at: early)],
         [
-          paid(100, at: soldAt.add(const Duration(minutes: 2))),
+          paid(100, at: soldAt.add(const Duration(minutes: 2)), from: 'BARAKA'),
           paid(101, at: early.add(const Duration(minutes: 1))),
         ],
       ),

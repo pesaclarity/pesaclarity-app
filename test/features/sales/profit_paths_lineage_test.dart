@@ -19,8 +19,8 @@ import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/business_insights/application/business_report_providers.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
 
-import '../test/domain/fixtures.dart';
-import '../test/helpers/lin_biz_helpers.dart';
+import '../../domain/fixtures.dart';
+import '../../helpers/lin_biz_helpers.dart';
 
 const _stall = Space(
   id: 'lin-biz',

@@ -1,18 +1,18 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/money/money.dart';
+import '../../../core/providers/provider_reader.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/currency/currency_service.dart'
     show currencyConverterProvider;
+import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/documents_repository.dart';
 import '../../../data/repositories/hours_repository.dart';
 import '../../../data/repositories/invoices_repository.dart';
-import '../../../data/repositories/quick_records_repository.dart';
-import '../../../data/repositories/sales_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
+import '../../../data/repositories/transaction_claims.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/documents/invoice.dart';
 import '../../../domain/documents/invoice_payment.dart';
@@ -69,6 +69,7 @@ final invoicesProvider = FutureProvider<List<InvoiceView>>((ref) async {
   final repo = ref.watch(invoicesRepositoryProvider);
   final today = CalendarDate.local(ref.watch(clockProvider)());
   final paid = await repo.paidBySale();
+  final throughSales = await repo.paidThroughSales();
   final attached = await ref
       .watch(documentsRepositoryProvider)
       .attachmentCounts();
@@ -83,8 +84,17 @@ final invoicesProvider = FutureProvider<List<InvoiceView>>((ref) async {
         // withheld share is paid as tax, so it counts as paid here too.
         final onSale = paid[i.saleId] ?? 0;
         final own = payments[i.id] ?? const <InvoicePayment>[];
+        // A payment whose money a Customer paid took counts through the
+        // invoice's credit sale; with no sale it counts here (DB-5, D3:
+        // read from the claim, not the retired on_sale flag). Reversed
+        // payments are not in [payments] (DB-6).
         final apart = own
-            .where((p) => !p.onSale)
+            .where(
+              (p) =>
+                  i.saleId == null ||
+                  p.transactionId == null ||
+                  !throughSales.contains(p.transactionId),
+            )
             .fold(0, (sum, p) => sum + p.appliedMinor);
         final paidMinor = onSale >= i.totals.totalMinor
             ? i.totals.toPayMinor
@@ -298,9 +308,14 @@ class InvoicesController {
   }
 
   Future<int> _match() async {
+    // Consulting invoices are settled only in consulting, where each
+    // payment is the person's (DB-5).
     final open = [
       for (final v in await _ref.read(invoicesProvider.future))
-        if (v.status != InvoiceStatus.paid && v.paidMinor == 0) v,
+        if (!v.invoice.consulting &&
+            v.status != InvoiceStatus.paid &&
+            v.paidMinor == 0)
+          v,
     ];
     if (open.isEmpty) return 0;
     final from = open
@@ -336,14 +351,22 @@ class InvoicesController {
           .firstOrNull;
       if (match == null) continue;
       used.add(match.id);
-      await _ref.read(salesControllerProvider).customerPaidBy(match, i.client);
+      // Only an invoice with a credit sale is paid through that sale; one
+      // without counts its own payment, so it is not settled again by the
+      // next receipt of the same amount (DB-5).
+      final onSale = i.saleId != null;
+      if (onSale) {
+        await _ref
+            .read(salesControllerProvider)
+            .customerPaidBy(match, i.client);
+      }
       await _ref.read(invoicesRepositoryProvider).addPayments([
         InvoicePayment(
           invoiceId: i.id,
           transactionId: match.id,
           paidOn: CalendarDate.local(match.occurredAt),
           appliedMinor: i.totals.toPayMinor,
-          onSale: true,
+          onSale: onSale,
           breakdown: FxBreakdown.of(
             invoiceCurrency: i.currency,
             receivedCurrency: i.currency,
@@ -360,6 +383,11 @@ class InvoicesController {
               person: i.client,
               amountMinor: i.totals.withheldMinor,
               at: match.occurredAt,
+              lentLoanId: i.saleId == null
+                  ? null
+                  : await _ref
+                        .read(invoicesRepositoryProvider)
+                        .creditLoanOf(i.saleId!),
             );
       }
       settled++;
@@ -368,10 +396,10 @@ class InvoicesController {
   }
 }
 
-/// The money in already taken for a sale, a record or an invoice.
+/// The money in already taken for a sale, a record, an invoice or a
+/// client's credit (DB-3).
 Future<Set<int>> linkedMoneyIn(Ref ref) async => {
-  ...await ref.read(salesRepositoryProvider).linkedTransactions(),
-  ...await ref.read(quickRecordsRepositoryProvider).linkedTransactions(),
+  ...(await transactionClaims(ref.read(appDatabaseProvider))).keys,
   for (final p in await ref.read(invoicesRepositoryProvider).payments())
     ?p.transactionId,
 };
@@ -380,14 +408,11 @@ final invoicesControllerProvider = Provider<InvoicesController>(
   InvoicesController.new,
 );
 
-/// Settles invoices as payment messages come in; the app shell keeps it.
-final invoiceMatcherProvider = Provider<void>((ref) {
-  if (ref.watch(activeSpaceProvider).kind != SpaceKind.business) return;
-  ref.listen(ledgerChangesProvider, (_, _) async {
-    try {
-      await ref.read(invoicesControllerProvider).matchPayments();
-    } on Object catch (error) {
-      if (kDebugMode) debugPrint('Matching invoices failed: $error');
-    }
-  }, fireImmediately: true);
-});
+/// Settles invoices as payment messages come in, while a business is open.
+/// A job (`LedgerJobs`): it runs when the app opens the space, after
+/// messages are read and after each change to the ledger, never while a
+/// screen reads (DB-17).
+Future<void> matchInvoicePayments(ProviderReader read) async {
+  if (read(activeSpaceProvider).kind != SpaceKind.business) return;
+  await read(invoicesControllerProvider).matchPayments();
+}

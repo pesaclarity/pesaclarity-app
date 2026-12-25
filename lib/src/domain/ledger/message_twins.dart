@@ -1,4 +1,5 @@
 import '../enums.dart';
+import 'ledger_entry.dart';
 
 /// How far apart two messages about the same money may be when only one of
 /// them prints a reference. A bank's plain alert ("your acc ... has been
@@ -236,20 +237,66 @@ String? _reference(String? receipt) {
 }
 
 /// How far the rate a card payment and its account debit imply may be from
-/// the day's rate for the two to be taken as one payment: 10%, room for a
-/// bank's conversion margin and fees.
+/// the day's rate for the two to be asked about as maybe one payment: 10%,
+/// room for a bank's conversion margin and fees. A warning threshold only:
+/// it never merges anything ([cardAmountsClose], A12). Own transfers
+/// across currencies use it as their own allowance
+/// (cross_currency_transfers.dart).
 const cardRateToleranceBasisPoints = 1000;
 
-/// Whether a card payment of [foreignMinor] in another currency and an
-/// account debit of [accountMinor] in the account's currency, both shown in
-/// the base currency as [foreignInBase] and [accountInBase], are about the
-/// same money by amount: within [cardRateToleranceBasisPoints] of each
-/// other.
+/// Whether a card payment of [foreignInBase] (its amount in another
+/// currency, shown in the base currency at the day's rate) and an account
+/// debit of [accountInBase] are the same money by amount: exactly equal in
+/// minor units, the day's rate to the cent. Only then may the two be taken
+/// as one payment without a shared reference (A12): a USD 50 payment
+/// (about KES 6,450) is not an unrelated KES 6,000 debit near it.
 bool cardAmountsAgree({
+  required int foreignInBase,
+  required int accountInBase,
+}) => foreignInBase > 0 && foreignInBase == accountInBase;
+
+/// Whether the two amounts of [cardAmountsAgree] are within
+/// [cardRateToleranceBasisPoints] of each other: close enough to ask the
+/// person whether they are one payment, never to merge them.
+bool cardAmountsClose({
   required int foreignInBase,
   required int accountInBase,
 }) {
   if (foreignInBase <= 0 || accountInBase <= 0) return false;
   final gap = (foreignInBase - accountInBase).abs();
   return gap * 10000 <= accountInBase * cardRateToleranceBasisPoints;
+}
+
+/// Whether [a] and [b] may be one card payment kept as two (A12): on one
+/// account, both money out, one in another currency than the account's
+/// (shown at its day's rate) and one not, with amounts
+/// [cardAmountsClose], within [twinWindow] of each other (the same day
+/// when either came from a statement, which prints only dates), and no
+/// two references that differ. Asked about as a likely duplicate; never
+/// merged on this alone.
+bool mayBeCardTwins(LedgerEntry a, LedgerEntry b) {
+  if (a.id == b.id ||
+      a.accountId != b.accountId ||
+      a.direction != TransactionDirection.outflow ||
+      b.direction != TransactionDirection.outflow ||
+      a.currency != b.currency) {
+    return false;
+  }
+  bool foreign(LedgerEntry e) =>
+      e.originalCurrency != null && e.originalCurrency != e.currency;
+  if (foreign(a) == foreign(b)) return false;
+  final ra = _reference(a.receiptNo);
+  final rb = _reference(b.receiptNo);
+  if (ra != null && rb != null && ra != rb) return false;
+  final near =
+      a.source == TransactionSource.statement ||
+          b.source == TransactionSource.statement
+      ? a.date == b.date
+      : a.occurredAt.difference(b.occurredAt).abs() <= twinWindow;
+  if (!near) return false;
+  final (card, debit) = foreign(a) ? (a, b) : (b, a);
+  return cardAmountsClose(
+    foreignInBase: card.amountMinor,
+    accountInBase: debit.amountMinor,
+  );
 }

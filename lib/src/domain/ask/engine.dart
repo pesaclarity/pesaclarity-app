@@ -450,11 +450,17 @@ class AskEngine {
     final all = await source.entries(prev.fromInstant, period.toInstant);
     final now = _filter(all, q.context, flow, period);
     final before = _filter(all, q.context, flow, prev);
-    final amount = _sum(now);
+    // With nothing named, the figure is Home's (DB-27); the rows below
+    // stay the entries that make it up.
+    final whole = _namesNothing(q.context)
+        ? (await source.flowTotals(period), await source.flowTotals(prev))
+        : (null, null);
+    final amount = _figureOf(whole.$1, flow) ?? _sum(now);
+    final beforeAmount = _figureOf(whole.$2, flow) ?? _sum(before);
     final headline = _headline(q.context, period, q.today, flow);
     final named = _named(q.context);
     final leftOut = await _moneyInNote(q, all, now, period, flow);
-    if (now.isEmpty) {
+    if (now.isEmpty && amount == 0) {
       return _withNote(
         await _answer(
           q,
@@ -468,8 +474,8 @@ class AskEngine {
         leftOut,
       );
     }
-    final change = amount - _sum(before);
-    final kind = before.isEmpty || change == 0
+    final change = amount - beforeAmount;
+    final kind = (before.isEmpty && beforeAmount == 0) || change == 0
         ? ReplyKind.total
         : (change > 0 ? ReplyKind.totalUp : ReplyKind.totalDown);
     final byWho = q.context.entities.containsKey(SlotKind.payee)
@@ -488,7 +494,7 @@ class AskEngine {
         if (kind != ReplyKind.total) 'change': change.abs(),
         if (kind != ReplyKind.total)
           'prev_period': _prevPhrase(period, q.today),
-        if (kind != ReplyKind.total) 'prev_amount': _sum(before),
+        if (kind != ReplyKind.total) 'prev_amount': beforeAmount,
         if (share != null) ...{
           'percent': _percentWord(share.partPercent),
           'category': q.context.entities[SlotKind.category]!.name.toLowerCase(),
@@ -922,19 +928,25 @@ class AskEngine {
         : period.previous();
     final flow = _flowOf(q.context);
     final all = await source.entries(prev.fromInstant, current.toInstant);
-    final now = _filter(all, q.context, flow, current);
-    final before = _filter(all, q.context, flow, prev);
-    final change = _sum(now) - _sum(before);
+    // With nothing named, both figures are Home's (DB-27).
+    final whole = _namesNothing(q.context);
+    final nowAmount =
+        _figureOf(whole ? await source.flowTotals(current) : null, flow) ??
+        _sum(_filter(all, q.context, flow, current));
+    final beforeAmount =
+        _figureOf(whole ? await source.flowTotals(prev) : null, flow) ??
+        _sum(_filter(all, q.context, flow, prev));
+    final change = nowAmount - beforeAmount;
     // A period with nothing in it is "nothing in October", never "the 0 of
     // October". The writer has no words for that, so these keep templates.
-    final kind = switch ((_sum(now), _sum(before))) {
+    final kind = switch ((nowAmount, beforeAmount)) {
       (0, 0) => ReplyKind.nothing,
       (_, 0) => ReplyKind.spentFromNothing,
       (0, _) => ReplyKind.spentToNothing,
-      _ when change.abs() * 20 <= _sum(before) => ReplyKind.compareSame,
+      _ when change.abs() * 20 <= beforeAmount => ReplyKind.compareSame,
       _ => change > 0 ? ReplyKind.compareUp : ReplyKind.compareDown,
     };
-    final fromNothing = _sum(now) == 0 || _sum(before) == 0;
+    final fromNothing = nowAmount == 0 || beforeAmount == 0;
     final named = _named(q.context);
     return _answer(
       q,
@@ -943,8 +955,8 @@ class AskEngine {
         ...named,
         'change': change.abs(),
         'prev_period': _prevPhrase(current, q.today),
-        'amount': _sum(now),
-        'prev_amount': _sum(before),
+        'amount': nowAmount,
+        'prev_amount': beforeAmount,
         'period': current.phrase(q.today),
       },
       // "You spent ... more than ...": money out only.
@@ -969,10 +981,10 @@ class AskEngine {
               },
             ),
       headline: _headline(q.context, current, q.today, flow),
-      figure: _sum(now),
+      figure: nowAmount,
       rows: [
-        AskRow(current.label(q.today), amountMinor: _sum(now)),
-        AskRow(prev.label(q.today), amountMinor: _sum(before)),
+        AskRow(current.label(q.today), amountMinor: nowAmount),
+        AskRow(prev.label(q.today), amountMinor: beforeAmount),
       ],
       link: AskLink.activity,
       suggestions: _followUps(q, current),
@@ -1874,6 +1886,20 @@ class AskEngine {
           e,
     ];
   }
+
+  /// Whether [context] names no category, payee or account.
+  static bool _namesNothing(AskContext context) =>
+      !context.entities.containsKey(SlotKind.category) &&
+      !context.entities.containsKey(SlotKind.payee) &&
+      !context.entities.containsKey(SlotKind.account);
+
+  /// [totals]' figure for [flow].
+  static int? _figureOf(AskFlowTotals? totals, _Flow flow) => switch (flow) {
+    _ when totals == null => null,
+    _Flow.spent => totals.spendingMinor,
+    _Flow.sent => totals.moneyOutMinor,
+    _Flow.received => totals.moneyInMinor,
+  };
 
   /// Whether [e] moved the way [flow] asks.
   ///

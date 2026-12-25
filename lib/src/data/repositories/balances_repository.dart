@@ -345,10 +345,14 @@ class DriftBalancesRepository implements BalancesRepository {
         final setAside = hashes.isEmpty
             ? const <String>{}
             : {
-                for (final m in await (_db.select(
-                  _db.setAsideMessages,
-                )..where((m) => m.messageHash.isIn(hashes))).get())
-                  m.messageHash,
+                for (final m
+                    in await (_db.select(_db.evidence)..where(
+                          (m) =>
+                              m.kind.equals('set_aside') &
+                              m.messageHash.isIn(hashes),
+                        ))
+                        .get())
+                  m.messageHash!,
               };
         final removed = RemovedCopy(
           copyId: copyId,
@@ -377,6 +381,13 @@ class DriftBalancesRepository implements BalancesRepository {
           'SELECT ?, tag_id FROM transaction_tags WHERE transaction_id = ?',
           [keptId, copyId],
         );
+        // The raw writes above tell no stream: what a payment settles moved
+        // to the kept copy (DB-14).
+        _db.notifyUpdates({
+          TableUpdate.onTable(_db.salePayments, kind: UpdateKind.update),
+          TableUpdate.onTable(_db.quickRecords, kind: UpdateKind.update),
+          TableUpdate.onTable(_db.transactionTags, kind: UpdateKind.insert),
+        });
         await setAsideMessagesOf(_db, [copyId]);
         await (_db.update(_db.transactions)
               ..where((t) => t.transferPairId.equals(copyId)))
@@ -421,6 +432,11 @@ class DriftBalancesRepository implements BalancesRepository {
         );
       }
     }
+    // Raw writes tell no stream (DB-14).
+    _db.notifyUpdates({
+      TableUpdate.onTable(_db.salePayments, kind: UpdateKind.update),
+      TableUpdate.onTable(_db.quickRecords, kind: UpdateKind.update),
+    });
     if (removed.tagIdsAdded.isNotEmpty) {
       await (_db.delete(_db.transactionTags)..where(
             (t) =>

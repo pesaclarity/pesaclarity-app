@@ -1,5 +1,6 @@
 import '../ledger/balances.dart';
 import '../ledger/ledger_entry.dart';
+import 'adjustment_postings.dart';
 import 'book_account.dart';
 import 'books.dart';
 import 'journal.dart';
@@ -19,6 +20,7 @@ class PostedParts {
     this.taxMinor = 0,
     this.savingMinor = 0,
     this.fulizaRepaidMinor = 0,
+    this.collectedMinor = 0,
   });
 
   /// Reads one transaction's net postings, by account.
@@ -30,6 +32,7 @@ class PostedParts {
     var tax = 0;
     var saving = 0;
     var repaid = 0;
+    var collected = 0;
     for (final MapEntry(key: account, value: amount) in lines.entries) {
       switch (account.kind) {
         case BookAccountKind.incomeCategory ||
@@ -48,6 +51,10 @@ class PostedParts {
           saving += amount;
         case BookAccountKind.fulizaOwed:
           repaid += amount;
+        // Money that arrived and settled what was owed to the space: a
+        // customer's debt, or a receipt waiting for its invoice.
+        case BookAccountKind.owedToYou || BookAccountKind.paymentsToMatch:
+          collected -= amount;
         case _:
           break;
       }
@@ -60,6 +67,7 @@ class PostedParts {
       taxMinor: tax,
       savingMinor: saving,
       fulizaRepaidMinor: repaid,
+      collectedMinor: collected,
     );
   }
 
@@ -83,6 +91,11 @@ class PostedParts {
   /// What came off Fuliza owed: the net debit on it, negative when the
   /// entry added to what is owed.
   final int fulizaRepaidMinor;
+
+  /// What came in against money owed to the space rather than as income:
+  /// a customer paying what they owed, or a receipt linked to an invoice
+  /// (the net credit to Owed to you and Payments to match).
+  final int collectedMinor;
 
   /// Every fee and charge, Fuliza's included.
   int get allFeesMinor => feesMinor + fulizaChargesMinor;
@@ -110,9 +123,13 @@ class JournalBalances {
       :_chargesOn,
       :_entriesOf,
       :_dated,
+      :_adjustments,
     ) = _data;
     for (final e in entries) {
       if (e.source == JournalSource.transaction) _posted.add(e.sourceId);
+      if (adjustmentSources.contains(e.source)) {
+        (_adjustments[e.currency] ??= []).add(e);
+      }
       if (e.source == JournalSource.fulizaCharge) {
         for (final l in e.lines) {
           if (l.account.kind == BookAccountKind.fulizaCharges) {
@@ -307,6 +324,31 @@ class JournalBalances {
           .where((c) => !c.$1.isBefore(from) && c.$1.isBefore(to))
           .fold(0, (sum, c) => sum + c.$2);
 
+  /// What the journal's adjustment entries ([adjustmentSources]) in
+  /// [currency] posted in `[from, to)`, as [PostedParts] reads a
+  /// transaction's (DB-16): interest a lender added or paid by hand (Loan
+  /// interest), bills paid from outside the app, credit sales and
+  /// purchases, stock and withheld tax. They are on no money account and
+  /// belong to no transaction, so [partsOf] has none of them: a total of
+  /// the whole space adds these, a view of some accounts never does.
+  /// Only the [sources] given count, all of them when null.
+  PostedParts adjustmentsIn({
+    required String currency,
+    required DateTime from,
+    required DateTime to,
+    Set<JournalSource>? sources,
+  }) {
+    final lines = <BookAccount, int>{};
+    for (final e in _data._adjustments[currency] ?? const <JournalEntry>[]) {
+      if (e.at.isBefore(from) || !e.at.isBefore(to)) continue;
+      if (sources != null && !sources.contains(e.source)) continue;
+      for (final l in e.lines) {
+        lines[l.account] = (lines[l.account] ?? 0) + l.amountMinor;
+      }
+    }
+    return PostedParts.of(lines);
+  }
+
   /// Debit-positive total of [account] in [currency] from postings dated
   /// before [at], or all of them.
   int _debits(BookAccount account, String currency, DateTime? at) {
@@ -435,4 +477,8 @@ class _JournalData {
 
   /// The same charges by currency and the money account they post on.
   final _chargesOn = <(String, int?), List<(DateTime, int)>>{};
+
+  /// The adjustment entries ([adjustmentSources]) by currency
+  /// ([JournalBalances.adjustmentsIn]).
+  final _adjustments = <String, List<JournalEntry>>{};
 }

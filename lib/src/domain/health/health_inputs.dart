@@ -54,6 +54,10 @@ class HealthInputs {
   /// the same as Insights.
   /// - Plan adherence covers expense categories with a planned amount; one is
   ///   within budget when its actual is no more than planned.
+  ///
+  /// The month's [totals] and budget actuals ([review]) are the query
+  /// layer's where given, as the app reads them (doc 20 §7): the same
+  /// figures Home, Insights and Plan show.
   factory HealthInputs.forMonth({
     required MonthPlan plan,
     required Iterable<LedgerEntry> history,
@@ -63,11 +67,14 @@ class HealthInputs {
     JournalBalances? journal,
     Iterable<LeakageAssessment> leakageAssessments = const [],
     Iterable<MarkedPaidBill> markedPaid = const [],
+    Set<int> heldOut = const {},
+    LedgerTotals? totals,
+    MonthReview? review,
   }) {
     currency ??= BaseCurrency.code;
     final month = plan.month;
     final entries = history.where((e) => e.currency == currency).toList();
-    final totals = LedgerTotals.of(
+    totals ??= LedgerTotals.of(
       entries,
       from: month.startInstant,
       to: month.endInstant,
@@ -75,12 +82,13 @@ class HealthInputs {
       journal: journal,
     );
     final inMonth = entries.where((e) => month.contains(e.date)).toList();
-    final review = MonthReview.of(
+    review ??= MonthReview.of(
       plan,
       inMonth,
       currency: currency,
       journal: journal,
       markedPaidMinor: markedPaidTotals(markedPaid),
+      heldOut: heldOut,
     );
     final judgedTo = asOf ?? month.lastDay;
 
@@ -107,6 +115,7 @@ class HealthInputs {
       currency,
       journal,
       markedPaid,
+      heldOut,
     );
 
     final byType = plan.plannedByType;
@@ -197,6 +206,7 @@ class HealthInputs {
   String currency,
   JournalBalances? journal,
   Iterable<MarkedPaidBill> markedPaid,
+  Set<int> heldOut,
 ) {
   final byDueDate = <CalendarDate, List<PlanLine>>{};
   for (final line in plan.outgoingLines) {
@@ -220,6 +230,7 @@ class HealthInputs {
       journal: journal,
       // A bill marked paid by its due date was paid on time.
       markedPaidMinor: markedPaidTotals(markedPaid, upTo: date),
+      heldOut: heldOut,
     );
     final paid = Set<PlanLine>.identity()
       ..addAll([

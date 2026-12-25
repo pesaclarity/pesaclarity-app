@@ -19,6 +19,7 @@ import '../../../domain/ledger/activity_lines.dart';
 import '../../../domain/ledger/fuliza_debt.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/ledger/ledger_role.dart';
+import '../../../domain/ledger/ledger_totals.dart';
 import '../../../domain/lending/loan_link.dart';
 import '../../../domain/payees/payee_identifier.dart';
 import '../../../domain/savings/savings_prompt.dart';
@@ -55,6 +56,7 @@ import '../../categoriser/presentation/category_suggestion_sheet.dart';
 import '../../currency/application/currency_controller.dart';
 import '../../export/presentation/export_sheet.dart';
 import '../../income/application/income_providers.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 import '../../lending/application/lending_providers.dart';
 import '../../payees/application/payee_actions.dart';
 import '../../payees/application/tag_filter.dart';
@@ -257,15 +259,25 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
           ),
     );
     final days = buildActivityFeed(shown, all: entries);
-    final journal = ref.watch(activityJournalProvider).value;
-    final nets = dayNets(shown, history: entries, journal: journal);
-    final week = weekInOut(
-      entries.where(
-        (e) => _filter.accountId == null || e.accountId == _filter.accountId,
-      ),
-      today: today,
-      journal: journal,
-      weekStartsOn: ref.watch(weekStartsOnProvider),
+    // The week's and each day's figures from the query layer (doc 20 §7):
+    // the week is the whole space's, as Home's This week, or the account
+    // picked's, which picks records and never rules (DB-9); a day's are
+    // the sums of its lines.
+    final queries = ref.watch(ledgerQueriesProvider).value;
+    final picked = _filter.accountId;
+    final weekStart = startOfWeek(today, ref.watch(weekStartsOnProvider));
+    FinancialScope scope(AccountScope accounts) => FinancialScope.days(
+      ref.watch(openSpaceIdProvider),
+      weekStart,
+      today,
+      accounts: picked == null ? accounts : AccountScope.ids({picked}),
+    );
+    final nets = queries == null
+        ? const <CalendarDate, int>{}
+        : netsByDay(queries.byDay(scope(AccountScope.everyAccount), shown));
+    final week = WeekInOut.ofTotals(
+      weekStart,
+      queries?.totals(scope(AccountScope.all)).value ?? const LedgerTotals(),
     );
 
     final askFilter = askAboutFilter(_filter, categories, today);
@@ -1097,7 +1109,9 @@ class _ActivityRow extends StatelessWidget {
   /// Swiping left splits money out into parts, as the transaction's own
   /// Split button does.
   SwipeAction? _splitAction(BuildContext context, LedgerEntry entry) =>
-      entry.isInflow || entry.transferPairId != null
+      entry.isInflow ||
+          entry.transferPairId != null ||
+          entry.guessedPairId != null
       ? null
       : (
           label: SplitText.action,

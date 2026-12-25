@@ -15,6 +15,7 @@ import 'package:pesaclarity/src/features/savings/presentation/savings_account_sc
 import 'package:pesaclarity/src/features/statements/data/pdf_text_extractor.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
+import '../domain/fixtures.dart';
 import '../helpers/test_app.dart';
 import '../screenshots/savings_records.dart';
 
@@ -237,6 +238,50 @@ void main() {
     expect(find.text('Was there before'), findsOneWidget);
     expect(find.text('85 was there before · Sat 21 Nov'), findsOneWidget);
     expect(find.textContaining('interest ·'), findsNothing);
+  });
+
+  testAppWidgets('a rise nobody explained is asked about: Yes makes it '
+      'interest (E1, owner decision 23 Dec 2026)', (tester) async {
+    final db = openTestDatabase();
+    final id = await _added(tester, db, balances: false);
+    await tester.runAsync(() async {
+      final savings = DriftSavingsRepository(db);
+      final account = (await savings.account(id))!;
+      final christmas = account.pockets.firstWhere((p) => p.code == 'CH12345');
+      final school = account.pockets.firstWhere((p) => p.code == 'CH67890');
+      for (final e in account.unassigned) {
+        await savings.assignEntry(e.transactionId, school.id);
+      }
+      await savings.updateBalances(
+        id,
+        balanceByPocket: {christmas.id: kes(2000)},
+        at: eat(2026, 10, 2, 9),
+      );
+      await savings.updateBalances(
+        id,
+        balanceByPocket: {school.id: kes(2500)},
+        at: eat(2026, 10, 25, 9),
+      );
+      // 85 more on Christmas than its records: nobody has said why.
+      await savings.updateBalances(
+        id,
+        balanceByPocket: {christmas.id: kes(3200), school.id: kes(1500)},
+        at: savingsNow.add(const Duration(minutes: 1)),
+      );
+      await savings.dispose();
+    });
+    await _pump(tester, db, SavingsAccountScreen(accountId: id));
+    expect(find.textContaining('85 interest?'), findsOneWidget);
+    expect(find.textContaining('interest ·'), findsNothing);
+    Future<int> interest() async => (await tester.runAsync(
+      () async => (await DriftSavingsRepository(db).account(id))!.interestMinor,
+    ))!;
+    expect(await interest(), 0);
+
+    await tester.tap(find.byKey(const Key('savings-interest-yes')));
+    await _settle(tester);
+    expect(await interest(), kes(85));
+    expect(find.textContaining('85 interest?'), findsNothing);
   });
 
   testAppWidgets('a goal is renamed and locked from its sheet', (tester) async {

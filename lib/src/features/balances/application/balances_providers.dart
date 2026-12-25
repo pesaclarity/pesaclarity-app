@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ujumbe/ujumbe.dart' show engineVersion;
 
+import '../../../core/providers/provider_reader.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_providers.dart';
@@ -56,8 +57,12 @@ class AccountBalance {
   final Account account;
   final AccountOpening opening;
 
-  /// What it is really worth now: the wallet less Fuliza owed.
+  /// What it is confirmed to be worth now, from the journal: the wallet
+  /// less Fuliza owed. Money on its way ([onItsWayMinor]) is not in it
+  /// (C4, I9).
   final int heldMinor;
+
+  /// The confirmed wallet, from the journal.
   final int walletMinor;
   final int fulizaOwedMinor;
 
@@ -66,6 +71,20 @@ class AccountBalance {
   /// `JournalRepository.entries`). Null when its currency has no rate, so
   /// base totals leave it out.
   final int? inBaseMinor;
+
+  /// Money sent here from another own account whose bank message has not
+  /// come yet ([waiting]): on its way, never in [heldMinor] or any total.
+  int get onItsWayMinor => waiting.fold(0, (sum, e) => sum + e.amountMinor);
+
+  /// What can be spent from it now: the confirmed balance. Money on its
+  /// way is not available until the bank says it arrived, and an unused
+  /// Fuliza limit never is. For display only; no total adds it.
+  int get availableMinor => heldMinor;
+
+  /// What a balance the person states is compared with: the confirmed
+  /// balance with the money on its way, since a balance stated after the
+  /// money left already holds it ([waitingForBank]).
+  int get statedAgainstMinor => heldMinor + onItsWayMinor;
 
   /// Its balance check: every gap still open, however old (B4).
   final AccountCheck check;
@@ -87,7 +106,7 @@ class AccountBalance {
   final bool overdrawn;
 
   /// Money sent here from another own account whose bank message has not
-  /// come yet ([waitingForBank]), already in [heldMinor].
+  /// come yet ([waitingForBank]); not in [heldMinor] ([onItsWayMinor]).
   final List<LedgerEntry> waiting;
 
   /// For an unknown balance: the newest message that printed an available
@@ -349,11 +368,13 @@ final balancesOverviewProvider = FutureProvider<BalancesOverview>((ref) async {
       AccountBalance(
         account: row,
         opening: opening,
-        heldMinor: wallet - owed + waitingMinor,
-        walletMinor: wallet + waitingMinor,
+        // Confirmed, from the journal: money on its way is shown beside
+        // it, never added (C4, I9).
+        heldMinor: wallet - owed,
+        walletMinor: wallet,
         fulizaOwedMinor: owed,
         inBaseMinor: baseOpening.currency == converter.base
-            ? journal.heldAt(baseOpening, at: at) + waitingMinor
+            ? journal.heldAt(baseOpening, at: at)
             : null,
         check: recent,
         state: balanceState(
@@ -467,23 +488,27 @@ final onHandProvider = FutureProvider<OnHand?>((ref) async {
 /// puts right what earlier versions counted twice, within the space and
 /// with the other spaces, and matches own transfers over the whole history
 /// (see [repairBalancesOnce]; decision 0030).
-final pairHistoryOnceProvider = FutureProvider<void>((ref) async {
+///
+/// A job (`LedgerJobs`): it runs once when the app opens a space, never
+/// while a screen reads (DB-17).
+Future<void> pairHistoryOnce(ProviderReader read) async {
   const key = 'ledger.ownTransfersPaired';
   const version = 2;
+  final db = read(appDatabaseProvider);
   // Corrections an earlier version recorded between two balances of one
   // minute close their gap.
-  await stateSameMinuteCorrectionsOnce(ref.watch(appDatabaseProvider));
-  final spaces = ref.watch(spaceDatabasesProvider);
+  await stateSameMinuteCorrectionsOnce(db);
+  final spaces = read(spaceDatabasesProvider);
   await repairBalancesOnce(
-    ref.watch(appDatabaseProvider),
-    readers: ref.watch(readersVersionProvider),
+    db,
+    readers: read(readersVersionProvider),
     spaces: (
-      here: ref.watch(activeSpaceIdProvider),
+      here: read(activeSpaceIdProvider),
       ids: [for (final space in await spaces.listed()) space.id],
       open: spaces.open,
     ),
   );
-  final settings = ref.watch(appSettingsRepositoryProvider);
+  final settings = read(appSettingsRepositoryProvider);
   // The journal is posted again once after an update that changed what a
   // transaction posts: version 1 cancels a payment and the reversal that
   // names it, and counts what a customer paid beyond what they owed as
@@ -491,14 +516,14 @@ final pairHistoryOnceProvider = FutureProvider<void>((ref) async {
   const postedKey = 'ledger.journalPosted';
   final posted = (await settings.readJson(postedKey))?['version'];
   if (posted is! int || posted < 1) {
-    await JournalRepository.markForRebuild(ref.watch(appDatabaseProvider));
+    await JournalRepository.markForRebuild(db);
     await settings.writeJson(postedKey, {'version': 1});
   }
   final done = (await settings.readJson(key))?['version'];
   if (done is int && done >= version) return;
-  await ref.watch(transactionsRepositoryProvider).pairOwnTransfers();
+  await read(transactionsRepositoryProvider).pairOwnTransfers();
   await settings.writeJson(key, {'version': version});
-});
+}
 
 /// The bundled readers' versions (see [readersVersion]): when they change,
 /// own transfers are matched again over the whole history.
