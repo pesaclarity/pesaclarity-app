@@ -388,10 +388,11 @@ class _SafeTodayState extends ConsumerState<_SafeToday> {
       below = onHand != null && onHand < 0;
       amount = below ? onHand : monthly.leftTodayMinor;
       final days = monthly.weekdaysLeft + monthly.weekendDaysLeft;
-      final left = monthly.leftThisMonthMinor;
+      // Held to On hand less the bills when that is less (audit SB-3).
+      final left = monthly.leftToSpreadMinor;
       line = below
           ? BalanceText.belowZero
-          : left <= 0
+          : monthly.leftThisMonthMinor <= 0
           ? (monthly.payCycle
                 ? "This pay cycle's day-to-day budget is used up"
                 : "This month's day-to-day budget is used up")

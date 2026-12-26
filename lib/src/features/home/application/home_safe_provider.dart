@@ -78,9 +78,9 @@ final homeMoneyTightProvider = Provider<bool>((ref) {
       .tight(failingCharges: forecast?.failingCharges.isNotEmpty ?? false);
 });
 
-/// The daily amount of someone on Home's monthly figure: the month's
-/// day-to-day money left at the start of today, spread over the days left
-/// in the month, today included. Null when Home plans to the next money.
+/// The daily amount of someone on Home's monthly figure: the period's
+/// day-to-day money left at the start of today ([monthlyDailyMinor]),
+/// spread over the days left in it, today included. Null when Home plans to the next money.
 /// Reading it writes nothing: [keepTodaysDailyAmount] keeps it (DB-17).
 final monthlyDailyAmountProvider = FutureProvider<int?>((ref) async {
   final monthly = ref.watch(homeSafeProvider).monthly;
@@ -131,10 +131,15 @@ Future<void> keepTodaysDailyAmount(ProviderReader read) async {
   await read(dailyAmountsRepositoryProvider).record(today, daily);
 }
 
-/// [safe]'s money left at the start of [today] over the days left in the
-/// month, today included; never below zero.
+/// [safe]'s money left at the start of [today] (the budget left, held to
+/// On hand less the bills when that is less) over the days left in its
+/// period, today included; never below zero.
 int monthlyDailyMinor(SafeToSpend safe, CalendarDate today) {
-  final daysLeft = today.daysUntil(today.yearMonth.next.firstDay);
-  final left = safe.budgetMinor - safe.spentBeforeTodayMinor;
-  return left <= 0 ? 0 : left ~/ daysLeft;
+  // The period's own days (a pay cycle's, not the calendar month's), and
+  // no more than On hand less the bills allows (audit SB-3).
+  final daysLeft = safe.weekdaysLeft + safe.weekendDaysLeft;
+  var left = safe.budgetMinor - safe.spentBeforeTodayMinor;
+  final cap = safe.capMinor;
+  if (cap != null && cap < left) left = cap;
+  return left <= 0 || daysLeft <= 0 ? 0 : left ~/ daysLeft;
 }

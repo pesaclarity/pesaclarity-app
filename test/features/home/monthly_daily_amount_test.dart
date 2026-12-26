@@ -18,7 +18,7 @@ import 'package:pesaclarity/src/theme/app_theme.dart';
 import '../../helpers/test_app.dart';
 
 /// A salary alone, KES 30,000 for food this month and KES 24,000 of it
-/// spent on 10 October.
+/// spent on 10 October, from an M-Pesa that started with KES 30,000.
 Future<void> _seed(AppDatabase db) async {
   final food = await db
       .into(db.categories)
@@ -36,6 +36,10 @@ Future<void> _seed(AppDatabase db) async {
           name: 'M-Pesa',
           type: AccountType.mpesa,
           openingDate: DateTime.utc(2026),
+          // KES 30,000 to start, so KES 6,000 is on hand after the food:
+          // the budget, not On hand, sets the daily amount (with nothing
+          // on hand it is 0, audit SB-3).
+          openingBalanceMinor: const Value(3000000),
         ),
       );
   await db

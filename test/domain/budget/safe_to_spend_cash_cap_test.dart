@@ -22,6 +22,8 @@ void main() {
       expect(result.leftThisMonthMinor, 3000000);
     });
 
+    // The app shows no monthly figure while On hand is unknown (audit SB-2,
+    // safeToSpendTodayProvider); the calculation alone still allows it.
     test('unknown on hand is not zero: the budget alone sets the limit', () {
       final result = SafeToSpend.calculate(
         budgetMinor: 3000000,

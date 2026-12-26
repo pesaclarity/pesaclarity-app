@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pesaclarity/src/domain/budget/safe_to_spend.dart';
 import 'package:pesaclarity/src/domain/budget/until_next_money.dart';
 import 'package:pesaclarity/src/domain/home/safe_calculation.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
@@ -34,5 +35,44 @@ void main() {
     expect(r.lines[4].minor, 9);
     expect(r.lines.last.minor, u.dailyMinor);
     expect(r.note, isNull);
+  });
+
+  test('the monthly lines show the cap at On hand less bills (audit SB-1)', () {
+    // On hand 20,000, Rent 18,000 still to pay, budget left 18,000.
+    final s = SafeToSpend.calculate(
+      budgetMinor: kes(18000),
+      entries: const [],
+      today: CalendarDate(2026, 12, 14),
+      onHandMinor: kes(20000),
+      billsMinor: kes(18000),
+    );
+    final lines = monthlyLines(s);
+    expect(
+      [for (final l in lines) l.label],
+      [
+        'Budget for the period',
+        'Spent before today',
+        'Capped at On hand less bills',
+        "Today's limit",
+        'Spent today',
+        'Left today',
+      ],
+    );
+    expect(lines[2].minor, kes(2000));
+    expect(lines[3].minor, 11111);
+  });
+
+  test('the monthly lines show no cap when the budget sets the limit', () {
+    final s = SafeToSpend.calculate(
+      budgetMinor: kes(18000),
+      entries: const [],
+      today: CalendarDate(2026, 12, 14),
+      onHandMinor: kes(60000),
+      billsMinor: kes(18000),
+    );
+    expect(
+      monthlyLines(s).map((l) => l.label),
+      isNot(contains(startsWith('Capped'))),
+    );
   });
 }

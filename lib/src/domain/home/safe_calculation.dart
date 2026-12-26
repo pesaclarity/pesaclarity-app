@@ -95,8 +95,9 @@ List<CalcLine> usualLines(UsualSpendingSafe u) => [
 ];
 
 /// The lines behind today's figure on a monthly plan ([SafeToSpend]):
-/// the period's budget, less what was spent before today, then today's
-/// limit and what is left of it.
+/// the period's budget, less what was spent before today, held to On hand
+/// less the bills when that is less, then today's limit and what is left
+/// of it.
 List<CalcLine> monthlyLines(SafeToSpend s) => [
   CalcLine('Budget for the period', s.budgetMinor, source: CalcSource.budget),
   CalcLine(
@@ -105,6 +106,13 @@ List<CalcLine> monthlyLines(SafeToSpend s) => [
     op: '−',
     source: CalcSource.spent,
   ),
+  // Held to On hand less the bills still to pay (audit SB-1).
+  if (s.capped)
+    CalcLine(
+      s.billsMinor > 0 ? 'Capped at On hand less bills' : 'Capped at On hand',
+      s.capMinor!,
+      source: CalcSource.onHand,
+    ),
   CalcLine(
     "Today's limit",
     s.todayLimitMinor,
