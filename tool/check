@@ -10,6 +10,10 @@
 #                       and the quick pure-Dart tests
 #   tool/check --deps   only the dependency scan
 #   tool/check --ui     only the UI flows (needs Maestro and a device)
+#   tool/check --part static | tests I/N | a11y
+#                       one part of the full check, for CI to run the parts
+#                       side by side: format, analyse, layers and duplication;
+#                       shard I of N of the tests; the accessibility check
 #
 # Settings (versions, test folders, paths) are in tool/check.env.
 set -uo pipefail
@@ -20,7 +24,13 @@ cd "$(dirname "$0")/.." || exit 1
 mode="${1:-full}"
 case "$mode" in
   full | --fast | --deps | --ui) ;;
-  -h | --help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  --part)
+    case "${2:-} ${3:-}" in
+      "static "| "a11y "| tests\ [1-9]/[1-9]) ;;
+      *) echo "Give a part: static, tests I/N (e.g. tests 1/3) or a11y" >&2; exit 2 ;;
+    esac
+    ;;
+  -h | --help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) echo "Unknown option: $mode (try --help)" >&2; exit 2 ;;
 esac
 
@@ -157,6 +167,21 @@ case "$mode" in
     ;;
   --deps) deps ;;
   --ui) prepare; ui_flows ;;
+  --part)
+    prepare
+    case "${2:-}" in
+      static) format_and_analyse; architecture ;;
+      a11y)
+        step "Accessibility (large text, tap targets, labels)" "fix what it names; see the PNGs with: tool/accessibility.sh --shots" \
+          tool/accessibility.sh
+        ;;
+      tests)
+        shard="$3"
+        step "Tests (shard $shard)" "fix the failing tests; rerun one with: flutter test <file>" \
+          flutter test --total-shards "${shard#*/}" --shard-index "$(( ${shard%/*} - 1 ))"
+        ;;
+    esac
+    ;;
   full)
     prepare
     format_and_analyse
