@@ -102,7 +102,17 @@ The brief: financial reliability, data integrity, architectural consistency and 
 | SEC-4 | Plaintext exports linger in the cache | Delete after sharing; sweep at start |
 | SEC-5 | Certificate pinning depends on CI variables | Release gate fails when they are empty |
 
-## 4. Decisions needed
+## 4. Decisions
+
+Answered by the owner on 26 December 2026:
+
+- **D-1:** the 3-month Fuliza rule is for display only. Owed always counts, and after 90 days without evidence a question asks "still owed?".
+- **D-2:** Cash in hand never counted is left out of Safe to spend until it is counted. It is shown as unverified.
+- **D-3:** Fuliza owed always comes off Safe to spend. Track Fuliza only hides rows.
+- **D-4:** all the schema changes in this document are approved, including the `reconciliation_items` rebuild.
+- **D15:** money in that nobody filed waits for review in business spaces too.
+
+Still open:
 
 | # | Question | Recommendation |
 |---|---|---|
