@@ -8,6 +8,7 @@ import '../../../domain/budget/safe_to_spend.dart';
 import '../../../domain/budget/until_next_money.dart';
 import '../../../domain/income/income_sources.dart';
 import '../../../domain/time/calendar.dart';
+import '../../balances/application/balances_providers.dart';
 import '../../income/application/income_providers.dart';
 import 'cash_flow_forecast_provider.dart';
 import 'safe_to_spend_provider.dart';
@@ -41,14 +42,24 @@ SafeToSpend? homeMonthly(SafeToSpend? monthlySafe, IncomeSources sources) =>
     : null;
 
 final homeSafeProvider = Provider<HomeSafe>((ref) {
+  // A figure that fails leaves the card without one, never silently: the
+  // failure is reported so it can be put right.
+  void reportIfFailed(AsyncValue<Object?> value, String doing) {
+    if (value case AsyncError(:final error, :final stackTrace)) {
+      reportReadFailure(error, stackTrace, doing);
+    }
+  }
+
+  final monthlyRead = ref.watch(safeToSpendTodayProvider);
+  reportIfFailed(monthlyRead, "working out this month's Safe to spend");
   final monthly = homeMonthly(
-    ref.watch(safeToSpendTodayProvider).value,
+    monthlyRead.value,
     ref.watch(incomeSourcesProvider).value ?? const IncomeSources({}),
   );
-  return HomeSafe(
-    monthly: monthly,
-    untilNext: monthly == null ? ref.watch(untilNextMoneyProvider).value : null,
-  );
+  if (monthly != null) return HomeSafe(monthly: monthly);
+  final untilNext = ref.watch(untilNextMoneyProvider);
+  reportIfFailed(untilNext, 'working out Safe to spend until the next money');
+  return HomeSafe(untilNext: untilNext.value);
 });
 
 /// Whether money is tight today (see [HomeSafe.tight]).

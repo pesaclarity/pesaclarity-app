@@ -2,7 +2,8 @@ name: Release gate
 
 # main is what users get. Changes collect on dev, and dev goes to main only
 # through a pull request that passes CI and QA. release-please's own release
-# pull request (version bump and changelog) is the one other way in.
+# pull request (version bump and changelog) is the other way in, and a
+# hotfix/* branch cut from main is the third, for an urgent fix to a release.
 on:
   pull_request:
     branches: [main]
@@ -21,9 +22,9 @@ jobs:
           HEAD_REF: ${{ github.head_ref }}
         run: |
           case "$HEAD_REF" in
-            dev|release-please--branches--main*) echo "OK: $HEAD_REF" ;;
+            dev|release-please--branches--main*|hotfix/*) echo "OK: $HEAD_REF" ;;
             *)
-              echo "::error::Open pull requests against dev. Only dev (or the release pull request) may merge into main."
+              echo "::error::Open pull requests against dev. Only dev, a hotfix/* branch or the release pull request may merge into main."
               exit 1
               ;;
           esac

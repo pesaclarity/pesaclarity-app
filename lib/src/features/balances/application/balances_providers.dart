@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:ujumbe/ujumbe.dart' show engineVersion;
 
@@ -449,7 +450,14 @@ final fulizaAutoProvider = FutureProvider<Map<int, FulizaAuto>>((ref) async {
 final onHandProvider = FutureProvider<OnHand?>((ref) async {
   ref.watch(ledgerChangesProvider);
   final today = CalendarDate.local(ref.watch(clockProvider)());
-  final untracked = await ref.watch(untrackedAccountIdsProvider.future);
+  // Lines not tracked and other spaces' money came in with E13 (0.8.0). A
+  // failure reading either is reported and On hand goes on without it, as
+  // before 0.8.0, rather than taking Safe to spend off Home.
+  final untracked = await orReported(
+    ref.watch(untrackedAccountIdsProvider.future),
+    const <int>{},
+    'reading the M-Pesa lines not tracked for On hand',
+  );
   final accounts = [
     for (final a in await ref.watch(accountsRepositoryProvider).openings())
       if (!a.isSavings && !untracked.contains(a.id)) a,
@@ -476,9 +484,41 @@ final onHandProvider = FutureProvider<OnHand?>((ref) async {
     converter: ref.watch(currencyConverterProvider),
     // What the accounts hold for another space is not the owner's to
     // spend (decision 0027, owner's decision 3).
-    notOwnMinor: await notOwnMinorAt(ref, today.startInstant),
+    notOwnMinor: await orReported(
+      notOwnMinorAt(ref, today.startInstant),
+      0,
+      "reading another space's money for On hand",
+    ),
   );
 });
+
+/// [read]'s value, or [instead] if it fails. The failure is reported
+/// (crash reports, when the person allows them), never silent.
+Future<T> orReported<T>(Future<T> read, T instead, String doing) async {
+  try {
+    return await read;
+  } on Object catch (error, stack) {
+    reportReadFailure(error, stack, doing);
+    return instead;
+  }
+}
+
+/// Reports [error], met while [doing], once: Riverpod retries a failed
+/// provider, and each retry would report it again.
+void reportReadFailure(Object error, StackTrace? stack, String doing) {
+  if (identical(error, _lastReported)) return;
+  _lastReported = error;
+  FlutterError.reportError(
+    FlutterErrorDetails(
+      exception: error,
+      stack: stack,
+      library: 'pesaclarity',
+      context: ErrorDescription('while $doing'),
+    ),
+  );
+}
+
+Object? _lastReported;
 
 /// Pairs own transfers over the whole history once after each update that
 /// changed how they pair: version 1 started pairing them, version 2 pairs
