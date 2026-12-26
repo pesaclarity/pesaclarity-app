@@ -133,7 +133,11 @@ void main() {
     test('a move in from an account not picked is money in', () {
       final picked = const InsightsFilter(accountIds: {3}).onPicked(all);
       expect(picked.map((e) => e.id), [13, 14]);
-      expect(roleOf(picked[0]), LedgerRole.income);
+      // Owner's decision (26 December 2026, D15): money in nobody filed waits
+      // in Not yet sorted in every space
+      // (income before): a move in from an account not picked is money in
+      // to review.
+      expect(roleOf(picked[0]), LedgerRole.awaitingPayee);
     });
   });
 

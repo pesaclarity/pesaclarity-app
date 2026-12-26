@@ -115,13 +115,12 @@ void main() {
         spending,
         reason: 'seed $seed',
       );
-      expect(
-        bal(BookAccount.uncategorisedIncome),
-        moneyIn,
-        reason: 'seed $seed',
-      );
+      // Owner's decision (26 December 2026, D15): money in nobody filed waits
+      // in Not yet sorted in every space
+      // (Uncategorised income before).
+      // No gap besides it: Not yet sorted holds exactly that money in.
+      expect(bal(BookAccount.notYetSorted), moneyIn, reason: 'seed $seed');
       expect(bal(BookAccount.moneyInTransit), 0, reason: 'seed $seed');
-      expect(bal(BookAccount.notYetSorted), 0, reason: 'seed $seed');
     }
   });
 

@@ -116,6 +116,9 @@ void main() {
     // money in; no fee was charged by anyone.
     expect(bal(BookAccount.fees), 0, reason: 'KES 50 fee invented');
     expect(bal(BookAccount.uncategorisedSpending), kes(5000));
-    expect(bal(BookAccount.uncategorisedIncome), kes(4950));
+    // Owner's decision (26 December 2026, D15): money in nobody filed waits in
+    // Not yet sorted in every space
+    // (Uncategorised income before).
+    expect(bal(BookAccount.notYetSorted), kes(4950));
   });
 }

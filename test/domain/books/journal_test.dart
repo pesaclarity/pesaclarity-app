@@ -432,7 +432,7 @@ void main() {
     );
   });
 
-  test('a declined transfer counts as spending and income', () {
+  test('a declined transfer counts as spending and money in to sort', () {
     final sent = journal.singleWhere(
       (e) => e.source == JournalSource.transaction && e.sourceId == 13,
     );
@@ -446,9 +446,12 @@ void main() {
     final received = journal.singleWhere(
       (e) => e.source == JournalSource.transaction && e.sourceId == 14,
     );
+    // Owner's decision (26 December 2026, D15): money in nobody filed waits in
+    // Not yet sorted in every space
+    // (Uncategorised income before).
     expect(
       received.lines.map((l) => l.account),
-      contains(BookAccount.uncategorisedIncome),
+      contains(BookAccount.notYetSorted),
     );
   });
 
@@ -481,7 +484,8 @@ void main() {
         currency: 'KES',
         at: monthEnd,
       ),
-      kes(5000) - kes(235) + kes(500) - kes(520),
+      // Plus the declined transfer's 1,000 back, nobody filed (D15).
+      kes(5000) - kes(235) + kes(500) - kes(520) + kes(1000),
     );
   });
 
