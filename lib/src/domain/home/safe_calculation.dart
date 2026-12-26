@@ -1,5 +1,6 @@
 import '../budget/safe_to_spend.dart';
 import '../budget/until_next_money.dart';
+import '../budget/usual_spending_safe.dart';
 
 /// Which records a calculation line is made of, so the screen can open
 /// them.
@@ -73,6 +74,21 @@ class CalcLine {
         : null,
   );
 }
+
+/// The lines behind today's figure from usual spending
+/// ([UsualSpendingSafe]): the usual day, held to On hand when that is less,
+/// less today's spending.
+List<CalcLine> usualLines(UsualSpendingSafe u) => [
+  CalcLine(
+    'Usual day (${u.days}-day average)',
+    u.usualDayMinor,
+    source: CalcSource.spent,
+  ),
+  if (u.capped)
+    CalcLine('Capped at On hand', u.onHandMinor, source: CalcSource.onHand),
+  CalcLine('Spent today', u.spentTodayMinor, op: '−', source: CalcSource.spent),
+  CalcLine('Left today', u.leftTodayMinor, op: '=', source: CalcSource.result),
+];
 
 /// The lines behind today's figure on a monthly plan ([SafeToSpend]):
 /// the period's budget, less what was spent before today, then today's

@@ -350,7 +350,8 @@ class _SafeTodayState extends ConsumerState<_SafeToday> {
   Widget build(BuildContext context) {
     final safe = ref.watch(homeSafeProvider);
     final monthly = safe.monthly;
-    final untilNext = safe.untilNext;
+    final usual = monthly == null ? safe.usual : null;
+    final untilNext = usual == null ? safe.untilNext : null;
     final int amount;
     final String line;
     final bool below;
@@ -360,7 +361,11 @@ class _SafeTodayState extends ConsumerState<_SafeToday> {
     String about(int daily, int days) =>
         'About ${shownMoney(context, daily ~/ 100 * 100, withCurrency: false)} a day for '
         '${days == 1 ? '1 day' : '$days days'}';
-    if (untilNext != null && untilNext.balanceUnknown) {
+    if (usual != null) {
+      below = usual.belowZero;
+      amount = below ? usual.onHandMinor : usual.leftTodayMinor;
+      line = below ? BalanceText.belowZero : 'Based on your usual spending';
+    } else if (untilNext != null && untilNext.balanceUnknown) {
       return const Padding(
         padding: EdgeInsets.symmetric(horizontal: ledgerGutter),
         child: HeroFigureCard(
@@ -407,7 +412,9 @@ class _SafeTodayState extends ConsumerState<_SafeToday> {
         ),
       );
     }
-    final lines = untilNext != null
+    final lines = usual != null
+        ? usualLines(usual)
+        : untilNext != null
         ? untilNextLines(untilNext).lines
         : monthlyLines(monthly!);
     // Today's lead figure, with the eye that hides every amount.

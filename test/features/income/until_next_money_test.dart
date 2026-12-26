@@ -10,6 +10,7 @@ import 'package:pesaclarity/src/data/repositories/plan_repository.dart';
 import 'package:pesaclarity/src/domain/budget/until_next_money.dart';
 import 'package:pesaclarity/src/domain/income/income_sources.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
+import 'package:pesaclarity/src/features/home/application/safe_to_spend_provider.dart';
 import 'package:pesaclarity/src/features/home/application/upcoming_bills_provider.dart';
 import 'package:pesaclarity/src/features/income/application/income_providers.dart';
 import 'package:pesaclarity/src/features/ledger/application/ledger_jobs.dart';
@@ -186,28 +187,29 @@ void main() {
     test("keeps the day's daily amount, the last value winning, and "
         'nothing for the days before', () async {
       final container = containerAt(now);
-      final plan = (await container.read(untilNextMoneyProvider.future))!;
+      // Owner's decision (26 December 2026): with no day-to-day budget,
+      // Home shows what a usual day costs, so that is the day's amount
+      // kept, not Until next money's (124,137 before).
       // Kept by the ledger jobs, as the app runs them when it opens and
       // after each change; reading it does not (DB-17).
       Future<void> jobsRun() => container.read(ledgerJobsProvider).run();
       await jobsRun();
+      final usual = (await container.read(usualSpendingSafeProvider.future))!;
       final today = CalendarDate.local(now);
       final kept = await container
           .read(dailyAmountsRepositoryProvider)
           .between(today.addDays(-60), today.addDays(1));
-      expect(kept, {today: plan.dailyMinor});
+      expect(kept, {today: usual.dayMinor});
 
       // A later working-out the same day replaces the row.
       await container
           .read(dailyAmountsRepositoryProvider)
-          .record(today, plan.dailyMinor + 100);
-      container.invalidate(untilNextMoneyProvider);
-      await container.read(untilNextMoneyProvider.future);
+          .record(today, usual.dayMinor + 100);
       await jobsRun();
       expect(await db.select(db.dailyAmounts).get(), hasLength(1));
       expect(
         (await db.select(db.dailyAmounts).getSingle()).dailyMinor,
-        plan.dailyMinor,
+        usual.dayMinor,
       );
     });
 
