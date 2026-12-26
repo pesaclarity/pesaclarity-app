@@ -273,10 +273,15 @@ enum PlanStatus {
 
 /// A plan line with what has been paid towards it.
 class LineProgress {
-  const LineProgress(this.line, this.paidMinor);
+  const LineProgress(this.line, this.paidMinor, {this.guessedMinor = 0});
 
   final PlanLine line;
   final int paidMinor;
+
+  /// What payments whose category was only guessed would pay of this line
+  /// beyond [paidMinor]. They never pay a bill on their own (audit SB-6):
+  /// the bill stays owed until the person says it was this payment.
+  final int guessedMinor;
 
   bool get isPaid => line.isMarkedPaid || paidMinor >= line.amountMinor;
 
@@ -343,6 +348,12 @@ class MonthReview {
   /// matched to them, so nothing counts twice. [heldOut] are transactions
   /// guessed as one of those bills' payments, whose question is still
   /// open: left out while the mark counts (DB-20, `BillsMarkedPaid`).
+  ///
+  /// A payment whose category was only guessed
+  /// ([LedgerEntry.categoryIsAuto]) counts towards its category's actual,
+  /// but never pays a bill on its own (audit SB-6): a 32,000 send guessed as
+  /// Rent leaves Rent owed, with the guess in [LineProgress.guessedMinor]
+  /// for the person to confirm.
   factory MonthReview.of(
     MonthPlan plan,
     Iterable<LedgerEntry> entries, {
@@ -353,6 +364,7 @@ class MonthReview {
   }) {
     currency ??= BaseCurrency.code;
     final actuals = <int?, int>{...markedPaidMinor};
+    final guessed = <int?, int>{};
     for (final entry in entries) {
       if (entry.currency != currency || !plan.month.contains(entry.date)) {
         continue;
@@ -364,6 +376,11 @@ class MonthReview {
       final amount = _actualOf(entry, journal?.partsOf(entry));
       if (amount != 0) {
         actuals[entry.categoryId] = (actuals[entry.categoryId] ?? 0) + amount;
+        if (entry.categoryIsAuto &&
+            entry.categoryId != null &&
+            plan.isBillCategory(entry.categoryId)) {
+          guessed[entry.categoryId] = (guessed[entry.categoryId] ?? 0) + amount;
+        }
       }
     }
 
@@ -383,6 +400,7 @@ class MonthReview {
           id,
           linesByCategory[id] ?? const [],
           actuals[id] ?? 0,
+          guessed: guessed[id] ?? 0,
           moved: plan.movedInto(id),
         ),
     ]..sort((a, b) => _categoryOrder(a.categoryId, b.categoryId));
@@ -468,15 +486,23 @@ CategoryProgress _progressOf(
   int? categoryId,
   List<PlanLine> lines,
   int actual, {
+  int guessed = 0,
   int moved = 0,
 }) {
   final ordered = [...lines]..sort(_lineOrder);
-  var available = actual > 0 ? actual : 0;
+  // Only payments whose category is confirmed pay the lines (SB-6); the
+  // guessed ones are offered against what is still owed.
+  final confirmed = actual - (guessed > 0 ? guessed : 0);
+  var available = confirmed > 0 ? confirmed : 0;
+  var offered = guessed > 0 ? guessed : 0;
   final progress = <LineProgress>[];
   for (final line in ordered) {
     final paid = available < line.amountMinor ? available : line.amountMinor;
     available -= paid;
-    progress.add(LineProgress(line, paid));
+    final owed = line.isMarkedPaid ? 0 : line.amountMinor - paid;
+    final guess = offered < owed ? offered : owed;
+    offered -= guess;
+    progress.add(LineProgress(line, paid, guessedMinor: guess));
   }
   return CategoryProgress(
     categoryId: categoryId,
