@@ -23,12 +23,16 @@ void main() {
   // KES 1,200 every day for the 30 days before today.
   final month = [for (var d = 1; d <= 30; d++) food(at(d), 120000)];
 
-  UsualSpendingSafe? safe(List<LedgerEntry> entries, {int? onHand = 5000000}) =>
-      UsualSpendingSafe.calculate(
-        entries: entries,
-        today: today,
-        onHandMinor: onHand,
-      );
+  UsualSpendingSafe? safe(
+    List<LedgerEntry> entries, {
+    int? onHand = 5000000,
+    int bills = 0,
+  }) => UsualSpendingSafe.calculate(
+    entries: entries,
+    today: today,
+    onHandMinor: onHand,
+    billsMinor: bills,
+  );
 
   test('30 days averaging 1,200, with 50,000 on hand: 1,200 today', () {
     final s = safe(month)!;
@@ -42,6 +46,29 @@ void main() {
     final s = safe(month, onHand: 80000)!;
     expect(s.capped, isTrue);
     expect(s.leftTodayMinor, 80000);
+  });
+
+  // Bills due before the next money are set aside first (audit SB-1).
+  test('19,000 on hand, Rent 18,000 due: held to 1,000, not 1,200', () {
+    final s = safe(month, onHand: 1900000, bills: 1800000)!;
+    expect(s.freeMinor, 100000);
+    expect(s.capped, isTrue);
+    expect(s.dayMinor, 100000);
+    expect(s.leftTodayMinor, 100000);
+  });
+
+  test('bills leave more than a usual day: still 1,200', () {
+    final s = safe(month, bills: 1800000)!;
+    expect(s.freeMinor, 3200000);
+    expect(s.capped, isFalse);
+    expect(s.leftTodayMinor, 120000);
+  });
+
+  test('bills take more than On hand: 0 today, never below', () {
+    final s = safe(month, onHand: 1000000, bills: 1800000)!;
+    expect(s.freeMinor, 0);
+    expect(s.belowZero, isFalse);
+    expect(s.leftTodayMinor, 0);
   });
 
   test('500 spent today: 700 left', () {
