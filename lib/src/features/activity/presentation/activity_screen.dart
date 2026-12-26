@@ -19,6 +19,7 @@ import '../../../domain/ledger/activity_lines.dart';
 import '../../../domain/ledger/fuliza_debt.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/ledger/ledger_role.dart';
+import '../../../domain/ledger/ledger_totals.dart';
 import '../../../domain/lending/loan_link.dart';
 import '../../../domain/payees/payee_identifier.dart';
 import '../../../domain/savings/savings_prompt.dart';
@@ -55,6 +56,7 @@ import '../../categoriser/presentation/category_suggestion_sheet.dart';
 import '../../currency/application/currency_controller.dart';
 import '../../export/presentation/export_sheet.dart';
 import '../../income/application/income_providers.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 import '../../lending/application/lending_providers.dart';
 import '../../payees/application/payee_actions.dart';
 import '../../payees/application/tag_filter.dart';
@@ -164,7 +166,18 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
   @override
   Widget build(BuildContext context) {
     final today = CalendarDate.local(ref.watch(clockProvider)());
-    final from = _filter.from ?? today.addDays(-activityPageDays * _pages);
+    // With nothing in the first 60 days, Activity opens on the day of the
+    // latest transaction instead of saying there are none; "Show older"
+    // goes back from there.
+    final firstDay = today.addDays(-activityPageDays);
+    final latestRead = ref.watch(activityLatestDayProvider);
+    final latest = latestRead.value;
+    final opensAt = latest != null && latest.isBefore(firstDay)
+        ? latest
+        : firstDay;
+    final reachedBack = _filter.from == null && opensAt != firstDay;
+    final from =
+        _filter.from ?? opensAt.addDays(-activityPageDays * (_pages - 1));
     final loaded = ref.watch(activityEntriesProvider(from));
     final entries = loaded.value ?? const <LedgerEntry>[];
     // Split payments by their parts: a category filter lists the part in
@@ -257,15 +270,25 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
           ),
     );
     final days = buildActivityFeed(shown, all: entries);
-    final journal = ref.watch(activityJournalProvider).value;
-    final nets = dayNets(shown, history: entries, journal: journal);
-    final week = weekInOut(
-      entries.where(
-        (e) => _filter.accountId == null || e.accountId == _filter.accountId,
-      ),
-      today: today,
-      journal: journal,
-      weekStartsOn: ref.watch(weekStartsOnProvider),
+    // The week's and each day's figures from the query layer (doc 20 §7):
+    // the week is the whole space's, as Home's This week, or the account
+    // picked's, which picks records and never rules (DB-9); a day's are
+    // the sums of its lines.
+    final queries = ref.watch(ledgerQueriesProvider).value;
+    final picked = _filter.accountId;
+    final weekStart = startOfWeek(today, ref.watch(weekStartsOnProvider));
+    FinancialScope scope(AccountScope accounts) => FinancialScope.days(
+      ref.watch(openSpaceIdProvider),
+      weekStart,
+      today,
+      accounts: picked == null ? accounts : AccountScope.ids({picked}),
+    );
+    final nets = queries == null
+        ? const <CalendarDate, int>{}
+        : netsByDay(queries.byDay(scope(AccountScope.everyAccount), shown));
+    final week = WeekInOut.ofTotals(
+      weekStart,
+      queries?.totals(scope(AccountScope.all)).value ?? const LedgerTotals(),
     );
 
     final askFilter = askAboutFilter(_filter, categories, today);
@@ -321,7 +344,8 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
       const SizedBox(height: 16),
       _WeekCard(week, code: code, others: others),
       const SizedBox(height: 8),
-      if (loaded.isLoading && !loaded.hasValue)
+      if ((loaded.isLoading && !loaded.hasValue) ||
+          (latestRead.isLoading && !latestRead.hasValue))
         const LoadingView(inList: true)
       else if (days.isEmpty && entries.isEmpty)
         EmptyAction(
@@ -333,7 +357,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
           onAction: () => showAddTransactionSheet(context),
         )
       else if (days.isEmpty)
-        const EmptyNote('Nothing matches these filters.'),
+        const EmptyNote('Nothing matches these filters.')
+      else if (reachedBack)
+        const _QuietNote('Nothing in the last 60 days.'),
     ];
     // A savings app's question under the payment it is about, and the
     // line that confirms it was added, under the same payment.
@@ -1097,7 +1123,9 @@ class _ActivityRow extends StatelessWidget {
   /// Swiping left splits money out into parts, as the transaction's own
   /// Split button does.
   SwipeAction? _splitAction(BuildContext context, LedgerEntry entry) =>
-      entry.isInflow || entry.transferPairId != null
+      entry.isInflow ||
+          entry.transferPairId != null ||
+          entry.guessedPairId != null
       ? null
       : (
           label: SplitText.action,
@@ -1517,3 +1545,21 @@ class _Choosable extends StatelessWidget {
 }
 
 String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+/// One muted line above the list, such as "Nothing in the last 60 days."
+class _QuietNote extends StatelessWidget {
+  const _QuietNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+    child: Text(
+      text,
+      key: const Key('activity-reached-back'),
+      style: Theme.of(context).textTheme.bodyMedium!
+          .copyWith(color: PesaColors.of(context).textMuted),
+    ),
+  );
+}

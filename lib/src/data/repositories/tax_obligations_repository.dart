@@ -91,9 +91,13 @@ class TaxObligationsRepository {
     final t = await (_db.select(
       _db.transactions,
     )..where((r) => r.id.equals(transactionId))).getSingleOrNull();
-    final deleted = await (_db.select(
-      _db.deletedTransactions,
-    )..where((d) => d.transactionId.equals(transactionId))).getSingleOrNull();
+    final deleted =
+        await (_db.select(_db.evidence)..where(
+              (d) =>
+                  d.kind.equals('deleted') &
+                  d.transactionId.equals(transactionId),
+            ))
+            .getSingleOrNull();
     if (t == null || deleted != null) return 'is not in your records';
     if (t.direction != TransactionDirection.outflow) return 'is not money out';
     if (t.currency != 'KES') return 'is in ${t.currency}, not KES';

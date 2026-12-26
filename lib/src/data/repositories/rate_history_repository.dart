@@ -1,12 +1,10 @@
-import 'dart:convert';
-
-import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/money/exchange_rates.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'rate_store.dart';
 
 /// Exchange rates kept day by day, so a transaction converts at the rates of
 /// its day rather than today's.
@@ -16,6 +14,20 @@ abstract interface class RateHistoryRepository {
   /// Keeps [rates] as [day]'s, unless that day already has rates: the first
   /// rates of a day stay, so amounts from that day keep their value.
   Future<void> keep(CalendarDate day, ExchangeRates rates);
+
+  /// The latest rates fetched, or null before any were.
+  Future<ExchangeRates?> latest();
+
+  /// Keeps [rates] as the latest fetched (the store only: the caller still
+  /// writes the `currency.rates` setting for one release).
+  Future<void> keepLatest(ExchangeRates rates);
+
+  /// The rates the person set: one base unit buys that much of a currency.
+  Future<Map<String, double>> own();
+
+  /// Makes [rates] the person's own rates against [base], set [at] (the
+  /// store only: the caller still writes `currency.settings`).
+  Future<void> setOwn(String base, Map<String, double> rates, DateTime at);
 }
 
 class DriftRateHistoryRepository implements RateHistoryRepository {
@@ -23,47 +35,28 @@ class DriftRateHistoryRepository implements RateHistoryRepository {
 
   final AppDatabase _db;
 
+  /// From the exact, dated rate store (version 102, DB-42).
   @override
-  Future<RateHistory> read() async {
-    final rows = await _db.select(_db.rateSnapshots).get();
-    return RateHistory([
-      for (final row in rows)
-        if (_parseDay(row.day) case final day?)
-          if (_parseRates(row.rates) case final rates?) DayRates(day, rates),
-    ]);
-  }
+  Future<RateHistory> read() => RateStore.days(_db);
+
+  /// Into the rate store, and `rate_snapshots` as before version 102.
+  @override
+  Future<void> keep(CalendarDate day, ExchangeRates rates) =>
+      RateStore.keepDay(_db, day, rates);
 
   @override
-  Future<void> keep(CalendarDate day, ExchangeRates rates) => _db
-      .into(_db.rateSnapshots)
-      .insert(
-        RateSnapshotsCompanion.insert(
-          day: day.toString(),
-          rates: jsonEncode(rates.toJson()),
-        ),
-        mode: InsertMode.insertOrIgnore,
-      );
+  Future<ExchangeRates?> latest() => RateStore.latest(_db);
 
-  static CalendarDate? _parseDay(String text) {
-    final match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(text);
-    if (match == null) return null;
-    return CalendarDate(
-      int.parse(match[1]!),
-      int.parse(match[2]!),
-      int.parse(match[3]!),
-    );
-  }
+  @override
+  Future<void> keepLatest(ExchangeRates rates) =>
+      RateStore.copyLatest(_db, rates);
 
-  static ExchangeRates? _parseRates(String text) {
-    try {
-      final json = jsonDecode(text);
-      return json is Map<String, Object?>
-          ? ExchangeRates.fromSaved(json)
-          : null;
-    } on FormatException {
-      return null;
-    }
-  }
+  @override
+  Future<Map<String, double>> own() => RateStore.own(_db);
+
+  @override
+  Future<void> setOwn(String base, Map<String, double> rates, DateTime at) =>
+      RateStore.setOwn(_db, base, rates, setAt: at);
 }
 
 /// Rates kept with the open space, as its currency settings are.

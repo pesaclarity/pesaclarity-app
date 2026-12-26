@@ -6,6 +6,7 @@ import 'package:pesaclarity/src/domain/insights/leakage.dart';
 import 'package:pesaclarity/src/domain/ledger/balances.dart';
 import 'package:pesaclarity/src/domain/ledger/fuliza_terms.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
+import 'package:pesaclarity/src/domain/time/calendar.dart';
 
 import '../../helpers/balance_oracle.dart' as oracle;
 import '../fixtures.dart';
@@ -123,9 +124,11 @@ void main() {
     // been taken for it yet.
     expect(journal.fulizaOwedAt(mpesa, at: between), kes(1010));
     expect(journal.heldAt(mpesa, at: between), kes(990));
-    // The old code read only what came before, took the 2,000 to mean
-    // Fuliza was clear, and said it was worth 2,000 then.
-    expect(oracle.fulizaOwedAt(mpesa, history, at: between), 0);
+    // Encoded the defect (D-wallet): the walk read only what came
+    // before, took the 2,000 in the wallet to mean Fuliza was clear, and
+    // this expected 0. Owner decision (23 Dec 2026): a balance alone
+    // never clears Fuliza, so it now agrees with the journal.
+    expect(oracle.fulizaOwedAt(mpesa, history, at: between), kes(1010));
     // Afterwards both agree.
     final later = eat(2026, 11, 4);
     expect(journal.fulizaOwedAt(mpesa, at: later), 0);
@@ -133,14 +136,38 @@ void main() {
   });
 
   test('Fuliza terms come from one place', () {
-    expect(fulizaTerms.accessFee(kes(1000)), kes(10));
-    expect(fulizaTerms.accessFee(kes(559)), 559);
-    expect(fulizaTerms.accessFee(149), 1);
+    // Encoded the defect (D2, D8): this read an access fee worked out at
+    // 1% (accessFee) from figures no provider document backs. The rules
+    // are now a versioned table; version 1 keeps the figures, unverified,
+    // and no fee is ever worked out from it.
+    // Owner decision (23 Dec 2026, D2/D8): Safaricom's tariff is version 2
+    // from 1 October 2022, so version 1 is the one in force before then.
+    final day = CalendarDate(2022, 9, 1);
+    final v1 = fulizaRules.on(day)!;
+    expect(v1.version, 1);
+    expect(v1.verified, isFalse);
+    expect(v1.source, isNotEmpty);
     // 1% a day, at least 1.00 a day.
-    expect(fulizaTerms.chargeAllowance(kes(1515), 4), 6060);
-    expect(fulizaTerms.chargeAllowance(kes(50), 3), kes(3));
-    expect(fulizaTerms.chargeAllowance(kes(50000), 2), kes(1000));
-    expect(fulizaTerms.chargeAllowance(kes(50000), 0), kes(500));
+    expect(v1.chargeAllowance(kes(1515), 4), 6060);
+    expect(v1.chargeAllowance(kes(50), 3), kes(3));
+    expect(v1.chargeAllowance(kes(50000), 2), kes(1000));
+    expect(v1.chargeAllowance(kes(50000), 0), kes(500));
+    // Unverified, it allows no charge at all.
+    expect(fulizaRules.verifiedOn(day), isNull);
+    expect(fulizaRules.chargeAllowance(kes(1515), 4, day: day), 0);
+    // From 1 October 2022, version 2: 1,515 owed since 28 Oct 2026 is in
+    // the 1,501-2,500 band, 24.00 a day, so 4 days allow 96.00.
+    final later = CalendarDate(2026, 11, 1);
+    expect(fulizaRules.verifiedOn(later)!.version, 2);
+    expect(
+      fulizaRules.chargeAllowance(
+        kes(1515),
+        4,
+        day: later,
+        debtSince: CalendarDate(2026, 10, 28),
+      ),
+      kes(96),
+    );
   });
 
   test('Insights count Fuliza charges the balances show, from the journal', () {

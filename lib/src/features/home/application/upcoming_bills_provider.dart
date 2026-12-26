@@ -19,15 +19,19 @@ final upcomingBillsProvider = FutureProvider<List<UpcomingBill>>((ref) async {
   final thisMonth = await plans.monthPlan(month);
   final nextMonth = await plans.monthPlan(month.next);
   final payments = ref.watch(planPaymentsRepositoryProvider);
+  final markedNow = await payments.markedPaid(thisMonth);
+  final markedNext = await payments.markedPaid(nextMonth);
   return upcomingBills(
     thisMonth: thisMonth,
     nextMonth: nextMonth,
     entries: entries,
     today: today,
-    // A bill marked paid is not coming up.
+    // A bill marked paid is not coming up, and a guess at its payment
+    // does not count beside it (DB-20).
     markedPaidMinor: {
-      month: await payments.markedPaidMinor(thisMonth),
-      month.next: await payments.markedPaidMinor(nextMonth),
+      month: markedNow.byCategory,
+      month.next: markedNext.byCategory,
     },
+    heldOut: {...markedNow.heldOut, ...markedNext.heldOut},
   );
 });

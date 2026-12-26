@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/ledger/ledger_entry.dart';
 import '../../domain/plan/month_plan.dart';
 import '../../domain/plan/plan_payment.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'ledger_answers.dart';
 
 /// Plan items marked paid without a transaction (mockup 17, schema 81).
 ///
@@ -170,23 +172,75 @@ class PlanPaymentsRepository {
           ))
           .write(const PlanPaymentsCompanion(status: Value('final')));
 
-  /// Live payments whose due date falls in [month], oldest first.
-  Future<List<PlanPayment>> inMonth(YearMonth month) =>
-      (_db.select(_db.planPayments)
-            ..where(
-              (p) =>
-                  p.undoneAt.isNull() &
-                  p.dueOn.isBiggerOrEqualValue(month.startInstant) &
-                  p.dueOn.isSmallerThanValue(month.endInstant),
-            )
-            ..orderBy([(p) => OrderingTerm.asc(p.dueOn)]))
-          .get();
+  /// Live payments whose due date falls in [month], oldest first. One
+  /// matched to a transaction that no longer exists reads as waiting
+  /// again, so the bill counts as paid rather than nowhere (P3); the row
+  /// is left as it is.
+  Future<List<PlanPayment>> inMonth(YearMonth month) async => _withLostMatches(
+    await (_db.select(_db.planPayments)
+          ..where(
+            (p) =>
+                p.undoneAt.isNull() &
+                p.dueOn.isBiggerOrEqualValue(month.startInstant) &
+                p.dueOn.isSmallerThanValue(month.endInstant),
+          )
+          ..orderBy([(p) => OrderingTerm.asc(p.dueOn)]))
+        .get(),
+  );
 
-  /// The transaction that is payment [p], or null: an outflow of the same
-  /// amount within [planMatchDays] of the day paid (on its account when
-  /// one was given), or one whose receipt number is its reference. One
+  /// [payments], each matched to a transaction that is gone read as
+  /// waiting.
+  Future<List<PlanPayment>> _withLostMatches(List<PlanPayment> payments) async {
+    final matched = {
+      for (final p in payments)
+        if (p.status == PlanPaymentStatus.matched.stored)
+          ?p.matchedTransactionId,
+    };
+    if (matched.isEmpty) return payments;
+    final t = _db.transactions;
+    final kept = {
+      for (final row
+          in await (_db.selectOnly(t)
+                ..addColumns([t.id])
+                ..where(t.id.isIn(matched)))
+              .get())
+        row.read(t.id)!,
+    };
+    return [
+      for (final p in payments)
+        if (p.status == PlanPaymentStatus.matched.stored &&
+            !kept.contains(p.matchedTransactionId))
+          p.copyWith(
+            status: PlanPaymentStatus.waiting.stored,
+            matchedTransactionId: const Value(null),
+          )
+        else
+          p,
+    ];
+  }
+
+  /// The transaction that is payment [p], or null, matched only on proof
+  /// (DB-19): one whose receipt number is its reference, or an outflow of
+  /// the same amount within [planMatchDays] of the day marked paid, on its
+  /// account when one was given, that the person filed under the bill's own
+  /// category or linked to the debt the bill repays. A category the app
+  /// guessed (the categoriser's suggestion or the payee's default) never
+  /// matches by itself: it is a likely duplicate for the person ([_look]).
+  /// A payment in another category is never taken for the bill (P1). One
   /// already matched to another live payment is never taken twice.
-  Future<int?> findMatch(PlanPayment p) async {
+  Future<int?> findMatch(PlanPayment p) async => (await _look(p)).match;
+
+  /// [findMatch], and when it finds nothing, a likely duplicate, left for
+  /// the person and never matched by itself (DB-20): an outflow of the same
+  /// amount that the person filed under the bill's category further from
+  /// the day marked paid but in the month the bill is due (P2), or one the
+  /// app only guessed is in the bill's category, near or far.
+  Future<({int? match, int? likely})> _look(PlanPayment p) async {
+    // Guesses the person said are not this payment ([notSamePayment]).
+    final notThis = {
+      for (final (payment, transaction) in await _notSame())
+        if (payment == p.id) transaction,
+    };
     final taken = {
       for (final o
           in await (_db.select(_db.planPayments)..where(
@@ -199,7 +253,6 @@ class PlanPaymentsRepository {
         o.matchedTransactionId!,
     };
     final t = _db.transactions;
-    const window = Duration(days: planMatchDays);
     final byReference = p.reference == null
         ? const <TransactionRecord>[]
         : await (_db.select(t)..where(
@@ -208,28 +261,63 @@ class PlanPaymentsRepository {
                     x.direction.equalsValue(TransactionDirection.outflow),
               ))
               .get();
-    final byAmount =
-        await (_db.select(t)
-              ..where(
-                (x) =>
-                    x.direction.equalsValue(TransactionDirection.outflow) &
-                    x.amountMinor.equals(p.amountMinor) &
-                    x.occurredAt.isBiggerOrEqualValue(
-                      p.paidOn.subtract(window),
-                    ) &
-                    x.occurredAt.isSmallerThanValue(
-                      p.paidOn.add(window).add(const Duration(days: 1)),
-                    ) &
-                    (p.accountId == null
-                        ? const Constant(true)
-                        : x.accountId.equals(p.accountId!)),
-              )
-              ..orderBy([(x) => OrderingTerm.asc(x.occurredAt)]))
-            .get();
-    for (final x in [...byReference, ...byAmount]) {
-      if (!taken.contains(x.id)) return x.id;
+    for (final x in byReference) {
+      if (!taken.contains(x.id)) return (match: x.id, likely: null);
     }
-    return null;
+    final bill = await (_db.select(
+      _db.recurring,
+    )..where((r) => r.id.equals(p.recurringId))).getSingleOrNull();
+    final category = bill?.categoryId;
+    final debt = bill?.debtId;
+    if (category == null && debt == null) return (match: null, likely: null);
+    const window = Duration(days: planMatchDays);
+    final soonest = p.paidOn.subtract(window);
+    final latest = p.paidOn.add(window).add(const Duration(days: 1));
+    final due = CalendarDate.local(p.dueOn).yearMonth;
+    final from = soonest.isBefore(due.startInstant)
+        ? soonest
+        : due.startInstant;
+    final to = latest.isAfter(due.endInstant) ? latest : due.endInstant;
+    final query =
+        _db.select(t).join([
+            leftOuterJoin(_db.payees, _db.payees.id.equalsExp(t.payeeId)),
+          ])
+          ..where(
+            t.direction.equalsValue(TransactionDirection.outflow) &
+                t.amountMinor.equals(p.amountMinor) &
+                t.occurredAt.isBiggerOrEqualValue(from) &
+                t.occurredAt.isSmallerThanValue(to) &
+                (p.accountId == null
+                    ? const Constant(true)
+                    : t.accountId.equals(p.accountId!)),
+          )
+          ..orderBy([OrderingTerm.asc(t.occurredAt)]);
+    int? likely;
+    for (final row in await query.get()) {
+      final x = row.readTable(t);
+      if (taken.contains(x.id)) continue;
+      // Proof: the person filed it under the bill's category, or linked it
+      // to the debt the bill repays.
+      final proven =
+          (category != null && x.categoryOverrideId == category) ||
+          (debt != null && x.debtId == debt);
+      // A guess: what the payee's default or the categoriser suggests,
+      // with nothing the person chose.
+      final guessed =
+          !proven &&
+          category != null &&
+          x.categoryOverrideId == null &&
+          (row.readTableOrNull(_db.payees)?.defaultCategoryId ??
+                  x.autoCategoryId) ==
+              category;
+      if (!proven && !guessed) continue;
+      final close =
+          !x.occurredAt.isBefore(soonest) && x.occurredAt.isBefore(latest);
+      if (proven && close) return (match: x.id, likely: null);
+      if (notThis.contains(x.id)) continue;
+      likely ??= x.id;
+    }
+    return (match: null, likely: likely);
   }
 
   /// Matches payment [id] to [transactionId]: from then on the
@@ -246,9 +334,10 @@ class PlanPaymentsRepository {
 
   /// "Match now" for payment [id]; whether a transaction was found.
   Future<bool> matchNow(int id) async {
-    final p = await (_db.select(
+    final row = await (_db.select(
       _db.planPayments,
     )..where((p) => p.id.equals(id))).getSingleOrNull();
+    final p = row == null ? null : (await _withLostMatches([row])).single;
     if (p == null || p.undoneAt != null || p.status != 'waiting') {
       return false;
     }
@@ -258,44 +347,195 @@ class PlanPaymentsRepository {
     return true;
   }
 
-  /// What bills marked paid add to each category of [plan] now, without
-  /// changing anything: payments whose transaction has not been found, so
-  /// a bill marked paid is not still due and nothing counts twice. Plan
-  /// reads the same once [matchWaiting] has run.
-  Future<Map<int?, int>> markedPaidMinor(MonthPlan plan) async =>
-      markedPaidTotals(await markedPaidBills(plan));
-
-  /// The bills behind [markedPaidMinor], each with the day it was paid.
-  Future<List<MarkedPaidBill>> markedPaidBills(MonthPlan plan) async {
+  /// The bills marked paid that count in [plan] now, without changing
+  /// anything, and the guessed transactions held out meanwhile (DB-20).
+  /// Plan, notifications, month close, Home's upcoming bills, health
+  /// index and forecast, and Safe to spend all read it, so a payment counts
+  /// once everywhere: only a match on proof ([findMatch]) takes a mark's
+  /// place; while a likely duplicate's question is open the mark counts
+  /// and the guess is held out of the categories ([BillsMarkedPaid]).
+  /// Guesses are held out whatever month they fall in, so a guess in the
+  /// next month does not count beside a mark in this one.
+  Future<BillsMarkedPaid> markedPaid(MonthPlan plan) async {
     final marked = await inMonth(plan.month);
     final found = <int, int>{};
     for (final p in marked) {
       if (PlanPaymentStatus.of(p.status) == PlanPaymentStatus.matched) {
         continue;
       }
-      final transaction = await findMatch(p);
-      if (transaction != null) found[p.id] = transaction;
+      if ((await _look(p)).match case final transaction?) {
+        found[p.id] = transaction;
+      }
     }
-    return markedPaidBillsOf(plan, marked, found);
+    return BillsMarkedPaid(
+      bills: markedPaidBillsOf(plan, marked, found),
+      heldOut: {...(await openGuesses()).values},
+    );
   }
 
-  /// Matches every waiting payment that has its transaction now. A final
-  /// payment is not matched; one whose transaction turns up anyway is
-  /// returned as a possible duplicate (payment id to transaction id).
-  Future<Map<int, int>> matchWaiting() async {
-    final duplicates = <int, int>{};
-    for (final p
-        in await (_db.select(_db.planPayments)..where(
-              (p) => p.undoneAt.isNull() & p.status.isIn(['waiting', 'final']),
-            ))
-            .get()) {
-      final found = await findMatch(p);
-      if (found == null) continue;
-      if (PlanPaymentStatus.of(p.status) == PlanPaymentStatus.final_) {
-        duplicates[p.id] = found;
-      } else {
-        await match(p.id, found);
+  /// What bills marked paid add to each category of [plan] now
+  /// ([markedPaid]).
+  Future<Map<int?, int>> markedPaidMinor(MonthPlan plan) async =>
+      (await markedPaid(plan)).byCategory;
+
+  /// The bills behind [markedPaidMinor], each with the day it was paid.
+  Future<List<MarkedPaidBill>> markedPaidBills(MonthPlan plan) async =>
+      (await markedPaid(plan)).bills;
+
+  /// Every live payment not matched on proof whose likely duplicate's
+  /// question is open: payment id to the guessed transaction (DB-20).
+  Future<Map<int, int>> openGuesses() async {
+    final live = await _withLostMatches(
+      await (_db.select(
+        _db.planPayments,
+      )..where((p) => p.undoneAt.isNull())).get(),
+    );
+    final open = <int, int>{};
+    for (final p in live) {
+      if (PlanPaymentStatus.of(p.status) == PlanPaymentStatus.matched) {
+        continue;
       }
+      final (:match, :likely) = await _look(p);
+      if (match == null && likely != null) open[p.id] = likely;
+    }
+    return open;
+  }
+
+  /// "Same payment?" Yes for payment [id]: its likely duplicate is matched
+  /// to it, so the transaction counts and the mark does not. False when
+  /// it has none.
+  Future<bool> sameAsGuess(int id) async {
+    final guess = (await openGuesses())[id];
+    if (guess == null) return false;
+    await match(id, guess);
+    return true;
+  }
+
+  /// "Same payment?" No for payment [id]: its likely duplicate is never
+  /// offered for it again and counts as any other payment; the mark keeps
+  /// counting. Kept in the settings (no schema change).
+  Future<void> notSamePayment(int id) async {
+    final guess = (await openGuesses())[id];
+    if (guess == null) return;
+    // Kept in `dismissed_matches` (version 102, DB-43), and the
+    // `plan.notSamePayment` setting for one release.
+    await LedgerAnswers.dismiss(_db, LedgerAnswers.planPayment, id, guess);
+    // Plan and every reader of marked bills follow the payments table.
+    _db.notifyUpdates({TableUpdate.onTable(_db.planPayments)});
+  }
+
+  /// The (payment, transaction) pairs the person said are not the same.
+  Future<List<(int, int)>> _notSame() =>
+      LedgerAnswers.dismissed(_db, LedgerAnswers.planPayment);
+
+  /// Bills marked paid with no transaction found for them, as spending
+  /// paid from outside the app (L1-3), dated in `[from, to)`, oldest
+  /// first: what Insights, Home and the books count, as Plan counts
+  /// [markedPaidMinor]. A payment counts while nothing is matched to it on
+  /// proof, by the rules [matchWaiting] keeps, so it never counts beside
+  /// its transaction. While a likely duplicate's question is open the
+  /// transaction counts here instead of the mark (Plan holds the guess out
+  /// and counts the mark: the same amount); after No both count (DB-20).
+  /// An undone one never counts. Each is on no account ([outsidePaymentEntryId]) and moves no
+  /// balance. It is dated the day it was paid, kept inside the month the
+  /// bill is due, where Plan counts it.
+  Future<List<LedgerEntry>> outsidePayments({
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    final live = await _withLostMatches(
+      await (_db.select(
+        _db.planPayments,
+      )..where((p) => p.undoneAt.isNull())).get(),
+    );
+    if (live.isEmpty) return const [];
+    final bills = {
+      for (final r in await _db.select(_db.recurring).get()) r.id: r,
+    };
+    final categories = {
+      for (final c in await _db.select(_db.categories).get()) c.id: c,
+    };
+    final out = <LedgerEntry>[];
+    for (final p in live) {
+      if (PlanPaymentStatus.of(p.status) == PlanPaymentStatus.matched) {
+        continue;
+      }
+      final bill = bills[p.recurringId];
+      if (bill == null) continue;
+      final due = CalendarDate.local(p.dueOn).yearMonth;
+      final paid = CalendarDate.local(p.paidOn);
+      final day = paid.isBefore(due.firstDay)
+          ? due.firstDay
+          : paid.isAfter(due.lastDay)
+          ? due.lastDay
+          : paid;
+      final at = day.startInstant;
+      if (at.isBefore(from) || !at.isBefore(to)) continue;
+      // Matched on proof, the transaction counts. While a likely
+      // duplicate's question is open, Home and Insights count the real
+      // transaction rather than the mark, so the payment counts once there
+      // too (DB-20).
+      final (:match, :likely) = await _look(p);
+      if (match != null || likely != null) continue;
+      final category = categories[bill.categoryId];
+      final parent = category?.parentId;
+      out.add(
+        LedgerEntry(
+          id: outsidePaymentEntryId(p.id),
+          accountId: 0,
+          occurredAt: at,
+          amountMinor: p.amountMinor,
+          direction: TransactionDirection.outflow,
+          kind: TransactionKind.paybill,
+          categoryId: parent ?? category?.id,
+          subcategoryId: parent == null ? null : category?.id,
+          categoryType: category?.type,
+          source: TransactionSource.manual,
+          payeeName: bill.name,
+          note: bill.name,
+        ),
+      );
+    }
+    return out..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+  }
+
+  /// What [matchWaiting] finds now, without changing anything: each
+  /// waiting payment whose transaction has come, to be matched
+  /// ([matches]), and the payments found again as possible duplicates
+  /// ([duplicates]), payment id to transaction id. A final payment is not
+  /// matched; one whose transaction turns up anyway is a possible
+  /// duplicate, as is a waiting payment with only a likely duplicate
+  /// ([_look]). Plan reads this; the matching runs in `LedgerJobs` (DB-17).
+  Future<({Map<int, int> matches, Map<int, int> duplicates})>
+  lookWaiting() async {
+    final matches = <int, int>{};
+    final duplicates = <int, int>{};
+    final live = await _withLostMatches(
+      await (_db.select(
+        _db.planPayments,
+      )..where((p) => p.undoneAt.isNull())).get(),
+    );
+    for (final p in live) {
+      if (PlanPaymentStatus.of(p.status) == PlanPaymentStatus.matched) {
+        continue;
+      }
+      final (:match, :likely) = await _look(p);
+      if (match != null &&
+          PlanPaymentStatus.of(p.status) == PlanPaymentStatus.waiting) {
+        matches[p.id] = match;
+      } else if (match ?? likely case final found?) {
+        duplicates[p.id] = found;
+      }
+    }
+    return (matches: matches, duplicates: duplicates);
+  }
+
+  /// Matches every waiting payment that has its transaction now, as
+  /// [lookWaiting] finds them, and returns the possible duplicates.
+  Future<Map<int, int>> matchWaiting() async {
+    final (:matches, :duplicates) = await lookWaiting();
+    for (final MapEntry(key: payment, value: transaction) in matches.entries) {
+      await match(payment, transaction);
     }
     return duplicates;
   }
@@ -343,3 +583,21 @@ const planProofKind = 'planProof';
 final planPaymentsRepositoryProvider = Provider<PlanPaymentsRepository>(
   (ref) => PlanPaymentsRepository(ref.watch(appDatabaseProvider)),
 );
+
+/// [entries] (oldest first) with [outside], bills paid from outside the
+/// app ([PlanPaymentsRepository.outsidePayments]), merged by time.
+List<LedgerEntry> withOutsidePayments(
+  List<LedgerEntry> entries,
+  List<LedgerEntry> outside,
+) {
+  if (outside.isEmpty) return entries;
+  final merged = <LedgerEntry>[];
+  var o = 0;
+  for (final e in entries) {
+    while (o < outside.length && outside[o].occurredAt.isBefore(e.occurredAt)) {
+      merged.add(outside[o++]);
+    }
+    merged.add(e);
+  }
+  return merged..addAll(outside.skip(o));
+}

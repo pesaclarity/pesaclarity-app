@@ -29,6 +29,10 @@ class CategoryControlsRepository {
     // A budget's parts follow their subcategory.
     ('budget_parts', 'category_id'),
     ('budget_rollovers', 'category_id'),
+    // Money moved between budgets follows them, so a merged-away budget
+    // leaves no plan line behind (P5).
+    ('budget_moves', 'from_category_id'),
+    ('budget_moves', 'to_category_id'),
     ('transaction_parts', 'category_id'),
     ('bill_parts', 'category_id'),
     ('quick_records', 'category_id'),
@@ -38,6 +42,13 @@ class CategoryControlsRepository {
     // Its subcategories follow it.
     ('categories', 'parent_id'),
   ];
+
+  /// [table] as drift knows it, so a raw write to it tells the money views
+  /// and the journal (DB-14).
+  Set<TableInfo<Table, Object?>> _tablesNamed(String table) => {
+    for (final t in _db.allTables)
+      if (t.actualTableName == table) t,
+  };
 
   /// The row id column of [table].
   static String _idOf(String table) =>
@@ -182,10 +193,31 @@ class CategoryControlsRepository {
                 mergedAt: at,
               ),
             );
+        // A day-to-day budget archived from a month (budget_archives) keeps
+        // its retired lines and its archive (DB-23): moving the lines would
+        // bring them back to life in the target's budget, and moving the
+        // archive would retire the target's own budget with them. Lines
+        // from before the archive's month move as everything else does.
+        final retiredFrom = await _db
+            .customSelect(
+              'SELECT MIN(from_month) AS m FROM budget_archives '
+              'WHERE category_id = ? AND restored_at IS NULL',
+              variables: [Variable(fromId)],
+            )
+            .map((r) => r.read<int?>('m'))
+            .getSingle();
+        String retiredKept(String table) => switch ((table, retiredFrom)) {
+          (_, null) => '',
+          ('budget_items', final m?) => ' AND month < $m',
+          ('recurring', _) => ' AND 0',
+          _ => '',
+        };
         for (final (table, column) in _moving) {
+          final keep = retiredKept(table);
           final rows = await _db
               .customSelect(
-                'SELECT ${_idOf(table)} AS id FROM $table WHERE $column = ?',
+                'SELECT ${_idOf(table)} AS id FROM $table WHERE $column = ?'
+                '$keep',
                 variables: [Variable(fromId)],
               )
               .get();
@@ -200,9 +232,10 @@ class CategoryControlsRepository {
                   ),
                 );
           }
-          await _db.customStatement(
-            'UPDATE $table SET $column = ? WHERE $column = ?',
-            [intoId, fromId],
+          await _db.customUpdate(
+            'UPDATE $table SET $column = ? WHERE $column = ?$keep',
+            variables: [Variable(intoId), Variable(fromId)],
+            updates: _tablesNamed(table),
           );
         }
         await (_db.update(_db.categories)..where((x) => x.id.equals(fromId)))
@@ -224,10 +257,15 @@ class CategoryControlsRepository {
         for (final move in moves) {
           final [table, column] = move.tableName_.split('.');
           if (!_moving.contains((table, column))) continue;
-          await _db.customStatement(
+          await _db.customUpdate(
             'UPDATE $table SET $column = ? '
             'WHERE ${_idOf(table)} = ? AND $column = ?',
-            [m.fromId, move.rowId, m.intoId],
+            variables: [
+              Variable(m.fromId),
+              Variable(move.rowId),
+              Variable(m.intoId),
+            ],
+            updates: _tablesNamed(table),
           );
         }
         await (_db.update(_db.categories)..where((x) => x.id.equals(m.fromId)))

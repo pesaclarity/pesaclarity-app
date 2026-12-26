@@ -9,6 +9,7 @@ import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/data/repositories/rate_history_repository.dart';
+import 'package:pesaclarity/src/data/repositories/rate_store.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
@@ -140,13 +141,15 @@ void main() {
   });
 
   test('rates saved before keeping them by day become their day', () async {
-    await DriftAppSettingsRepository(db).writeJson(
-      CurrencyController.ratesKey,
-      ExchangeRates.fromJson({
-        'base': 'USD',
-        'rates': {'KES': 129.2},
-      }, fetchedAt: DateTime.utc(2026, 10, 27, 6))!.toJson(),
-    );
+    final latest = ExchangeRates.fromJson({
+      'base': 'USD',
+      'rates': {'KES': 129.2},
+    }, fetchedAt: DateTime.utc(2026, 10, 27, 6))!;
+    await DriftAppSettingsRepository(db)
+        .writeJson(CurrencyController.ratesKey, latest.toJson());
+    // Where version 102 copies the setting (D4): the latest rates in the
+    // exact rate store, with no day kept.
+    await RateStore.copyLatest(db, latest);
     final c = container();
     final settings = await c.read(currencyControllerProvider.future);
     expect(

@@ -33,6 +33,7 @@ import '../../../domain/time/date_formats.dart';
 import '../../habits/application/habits_providers.dart';
 import '../../home/application/safe_to_spend_provider.dart';
 import '../../income/application/income_providers.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 import '../../security/application/app_lock_controller.dart';
 import '../../settings/application/week_start_provider.dart';
 import '../../spaces/application/spaces_providers.dart';
@@ -169,15 +170,11 @@ class ReminderSync {
     if (!settings.budgetAlerts) return;
     final today = CalendarDate.local(_ref.read(clockProvider)());
     final month = today.yearMonth;
-    final review = MonthReview.of(
-      await _ref.read(planRepositoryProvider).monthPlan(month),
-      await _ref
-          .read(transactionsRepositoryProvider)
-          .categoryEntries(
-            from: month.startInstant,
-            to: today.addDays(1).startInstant,
-          ),
-    );
+    // Plan's budget actuals, from the query layer (DB-22): the month's
+    // entries, the journal they posted, and the bills marked paid with no
+    // transaction found, guesses held out (DB-20). Read only: matching
+    // marked bills is Plan's to do.
+    final review = (await readBudgetActualsNow(_ref.read, month)).value;
     final names = {
       for (final c
           in await _ref.read(categoriesRepositoryProvider).watchAll().first)
@@ -224,7 +221,6 @@ class ReminderSync {
     final now = _ref.read(clockProvider)();
     final today = CalendarDate.local(now);
     final month = today.yearMonth;
-    final plans = _ref.read(planRepositoryProvider);
     final entries = await _ref
         .read(transactionsRepositoryProvider)
         .categoryEntries(
@@ -232,20 +228,27 @@ class ReminderSync {
           to: today.addDays(1).startInstant,
         );
 
-    // A bill marked paid without a transaction is not due.
+    // A bill marked paid without a transaction is not due. Which bills are
+    // due reads the entries alone, not the journal: a reminder never syncs
+    // the journal (Plan's budget actuals are the budget alerts' only).
+    final plans = _ref.read(planRepositoryProvider);
     final payments = _ref.read(planPaymentsRepositoryProvider);
     final thisMonth = await plans.monthPlan(month);
     final nextMonth = await plans.monthPlan(month.next);
+    final markedNow = await payments.markedPaid(thisMonth);
+    final markedNext = await payments.markedPaid(nextMonth);
     final reviews = [
       MonthReview.of(
         thisMonth,
         entries,
-        markedPaidMinor: await payments.markedPaidMinor(thisMonth),
+        markedPaidMinor: markedNow.byCategory,
+        heldOut: markedNow.heldOut,
       ),
       MonthReview.of(
         nextMonth,
         const [],
-        markedPaidMinor: await payments.markedPaidMinor(nextMonth),
+        markedPaidMinor: markedNext.byCategory,
+        heldOut: markedNext.heldOut,
       ),
     ];
     final bills = <DuePayment>[];

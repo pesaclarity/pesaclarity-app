@@ -22,7 +22,12 @@ class PlanLine {
     this.isMarkedPaid = false,
     this.billName,
     this.isAbout = false,
+    this.colour,
   });
+
+  /// For a recurring bill, its colour on the bills calendar as a palette
+  /// key; null for the default.
+  final String? colour;
 
   /// For one part of a bill with parts, the bill's name, such as House;
   /// the line's [name] is the part's.
@@ -96,6 +101,7 @@ class MonthPlan {
                 dueDate: due,
                 billName: bill.name,
                 isAbout: part.isAbout,
+                colour: bill.colour,
               )
           else
             PlanLine(
@@ -105,6 +111,7 @@ class MonthPlan {
               categoryId: bill.categoryId,
               amountMinor: bill.amountMinor,
               dueDate: due,
+              colour: bill.colour,
             ),
       for (final item in items)
         if (item.month == month)
@@ -333,13 +340,16 @@ class MonthReview {
   ///
   /// [markedPaidMinor] is what bills marked paid without a transaction
   /// (mockup 17) add to each category: only payments with no transaction
-  /// matched to them, so nothing counts twice.
+  /// matched to them, so nothing counts twice. [heldOut] are transactions
+  /// guessed as one of those bills' payments, whose question is still
+  /// open: left out while the mark counts (DB-20, `BillsMarkedPaid`).
   factory MonthReview.of(
     MonthPlan plan,
     Iterable<LedgerEntry> entries, {
     String? currency,
     JournalBalances? journal,
     Map<int?, int> markedPaidMinor = const {},
+    Set<int> heldOut = const {},
   }) {
     currency ??= BaseCurrency.code;
     final actuals = <int?, int>{...markedPaidMinor};
@@ -347,6 +357,10 @@ class MonthReview {
       if (entry.currency != currency || !plan.month.contains(entry.date)) {
         continue;
       }
+      // A bill paid outside the app counts through [markedPaidMinor].
+      if (entry.isOutsidePayment) continue;
+      // A guess at a marked bill's payment, while its question is open.
+      if (heldOut.contains(entry.id)) continue;
       final amount = _actualOf(entry, journal?.partsOf(entry));
       if (amount != 0) {
         actuals[entry.categoryId] = (actuals[entry.categoryId] ?? 0) + amount;

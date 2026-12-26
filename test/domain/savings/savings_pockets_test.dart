@@ -161,8 +161,11 @@ void main() {
         pocket.balanceMinor,
       );
       expect(pocket.wasThereBeforeMinor, kes(5300));
-      expect(pocket.interestMinor, kes(100));
-      expect(pocket.otherChangesMinor, -kes(100));
+      // The fall takes back the interest the rise showed (E2).
+      expect(pocket.outcomes[1].interestMinor, kes(100));
+      expect(pocket.outcomes[2].interestMinor, -kes(100));
+      expect(pocket.interestMinor, 0);
+      expect(pocket.otherChangesMinor, 0);
     });
   });
 

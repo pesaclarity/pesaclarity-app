@@ -9,6 +9,7 @@ import 'package:pesaclarity/src/data/repositories/plan_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/plan/plan_payment.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
+import 'package:pesaclarity/src/features/ledger/application/ledger_jobs.dart';
 import 'package:pesaclarity/src/features/plan/application/plan_providers.dart';
 
 import '../../helpers/test_app.dart';
@@ -119,6 +120,10 @@ void main() {
     final id = await markRent();
     expect(await rentActual(), 3200000);
     final sms = await bankPays(DateTime.utc(2026, 12, 2, 6));
+    expect(await rentActual(), 3200000);
+    // The ledger jobs match it after the message is read; reading Plan does
+    // not (DB-17).
+    await container.read(ledgerJobsProvider).run();
     expect(await rentActual(), 3200000);
     final row = await (db.select(
       db.planPayments,

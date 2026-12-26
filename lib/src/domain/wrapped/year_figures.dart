@@ -18,6 +18,10 @@ typedef YearPayee = ({String name, String generic, int count, int amountMinor});
 /// inflow is money in and every outflow money out, whatever its label;
 /// only moves between the person's own accounts and reversals netted
 /// against their original stay out.
+///
+/// Owner-accepted policy (#588): Your year keeps this ledger-level rule on
+/// purpose, so it is not read from `LedgerQueries` and need not add up to
+/// Home's months (doc 20 §7, DB-24). Do not switch it without the owner.
 class YearFigures {
   const YearFigures({
     required this.from,
@@ -84,6 +88,7 @@ class YearFigures {
       exchange += e.exchangeCostMinor ?? 0;
       fulizaFees += fees.fuliza;
       if (e.kind == TransactionKind.fulizaDraw) draws++;
+
       if (roleOf(e) == LedgerRole.saving) {
         saved += e.isInflow ? -e.amountMinor : e.amountMinor;
       }
@@ -111,6 +116,8 @@ class YearFigures {
         places.putIfAbsent(name, () => _Tally(_placeWord(key))).add(spent);
       }
     }
+    // Daily Fuliza charges post on the days they accrued, with no entry.
+    fulizaFees += fuliza.dailyChargesIn(from.startInstant, to.startInstant);
     final quiet = _quietDays(byDay, from, to);
     final months = [
       for (var m = 0; m < 12; m++)
@@ -258,22 +265,16 @@ class _Tally {
   }
 }
 
+/// [e]'s charges, and the Fuliza charges posted with it as the journal
+/// posts them ([FulizaLedger.chargesWith]): a draw's access fee once the
+/// walk books the draw. Daily charges count on their own days.
 ({int charges, int fuliza}) _feesOf(LedgerEntry e, FulizaLedger fuliza) {
-  var charges = feeOf(e) + (e.exchangeCostMinor ?? 0);
-  var fulizaFee = 0;
-  if (e.kind == TransactionKind.fulizaDraw) {
-    fulizaFee += charges - (e.exchangeCostMinor ?? 0);
-    charges = e.exchangeCostMinor ?? 0;
-  }
-  switch (roleOf(e)) {
-    case LedgerRole.fee:
-      charges += e.amountMinor;
-    case LedgerRole.debtRepayment:
-      fulizaFee += fuliza.feeOf(e);
-    case _:
-      break;
-  }
-  return (charges: charges, fuliza: fulizaFee);
+  final hidden = roleOf(e) == LedgerRole.leftOut;
+  var charges =
+      (e.kind == TransactionKind.fulizaDraw ? 0 : feeOf(e)) +
+      (e.exchangeCostMinor ?? 0);
+  if (roleOf(e) == LedgerRole.fee) charges += e.amountMinor;
+  return (charges: charges, fuliza: hidden ? 0 : fuliza.chargesWith(e));
 }
 
 List<YearPayee> _top(Map<String, _Tally> tallies) {

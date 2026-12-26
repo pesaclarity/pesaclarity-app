@@ -198,8 +198,7 @@ void main() {
     final rows = (await db.select(db.transactions).get()).length;
 
     final steps = <String, Future<void> Function()>{
-      'pairing history (version 2)': () =>
-          c.read(pairHistoryOnceProvider.future),
+      'pairing history (version 2)': () => pairHistoryOnce(c.read),
       'the catch-up scan on return to the front': () async {
         await c.read(smsScanServiceProvider).scan(selected);
       },

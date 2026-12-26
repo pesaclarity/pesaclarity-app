@@ -139,9 +139,7 @@ final debtsOverviewProvider = FutureProvider<DebtsOverview>((ref) async {
   final now = ref.watch(clockProvider)();
   final today = CalendarDate.local(now);
   final repository = ref.watch(debtsRepositoryProvider);
-  // Check-off loans are taken off by themselves each payday.
   final db = ref.watch(appDatabaseProvider);
-  await takeCheckOffs(db, today);
   final checkOffs = await checkOffDaysByDebt(db);
   final preference = await ref.watch(debtPreferenceProvider.future);
   final owed = [

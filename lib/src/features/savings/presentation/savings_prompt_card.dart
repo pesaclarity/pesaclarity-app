@@ -114,6 +114,7 @@ class AskCard extends StatelessWidget {
     required this.primary,
     required this.secondary,
     this.attached = true,
+    this.icon = Icons.account_balance_outlined,
     super.key,
   });
 
@@ -122,6 +123,9 @@ class AskCard extends StatelessWidget {
   final Widget primary;
   final Widget secondary;
   final bool attached;
+
+  /// Beside [title]; with null, the title stands alone.
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -143,14 +147,16 @@ class AskCard extends StatelessWidget {
         children: [
           Semantics(
             header: true,
-            child: IconLine(
-              icon: Icons.account_balance_outlined,
-              iconColor: colors.link,
-              iconSize: 20,
-              gap: 10,
-              text: TextSpan(text: title),
-              style: theme.textTheme.titleMedium!,
-            ),
+            child: icon == null
+                ? Text(title, style: theme.textTheme.titleMedium)
+                : IconLine(
+                    icon: icon!,
+                    iconColor: colors.link,
+                    iconSize: 20,
+                    gap: 10,
+                    text: TextSpan(text: title),
+                    style: theme.textTheme.titleMedium!,
+                  ),
           ),
           const SizedBox(height: 6),
           Text(

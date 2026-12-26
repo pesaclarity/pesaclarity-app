@@ -62,6 +62,11 @@ class SpaceDatabases {
 
   /// [spaceId]'s database, and whether the caller must close it.
   ///
+  /// A space the app has just left may still be ending its last journal
+  /// sync or ledger job on its own connection: a new one opens its file
+  /// only once that connection has closed (DB-17), so a read here never
+  /// meets its commit.
+  ///
   /// Throws [SpaceNotOnPhone], touching no file, when the space is not on
   /// the list.
   Future<(AppDatabase, bool)> open(String spaceId) async {
@@ -69,16 +74,18 @@ class SpaceDatabases {
         !(await listed()).any((space) => space.id == spaceId)) {
       throw SpaceNotOnPhone(spaceId);
     }
-    if (spaceId == _ref.read(activeSpaceIdProvider)) {
-      return (_ref.read(appDatabaseProvider), false);
-    }
+    // The open space's connection follows a switch first: the one of a
+    // space just left starts leaving now, if nothing has read it since.
+    final active = _ref.read(appDatabaseProvider);
+    if (spaceId == _ref.read(activeSpaceIdProvider)) return (active, false);
     if (spaceId == personalSpaceId) {
       return (_ref.read(personalDatabaseProvider), false);
     }
+    final lock = _ref.read(databaseFileLockProvider);
     return (
       openEncryptedDatabase(
         _ref.read(databaseKeyStoreProvider),
-        beforeOpen: _ref.read(databaseFileLockProvider).waitUntilFree,
+        beforeOpen: () => lock.readyToOpen(spaceId),
         spaceId: spaceId,
       ),
       true,

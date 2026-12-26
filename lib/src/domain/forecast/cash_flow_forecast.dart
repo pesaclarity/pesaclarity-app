@@ -172,6 +172,7 @@ class CashFlowForecast {
     String? currency,
     SpendingPace? pace,
     Map<int?, int> markedPaidMinor = const {},
+    Set<int> heldOut = const {},
   }) {
     currency ??= BaseCurrency.code;
     if (!plan.month.contains(today)) {
@@ -195,6 +196,7 @@ class CashFlowForecast {
       today: today,
       currency: currency,
       markedPaidMinor: markedPaidMinor,
+      heldOut: heldOut,
     );
 
     final days = <ForecastDay>[];
@@ -333,6 +335,7 @@ List<ScheduledFlow> scheduledFlows(
   required CalendarDate today,
   String? currency,
   Map<int?, int> markedPaidMinor = const {},
+  Set<int> heldOut = const {},
 }) {
   currency ??= BaseCurrency.code;
   final month = plan.month;
@@ -346,6 +349,7 @@ List<ScheduledFlow> scheduledFlows(
     inMonth,
     currency: currency,
     markedPaidMinor: markedPaidMinor,
+    heldOut: heldOut,
   );
   for (final category in review.categories) {
     for (final progress in category.lines) {

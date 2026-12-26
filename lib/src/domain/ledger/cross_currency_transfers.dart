@@ -92,7 +92,8 @@ enum CrossCurrencyTie {
   named,
 
   /// Both accounts are at the same institution, such as a shilling and a
-  /// dollar account at one bank.
+  /// dollar account at one bank. Not proof on its own: such a pair is only
+  /// ever suggested (audit C8).
   sameInstitution,
 }
 
@@ -213,11 +214,12 @@ class CrossCurrencyTransfer {
 ///   way. With no rate for that day, nothing pairs by itself;
 /// * something more than time and rate ties them, since two unrelated
 ///   payments can give a likely rate where they cannot give equal
-///   amounts. Either both accounts are at the same institution and the
-///   two are no more than [window] apart; or one message prints the other
-///   account's number, or the person named the other account, and then
-///   they may be [waitingTransferWindow] apart and the rate up to
-///   [cardRateToleranceBasisPoints] off.
+///   amounts: one message prints the other account's number, or the
+///   person named the other account. They may then be
+///   [waitingTransferWindow] apart and the rate up to
+///   [cardRateToleranceBasisPoints] off. Two accounts at one institution
+///   is no such tie (audit C8): a pair with only that is offered to the
+///   person ([suggestCrossCurrencyPartners]), never paired.
 ///
 /// Money out that names another account than the inflow's, money in that
 /// names another account than the outflow's, a side the person named for
@@ -229,8 +231,7 @@ class CrossCurrencyTransfer {
 /// be told from the rate: it shows as a worse one.
 ///
 /// When several candidates fit, pairs confirmed by account number come
-/// first, then ones the person named, then those at one institution; then
-/// the closer rate fit, the closest in time and the rate nearest the
+/// first, then ones the person named; then the closer rate fit, the closest in time and the rate nearest the
 /// day's. Each entry is used once, and the result does not depend on the
 /// order of [entries]. One out pairs with one in: money that arrives in
 /// two parts is not paired.
@@ -238,7 +239,6 @@ List<CrossCurrencyTransfer> findCrossCurrencyTransfers(
   Iterable<LedgerEntry> entries, {
   required Map<int, TransferAccount> accounts,
   required DayRate rateOn,
-  Duration window = defaultTransferWindow,
   Set<TransferPair> declined = const {},
 }) {
   final all = entries.toList();
@@ -265,9 +265,9 @@ List<CrossCurrencyTransfer> findCrossCurrencyTransfers(
               found.fit == CrossCurrencyFit.unchecked
                   ? null
                   : waitingTransferWindow,
-            CrossCurrencyTie.sameInstitution =>
-              found.fit == CrossCurrencyFit.atRate ? window : null,
-            null => null,
+            // One bank is no proof: two unrelated movements there can give
+            // a likely rate. Only ever suggested (audit C8).
+            CrossCurrencyTie.sameInstitution || null => null,
           };
           if (allowed != null && found.gap <= allowed) candidates.add(found);
         }
@@ -498,8 +498,14 @@ CrossCurrencyFit? _fit({
   return quote.approximate ? CrossCurrencyFit.unchecked : null;
 }
 
-/// What, beyond time and rate, ties [out] and [into]: the strongest tie
-/// when there are several.
+/// What, beyond time and rate, ties [out] and [into], two sides in two
+/// currencies on [accounts]: the strongest tie when there are several.
+CrossCurrencyTie? crossCurrencyTie(
+  LedgerEntry out,
+  LedgerEntry into,
+  Map<int, TransferAccount> accounts,
+) => _tie(out, into, accounts);
+
 CrossCurrencyTie? _tie(
   LedgerEntry out,
   LedgerEntry into,

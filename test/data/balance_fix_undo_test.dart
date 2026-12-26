@@ -99,8 +99,8 @@ void main() {
             transactionId: Value(transactionId),
           ),
         );
-    await record(kept);
-    await record(copy);
+    final keptRecord = await record(kept);
+    final copyRecord = await record(copy);
     final before = await rows();
     final tagsBefore = await tags();
     final recordsBefore = await quickRecords();
@@ -109,7 +109,9 @@ void main() {
     expect(removed, isNotNull);
     expect([for (final r in await rows()) r.id], [kept, bank]);
     expect(await tags(), {(kept, both), (kept, copyOnly)});
-    expect((await quickRecords()).values, everyElement(kept));
+    // One payment settles one quick record (audit T1): the copy's waits
+    // again, never silently settled twice by the row kept.
+    expect(await quickRecords(), {keptRecord: kept, copyRecord: null});
     expect(await db.select(db.setAsideMessages).get(), hasLength(1));
     expect(await db.select(db.deletedTransactions).get(), hasLength(1));
 

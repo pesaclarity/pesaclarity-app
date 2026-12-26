@@ -38,40 +38,48 @@ LedgerEntry into(
 );
 
 void main() {
+  // Amount and time alone never pair (audit C1): these name the other
+  // account, as the person does, so only the amounts decide.
   group('fee tolerance', () {
     test('pairs when the outflow is larger by its own fee', () {
       expect(
-        findOwnTransfers([out(1, kes(5030), fee: kes(30)), into(2, kes(5000))]),
+        findOwnTransfers([
+          out(1, kes(5030), fee: kes(30), to: mpesa),
+          into(2, kes(5000)),
+        ]),
         [const TransferPair(1, 2)],
       );
     });
 
     test('not when the difference is more than its own fee', () {
       expect(
-        findOwnTransfers([out(1, kes(5050), fee: kes(30)), into(2, kes(5000))]),
+        findOwnTransfers([
+          out(1, kes(5050), fee: kes(30), to: mpesa),
+          into(2, kes(5000)),
+        ]),
         isEmpty,
       );
     });
 
     test('without a fee, up to KES 100 or 2%', () {
       expect(
-        findOwnTransfers([out(1, kes(5000)), into(2, kes(4900))]),
+        findOwnTransfers([out(1, kes(5000), to: mpesa), into(2, kes(4900))]),
         hasLength(1),
       );
       expect(
-        findOwnTransfers([out(1, kes(5000)), into(2, kes(4899))]),
+        findOwnTransfers([out(1, kes(5000), to: mpesa), into(2, kes(4899))]),
         isEmpty,
       );
       // 2% of 20,000 is 400.
       expect(
-        findOwnTransfers([out(1, kes(20400)), into(2, kes(20000))]),
+        findOwnTransfers([out(1, kes(20400), to: mpesa), into(2, kes(20000))]),
         hasLength(1),
       );
     });
 
     test('equal amounts pair before a fee-sized difference', () {
       final pairs = findOwnTransfers([
-        out(1, kes(5000)),
+        out(1, kes(5000), to: mpesa),
         into(2, kes(4970), minute: 1),
         into(3, kes(5000), minute: 20),
       ]);

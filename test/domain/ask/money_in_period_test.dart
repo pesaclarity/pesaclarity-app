@@ -329,6 +329,10 @@ class _Source implements AskDataSource {
   @override
   Future<bool> fulizaShown() async => true;
 
+  /// No query layer here: totals sum the entries.
+  @override
+  Future<AskFlowTotals?> flowTotals(AskPeriod period) async => null;
+
   @override
   Future<List<AskEntity>> entities() async => const [
     AskEntity(SlotKind.payee, 'p:1', 'Example Employer'),

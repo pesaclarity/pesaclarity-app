@@ -48,8 +48,14 @@ void main() {
     final o = (await tester.runAsync(
       () => c.read(balancesOverviewProvider.future),
     ))!;
-    expect(o.byId(ids.coop)!.heldMinor, 2345000);
-    expect(o.totalMinor('KES'), 321000 + 2345000);
+    // Encoded the defect (C4): Co-op was 23,450 with the 5,000 on its way
+    // added, and so was the total. Confirmed 18,450; the 5,000 shows
+    // beside it.
+    expect(o.byId(ids.coop)!.heldMinor, 1845000);
+    expect(o.byId(ids.coop)!.onItsWayMinor, 500000);
+    expect(o.totalMinor('KES'), 321000 + 1845000);
+    expect(find.byKey(Key('balance-on-its-way-${ids.coop}')), findsOneWidget);
+    expect(find.text('+5,000 on its way'), findsOneWidget);
 
     // Still right? for Co-op, set over a month ago.
     expect(find.byKey(Key('still-right-${ids.coop}')), findsOneWidget);
@@ -109,7 +115,8 @@ void main() {
       () => c.read(balancesOverviewProvider.future),
     ))!;
     expect(o.byId(ids.kcb)!.unknown, isTrue);
-    expect(o.totalMinor('KES'), 321000 + 2345000);
+    // Encoded the defect (C4): Co-op's 5,000 on its way was in the total.
+    expect(o.totalMinor('KES'), 321000 + 1845000);
     final field = find.descendant(
       of: find.byKey(Key('bank-today-${ids.kcb}')),
       matching: find.byType(TextField),

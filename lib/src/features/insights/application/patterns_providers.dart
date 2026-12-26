@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/goals_repository.dart';
+import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/enums.dart';
 import '../../../domain/goals/savings_goal.dart';
@@ -30,6 +31,7 @@ final yourWeekProvider = FutureProvider<YourWeek?>((ref) async {
     await ref.watch(patternEntriesProvider.future),
     today: today,
     weekStartsOn: ref.watch(weekStartsOnProvider),
+    journal: await readJournal(ref),
   );
 });
 
@@ -71,7 +73,11 @@ final onRepeatProvider = FutureProvider<(YearMonth, List<RepeatPayee>)>((
       .previous;
   return (
     month,
-    onRepeat(await ref.watch(patternEntriesProvider.future), month: month),
+    onRepeat(
+      await ref.watch(patternEntriesProvider.future),
+      month: month,
+      journal: await readJournal(ref),
+    ),
   );
 });
 
@@ -81,6 +87,7 @@ final dearestWeekdayProvider = FutureProvider<DearestWeekday?>((ref) async {
   return dearestWeekdayOf(
     await ref.watch(patternEntriesProvider.future),
     today: today,
+    journal: await readJournal(ref),
   );
 });
 

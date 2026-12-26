@@ -7,11 +7,12 @@ import '../../../domain/enums.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/plan/month_snapshot.dart';
 import '../../../domain/plan/plan_inputs.dart';
+import '../../../domain/plan/plan_payment.dart';
 import '../../../domain/time/calendar.dart';
 
-/// What bills marked paid without a transaction add to each category of a
-/// month's plan (`PlanPaymentsRepository.markedPaidMinor`).
-typedef MarkedPaid = Future<Map<int?, int>> Function(MonthPlan plan);
+/// The bills marked paid without a transaction in a month's plan, and the
+/// guesses held out meanwhile (`PlanPaymentsRepository.markedPaid`).
+typedef MarkedPaid = Future<BillsMarkedPaid> Function(MonthPlan plan);
 
 /// Freezes every month that has ended since the last snapshot, oldest first,
 /// so each month's arrears reach the next month's plan before it is frozen.
@@ -39,11 +40,13 @@ Future<List<YearMonth>> closeFinishedMonths({
       to: month.endInstant,
     );
     final monthPlan = await plan.monthPlan(month);
+    final marked = await markedPaid?.call(monthPlan);
     final review = MonthReview.of(
       monthPlan,
       entries,
       journal: journal,
-      markedPaidMinor: await markedPaid?.call(monthPlan) ?? const {},
+      markedPaidMinor: marked?.byCategory ?? const {},
+      heldOut: marked?.heldOut ?? const {},
     );
     await plan.saveSnapshot(MonthSnapshot.freeze(review, now: now));
   }
@@ -151,11 +154,13 @@ Future<bool> settleCarriedArrears({
         if (a.leftMinor != a.frozenMinor) a.categoryId,
     };
     final monthPlan = await plan.monthPlan(month);
+    final marked = await markedPaid?.call(monthPlan);
     final review = MonthReview.of(
       monthPlan,
       entries,
       journal: journal,
-      markedPaidMinor: await markedPaid?.call(monthPlan) ?? const {},
+      markedPaidMinor: marked?.byCategory ?? const {},
+      heldOut: marked?.heldOut ?? const {},
     );
     for (final category in review.categories) {
       final id = category.categoryId;

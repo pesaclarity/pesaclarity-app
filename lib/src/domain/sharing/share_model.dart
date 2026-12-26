@@ -203,6 +203,11 @@ class ShareMember {
 /// ([sharedAccountType]).
 const accountTypeField = 'accountType';
 
+/// An account's field that says where its opening came from
+/// (`BalanceSource.name`), beside `opening` and `since`. Older versions
+/// never send it: an opening they changed arrives with no source (I4).
+const openingSourceField = 'openingSource';
+
 /// An account's rate fields (`account_rates`): yearly basis points, when it
 /// was set (as stored), a fixed deposit's start (`yyyymmdd`), term in
 /// months and whether interest is paid monthly (1 or 0). All null when the

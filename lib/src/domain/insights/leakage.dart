@@ -40,8 +40,8 @@ class LeakageBreakdown {
   ///
   /// With the space's [journal], Fuliza fees are its Fuliza charges: access
   /// fees, daily charges and what repayments took beyond what was owed,
-  /// including those only the balances show. Without it they are the fee
-  /// share of repayment messages alone. While the [journal] does not show
+  /// including those only the balances show. Without it they are the same
+  /// charges from the walks the journal posts from ([FulizaLedger]). While the [journal] does not show
   /// Fuliza, its charges are fees like any other and Fuliza is not named.
   ///
   /// [assessments] are the space's leakage assessments; those in [currency]
@@ -68,8 +68,8 @@ class LeakageBreakdown {
       // A draw's access fee is a Fuliza charge, as the journal posts it.
       if (entry.kind != TransactionKind.fulizaDraw) {
         fees += feeOf(entry);
-      } else if (journal == null) {
-        fulizaFees += entry.feeMinor;
+      } else if (journal == null && roleOf(entry) != LedgerRole.leftOut) {
+        fulizaFees += ledger.chargesWith(entry);
       }
       // What an own transfer across currencies cost to exchange.
       fees += entry.exchangeCostMinor ?? 0;
@@ -93,6 +93,8 @@ class LeakageBreakdown {
           break;
       }
     }
+    // Daily charges post on the days they accrued, with no entry.
+    if (journal == null) fulizaFees += ledger.dailyChargesIn(from, to);
     if (journal != null) {
       fulizaFees = journal.flowOf(
         BookAccount.fulizaCharges,

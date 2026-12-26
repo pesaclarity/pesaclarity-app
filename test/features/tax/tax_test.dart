@@ -9,6 +9,7 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
+import 'package:pesaclarity/src/data/repositories/books_adjustments_journal.dart';
 import 'package:pesaclarity/src/data/repositories/category_seeds.dart';
 import 'package:pesaclarity/src/data/repositories/tax_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
@@ -38,6 +39,9 @@ void main() {
 
   setUp(() async {
     db = openTestDatabase();
+    // Noted when the app opens the business space (LedgerJobs; reading the
+    // books no longer writes it, DB-17).
+    await BooksAdjustmentsJournal.noteActiveSpace(db, SpaceKind.business);
     mpesa = await db
         .into(db.accounts)
         .insert(
@@ -126,7 +130,16 @@ void main() {
 
     final books = await c.read(booksProvider.future);
     expect(books.unbalanced, isEmpty);
-    expect(books.balanceOf(BookAccount.tax, currency: 'KES'), 200000);
+    // Encoded the defect (DB-31): withholding was booked as a tax expense
+    // (200,000 on Tax); it is a Withholding tax credit, as on consulting.
+    expect(books.balanceOf(BookAccount.tax, currency: 'KES'), 0);
+    expect(
+      books.balanceOf(
+        const BookAccount.fixed(BookAccountKind.withholdingTaxCredit),
+        currency: 'KES',
+      ),
+      200000,
+    );
     expect(books.balanceOf(BookAccount.owedToYou, currency: 'KES'), 0);
     final customers = await c.read(customersProvider.future);
     expect(customers.where((x) => x.owedMinor > 0), isEmpty);

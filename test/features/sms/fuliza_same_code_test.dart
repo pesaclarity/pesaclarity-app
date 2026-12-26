@@ -317,7 +317,13 @@ void main() {
         final draw = (await rows()).singleWhere(
           (r) => r.kind == TransactionKind.fulizaDraw,
         );
-        expect(draw.feeMinor, 9000);
+        // Encoded the defect (D2, D8): the draw was written with a 1% fee
+        // (90) worked out from an unverified rule. Its printed fee was
+        // lost with the notice's text, so it stays unknown: none is
+        // estimated, and what the notice's total (9,090) holds beyond the
+        // 9,000 drawn is left for the walk to treat as unexplained.
+        expect(draw.feeMinor, 0);
+        expect(draw.owedAfterMinor, 909000);
       },
     );
 

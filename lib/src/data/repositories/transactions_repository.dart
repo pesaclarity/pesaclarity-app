@@ -22,11 +22,14 @@ import '../../domain/time/calendar.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import '../database/financial_tables.dart';
 import '../mappers/account_mappers.dart';
 import '../mappers/category_mappers.dart';
 import '../mappers/payee_mappers.dart';
 import '../mappers/transaction_mappers.dart';
 import 'ledger_change_gate.dart';
+import 'lending_repository.dart';
+import 'loan_ledger.dart' show paidFromOutside;
 import 'message_links.dart';
 import 'message_twins_store.dart';
 import 'own_moves.dart';
@@ -35,6 +38,7 @@ import 'quiet_account_sides.dart';
 import 'sacco_links.dart';
 import 'savings_links.dart';
 import 'split_repository.dart';
+import 'tombstones.dart';
 
 export '../../domain/ledger/transaction_detail.dart';
 export '../../domain/ledger/transaction_info.dart';
@@ -89,6 +93,10 @@ abstract interface class TransactionsRepository {
     bool dayToDayOnly = false,
   });
 
+  /// When the latest transaction before [before] happened, or null with
+  /// none: where Activity opens when its first days hold nothing.
+  Future<DateTime?> latestBefore(DateTime before);
+
   /// [ledgerEntries] with each split payment read as its parts (see
   /// `splitIntoParts`): the one source every total by category reads, such
   /// as budgets, Plan, Insights, exports and Ask.
@@ -99,29 +107,39 @@ abstract interface class TransactionsRepository {
     bool dayToDayOnly = false,
   });
 
-  /// Stores own-transfer pairs so both halves point at each other.
-  Future<void> saveTransferPairs(Iterable<TransferPair> pairs);
+  /// Stores own-transfer pairs so both halves point at each other, each
+  /// kept with what proves it ([evidence]; by default the person's say). A
+  /// side's earlier pair, and any other row pointing at either side, lets
+  /// go first: one row is the other side of one row only.
+  Future<void> saveTransferPairs(
+    Iterable<TransferPair> pairs, {
+    PairEvidence evidence = PairEvidence.person,
+  });
 
   /// Finds and stores own transfers (see `findOwnTransfers`, then
   /// `findCrossCurrencyTransfers` between currencies, at the rates kept
   /// with the space) among the transactions from [from] to [to], every one
   /// when not given, widened by the time a named transfer waits for its
   /// other side. A pair across currencies whose side the bank reversed is
-  /// unmatched first. Returns how many pairs were made. [addNew] runs it after every new transaction, so
-  /// message scans, new messages, statements and checked messages all pair.
+  /// unmatched first. Returns how many pairs were made. [addNew] runs it
+  /// after every new transaction, so message scans, new messages,
+  /// statements and checked messages all pair. Only a code, a number or the
+  /// person pairs (audits C1, C8): amount and time alone leave a
+  /// suggestion, never a pair.
   Future<int> pairOwnTransfers({DateTime? from, DateTime? to});
 
   /// Pairs [outflowId] and [inflowId] as one own transfer, as the person
-  /// chose. With [remember], the sender is remembered as the person's own
-  /// for later guesses; a side the app added itself (a balance check fix)
-  /// says nothing about who the sender is, so it pairs without it.
-  Future<void> match(int outflowId, int inflowId, {bool remember = true});
+  /// chose: kept as theirs ([PairEvidence.person]). Nothing is remembered
+  /// for the sender (audit C6): matching one payment says nothing about
+  /// the next from them.
+  Future<void> match(int outflowId, int inflowId);
 
   /// Answers "Was this a move between your accounts?" for the guessed own
   /// transfer of [outflowId] and [inflowId] (decision 0030, rule 5). The
-  /// answer is remembered for its sender: Yes keeps it and later guesses
-  /// with that sender pair without asking; No unmatches it, and every other
-  /// guess with that sender, so both sides count as they were.
+  /// answer is remembered for its sender: Yes keeps it as the person's
+  /// ([PairEvidence.person]) and later guesses with that sender pair
+  /// without asking; No unmatches it, and every other guess with that
+  /// sender, so both sides count as they were.
   Future<void> answerOwnMove(int outflowId, int inflowId, {required bool yes});
 
   /// Undoes the own transfer [id] is half of, so both count as they were
@@ -208,13 +226,17 @@ class DriftTransactionsRepository implements TransactionsRepository {
         }
 
         final inserted = <int>[];
+        // Rows this call added, each from another message than the next.
+        final fresh = <int>{};
         // Stored transactions a second message changed.
         final changed = <int>[];
         for (var transaction in transactions) {
           // The same message read again (a catch-up and the live stream,
           // Read messages again, a recheck) is the row it already made,
           // whatever its account read as this time (see isSameMessage).
-          if (await _messageStored(transaction)) continue;
+          if (await _messageStored(transaction, fresh: fresh)) continue;
+          // Deleted by the person: a rescan never brings it back (A13).
+          if (await isTombstoned(_db, transaction)) continue;
           var key = transaction.dedupeKey.present
               ? transaction.dedupeKey.value
               : null;
@@ -296,7 +318,9 @@ class DriftTransactionsRepository implements TransactionsRepository {
             touched(card.occurredAt);
             continue;
           }
-          inserted.add(await _db.into(_db.transactions).insert(row));
+          final id = await _db.into(_db.transactions).insert(row);
+          inserted.add(id);
+          fresh.add(id);
           added++;
           touched(row.occurredAt.value);
         }
@@ -394,7 +418,15 @@ class DriftTransactionsRepository implements TransactionsRepository {
 
   /// Whether [transaction]'s message already made a row: one whose own
   /// message it is (see [isSameMessage]).
-  Future<bool> _messageStored(TransactionsCompanion transaction) async {
+  ///
+  /// Rows [fresh] from this same read are other inbox messages: two
+  /// messages read together with one text that prints no code or time,
+  /// minutes apart, are two payments, such as two equal deposits (A5).
+  /// Only one at the very same moment is the same message twice.
+  Future<bool> _messageStored(
+    TransactionsCompanion transaction, {
+    Set<int> fresh = const {},
+  }) async {
     final hash = transaction.messageHash.present
         ? transaction.messageHash.value
         : null;
@@ -406,16 +438,21 @@ class DriftTransactionsRepository implements TransactionsRepository {
     final t = _db.transactions;
     final rows =
         await (_db.selectOnly(t)
-              ..addColumns([t.occurredAt, t.receiptNo])
+              ..addColumns([t.id, t.occurredAt, t.receiptNo])
               ..where(t.messageHash.equals(hash)))
             .get();
-    return rows.any(
-      (r) => isSameMessage(
-        storedAt: r.read(t.occurredAt)!,
+    return rows.any((r) {
+      final storedAt = r.read(t.occurredAt)!;
+      final namesItself = code || printsCode(r.read(t.receiptNo));
+      if (fresh.contains(r.read(t.id))) {
+        return namesItself || storedAt.isAtSameMomentAs(at);
+      }
+      return isSameMessage(
+        storedAt: storedAt,
         at: at,
-        namesItself: code || printsCode(r.read(t.receiptNo)),
-      ),
-    );
+        namesItself: namesItself,
+      );
+    });
   }
 
   /// Whether a stored transaction on [transaction]'s account has [key] and
@@ -453,9 +490,16 @@ class DriftTransactionsRepository implements TransactionsRepository {
   /// here keeps what the account needs (decision 0027). Moves from before
   /// that are remembered apart until the repair.
   Future<bool> _wasMoved(int accountId, String key) async =>
-      await (_db.select(_db.movedTransactions)..where(
-                (m) => m.accountId.equals(accountId) & m.dedupeKey.equals(key),
-              ))
+      // From the one evidence record (D1); moved_transactions is still
+      // written beside it.
+      await (_db.select(_db.evidence)
+                ..where(
+                  (m) =>
+                      m.kind.equals('moved') &
+                      m.accountId.equals(accountId) &
+                      m.dedupeKey.equals(key),
+                )
+                ..limit(1))
               .getSingleOrNull() !=
           null ||
       await (_db.select(_db.balanceRecords)
@@ -527,6 +571,15 @@ class DriftTransactionsRepository implements TransactionsRepository {
   /// with years of messages that mapping was most of the time Home, Insights
   /// and the journal spent reading the ledger, all of it on the UI isolate.
   @override
+  Future<DateTime?> latestBefore(DateTime before) async {
+    final latest = _db.transactions.occurredAt.max();
+    final query = _db.selectOnly(_db.transactions)
+      ..addColumns([latest])
+      ..where(_db.transactions.occurredAt.isSmallerThanValue(before));
+    return (await query.getSingle()).read(latest);
+  }
+
+  @override
   Future<List<LedgerEntry>> ledgerEntries({
     required DateTime from,
     required DateTime to,
@@ -597,7 +650,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
           'JOIN loan_payments lp ON lp.lent_loan_id = l.id '
           'AND lp.paid_on = t.occurred_at '
           "WHERE q.transaction_id = t.id AND q.kind = 'gotPaid'), 0) "
-          'END AS customer_paid '
+          'END AS customer_paid, '
+          // Paired on a legacy guess alone, checked below (C1).
+          'EXISTS (SELECT 1 FROM transfer_evidence e '
+          "WHERE e.evidence = 'legacy' AND t.transfer_pair_id IS NOT NULL "
+          'AND (e.outflow_id = t.id OR e.inflow_id = t.id)) AS legacy_pair '
           'FROM transactions t LEFT OUTER JOIN payees p ON p.id = t.payee_id '
           'WHERE $inRange'
           '${tagId == null ? '' : ' AND EXISTS (SELECT 1 FROM transaction_tags l '
@@ -609,11 +666,26 @@ class DriftTransactionsRepository implements TransactionsRepository {
             _db.payees,
             _db.transactionTags,
             _db.debts,
+            _db.transferEvidence,
           },
         )
         .get();
     final reversed = await _reversedPairs();
+    // Read only when a pair here rests on a legacy guess.
+    final guessed = rows.any((r) => r.data['legacy_pair'] == 1)
+        ? await unconfirmedGuessIds(_db)
+        : const <int>{};
     final loanPartOf = await loanParts;
+    // What money in paid off a loan the person lent, read only when some
+    // is here.
+    final lentRepaidOf =
+        rows.any(
+          (r) =>
+              r.data['lent_loan_id'] != null &&
+              r.data['direction'] == TransactionDirection.inflow.name,
+        )
+        ? (await lentRepaid(_db)).byTransaction
+        : const <int, int>{};
     final personal = await kind == SpaceKind.personal;
     final read = _RowReader(_db);
     final records = <int, TransactionRecord>{};
@@ -636,8 +708,13 @@ class DriftTransactionsRepository implements TransactionsRepository {
           repaysFamilyLoan: row.data['repays_family_loan'] == 1,
           reversedPair: reversed.contains(row.data['id']),
           customerPaidMinor: row.data['customer_paid'] as int?,
+          lentRepaidMinor: switch (lentRepaidOf[row.data['id']! as int]) {
+            final part? when part < (row.data['amount_minor']! as int) => part,
+            _ => null,
+          },
           loanPartMinor: loanPartOf[row.data['id']! as int],
           inPersonalSpace: personal,
+          guessedPair: guessed.contains(row.data['id']),
           into: ownCurrency == null
               ? null
               : ownCurrency[row.data['account_id']! as int] ??
@@ -659,11 +736,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }) async {
     // The parts are read beside the entries, not after them.
     final parts = SplitRepository(_db).partsOf();
-    // Interest paid by hand is on no account, so only totals of the whole
-    // space count it.
+    // Interest paid by hand, and interest a lender added to a loan, are on
+    // no account, so only totals of the whole space count them.
     final hand = tagId != null || accountIds != null || dayToDayOnly
         ? null
-        : handPaymentInterest(_db, from: from, to: to);
+        : offAccountCosts(_db, from: from, to: to);
     final entries = await ledgerEntries(
       from: from,
       to: to,
@@ -849,7 +926,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
             .get();
     return accounts.isEmpty
         ? null
-        : _IntoSavings(accounts.toSet(), category.id);
+        : _IntoSavings(
+            accounts.toSet(),
+            category.id,
+            beforeAdded: await saccoPaymentsBeforeAdded(_db),
+          );
   }
 
   /// The M-Pesa family members whose question is open (decision 0026 item
@@ -876,13 +957,42 @@ class DriftTransactionsRepository implements TransactionsRepository {
       );
 
   @override
-  Future<void> saveTransferPairs(Iterable<TransferPair> pairs) =>
+  Future<void> saveTransferPairs(
+    Iterable<TransferPair> pairs, {
+    PairEvidence evidence = PairEvidence.person,
+  }) => _savePairs({for (final pair in pairs) pair: evidence});
+
+  /// Stores each pair of [pairs] with what proves it. A side's earlier
+  /// partner, and any row still pointing at either side, is let go first,
+  /// so no row is left pointing at a side that points elsewhere.
+  Future<void> _savePairs(Map<TransferPair, PairEvidence> pairs) =>
       _db.transaction(() async {
-        for (final pair in pairs) {
+        final t = _db.transactions;
+        for (final MapEntry(key: pair, value: evidence) in pairs.entries) {
+          final ids = [pair.outflowId, pair.inflowId];
+          await (_db.update(t)
+                ..where((t) => t.id.isIn(ids) | t.transferPairId.isIn(ids)))
+              .write(const TransactionsCompanion(transferPairId: Value(null)));
+          await _forgetEvidence(ids);
           await _setPair(pair.outflowId, pair.inflowId);
           await _setPair(pair.inflowId, pair.outflowId);
+          await _db
+              .into(_db.transferEvidence)
+              .insertOnConflictUpdate(
+                TransferEvidenceCompanion.insert(
+                  outflowId: pair.outflowId,
+                  inflowId: pair.inflowId,
+                  evidence: evidence,
+                  recordedAt: DateTime.now(),
+                ),
+              );
         }
       });
+
+  /// Lets go of what proved any pair [ids] were a side of.
+  Future<void> _forgetEvidence(List<int> ids) => (_db.delete(
+    _db.transferEvidence,
+  )..where((e) => e.outflowId.isIn(ids) | e.inflowId.isIn(ids))).go();
 
   @override
   Future<int> pairOwnTransfers({DateTime? from, DateTime? to}) =>
@@ -942,14 +1052,20 @@ class DriftTransactionsRepository implements TransactionsRepository {
         var entries = await own();
         if (await _unmatchReversed(entries)) entries = await own();
         final declined = await declinedTransfers();
+        final references = {for (final a in accounts) a.id: a.reference};
+        final ownAccounts = ownAccountsOf(
+          accounts,
+          linePhones: await readLinePhones(_db),
+        );
+        final answers = await readOwnMoveAnswers(_db);
         final pairs = findOwnTransfers(
           entries,
           declined: declined,
-          references: {for (final a in accounts) a.id: a.reference},
+          references: references,
           receipts: receipts,
           linked: linked,
-          own: ownAccountsOf(accounts, linePhones: await readLinePhones(_db)),
-          answers: await readOwnMoveAnswers(_db),
+          own: ownAccounts,
+          answers: answers,
         );
         // Then between currencies, among what one currency left unpaired, at
         // the rates the app converts with.
@@ -968,9 +1084,30 @@ class DriftTransactionsRepository implements TransactionsRepository {
           rateOn: dayRatesOf(await CurrencyService.storedConverter(_db)),
           declined: declined,
         );
-        final all = [...pairs, for (final t in across) t.pair];
-        await saveTransferPairs(all);
-        return all.length;
+        final byId = {for (final e in entries) e.id: e};
+        await _savePairs({
+          for (final pair in pairs)
+            pair: switch (moveCertainty(
+              byId[pair.outflowId]!,
+              byId[pair.inflowId]!,
+              references: references,
+              receipts: receipts,
+              linked: linked,
+              own: ownAccounts,
+              answers: answers,
+            )) {
+              MoveCertainty.code => PairEvidence.code,
+              MoveCertainty.named => PairEvidence.number,
+              MoveCertainty.person => PairEvidence.person,
+              // Never paired by itself; kept as found if it were.
+              MoveCertainty.guess => PairEvidence.legacy,
+            },
+          for (final t in across)
+            t.pair: t.tie == CrossCurrencyTie.accountNumber
+                ? PairEvidence.number
+                : PairEvidence.person,
+        });
+        return pairs.length + across.length;
       });
 
   /// Unmatches each own transfer in [entries] whose side the bank undid
@@ -994,19 +1131,15 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }
 
   @override
-  Future<void> match(int outflowId, int inflowId, {bool remember = true}) =>
-      _db.transaction(() async {
-        await (_db.delete(_db.declinedTransfers)..where(
-              (d) =>
-                  d.outflowId.equals(outflowId) & d.inflowId.equals(inflowId),
-            ))
-            .go();
-        await saveTransferPairs([TransferPair(outflowId, inflowId)]);
-        if (!remember) return;
-        // Matched by the person: their own money, never asked about again.
-        final key = await _moveSenderKey(outflowId, inflowId);
-        if (key != null) await rememberOwnMoveAnswer(_db, key, yes: true);
-      });
+  Future<void> match(int outflowId, int inflowId) => _db.transaction(() async {
+    await (_db.delete(_db.declinedTransfers)..where(
+          (d) => d.outflowId.equals(outflowId) & d.inflowId.equals(inflowId),
+        ))
+        .go();
+    // Matched by the person: theirs, never asked about again. Who sent the
+    // money in is not remembered as theirs (C6).
+    await saveTransferPairs([TransferPair(outflowId, inflowId)]);
+  });
 
   @override
   Future<void> answerOwnMove(
@@ -1017,7 +1150,10 @@ class DriftTransactionsRepository implements TransactionsRepository {
     final key = await _moveSenderKey(outflowId, inflowId);
     if (key == null) return;
     await rememberOwnMoveAnswer(_db, key, yes: yes);
-    if (yes) return;
+    if (yes) {
+      await saveTransferPairs([TransferPair(outflowId, inflowId)]);
+      return;
+    }
     await unmatch(outflowId);
     // Other guesses with the same sender stay apart from now on.
     final questions = await ownMoveQuestions(_db);
@@ -1066,6 +1202,7 @@ class DriftTransactionsRepository implements TransactionsRepository {
         transferAccountId: Value(null),
       ),
     );
+    await _forgetEvidence([id, partnerId]);
     // A side written on an account that gets no messages goes with it.
     await removeQuietSides(_db, [id, partnerId]);
   });
@@ -1092,8 +1229,12 @@ class DriftTransactionsRepository implements TransactionsRepository {
 
   @override
   Future<Set<TransferPair>> declinedTransfers() async => {
-    for (final d in await _db.select(_db.declinedTransfers).get())
-      TransferPair(d.outflowId, d.inflowId),
+    // From the one evidence record (D1); declined_transfers is still
+    // written beside it.
+    for (final d in await (_db.select(
+      _db.evidence,
+    )..where((e) => e.kind.equals('declined_pair'))).get())
+      TransferPair(d.transactionId!, d.pairTransactionId!),
   };
 
   @override
@@ -1189,6 +1330,9 @@ Future<List<LedgerEntry>> handPaymentInterest(
             ..where(
               (p) =>
                   p.debtId.isNotNull() &
+                  // Linked to its transaction, whose interest part counts
+                  // instead (DB-1).
+                  paidFromOutside(db, p) &
                   p.interestPartMinor.isBiggerThanValue(0) &
                   p.paidOn.isBiggerOrEqualValue(from) &
                   p.paidOn.isSmallerThanValue(to),
@@ -1219,6 +1363,67 @@ Future<List<LedgerEntry>> handPaymentInterest(
         ),
   ];
 }
+
+/// Each loan's dated interest adjustments (Debts › Check against lender)
+/// with time in `[from, to)`, as spending under Loan interest, oldest
+/// first. The interest raised what is owed, so it is a cost in its period
+/// on every page that counts costs, as interest paid by hand is
+/// ([handPaymentInterest]). Each entry is on no account (id 0) and carries
+/// [interestAdjustmentEntryId], so it is never listed, never moves a
+/// balance and the stored journal's transaction postings never take it:
+/// totals read it alone, and the journal's adjustments post it.
+Future<List<LedgerEntry>> loanInterestAdjustments(
+  AppDatabase db, {
+  required DateTime from,
+  required DateTime to,
+}) async {
+  final a = db.debtInterestAdjustments;
+  final rows =
+      await (db.select(a)
+            ..where(
+              (a) =>
+                  a.amountMinor.isBiggerThanValue(0) &
+                  a.onDate.isBiggerOrEqualValue(from) &
+                  a.onDate.isSmallerThanValue(to),
+            )
+            ..orderBy([(a) => OrderingTerm.asc(a.onDate)]))
+          .get();
+  if (rows.isEmpty) return const [];
+  final category = await (db.select(
+    db.categories,
+  )..where((c) => c.key.equals(loanInterestCategoryKey))).getSingleOrNull();
+  final debts = {for (final d in await db.select(db.debts).get()) d.id: d};
+  return [
+    for (final r in rows)
+      if (debts[r.debtId] case final debt?)
+        LedgerEntry(
+          id: interestAdjustmentEntryId(r.id),
+          accountId: 0,
+          occurredAt: r.onDate,
+          amountMinor: r.amountMinor,
+          direction: TransactionDirection.outflow,
+          kind: TransactionKind.paybill,
+          currency: debt.currency,
+          categoryId: category?.id,
+          categoryType: CategoryType.expense,
+          source: TransactionSource.manual,
+          payeeName: debt.lender,
+          note: r.reason,
+        ),
+  ];
+}
+
+/// Costs on no account with time in `[from, to)`: interest paid by hand
+/// ([handPaymentInterest]) and loan interest adjustments
+/// ([loanInterestAdjustments]), oldest first.
+Future<List<LedgerEntry>> offAccountCosts(
+  AppDatabase db, {
+  required DateTime from,
+  required DateTime to,
+}) async => [
+  ...await handPaymentInterest(db, from: from, to: to),
+  ...await loanInterestAdjustments(db, from: from, to: to),
+]..sort((x, y) => x.occurredAt.compareTo(y.occurredAt));
 
 /// [entries] with each split payment read as its parts (see
 /// `splitIntoParts`), its parts' categories resolved as a transaction's
@@ -1438,16 +1643,25 @@ double? rateGotFrom(
 /// The person's savings accounts, and the category money moved into them is
 /// filed under.
 class _IntoSavings {
-  const _IntoSavings(this.accountIds, this.categoryId);
+  const _IntoSavings(
+    this.accountIds,
+    this.categoryId, {
+    this.beforeAdded = const {},
+  });
 
   final Set<int> accountIds;
   final int categoryId;
 
+  /// Payments into a SACCO from before it was added
+  /// (`saccoPaymentsBeforeAdded`).
+  final Set<int> beforeAdded;
+
   /// Whether [record] moved money from a day-to-day account into savings.
   bool takes(TransactionRecord record) =>
       record.direction == TransactionDirection.outflow &&
-      accountIds.contains(record.transferAccountId) &&
-      !accountIds.contains(record.accountId);
+      !accountIds.contains(record.accountId) &&
+      (accountIds.contains(record.transferAccountId) ||
+          beforeAdded.contains(record.id));
 }
 
 /// The moves of M-Pesa family members whose question is open, and the Own
@@ -1470,9 +1684,11 @@ LedgerEntry _toLedgerEntry(
   bool repaysFamilyLoan = false,
   bool reversedPair = false,
   int? customerPaidMinor,
+  int? lentRepaidMinor,
   int? loanPartMinor,
   bool inPersonalSpace = false,
   String? into,
+  bool guessedPair = false,
 }) {
   // Amounts in another currency are converted into [into], else the base
   // one, at the rate the person got or else the rates of their day; with
@@ -1554,7 +1770,10 @@ LedgerEntry _toLedgerEntry(
     isDailySpending: !held && (category?.isDailySpending ?? false),
     categoryIsAuto: !saved && !held && applied.isCategoryAuto,
     needsPurpose: applied.needsPurpose,
-    transferPairId: record.transferPairId,
+    // An unconfirmed guess from before pairs kept their proof reads as
+    // two ordinary transactions (C1); the link is kept for its question.
+    transferPairId: guessedPair ? null : record.transferPairId,
+    guessedPairId: guessedPair ? record.transferPairId : null,
     transferAccountId: record.transferAccountId,
     source: record.source,
     payeeName: applied.displayName,
@@ -1599,6 +1818,7 @@ LedgerEntry _toLedgerEntry(
         record.kind == TransactionKind.reversal &&
         (record.linkedReceiptNo?.trim().isNotEmpty ?? false),
     customerPaidMinor: customerPaidMinor,
+    lentRepaidMinor: inBase(lentRepaidMinor),
     loanPartMinor: inBase(loanPartMinor),
     interestPartMinor: inBase(record.interestPartMinor),
     inPersonalSpace: inPersonalSpace,
@@ -1614,52 +1834,10 @@ final transactionsRepositoryProvider = Provider<TransactionsRepository>(
 );
 
 /// Every change to the ledger's tables in [db], as `watchChanges` reports
-/// them.
-Stream<void> ledgerTableUpdates(AppDatabase db) => db.tableUpdates(
-  TableUpdateQuery.onAllTables([
-    db.transactions,
-    db.transactionTags,
-    db.transactionParts,
-    db.billParts,
-    db.declinedTransfers,
-    db.payees,
-    db.payeeIdentifiers,
-    db.categories,
-    db.accounts,
-    db.recurring,
-    db.budgetItems,
-    // Bills marked paid without a transaction count as paid.
-    db.planPayments,
-    db.sales,
-    db.salePayments,
-    db.lentLoans,
-    db.loanPayments,
-    db.quickRecords,
-    db.debts,
-    db.debtInstalments,
-    db.items,
-    db.stockMoves,
-    db.itemMeasures,
-    db.saleLines,
-    db.tabs,
-    db.tabLines,
-    db.withheldTaxes,
-    db.hourEntries,
-    db.contracts,
-    db.contractProjects,
-    db.engagements,
-    db.milestones,
-    db.jobChanges,
-    db.invoices,
-    db.invoiceLines,
-    db.invoicePayments,
-    db.etimsCosts,
-    db.savingsPockets,
-    db.savingsEntries,
-    db.savingsReadings,
-    db.balanceRecords,
-  ]),
-);
+/// them: every table [FinancialTables] names as money, the one list that
+/// also feeds `JournalKeeper` and the journal's generation (DB-11, DB-12,
+/// DB-13).
+Stream<void> ledgerTableUpdates(AppDatabase db) => FinancialTables.updates(db);
 
 /// Counts changes to the ledger, so providers that read it with one-off
 /// queries can watch this and recompute. While a long run of writes holds

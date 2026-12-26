@@ -86,6 +86,29 @@ enum JournalSource {
   /// credit) and [JournalEntry.memo] the posting's identity, such as
   /// `consulting/47/payment:312/KES` (doc 18 §9).
   consulting,
+
+  /// A bill marked paid with no transaction found for it (L1-3): its
+  /// category's spending, paid from outside the app. Derived from the plan
+  /// payment, and gone once a transaction is matched to it or it is
+  /// undone. [JournalEntry.sourceId] is the plan payment's id.
+  outsidePayment,
+
+  /// What a loan in Debts, or money lent in Lent and borrowed, stood at
+  /// when the books start, beyond what its own transactions borrowed or
+  /// lent (D14, doc 20 §5): Opening balances against the loan's
+  /// sub-ledger, so Borrowed and Owed to you hold every loan from its
+  /// start. [JournalEntry.sourceId] is the debt's or the lent loan's id;
+  /// [JournalEntry.memo] says which (`loanOpening/5/debt/KES`,
+  /// `loanOpening/7/lent/KES`).
+  loanOpening,
+
+  /// A loan repaid outside messages (owner decision, 24 Dec 2026): the
+  /// person said Yes to "Repaid outside messages?" for a gap between a
+  /// lender's stated balance and their records. Brings the debt's
+  /// sub-ledger to the lender's figure, from money outside the app, dated
+  /// when they answered (in the open period). [JournalEntry.sourceId] is
+  /// the reconciliation item's id.
+  loanCorrection,
 }
 
 /// A loan's interest adjustment as the books post it.
@@ -229,8 +252,7 @@ class OwedBefore {
   final bool toYou;
 }
 
-/// Tax a client withheld: it counts as tax paid and comes off what they
-/// owe.
+/// Tax a client withheld: a credit against income tax, off what they owe.
 class WithheldTax {
   const WithheldTax({
     required this.sourceId,
@@ -324,6 +346,7 @@ class Books {
       JournalSource.opening ||
       JournalSource.borrowedBefore ||
       JournalSource.owedBefore ||
+      JournalSource.loanOpening ||
       JournalSource.stock => 0,
       JournalSource.transaction ||
       JournalSource.creditSale ||
@@ -335,7 +358,9 @@ class Books {
       JournalSource.handPayment ||
       JournalSource.interestAdjustment ||
       JournalSource.fulizaCharge ||
-      JournalSource.consulting => 1,
+      JournalSource.consulting ||
+      JournalSource.outsidePayment ||
+      JournalSource.loanCorrection => 1,
       JournalSource.balanceDifference => 2,
     };
     out.sort((a, b) {
@@ -548,10 +573,20 @@ JournalEntry postEntry(
       inFrom(BookAccount.awaitingPayee, amount);
     case LedgerRole.lending:
       // Money lent is still the person's, owed back to them: it moves
-      // Owed to you, as a customer's credit does in a business.
-      e.isOutflow
-          ? outTo(BookAccount.owedToYou, amount)
-          : inFrom(BookAccount.owedToYou, amount);
+      // Owed to you, as a customer's credit does in a business. Paid back
+      // beyond what was owed, the rest waits to be named (L4).
+      final repaid = switch (e.lentRepaidMinor) {
+        final part? when e.isInflow && part < amount => part,
+        _ => amount,
+      };
+      if (e.isOutflow) {
+        outTo(BookAccount.owedToYou, amount);
+      } else {
+        if (repaid > 0) inFrom(BookAccount.owedToYou, repaid);
+        if (repaid < amount) {
+          inFrom(BookAccount.awaitingPayee, amount - repaid);
+        }
+      }
     case LedgerRole.ownTransfer:
       final other = ownerPay && e.isOutflow
           ? BookAccount.ownerPay

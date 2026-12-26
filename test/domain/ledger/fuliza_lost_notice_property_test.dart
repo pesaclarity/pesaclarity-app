@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 
 import '../../helpers/fuliza_audit.dart';
+import '../../helpers/fuliza_rules.dart';
 import '../../helpers/fuliza_simulator.dart';
 
 void _never(bool repaymentMessages) {
@@ -47,8 +48,9 @@ void main() {
     // 42,789 owed; a 178 payment leaves the wallet at 0 and its draw
     // notice (178 + 1.78 fee) never comes; the next draw of 1,890 prints
     // 2,516.57 owed. 179.78 of the jump is the lost draw, not 4.27 of
-    // daily charges on the debt before.
-    final j = journal([
+    // daily charges on the debt before. Under a verified price list, as
+    // the 1.78 left over is daily charges only by one (audit D2).
+    final j = journal(rules: verifiedTestRules, [
       msg(1, eat(2026, 10, 2, 8), kes(100), into: true, balance: kes(100)),
       msg(2, eat(2026, 10, 2, 17), kes(527.89), balance: 0),
       draw(

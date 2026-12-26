@@ -90,6 +90,14 @@ class _Source implements AskDataSource {
   @override
   Future<bool> fulizaShown() async => fuliza;
 
+  /// The query layer's totals by period; none by default, so totals sum
+  /// the entries.
+  AskFlowTotals? Function(AskPeriod period)? totals;
+
+  @override
+  Future<AskFlowTotals?> flowTotals(AskPeriod period) async =>
+      totals?.call(period);
+
   @override
   Future<List<AskEntity>> entities() async => const [
     AskEntity(SlotKind.category, 'c:1', 'Food'),
@@ -219,6 +227,40 @@ void main() {
     expect(a.rows.first.amountMinor, kes(5920));
     expect(a.suggestions, contains('Compare with September'));
     expect(checkTemplate(a.template, a.facts.keys.toSet()), isTrue);
+  });
+
+  test('with nothing named, spending, money out and money in are the '
+      "query layer's, as Home's (DB-27)", () async {
+    // October as Home shows it: spending 11,000 (an interest adjustment
+    // the entries do not hold), charges 50, money in 2,000. September:
+    // spending 12,000.
+    source.totals = (p) => switch (p.from.month) {
+      10 => const AskFlowTotals(
+        moneyInMinor: 200000,
+        spendingMinor: 1100000,
+        moneyOutMinor: 1105000,
+      ),
+      9 => const AskFlowTotals(
+        moneyInMinor: 0,
+        spendingMinor: 1200000,
+        moneyOutMinor: 1200000,
+      ),
+      _ => null,
+    };
+    Future<AskAnswer> ask(String q) async =>
+        (await engine.ask(q, context: AskContext.empty, now: now)).answer;
+    final spent = await ask('How much did I spend last month?');
+    expect(spent.figureMinor, kes(11000));
+    expect(spent.facts['prev_amount'], kes(12000));
+    expect(
+      (await ask('How much did I receive last month?')).figureMinor,
+      kes(2000),
+    );
+    // A total with a category named still sums its entries.
+    expect(
+      (await ask('How much did I spend on food last month?')).figureMinor,
+      kes(10230),
+    );
   });
 
   test(

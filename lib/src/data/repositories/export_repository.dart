@@ -8,6 +8,7 @@ import '../../domain/payees/payee_identifier.dart';
 import '../../domain/split/split_payment.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'own_moves.dart';
 import 'split_repository.dart';
 
 /// Reads everything exports need, with names already looked up.
@@ -82,6 +83,9 @@ class DriftExportRepository implements ExportRepository {
     }
 
     final split = await SplitRepository(_db).partsOf();
+    // An unconfirmed guess from before pairs kept their proof is two
+    // ordinary transactions until the person says Yes (C1).
+    final guessed = await unconfirmedGuessIds(_db);
     final query =
         _db.select(t).join([
             innerJoin(_db.accounts, _db.accounts.id.equalsExp(t.accountId)),
@@ -120,7 +124,7 @@ class DriftExportRepository implements ExportRepository {
             leakType: payee?.leakType ?? LeakType.none,
             tags: (tagsByTransaction[r.id] ?? [])..sort(),
             receiptNo: r.receiptNo,
-            isOwnTransfer: r.transferPairId != null,
+            isOwnTransfer: r.transferPairId != null && !guessed.contains(r.id),
             isHidden: r.hiddenFromTotals,
             parts: [
               for (final p in split[r.id] ?? const <TransactionPart>[])

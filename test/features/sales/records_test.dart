@@ -54,6 +54,7 @@ void main() {
     int accountId,
     int amount, {
     required TransactionDirection direction,
+    String? from,
   }) => db
       .into(db.transactions)
       .insert(
@@ -68,6 +69,7 @@ void main() {
                 : TransactionKind.till,
           ),
           source: TransactionSource.sms,
+          counterpartyName: Value(from),
         ),
       );
 
@@ -112,7 +114,15 @@ void main() {
       240000,
       direction: TransactionDirection.outflow,
     );
+    // Encoded the defect (DB-19): bought from no one named, the message
+    // was filed on amount and time alone. Owner decision (23 Dec 2026):
+    // with no supplier or code it is a suggestion, filed once confirmed.
     await controller.matchWaiting();
+    final waiting = (await controller.waiting()).single;
+    expect((await transaction(id)).categoryOverrideId, isNull);
+    final suggested = await controller.suggestionsFor(waiting);
+    expect([for (final e in suggested) e.id], [id]);
+    await controller.confirm(waiting, suggested.single);
     expect(await controller.waiting(), isEmpty);
     expect((await transaction(id)).categoryOverrideId, stock);
   });
@@ -208,10 +218,14 @@ void main() {
       method: SalePaymentMethod.mpesa,
     );
     expect(await db.select(db.loanPayments).get(), isEmpty);
+    // Encoded the defect (DB-19): the message named no payer and was
+    // counted on amount and time alone. Owner decision (23 Dec 2026): the
+    // payer's name proves it, so the message names Otieno.
     final id = await message(
       account,
       120000,
       direction: TransactionDirection.inflow,
+      from: 'OTIENO JUMA',
     );
     await controller.matchWaiting();
     expect((await db.select(db.loanPayments).get()).single.amountMinor, 120000);

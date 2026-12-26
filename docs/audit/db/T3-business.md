@@ -183,7 +183,7 @@ All of these fail on `ledger-phase-1` at the time of writing, and again at `be14
 | T3-L3 (DB-5) | Background matcher (`invoiceMatcherProvider`, every Business space) settles consulting invoices by first-word name + exact amount, writes `on_sale: true` with no sale, so the invoice still looks unpaid to the matcher and is settled again by the next same-amount receipt | invoice_providers.dart:300-363, 346, 384; invoice_payment.dart:346 (`sameClient` first word) | 1 payment, Owed to you 0 | **2 payments, Owed to you −10,000,000** | legacy_view T3-L3 FAIL |
 | T3-L4 (DB-6) | "Your year" invoices: consulting payments never mark an invoice paid; discarded drafts listed | year_review_queries.dart:11-63 (paid only via sale_payments/loan_payments) | [2026-11-20] | [null, null] | legacy_view T3-L4 FAIL |
 
-Run: `flutter test --no-pub test_audit/db_biz_receipts_test.dart test_audit/db_biz_withholding_test.dart test_audit/db_biz_invalidation_test.dart test_audit/db_biz_legacy_view_test.dart` → `+1 -14`.
+Run: `flutter test --no-pub test_audit/db_biz_receipts_test.dart test_audit/db_biz_withholding_test.dart test/data/ledger_invalidation/db_biz_invalidation_test.dart test_audit/db_biz_legacy_view_test.dart` → `+1 -14`.
 
 ## 5. Hypotheses (not confirmed)
 

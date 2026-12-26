@@ -31,7 +31,12 @@ Future<List<(TransactionRecord, Account)>> recentOnSharedLines(
                   t.occurredAt.isBiggerOrEqualValue(since) &
                   t.transferPairId.isNull(),
             )
-            ..orderBy([OrderingTerm.desc(t.occurredAt)]))
+            ..orderBy([
+              OrderingTerm.desc(t.occurredAt),
+              // Same moment: the later row first, so the order never
+              // depends on the query plan.
+              OrderingTerm.desc(t.id),
+            ]))
           .get();
   return [for (final row in rows) (row.readTable(t), row.readTable(a))];
 }
@@ -62,7 +67,12 @@ Future<List<(TransactionRecord, Account)>> recentUnsortedOutflows(
                     AccountType.paidBySpace,
                   ]),
             )
-            ..orderBy([OrderingTerm.desc(t.occurredAt)]))
+            ..orderBy([
+              OrderingTerm.desc(t.occurredAt),
+              // Same moment: the later row first, so the order never
+              // depends on the query plan.
+              OrderingTerm.desc(t.id),
+            ]))
           .get();
   return [for (final row in rows) (row.readTable(t), row.readTable(a))];
 }

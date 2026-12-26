@@ -49,7 +49,12 @@ void main() {
         ),
       );
 
-  Future<int> received(int accountId, int amount, DateTime at) => db
+  Future<int> received(
+    int accountId,
+    int amount,
+    DateTime at, {
+    String? code,
+  }) => db
       .into(db.transactions)
       .insert(
         TransactionsCompanion.insert(
@@ -60,6 +65,7 @@ void main() {
           kind: const Value(TransactionKind.received),
           source: TransactionSource.sms,
           counterpartyName: const Value('Grace W.'),
+          receiptNo: Value(code),
         ),
       );
 
@@ -101,9 +107,16 @@ void main() {
         18000,
         now.add(const Duration(minutes: 1)),
       );
-      final matched = await c.read(salesControllerProvider).matchWaiting();
-      expect(matched.values.single.id, id);
-      expect(await c.read(salesControllerProvider).waiting(), isEmpty);
+      // Encoded the defect (DB-19): a sale that names no customer was
+      // matched on amount and time alone. Owner decision (23 Dec 2026): it
+      // is a suggestion, filed as a sale once confirmed with one tap.
+      final controller = c.read(salesControllerProvider);
+      expect(await controller.matchWaiting(), isEmpty);
+      final waiting = (await controller.waiting()).single;
+      final suggested = await controller.suggestionsFor(waiting);
+      expect([for (final e in suggested) e.id], [id]);
+      await controller.confirm(waiting, suggested.single);
+      expect(await controller.waiting(), isEmpty);
       final t = (await transactions()).single;
       expect(t.categoryOverrideId, await salesId());
     });
@@ -111,10 +124,18 @@ void main() {
     test('a payment already in matches when the sale is saved', () async {
       final c = container();
       final account = await mpesa();
-      await received(account, 18000, now.subtract(const Duration(minutes: 2)));
+      // Encoded the defect (DB-19): matched on amount and time alone.
+      // Owner decision (23 Dec 2026): a receipt code proves it, so the
+      // sale's note carries the message's code.
+      await received(
+        account,
+        18000,
+        now.subtract(const Duration(minutes: 2)),
+        code: 'TKL4ABC9XZ',
+      );
       final outcome = await c.read(salesControllerProvider).sell([
         SalePart(SalePaymentMethod.mpesa, 18000),
-      ]);
+      ], note: 'Avocados TKL4ABC9XZ');
       expect(outcome.matched.single.counterpartyName, 'Grace W.');
     });
 

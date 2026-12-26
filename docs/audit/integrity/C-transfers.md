@@ -12,7 +12,7 @@ The underlying problem: the app turns resemblance into accounting. Amount, time,
 
 ### C1. Amount and time guesses become own transfers before the person confirms them. Severity: High
 - **Where:** `domain/ledger/own_transfers.dart:443-497`. A pair with no code, no number and no naming is still added as a candidate (`candidates.add((sure ? 0 : 1, ...))` at :474) and returned. `data/repositories/transactions_repository.dart:787-883` (`pairOwnTransfers`) saves every pair through `saveTransferPairs`. It runs after every new transaction (doc :104-111, call at :281). The question is built only afterwards, from pairs already stored (`data/repositories/own_moves.dart:98-138`).
-- **Tests:** `test_audit/c1_guess_pair_test.dart`: 3 of 3 fail. `test_audit/c9_property_transfers_test.dart` "C1 property": 500 of 500 random unrelated pairs became transfers.
+- **Tests:** `test/domain/ledger/c1_guess_pair_test.dart`: 3 of 3 fail. `test/domain/ledger/c9_property_transfers_test.dart` "C1 property": 500 of 500 random unrelated pairs became transfers.
 - **Example:** M-Pesa `sent` KES 5,000 to JANE (her phone printed) at 10:00. KCB credit of KES 4,950 from "ACME TRADERS LTD" at 10:15.
   - Expected: KES 5,000 spending (or awaiting a payee), KES 4,950 money in, fees 0.
   - Actual: paired with `MoveCertainty.guess`. Both roles are `ownTransfer`. Journal: spending 0, income 0, **fees KES 50**, transit 0.
@@ -63,7 +63,7 @@ The underlying problem: the app turns resemblance into accounting. Amount, time,
 
 ### C6. Matching by hand remembers "Yes" for a third-party sender, and Undo keeps it. Severity: Medium
 - **Where:** `data/repositories/transactions_repository.dart:898-907` (`match` → `rememberOwnMoveAnswer(... yes: true)` for `moveSenderKey`, which takes the *inflow's* counterparty, domain/ledger/own_accounts.dart:113-128). The one-tap fix calls `match` (balance_actions.dart:175). Undo (`undoAdding`, :223-229) only deletes the added row. A remembered Yes turns later guesses into `MoveCertainty.person` (own_transfers.dart:313), so they are not asked about and not unpaired by `unpairRuledOutMoves` (own_moves.dart:169).
-- **Test:** `test_audit/c6_match_remembers_yes_test.dart` fails. After undo the answers are `{name:ACME TRADERS LTD: true}`. A month later an unrelated KES 3,000 send and a KES 3,000 ACME credit 10 minutes apart: `paired=1 questions=0`. The customer's payment silently became an own transfer.
+- **Test:** `test/data/c6_match_remembers_yes_test.dart` fails. After undo the answers are `{name:ACME TRADERS LTD: true}`. A month later an unrelated KES 3,000 send and a KES 3,000 ACME credit 10 minutes apart: `paired=1 questions=0`. The customer's payment silently became an own transfer.
 - **Fix:** do not remember sender answers from `match`/`addOwnMoveSide`, or only when the key names an own account. Undo must restore the previous answers.
 - **Migration:** audit the `ledger.ownMoveAnswers` keys that are not own account names or numbers, and ask about them again.
 
@@ -77,7 +77,7 @@ The underlying problem: the app turns resemblance into accounting. Amount, time,
 
 ### C8. Cross-currency pairs form on their own from rate, time and "same bank", are never asked about, and post Exchange cost. Severity: High
 - **Where:** `domain/ledger/cross_currency_transfers.dart:237-294`. A `sameInstitution` tie within `window` (30 min) and 5% of the day's rate (`:67`, `:263-271`) is enough to pair. `own_moves.dart:116` and `:168` skip cross-currency pairs in both the question list and the ruled-out repair, so the person is never asked. The journal exchange entry (`domain/books/journal.dart:150-189`) books `out − arrived` as Exchange cost.
-- **Test:** `test_audit/c8_cross_currency_guess_test.dart`: 2 of 2 fail.
+- **Test:** `test/domain/ledger/c8_cross_currency_guess_test.dart`: 2 of 2 fail.
 - **Example:** KCB KES account pays a supplier KES 13,000 at 10:00. The KCB USD account receives USD 97.00 from a client at 10:20; the day's rate is 130.
   - Actual: paired (`atRate, sameInstitution`). Spending 0 (should be 13,000), USD income 0 (should be 97), **Exchange cost KES 390**.
 - **Fix:** same as C1. Treat a same-institution pair as a suggestion only; it needs a code, an account number or the person. Ask about cross-currency guesses.

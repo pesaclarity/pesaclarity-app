@@ -294,16 +294,20 @@ void main() {
         balanceByPocket: {pocket: 100000},
         at: DateTime.utc(2026, 10, 6),
       );
-      // Interest of 10 shillings on each later update.
+      // Interest of 10 shillings on each later update, each no more than
+      // the balance could earn by then (E1).
       await savings.updateBalances(
         chumzId,
         balanceByPocket: {pocket: 101000},
-        at: DateTime.utc(2026, 10, 20),
+        at: DateTime.utc(2026, 10, 30),
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       await savings.updateBalances(
         chumzId,
         balanceByPocket: {pocket: 152000},
         at: DateTime.utc(2026, 11, 10),
+        gapIsInterest: true,
       );
       expect((await savings.account(chumzId))!.interestMinor, 2000);
 

@@ -12,6 +12,7 @@ import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/data/repositories/rate_history_repository.dart';
+import 'package:pesaclarity/src/data/repositories/rate_store.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
@@ -103,6 +104,8 @@ class _Dollars {
       'rates': {'KES': 129.2, 'SSP': 1000},
     }, fetchedAt: DateTime.utc(2026, 11, 12, 6))!;
     await settings.writeJson(CurrencyController.ratesKey, rates.toJson());
+    // Where every reader reads rates since version 102 (D4).
+    await RateStore.copyLatest(db, rates);
     final history = DriftRateHistoryRepository(db);
     for (final d in [1, 5, 10, 11, 12]) {
       await history.keep(CalendarDate(2026, 11, d), rates);

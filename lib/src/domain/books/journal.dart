@@ -2,6 +2,7 @@ import '../enums.dart';
 import '../ledger/balances.dart';
 import '../ledger/cross_currency_transfers.dart';
 import '../ledger/fuliza_debt.dart';
+import '../ledger/fuliza_terms.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/own_transfers.dart';
 import 'adjustment_postings.dart';
@@ -81,6 +82,7 @@ List<JournalEntry> postJournal({
   Map<int, LedgerEntry> moved = const {},
   DayRate? rateOn,
   bool borrowedBefore = true,
+  FulizaRules? fulizaRules,
 }) {
   final all = history.toList();
   final byId = {for (final e in all) e.id: e};
@@ -91,7 +93,7 @@ List<JournalEntry> postJournal({
   final out = <JournalEntry>[];
   final walked = <int>{};
   for (final account in accounts) {
-    final walk = WalletWalk.of(account, all);
+    final walk = WalletWalk.of(account, all, rules: fulizaRules);
     out.addAll(_postAccount(account, walk, all, categories, partnerOf, moved));
     walked.addAll(walk.entries.map((e) => e.id));
   }
@@ -133,15 +135,22 @@ const borrowedBeforeMemo = 'borrowed-before/';
 ///
 /// Adjustment entries ([adjustmentSources]) and consulting entries are
 /// left out, as the journal's balances leave them out; an earlier
-/// [JournalSource.borrowedBefore] entry is too.
-List<JournalEntry> borrowedBeforeRecords(Iterable<JournalEntry> journal) {
+/// [JournalSource.borrowedBefore] entry is too. So are the transactions
+/// of [onLoans]: those linked to a loan whose own sub-ledger opens it
+/// ([JournalSource.loanOpening], D14), which never needs one for all.
+List<JournalEntry> borrowedBeforeRecords(
+  Iterable<JournalEntry> journal, {
+  Set<int> onLoans = const {},
+}) {
   // Borrowed lines, credit positive, by currency.
   final moves = <String, List<(DateTime, int)>>{};
   final opened = <String, DateTime>{};
   for (final e in journal) {
     if (e.source == JournalSource.borrowedBefore ||
         e.source == JournalSource.consulting ||
-        adjustmentSources.contains(e.source)) {
+        adjustmentSources.contains(e.source) ||
+        (e.source == JournalSource.transaction &&
+            onLoans.contains(e.sourceId))) {
       continue;
     }
     if (e.source == JournalSource.opening) {

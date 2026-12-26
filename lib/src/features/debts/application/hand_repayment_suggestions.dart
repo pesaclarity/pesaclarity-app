@@ -1,0 +1,106 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../data/database/app_database.dart';
+import '../../../data/database/database_providers.dart';
+import '../../../data/repositories/hand_repayment_links.dart';
+import '../../../data/repositories/ledger_answers.dart';
+import '../../../data/repositories/transactions_repository.dart';
+import '../../../domain/time/calendar.dart';
+
+/// Where the hand repayments the person said are not the same as a
+/// transaction were remembered before version 102: `"handId:transactionId"`
+/// pairs. Still written for one release; read from `dismissed_matches`
+/// (DB-43).
+const notSameRepaymentKey = LedgerAnswers.notSameRepaymentKey;
+
+/// A hand repayment that may be the same payment as a transaction
+/// (DB-1, DB-2), with what the card names: the day it was typed, and the
+/// account and day of the transaction.
+typedef HandRepaymentAsk = ({
+  int paymentId,
+  int transactionId,
+  int amountMinor,
+  CalendarDate typedOn,
+  CalendarDate carriedOn,
+  String accountName,
+  TransactionSource source,
+});
+
+/// The hand repayments of the loan `debtId` that may be the same payment
+/// as a transaction, leaving out pairs the person said are not. Reads
+/// only (DB-17).
+final handRepaymentAsksProvider =
+    FutureProvider.family<List<HandRepaymentAsk>, int>((ref, debtId) async {
+      ref.watch(ledgerChangesProvider);
+      final db = ref.watch(appDatabaseProvider);
+      final notSame = await _notSame(db);
+      final found = [
+        for (final s
+            in await ref.watch(handRepaymentLinksProvider).suggestions())
+          if (s.debtId == debtId &&
+              !notSame.contains(_pairKey(s.paymentId, s.transactionId)))
+            s,
+      ];
+      if (found.isEmpty) return const [];
+      final carried = await ref.read(handRepaymentLinksProvider).carriedBy([
+        for (final s in found) s.transactionId,
+      ]);
+      // One card per hand record: its nearest transaction.
+      final asked = <int>{};
+      return [
+        for (final s in found)
+          if (carried[s.transactionId] case (final name, final source)
+              when asked.add(s.paymentId))
+            (
+              paymentId: s.paymentId,
+              transactionId: s.transactionId,
+              amountMinor: s.amountMinor,
+              typedOn: CalendarDate.local(s.paidOn),
+              carriedOn: CalendarDate.local(s.occurredAt),
+              accountName: name,
+              source: source,
+            ),
+      ];
+    });
+
+String _pairKey(int paymentId, int transactionId) =>
+    '$paymentId:$transactionId';
+
+Future<Set<String>> _notSame(AppDatabase db) async => {
+  for (final (p, t) in await LedgerAnswers.dismissed(
+    db,
+    LedgerAnswers.handRepayment,
+  ))
+    _pairKey(p, t),
+};
+
+/// What the card's buttons do.
+class HandRepaymentAskActions {
+  HandRepaymentAskActions(this._ref);
+
+  final Ref _ref;
+
+  /// The hand record is the payment the transaction carried: it counts
+  /// once, as the transaction.
+  Future<void> link(HandRepaymentAsk ask) async {
+    await _ref
+        .read(handRepaymentLinksProvider)
+        .link(ask.paymentId, ask.transactionId);
+    _ref.invalidate(handRepaymentAsksProvider);
+  }
+
+  /// Two payments: both keep counting, and this pair is not asked again.
+  Future<void> notSame(HandRepaymentAsk ask) async {
+    await LedgerAnswers.dismiss(
+      _ref.read(appDatabaseProvider),
+      LedgerAnswers.handRepayment,
+      ask.paymentId,
+      ask.transactionId,
+    );
+    _ref.invalidate(handRepaymentAsksProvider);
+  }
+}
+
+final handRepaymentAskActionsProvider = Provider<HandRepaymentAskActions>(
+  HandRepaymentAskActions.new,
+);

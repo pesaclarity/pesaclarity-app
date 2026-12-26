@@ -16,6 +16,7 @@ import 'package:pesaclarity/src/domain/spaces/space_categories.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/books/application/books_providers.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
+import 'package:pesaclarity/src/features/ledger/application/ledger_jobs.dart';
 import 'package:pesaclarity/src/features/lending/data/reminder_sharer.dart';
 import 'package:pesaclarity/src/features/people/presentation/people_screen.dart';
 import 'package:pesaclarity/src/features/people/presentation/statement_screen.dart';
@@ -294,6 +295,11 @@ void main() {
               isFormal: const Value(false),
             ),
           );
+      // The app notes the open space is a business when it opens it, a
+      // ledger job (DB-17): what only a business keeps posts by that.
+      final jobs = c.read(ledgerJobsProvider);
+      await jobs.run();
+      await jobs.stop();
       final books = await c.read(booksProvider.future);
       expect(books.unbalanced, isEmpty);
       expect(books.balanceOf(BookAccount.owedToYou, currency: 'KES'), 70000);

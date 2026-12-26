@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/providers/provider_reader.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_providers.dart';
@@ -23,6 +24,7 @@ import '../../../domain/time/calendar.dart';
 import '../../debts/application/debts_overview_provider.dart';
 import '../../home/application/cash_flow_forecast_provider.dart';
 import '../../home/application/safe_to_spend_provider.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 import 'month_close.dart';
 
 /// Today's month in Nairobi.
@@ -41,44 +43,45 @@ class PlanMonth extends Notifier<YearMonth> {
 final planMonthProvider = NotifierProvider<PlanMonth, YearMonth>(PlanMonth.new);
 
 /// Freezes every month that ended since the last snapshot, carrying unpaid
-/// bills forward as arrears. Runs once per app session; Plan waits on it.
-final monthCloseProvider = FutureProvider<List<YearMonth>>((ref) async {
-  final repository = ref.watch(planRepositoryProvider);
-  final now = ref.watch(clockProvider)();
+/// bills forward as arrears, then takes arrears for bills that turn out to
+/// have been paid out of the next month's plan: money can reach a closed
+/// month after it was frozen (see [settleCarriedArrears]).
+///
+/// A job (`LedgerJobs`): it runs when the app opens a space, after messages
+/// are read and after each change to the ledger, never while Plan reads
+/// (DB-17). Plan shows what is stored and follows the snapshots and
+/// arrears it writes. Running it again changes nothing.
+Future<void> keepMonthsClosed(ProviderReader read) async {
+  final repository = read(planRepositoryProvider);
   final first = await repository.firstPlanMonth();
-  if (first == null) return const [];
-  return closeFinishedMonths(
+  if (first == null) return;
+  final transactions = read(transactionsRepositoryProvider);
+  final payments = read(planPaymentsRepositoryProvider);
+  await closeFinishedMonths(
     plan: repository,
-    transactions: ref.watch(transactionsRepositoryProvider),
+    transactions: transactions,
     firstMonth: first,
-    now: now,
-    journal: await readJournal(ref),
-    markedPaid: ref.watch(planPaymentsRepositoryProvider).markedPaidMinor,
+    now: read(clockProvider)(),
+    journal: await readJournalNow(read),
+    markedPaid: payments.markedPaid,
   );
-});
-
-/// Takes arrears for bills that turn out to have been paid out of the next
-/// month's plan, after each change to the ledger: money can reach a closed
-/// month after it was frozen (see [settleCarriedArrears]). Plan waits on it.
-final carriedArrearsProvider = FutureProvider<void>((ref) async {
-  ref.watch(ledgerChangesProvider);
-  await ref.watch(monthCloseProvider.future);
-  final plan = ref.watch(planRepositoryProvider);
-  final transactions = ref.watch(transactionsRepositoryProvider);
-  final journal = await readJournal(ref);
-  final payments = ref.watch(planPaymentsRepositoryProvider);
+  final journal = await readJournalNow(read);
   // All of it or none: an arrear lowered in one month changes the next.
-  await ref
-      .watch(appDatabaseProvider)
-      .transaction(
-        () => settleCarriedArrears(
-          plan: plan,
-          transactions: transactions,
-          journal: journal,
-          markedPaid: payments.markedPaidMinor,
-        ),
-      );
-});
+  await read(appDatabaseProvider).transaction(
+    () => settleCarriedArrears(
+      plan: repository,
+      transactions: transactions,
+      journal: journal,
+      markedPaid: payments.markedPaid,
+    ),
+  );
+}
+
+/// Matches bills marked paid to the transactions that turned up for them
+/// (see [PlanPaymentsRepository.matchWaiting]). A job (`LedgerJobs`), never
+/// run while Plan reads (DB-17).
+Future<void> matchMarkedPaid(ProviderReader read) =>
+    read(planPaymentsRepositoryProvider).matchWaiting();
 
 /// Every category, by name, for labels and the bill form.
 final planCategoriesProvider = StreamProvider<List<Category>>(
@@ -109,6 +112,7 @@ class PlanView {
     this.snapshot,
     this.markedPaid = const [],
     this.possibleDuplicates = const {},
+    this.openGuesses = const {},
     this.leftOver = const {},
   });
 
@@ -122,6 +126,12 @@ class PlanView {
   /// Final marked payments whose transaction turned up anyway: payment id
   /// to transaction id. The transaction counts; the mark does not.
   final Map<int, int> possibleDuplicates;
+
+  /// Marked payments with a guessed duplicate whose "same payment?"
+  /// question is open: payment id to transaction id. The mark counts and
+  /// the guess is held out of its category until the person answers
+  /// (DB-20).
+  final Map<int, int> openGuesses;
 
   final MonthReview review;
   final List<PlanGroupTotal> groups;
@@ -197,24 +207,20 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
 ) async {
   // Spent and paid follow every change to the ledger.
   ref.watch(ledgerChangesProvider);
-  await ref.watch(carriedArrearsProvider.future);
   final repository = ref.watch(planRepositoryProvider);
   final today = CalendarDate.local(ref.watch(clockProvider)());
   final plan = await repository.monthPlan(month);
-  final entries = await ref
-      .watch(transactionsRepositoryProvider)
-      .categoryEntries(from: month.startInstant, to: month.endInstant);
-  // Bills marked paid: matched first, so a payment whose message has come
-  // counts once, as that transaction.
+  // Bills marked paid: a payment whose message has come counts once, as
+  // that transaction, matched or still to be matched by `LedgerJobs`.
+  // Reading Plan matches nothing (DB-17).
   final payments = ref.watch(planPaymentsRepositoryProvider);
-  final duplicates = await payments.matchWaiting();
+  final (matches: _, :duplicates) = await payments.lookWaiting();
   final marked = await payments.inMonth(month);
-  final review = MonthReview.of(
-    plan,
-    entries,
-    journal: await readJournal(ref),
-    markedPaidMinor: markedPaidByCategory(plan, marked, duplicates),
-  );
+  // Each category's actual from the query layer, as the notifications and
+  // Health read it (DB-22): only a match on proof takes a mark's place;
+  // while a likely duplicate's question is open the mark counts and the
+  // guess is held out (DB-20).
+  final review = (await readBudgetActuals(ref, month)).value;
   final debts = await ref.watch(debtsRepositoryProvider).debts(today: today);
   final hasDebt =
       debts.any((d) => d.balanceMinor > 0) ||
@@ -235,6 +241,7 @@ final planViewProvider = FutureProvider.family<PlanView, YearMonth>((
     snapshot: await repository.snapshot(month),
     markedPaid: marked,
     possibleDuplicates: duplicates,
+    openGuesses: await payments.openGuesses(),
     leftOver: await repository.leftOver(month),
   );
 });
@@ -418,7 +425,6 @@ class PaydayProposal {
 /// The payday autopilot: null outside the days after this month's payday.
 final paydayProvider = FutureProvider<PaydayProposal?>((ref) async {
   ref.watch(ledgerChangesProvider);
-  await ref.watch(carriedArrearsProvider.future);
   final now = ref.watch(clockProvider)();
   final today = CalendarDate.local(now);
   final month = today.yearMonth;
@@ -435,14 +441,16 @@ final paydayProvider = FutureProvider<PaydayProposal?>((ref) async {
 
   final debtsRepository = ref.watch(debtsRepositoryProvider);
   final preference = await ref.watch(debtPreferenceProvider.future);
+  final marked = await ref
+      .watch(planPaymentsRepositoryProvider)
+      .markedPaid(plan);
   final checklist = PaydayChecklist.propose(
     review: MonthReview.of(
       plan,
       entries,
       journal: await readJournal(ref),
-      markedPaidMinor: await ref
-          .watch(planPaymentsRepositoryProvider)
-          .markedPaidMinor(plan),
+      markedPaidMinor: marked.byCategory,
+      heldOut: marked.heldOut,
     ),
     incomeMinor: payday.amountMinor,
     debts: await debtsRepository.debts(today: today),
@@ -537,6 +545,11 @@ class PlanActions {
       endDate: endDate,
     );
   }
+
+  /// Gives recurring bill [id] palette key [colour] on the bills calendar;
+  /// null for the default.
+  Future<void> setRecurringColour(int id, String? colour) =>
+      _plan.setRecurringColour(id, colour);
 
   /// Stops recurring bill [id] from [from] onwards.
   Future<void> stopRecurring(int id, {required YearMonth from}) =>

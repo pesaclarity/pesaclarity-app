@@ -46,7 +46,7 @@ same money arriving in the other order is stored twice.
   The reversal line loses its receipt in the reader:
   `ujumbe_parsers: statements/statement_reader.dart:473` (`receipt: undone != null ? null : line.reference`).
   Mis-reported count: `statement_importer.dart:454,466` (`duplicateCount: parsed.length - added`).
-- **Test:** `test_audit/statement_dedupe_audit_test.dart` — group "A1 …" — **FAILS** (2 tests).
+- **Test:** `test/data/statement_dedupe_audit_test.dart` — group "A1 …" — **FAILS** (2 tests).
 - **Example 1:** KCB statement (date-only), 10 Nov: two KES 30 charge lines with
   no reference, balances 9,970 then 9,940; opening 10,000, closing 9,940.
   Expected: 2 rows, gap 0. Actual: **1 row**, import summary
@@ -81,7 +81,7 @@ same money arriving in the other order is stored twice.
   with `source = sms`); `transactions_repository.dart:229` (key differs:
   statement key has midnight, SMS key has the message minute); nothing else
   compares an incoming SMS with stored statement rows.
-- **Test:** `test_audit/statement_dedupe_audit_test.dart` — "A2 … is the same payment, not a second one" — **FAILS**.
+- **Test:** `test/data/statement_dedupe_audit_test.dart` — "A2 … is the same payment, not a second one" — **FAILS**.
 - **Example:** KCB statement imported first: +5,000 (FT0000000011, 2 Nov),
   −1,000 (FT0000000012, 10 Nov); opening 5,000, closing 9,000. Then the two
   KCB messages for the **same** references are read.
@@ -110,7 +110,7 @@ same money arriving in the other order is stored twice.
 
 - **Where:** `lib/src/domain/statements/statement_dedupe.dart:92-112` (`pass`
   assigns each line, in order, to its closest free candidate).
-- **Test:** `test_audit/statement_dedupe_audit_test.dart` — "A3 greedy matching …" — **FAILS**.
+- **Test:** `test/data/statement_dedupe_audit_test.dart` — "A3 greedy matching …" — **FAILS**.
 - **Example:** lines at 10:00 and 10:09, messages at 10:06 and 09:51, all
   KES 500 to EXAMPLE SHOP, no shared reference, window 10 min. A full
   pairing exists (L1–C2 9 min, L2–C1 3 min). Actual: L1 takes C1, L2 has
@@ -131,7 +131,7 @@ same money arriving in the other order is stored twice.
   prints a reference: never merged", but the key path runs first and
   overrides it. Same key path is used by review-inbox confirmations
   (`lib/src/data/mappers/review_mappers.dart:90-92`).
-- **Test:** `test_audit/sms_identity_audit_test.dart` — group "A4 …" — **FAILS** (batch and live).
+- **Test:** `test/data/sms_identity_audit_test.dart` — group "A4 …" — **FAILS** (batch and live).
 - **Example:** Standard Chartered card messages (no code, time = when the
   phone got them) arriving in one burst after a network outage: KES 850 at
   EXAMPLE CAFE (09:30:05) and KES 850 at EXAMPLE SHOP (09:30:40). Expected 2
@@ -153,7 +153,7 @@ same money arriving in the other order is stored twice.
   (`isSameMessage`: same text, no code/time ⇒ same message if within 5 min);
   `transactions_repository.dart:214` (`_messageStored`) and
   `sms_ingestor.dart:340` (`settled`).
-- **Test:** `test_audit/sms_identity_audit_test.dart` — "A5 …" — **FAILS** (`added=1`).
+- **Test:** `test/data/sms_identity_audit_test.dart` — "A5 …" — **FAILS** (`added=1`).
 - **Example:** two KES 25,000 Standard Chartered deposits at 06:00 and
   06:03. Expected 2. Actual 1 — KES 25,000 of income and balance disappears.
 - **Root cause:** identity inferred from text + arrival time; the platform
@@ -172,7 +172,7 @@ same money arriving in the other order is stored twice.
   (`TwinMatch.alert`: one side has a reference, the other none, same
   amount, ≤15 min, plain side kind `bank` ⇒ merge; counterparty never
   compared); merge in `message_twins_store.dart:121-183`.
-- **Test:** `test_audit/sms_identity_audit_test.dart` — group "A6 …" — **FAILS** (both orders).
+- **Test:** `test/data/sms_identity_audit_test.dart` — group "A6 …" — **FAILS** (both orders).
 - **Example:** Co-op: "you have sent Ksh. 450.0 to EXAMPLE CHURCH … MPESA
   Ref. TST0000001" at 10:00 and "Card PAYMENT … of KES 450 EXAMPLE
   SHOP>NAIROBI" at 10:05. Expected 2. Actual 1 (`(45000, EXAMPLE CHURCH,
@@ -297,7 +297,7 @@ same money arriving in the other order is stored twice.
   looks only at `transactions.message_hash`) and
   `transactions_repository.dart:214` (`_messageStored`) never consult
   `deleted_transactions` or set-aside.
-- **Test:** `test_audit/deleted_rescan_audit_test.dart` — **FAILS** (plain scan re-adds 1; Read messages again also re-adds when run first).
+- **Test:** `test/data/deleted_rescan_audit_test.dart` — **FAILS** (plain scan re-adds 1; Read messages again also re-adds when run first).
 - **Example:** delete M-Pesa TST0000001 (e.g. a duplicate from A2/A7), then
   rescan from the start ⇒ it is back. The user's correction is silently
   undone.

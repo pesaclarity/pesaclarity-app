@@ -619,6 +619,39 @@ Future<List<SavingsEntryRecord>> savingsEntriesOf(
   return [for (final r in rows) (row: r.readTable(t), entry: r.readTable(e))];
 }
 
+/// The times (seconds since the epoch) of the interest entries among
+/// [entries] that no longer count as income because the person filed them
+/// as something else: under a category that is not income or none, as a
+/// move of their own, or left out of totals. The Savings screen then shows
+/// that interest as another change, as Home and Insights do.
+Future<Set<int>> interestFiledElsewhere(
+  AppDatabase db,
+  Iterable<SavingsEntryRecord> entries,
+) async {
+  final interest = [
+    for (final e in entries)
+      if (e.entry.kind == SavingsEntryKind.interest) e.row,
+  ];
+  if (interest.isEmpty) return const {};
+  final ids = {for (final r in interest) ?r.categoryOverrideId};
+  final income = ids.isEmpty
+      ? const <int>{}
+      : {
+          for (final c in await (db.select(
+            db.categories,
+          )..where((c) => c.id.isIn(ids))).get())
+            if (c.type == CategoryType.income) c.id,
+        };
+  return {
+    for (final r in interest)
+      if (!income.contains(r.categoryOverrideId) ||
+          r.hiddenFromTotals ||
+          r.transferPairId != null ||
+          r.transferAccountId != null)
+        r.occurredAt.millisecondsSinceEpoch ~/ 1000,
+  };
+}
+
 /// Whether an entry is a mirror the app wrote: money in or out that names
 /// the account its other side is on. Money the person typed on the savings
 /// account names none.
@@ -1218,6 +1251,16 @@ Future<int> _interestCategory(AppDatabase db) async {
   return ensureCategory(db, interestEarnedSeed);
 }
 
+/// The kind of transaction an interest or correction entry of [minor]
+/// (signed) is: interest taken back goes out as a reversal, so it takes
+/// income back rather than counting as spending.
+TransactionKind? _entryKind(SavingsEntryKind kind, int minor) =>
+    kind != SavingsEntryKind.interest
+    ? TransactionKind.correction
+    : minor < 0
+    ? TransactionKind.reversal
+    : null;
+
 Future<void> _settle(AppDatabase db, _Kept kept) async {
   final account = kept.account;
   final t = db.transactions;
@@ -1227,7 +1270,8 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
   final want = <(SavingsEntryKind, int), (DateTime, int)>{};
   for (final u in settled.updates) {
     final second = u.at.millisecondsSinceEpoch ~/ 1000;
-    if (u.interestMinor > 0) {
+    // Below zero, interest shown before taken back (E2).
+    if (u.interestMinor != 0) {
       want[(SavingsEntryKind.interest, second)] = (u.at, u.interestMinor);
     }
     if (u.correctionMinor != 0) {
@@ -1250,11 +1294,15 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
     final direction = minor < 0
         ? TransactionDirection.outflow
         : TransactionDirection.inflow;
-    if (e.row.amountMinor != minor.abs() || e.row.direction != direction) {
+    final rowKind = _entryKind(kind, minor);
+    if (e.row.amountMinor != minor.abs() ||
+        e.row.direction != direction ||
+        e.row.kind != rowKind) {
       await (db.update(t)..where((t) => t.id.equals(e.row.id))).write(
         TransactionsCompanion(
           amountMinor: Value(minor.abs()),
           direction: Value(direction),
+          kind: Value(rowKind),
         ),
       );
     }
@@ -1273,7 +1321,7 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
             direction: minor < 0
                 ? TransactionDirection.outflow
                 : TransactionDirection.inflow,
-            kind: Value(interest ? null : TransactionKind.correction),
+            kind: Value(_entryKind(kind, minor)),
             currency: Value(account.currency),
             source: TransactionSource.manual,
             counterpartyName: Value(
@@ -1292,8 +1340,15 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
         );
   }
 
+  await _keepSavingsItems(db, account.id, account.currency, settled);
+
   // The account opens with its first entry: balances leave out anything
-  // dated before an account's opening.
+  // dated before an account's opening. An opening someone gave (the
+  // person, the bank or a statement) is a known balance at a known time
+  // and never moves (audit I4, B2): an entry dated before it posts on its
+  // own day, and the opening entry, which already holds it, nets it out,
+  // so the opening balance still reads as given.
+  if (_givenOpening(account.openingBalanceSource)) return;
   final first =
       await (db.selectOnly(t)
             ..addColumns([t.occurredAt.min()])
@@ -1303,6 +1358,188 @@ Future<void> _settle(AppDatabase db, _Kept kept) async {
   if (first != null && first.isBefore(account.openingDate)) {
     await (db.update(db.accounts)..where((a) => a.id.equals(account.id))).write(
       AccountsCompanion(openingDate: Value(first)),
+    );
+  }
+}
+
+/// Whether an opening from [source] was given rather than guessed: typed
+/// by the person, reported by the bank or read from a statement.
+bool _givenOpening(BalanceSource? source) => switch (source) {
+  BalanceSource.userSet ||
+  BalanceSource.bankReported ||
+  BalanceSource.statementImported => true,
+  BalanceSource.unknown || null => false,
+};
+
+/// The reconciliation items of [accountId]'s savings pockets (version 102,
+/// D5, DB-25): one per typed balance that showed something the records do
+/// not, oldest first.
+Future<List<ReconciliationItemRow>> savingsItemsOf(
+  AppDatabase db,
+  int accountId,
+) async {
+  final ids = [for (final p in await savingsPocketsOf(db, accountId)) p.id];
+  if (ids.isEmpty) return const [];
+  return (db.select(db.reconciliationItems)
+        ..where(
+          (r) =>
+              r.subjectKind.equals(savingsPocketSubject) &
+              r.subjectId.isIn(ids),
+        )
+        ..orderBy([
+          (r) => OrderingTerm.asc(r.toAt),
+          (r) => OrderingTerm.asc(r.subjectId),
+        ]))
+      .get();
+}
+
+/// [ReconciliationItems.subjectKind] of a savings pocket.
+const savingsPocketSubject = 'savings_pocket';
+
+/// Version 102's backfill (D5): every savings account's items, from its
+/// pockets as they are worked out now. The interest and correction
+/// entries are not touched, so no figure moves. Safe to run again.
+Future<void> backfillSavingsItems(AppDatabase db) async {
+  // Read plainly: an account row the app cannot read in full (an old kind,
+  // say) still gets its items.
+  for (final a
+      in await db
+          .customSelect(
+            'SELECT id, currency FROM accounts WHERE product IS NOT NULL '
+            'ORDER BY id',
+          )
+          .get()) {
+    final id = a.read<int>('id');
+    final (:settled, entries: _) = await _settled(db, id);
+    await _keepSavingsItems(db, id, a.read<String>('currency'), settled);
+  }
+}
+
+/// Keeps [accountId]'s savings items in step with what its typed balances
+/// show ([settled]), D5 (DB-25): for each pocket's typed balance with a
+/// gap, one item for the stretch since the balance before it, for the
+/// whole gap, signed.
+///
+/// - The first balance: resolved as an `opening` (it was there before the
+///   records), by `evidence`.
+/// - A rise nobody has said anything about (`gap_is_interest` null): open,
+///   never income, until the person answers (E1, E2).
+/// - Otherwise resolved: `interest` where the settlement made interest of
+///   it, else `correction`; by the `person` when they answered, else by
+///   `evidence` (a message's balance, a mixed update, or a fall taking back
+///   interest shown before). Where one balance is both, the reason says
+///   how much of each.
+///
+/// The interest and correction entries still carry the postings; an item
+/// is the record of what the balance showed and who explained it. An item
+/// that no longer stands (its balance gone, or the gap closed by a payment
+/// found later) is dismissed with a reason, never deleted.
+Future<void> _keepSavingsItems(
+  AppDatabase db,
+  int accountId,
+  String currency,
+  AccountSettlement settled,
+) async {
+  final ids = settled.pockets.keys.toList();
+  final answers = <(int, int), SavingsReadingRow>{};
+  if (ids.isNotEmpty) {
+    for (final r in await (db.select(
+      db.savingsReadings,
+    )..where((r) => r.pocketId.isIn(ids))).get()) {
+      answers[(r.pocketId, r.at.millisecondsSinceEpoch ~/ 1000)] = r;
+    }
+  }
+  final kept = <(int, int), ReconciliationItemRow>{
+    for (final r in await savingsItemsOf(db, accountId))
+      (r.subjectId, r.toAt.millisecondsSinceEpoch ~/ 1000): r,
+  };
+  final now = DateTime.now();
+  final wanted = <(int, int)>{};
+  for (final MapEntry(key: pocketId, value: pocket)
+      in settled.pockets.entries) {
+    DateTime? from;
+    for (final o in pocket.outcomes) {
+      final at = from;
+      from = o.at;
+      if (o.gapMinor == 0) continue;
+      final key = (pocketId, o.at.millisecondsSinceEpoch ~/ 1000);
+      wanted.add(key);
+      final reading = answers[key];
+      final open = o.unansweredRiseMinor > 0;
+      final String? resolution = open
+          ? null
+          : o.isFirst
+          ? 'opening'
+          : o.interestMinor != 0
+          ? 'interest'
+          : 'correction';
+      final String? by = open
+          ? null
+          : !o.isFirst && reading?.gapIsInterest != null
+          ? 'person'
+          : 'evidence';
+      final reason = open
+          ? 'Was the ${o.unansweredRiseMinor} rise interest? Not answered'
+          : o.interestMinor != 0 && o.correctionMinor != 0
+          ? 'interest ${o.interestMinor}, correction ${o.correctionMinor}'
+          : null;
+      final row = ReconciliationItemsCompanion(
+        subjectKind: const Value(savingsPocketSubject),
+        subjectId: Value(pocketId),
+        fromAt: Value(at),
+        toAt: Value(o.at),
+        amountMinor: Value(o.gapMinor),
+        currency: Value(currency),
+        status: Value(open ? 'open' : 'resolved'),
+        resolution: Value(resolution),
+        resolvedBy: Value(by),
+        reason: Value(reason),
+        journalEntryId: const Value(null),
+      );
+      final was = kept[key];
+      if (was == null) {
+        await db
+            .into(db.reconciliationItems)
+            .insert(
+              row.copyWith(
+                createdAt: Value(now),
+                resolvedAt: Value(open ? null : now),
+              ),
+            );
+        continue;
+      }
+      if (was.fromAt == at &&
+          was.amountMinor == o.gapMinor &&
+          was.currency == currency &&
+          was.status == (open ? 'open' : 'resolved') &&
+          was.resolution == resolution &&
+          was.resolvedBy == by &&
+          was.reason == reason) {
+        continue;
+      }
+      await (db.update(
+        db.reconciliationItems,
+      )..where((r) => r.id.equals(was.id))).write(
+        row.copyWith(resolvedAt: Value(open ? null : (was.resolvedAt ?? now))),
+      );
+    }
+  }
+  for (final MapEntry(:key, value: was) in kept.entries) {
+    if (wanted.contains(key) || was.status == 'dismissed') continue;
+    await (db.update(
+      db.reconciliationItems,
+    )..where((r) => r.id.equals(was.id))).write(
+      ReconciliationItemsCompanion(
+        status: const Value('dismissed'),
+        resolution: const Value(null),
+        resolvedBy: const Value(null),
+        journalEntryId: const Value(null),
+        reason: const Value(
+          'No longer a difference: the balance or '
+          'the records behind it changed',
+        ),
+        resolvedAt: Value(now),
+      ),
     );
   }
 }

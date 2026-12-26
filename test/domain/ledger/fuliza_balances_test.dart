@@ -9,6 +9,7 @@ import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
 import 'package:pesaclarity/src/domain/ledger/on_hand.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
+import '../../helpers/fuliza_rules.dart';
 import '../../helpers/journal_reads.dart';
 import '../fixtures.dart';
 
@@ -228,7 +229,8 @@ void main() {
     });
 
     test('a total 3.00 higher three days on is 1.00 a day', () {
-      final debt = FulizaDebt.of([
+      // Daily charges only under a verified price list (audit D2).
+      final debt = FulizaDebt.of(rules: verifiedTestRules, [
         draw(id: 1, at: eat(2026, 11, 3), amount: 14000, fee: 140, owed: 14830),
         draw(id: 2, at: eat(2026, 11, 6), amount: 2000, fee: 20, owed: 17150),
       ]);
@@ -242,7 +244,7 @@ void main() {
     });
 
     test('a remainder goes on the last day', () {
-      final debt = FulizaDebt.of([
+      final debt = FulizaDebt.of(rules: verifiedTestRules, [
         draw(id: 1, at: eat(2026, 11, 3), amount: 10000, fee: 100, owed: 10100),
         draw(id: 2, at: eat(2026, 11, 5), amount: 1000, fee: 10, owed: 11113),
       ]);

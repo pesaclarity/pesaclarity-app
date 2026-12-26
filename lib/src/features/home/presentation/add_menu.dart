@@ -116,11 +116,30 @@ class MainAddButton extends ConsumerWidget {
         ref.watch(businessSetupProvider).value?.sells == BusinessSells.services;
     final canImport = ref.watch(canImportStatementsProvider);
     const tooltip = 'Add or record';
+    void open() {
+      final box = context.findRenderObject()! as RenderBox;
+      showPlusMenu(
+        context,
+        spec: plusMenuFor(
+          kind,
+          services: services,
+          canImport: canImport,
+          paste: defaultTargetPlatform == TargetPlatform.iOS,
+        ),
+        tab: tab,
+        title: tabName,
+        from: box.localToGlobal(Offset.zero) & box.size,
+      );
+    }
+
     return Tooltip(
       message: tooltip,
       child: Semantics(
         button: true,
         label: tooltip,
+        // The InkWell's tap is hidden with its semantics; give it back so a
+        // screen reader can open the menu.
+        onTap: open,
         excludeSemantics: true,
         child: Pressable(
           haptic: true,
@@ -133,21 +152,7 @@ class MainAddButton extends ConsumerWidget {
             shadowColor: const Color(0x40000000),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: () {
-                final box = context.findRenderObject()! as RenderBox;
-                showPlusMenu(
-                  context,
-                  spec: plusMenuFor(
-                    kind,
-                    services: services,
-                    canImport: canImport,
-                    paste: defaultTargetPlatform == TargetPlatform.iOS,
-                  ),
-                  tab: tab,
-                  title: tabName,
-                  from: box.localToGlobal(Offset.zero) & box.size,
-                );
-              },
+              onTap: open,
               child: AnimatedContainer(
                 duration: reduceMotion(context)
                     ? Duration.zero

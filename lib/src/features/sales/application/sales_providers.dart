@@ -1,7 +1,7 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/money/money.dart';
+import '../../../core/providers/provider_reader.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_providers.dart';
@@ -12,6 +12,7 @@ import '../../../data/repositories/quick_records_repository.dart';
 import '../../../data/repositories/sales_repository.dart';
 import '../../../data/repositories/stock_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
+import '../../../data/repositories/transaction_claims.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/sales/sale_matching.dart';
@@ -22,6 +23,7 @@ import '../../../domain/spaces/space_categories.dart';
 import '../../../domain/stock/stock.dart';
 import '../../../domain/time/business_day.dart';
 import '../../../domain/time/calendar.dart';
+import '../../auth/application/auth_controller.dart' show displayNameProvider;
 import '../../books/application/books_providers.dart';
 import '../../close/application/business_day_providers.dart';
 import '../../spaces/application/business_setup_providers.dart';
@@ -147,11 +149,15 @@ class SalesController {
     await matchWaiting();
   }
 
-  /// [customer] paid [amountMinor] of what they owe.
+  /// [customer] paid [amountMinor] of what they owe on loan [lentLoanId],
+  /// or on the one loan they still owe on (DB-33). Owing on several with
+  /// none named, it comes off the oldest first, as before, until the
+  /// person can pick the loan.
   Future<void> gotPaid({
     required String customer,
     required int amountMinor,
     required SalePaymentMethod method,
+    int? lentLoanId,
   }) async {
     await _records.gotPaid(
       at: _now(),
@@ -160,6 +166,7 @@ class SalesController {
       customer: customer,
       categoryId: await ensureCategory(_db, customerPaymentsSeed),
       cashAccountId: await _cashAccount(),
+      lentLoanId: lentLoanId ?? await soleOpenLoan(_db, customer),
     );
     await matchWaiting();
   }
@@ -184,13 +191,59 @@ class SalesController {
     await matchWaiting();
   }
 
-  /// Everything waiting for an M-Pesa or bank message, oldest first.
+  /// Everything waiting for an M-Pesa or bank message, oldest first, each
+  /// with its customer's or supplier's phone when their contact has one.
+  /// Pay yourself and Put money in name the owner.
   Future<List<WaitingPayment>> waiting() async {
     final category = await _sales.salesCategoryId();
+    final phones = {
+      for (final c in await _db.select(_db.contacts).get())
+        if (c.phone != null) c.nameKey: c.phone!,
+    };
+    final owner = _ref.read(displayNameProvider)?.trim();
     return [
-      ...await _sales.waiting(salesCategoryId: category),
-      ...await _records.waiting(),
+      for (final w in [
+        ...await _sales.waiting(salesCategoryId: category),
+        ...await _records.waiting(),
+      ])
+        w.withParty(
+          party:
+              w.kind == WaitingKind.paidYourself || w.kind == WaitingKind.putIn
+              ? (owner == null || owner.isEmpty ? null : owner)
+              : null,
+          phone: phones[w.party?.trim().toLowerCase()],
+        ),
     ]..sort((a, b) => a.at.compareTo(b.at));
+  }
+
+  /// Messages that could pay for [w] on amount and time alone, closest
+  /// first: suggestions for the person to confirm with one tap (DB-19).
+  Future<List<LedgerEntry>> suggestionsFor(WaitingPayment w) async {
+    final entries = await _ref
+        .read(transactionsRepositoryProvider)
+        .ledgerEntries(
+          from: w.at.subtract(saleMatchWindow),
+          to: w.at.add(saleMatchWindow),
+        );
+    final types = {
+      for (final a in await _ref.read(accountsRepositoryProvider).openings())
+        a.id: a.type,
+    };
+    return paymentCandidates(
+      w,
+      entries,
+      accountTypes: types,
+      linked: (await transactionClaims(_db)).keys.toSet(),
+    );
+  }
+
+  /// The person confirmed that message [e] paid for [w].
+  Future<void> confirm(WaitingPayment w, LedgerEntry e) async {
+    if (w.kind == WaitingKind.sale) {
+      await _sales.link(w.id, e.id, salesCategoryId: w.categoryId);
+    } else {
+      await _records.link(w.id, e.id);
+    }
   }
 
   Future<Object?> _matching = Future.value();
@@ -253,10 +306,9 @@ class SalesController {
       for (final a in await _ref.read(accountsRepositoryProvider).openings())
         a.id: a.type,
     };
-    final linked = {
-      ...await _sales.linkedTransactions(),
-      ...await _records.linkedTransactions(),
-    };
+    // Money already claimed anywhere, invoices and client credits too
+    // (DB-3).
+    final linked = (await transactionClaims(_db)).keys.toSet();
     final out = [
       for (final e in entries)
         if (e.isInflow &&
@@ -294,7 +346,7 @@ class SalesController {
               .trim()
         : null;
     if (client != null) credit = CreditTerms(customer: client);
-    await _sales.settle(
+    final owed = await _sales.settle(
       w.id,
       [for (final e in chosen) (id: e.id, amountMinor: e.amountMinor)],
       salesCategoryId: w.categoryId,
@@ -312,6 +364,7 @@ class SalesController {
             amountMinor: w.amountMinor - paid,
             at: _now(),
             certificate: certificate,
+            lentLoanId: owed,
           );
     }
     final extra = paid - w.amountMinor;
@@ -345,10 +398,9 @@ class SalesController {
       for (final a in await _ref.read(accountsRepositoryProvider).openings())
         a.id: a.type,
     };
-    final linked = {
-      ...await _sales.linkedTransactions(),
-      ...await _records.linkedTransactions(),
-    };
+    // Money already claimed anywhere, invoices and client credits too
+    // (DB-3).
+    final linked = (await transactionClaims(_db)).keys.toSet();
     return [
       for (final e in entries)
         if (e.isInflow &&
@@ -395,6 +447,7 @@ class SalesController {
       customer: customer,
       categoryId: await ensureCategory(_db, customerPaymentsSeed),
       cashAccountId: await _cashAccount(),
+      lentLoanId: await soleOpenLoan(_db, customer),
     );
     await _records.link(id, e.id);
   }
@@ -459,18 +512,14 @@ final waitingPaymentsProvider = FutureProvider<List<WaitingPayment>>((ref) {
   return ref.watch(salesControllerProvider).waiting();
 });
 
-/// Keeps matching waiting sales to payment messages as they come in, while
-/// a business is open.
-final saleMatcherProvider = Provider<void>((ref) {
-  if (ref.watch(activeSpaceProvider).kind != SpaceKind.business) return;
-  ref.listen(ledgerChangesProvider, (_, _) async {
-    try {
-      await ref.read(salesControllerProvider).matchWaiting();
-    } on Object catch (error) {
-      if (kDebugMode) debugPrint('Matching sales failed: $error');
-    }
-  }, fireImmediately: true);
-});
+/// Matches waiting sales to payment messages as they come in, while a
+/// business is open. A job (`LedgerJobs`): it runs when the app opens the
+/// space, after messages are read and after each change to the ledger,
+/// never while a screen reads (DB-17).
+Future<void> matchWaitingSales(ProviderReader read) async {
+  if (read(activeSpaceProvider).kind != SpaceKind.business) return;
+  await read(salesControllerProvider).matchWaiting();
+}
 
 /// Today's sales by how people paid, and what a usual day like it sells.
 class SalesToday {

@@ -191,13 +191,23 @@ void main() {
 
     var b = await bank();
     expect(b.waiting, hasLength(1));
-    expect(b.heldMinor, kes(25000));
-    expect((await overview()).totalMinor('KES'), kes(4500 + 25000));
+    // Encoded the defect (C4): the 5,000 on its way was added to KCB's
+    // balance and the total (25,000; 4,500 + 25,000). It is shown beside
+    // the confirmed 20,000, never added.
+    expect(b.heldMinor, kes(20000));
+    expect(b.onItsWayMinor, kes(5000));
+    expect(b.availableMinor, kes(20000));
+    expect((await overview()).totalMinor('KES'), kes(4500 + 20000));
     // Home's On hand leaves it out until the bank says it arrived:
     // pending money is never available (I9, C4).
     expect(
       (await c.read(onHandProvider.future))!.accountsMinor,
       kes(4500 + 20000),
+    );
+    // One confirmed figure: the Balances total is On hand's.
+    expect(
+      (await overview()).totalMinor('KES'),
+      (await c.read(onHandProvider.future))!.accountsMinor,
     );
 
     // KCB's message, twenty minutes later: the same money.
@@ -252,13 +262,17 @@ void main() {
     );
     await sendToKcb(eat(2026, 11, 19, 10));
     var b = await bank();
-    expect(b.heldMinor, kes(25000));
+    // Encoded the defect (C4): 25,000 with the 5,000 on its way added.
+    expect(b.heldMinor, kes(20000));
+    expect(b.onItsWayMinor, kes(5000));
 
-    // Confirms the 25,000 shown, then KCB's message for the 5,000 comes.
+    // Yes, matches (confirmStillRight states the confirmed 20,000 with
+    // the 5,000 on its way, as any balance stated after the money left),
+    // then KCB's message for the 5,000 comes.
     await recordBalanceToday(
       c.read(balancesRepositoryProvider),
       b,
-      b.heldMinor,
+      b.statedAgainstMinor,
       at: now,
     );
     await settle(100);

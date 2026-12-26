@@ -178,24 +178,26 @@ void main() {
     final out = moneyOut(1, kes(13050));
     final into = moneyIn(2, usd(100));
 
-    test('is one transfer', () {
-      final found = find([out, into]);
-      expect(found, hasLength(1));
-      final transfer = found.single;
+    // Audit C8: one bank is no proof. The pair is offered to the person,
+    // never paired by itself (this test expected a pair: the defect).
+    test('is offered as one transfer, never paired by itself', () {
+      expect(find([out, into]), isEmpty);
+      final transfer = suggest(out, [out, into]).single;
       expect(transfer.pair, const TransferPair(1, 2));
       expect(transfer.tie, CrossCurrencyTie.sameInstitution);
       expect(transfer.fit, CrossCurrencyFit.atRate);
       expect(transfer.gap, const Duration(minutes: 2));
     });
 
-    test('whichever message comes first', () {
+    test('whichever message comes first, once the person names it', () {
+      final named = moneyOut(1, kes(13050), to: dollars);
       final early = moneyIn(2, usd(100), at: eat(2026, 11, 21, 9, 58));
-      expect(pairs([early, out]), [const TransferPair(1, 2)]);
-      expect(pairs([out, early]), [const TransferPair(1, 2)]);
+      expect(pairs([early, named]), [const TransferPair(1, 2)]);
+      expect(pairs([named, early]), [const TransferPair(1, 2)]);
     });
 
     test('keeps each amount in its own currency', () {
-      final transfer = find([out, into]).single;
+      final transfer = suggest(out, [out, into]).single;
       expect((transfer.outMinor, transfer.outCurrency), (kes(13050), 'KES'));
       expect((transfer.inMinor, transfer.inCurrency), (usd(100), 'USD'));
       expect(transfer.partnerOf(out), same(into));
@@ -203,13 +205,13 @@ void main() {
     });
 
     test('the rate the person got is the ratio of the two amounts', () {
-      final transfer = find([out, into]).single;
+      final transfer = suggest(out, [out, into]).single;
       // One shilling bought 0.00766 dollars: 1 USD = 130.50 KES.
       expect(1 / transfer.rateGot, closeTo(130.5, 1e-9));
     });
 
     test("says what it cost against the day's rate", () {
-      final transfer = find([out, into]).single;
+      final transfer = suggest(out, [out, into]).single;
       // KES 13,050 at 129.20 is USD 101.01: USD 1.01 less came in, 1.0%.
       expect(transfer.expectedInMinor, usd(101, 1));
       expect(transfer.costMinor, usd(1, 1));
@@ -231,7 +233,7 @@ void main() {
         accountId: shillings,
         currency: 'KES',
       );
-      final transfer = find([out, into]).single;
+      final transfer = suggest(out, [out, into]).single;
       expect(transfer.pair, const TransferPair(1, 2));
       expect(transfer.rateGot, closeTo(127.5, 1e-9));
       expect(transfer.expectedInMinor, kes(12920));
@@ -243,7 +245,7 @@ void main() {
       // USD 100.00 at the day's rates is EUR 92.29; EUR 91.00 came in.
       final out = moneyOut(1, usd(100), accountId: dollars, currency: 'USD');
       final into = moneyIn(2, 9100, accountId: euros, currency: 'EUR');
-      final transfer = find([out, into]).single;
+      final transfer = suggest(out, [out, into]).single;
       expect(transfer.expectedInMinor, 9229);
       expect(transfer.fit, CrossCurrencyFit.atRate);
       // In shillings: 12,920 out, 91.00 x 140 = 12,740 in.
@@ -254,14 +256,19 @@ void main() {
       // KES 10,000 at 28.40 is UGX 284,000; UGX 280,000 came in.
       final out = moneyOut(1, kes(10000));
       final into = moneyIn(2, 280000, accountId: uganda, currency: 'UGX');
-      final transfer = find([out, into]).single;
+      final transfer = suggest(out, [out, into]).single;
       expect(transfer.expectedInMinor, 284000);
       expect(transfer.costMinor, 4000);
       expect(transfer.rateGot, closeTo(28, 1e-9));
     });
 
     test('across midnight', () {
-      final out = moneyOut(1, kes(13050), at: eat(2026, 11, 20, 23, 55));
+      final out = moneyOut(
+        1,
+        kes(13050),
+        at: eat(2026, 11, 20, 23, 55),
+        to: dollars,
+      );
       final into = moneyIn(2, usd(100), at: eat(2026, 11, 21, 0, 10));
       expect(pairs([out, into]), [const TransferPair(1, 2)]);
     });
@@ -279,16 +286,23 @@ void main() {
         originalAmountMinor: usd(100),
         originalCurrency: 'USD',
       );
-      final transfer = find([moneyOut(1, kes(13050)), into]).single;
+      final out = moneyOut(1, kes(13050));
+      final transfer = suggest(out, [out, into]).single;
       expect((transfer.inMinor, transfer.inCurrency), (usd(100), 'USD'));
     });
   });
 
   group('time window', () {
-    test('30 minutes for two accounts at one bank', () {
+    // Audit C8: two accounts at one bank never pair by themselves, however
+    // close in time (this test expected a pair within 30 minutes: the
+    // defect); they are offered up to 3 days apart.
+    test('two accounts at one bank: offered, never paired, at any time', () {
       final out = moneyOut(1, kes(13050));
-      expect(pairs([out, moneyIn(2, usd(100), minute: 30)]), hasLength(1));
-      expect(pairs([out, moneyIn(2, usd(100), minute: 31)]), isEmpty);
+      for (final minute in [30, 31]) {
+        final into = moneyIn(2, usd(100), minute: minute);
+        expect(pairs([out, into]), isEmpty);
+        expect(suggest(out, [out, into]), hasLength(1));
+      }
     });
 
     test('a side the person named waits up to 3 days', () {
@@ -320,9 +334,9 @@ void main() {
     // KES 12,920 at the day's 129.20 is USD 100.00 exactly.
     final out = moneyOut(1, kes(12920));
 
-    test('5% either way pairs two accounts at one bank', () {
+    test('5% either way is a fit at the rate', () {
       for (final cents in [usd(95), usd(100), usd(105)]) {
-        final found = find([out, moneyIn(2, cents)]);
+        final found = suggest(out, [out, moneyIn(2, cents)]);
         expect(found.single.fit, CrossCurrencyFit.atRate, reason: '$cents');
       }
     });
@@ -465,7 +479,7 @@ void main() {
     test('the fee a message prints is not part of the rate', () {
       // KES 13,050 moved and a KES 120 fee on top, printed by the message.
       final out = moneyOut(1, kes(13050), fee: kes(120));
-      final transfer = find([out, moneyIn(2, usd(100))]).single;
+      final transfer = suggest(out, [out, moneyIn(2, usd(100))]).single;
       expect(1 / transfer.rateGot, closeTo(130.5, 1e-9));
       expect(transfer.costIn('KES', dayRates), kes(130));
     });
@@ -473,7 +487,7 @@ void main() {
     test('a fee folded into the amount shows as a worse rate', () {
       // KES 13,050 for the dollars and a KES 300 charge in the same debit.
       final out = moneyOut(1, kes(13350));
-      final transfer = find([out, moneyIn(2, usd(100))]).single;
+      final transfer = suggest(out, [out, moneyIn(2, usd(100))]).single;
       expect(1 / transfer.rateGot, closeTo(133.5, 1e-9));
       expect(transfer.costIn('KES', dayRates), kes(430));
       expect(transfer.fit, CrossCurrencyFit.atRate);
@@ -497,8 +511,8 @@ void main() {
 
   group('two candidates', () {
     test('the closest in time pairs, and each entry is used once', () {
-      final outA = moneyOut(1, kes(13050));
-      final outB = moneyOut(2, kes(13050), minute: 10);
+      final outA = moneyOut(1, kes(13050), to: dollars);
+      final outB = moneyOut(2, kes(13050), minute: 10, to: dollars);
       final inA = moneyIn(3, usd(100), minute: 1);
       final inB = moneyIn(4, usd(100), minute: 11);
       final expected = {const TransferPair(1, 3), const TransferPair(2, 4)};
@@ -533,7 +547,7 @@ void main() {
     });
 
     test("at the same time, the one nearer the day's rate", () {
-      final out = moneyOut(1, kes(12920));
+      final out = moneyOut(1, kes(12920), to: dollars);
       final near = moneyIn(2, usd(99));
       final far = moneyIn(3, usd(96));
       expect(pairs([out, far, near]), [const TransferPair(1, 2)]);
@@ -547,8 +561,8 @@ void main() {
     });
 
     test('two moves of different amounts each find their own side', () {
-      final small = moneyOut(1, kes(13050));
-      final large = moneyOut(2, kes(26100), minute: 1);
+      final small = moneyOut(1, kes(13050), to: dollars);
+      final large = moneyOut(2, kes(26100), minute: 1, to: dollars);
       final inLarge = moneyIn(3, usd(200), minute: 1);
       final inSmall = moneyIn(4, usd(100), minute: 3);
       expect(pairs([small, large, inLarge, inSmall]).toSet(), {
@@ -630,8 +644,8 @@ void main() {
     });
 
     test('a reversal undoes one entry only, the latest before it', () {
-      final first = moneyOut(1, kes(13050));
-      final second = moneyOut(2, kes(13050), minute: 5);
+      final first = moneyOut(1, kes(13050), to: dollars);
+      final second = moneyOut(2, kes(13050), minute: 5, to: dollars);
       final bounced = moneyIn(
         3,
         kes(13050),
@@ -646,7 +660,7 @@ void main() {
     });
 
     test('a reversal of another amount undoes nothing', () {
-      final out = moneyOut(1, kes(13050));
+      final out = moneyOut(1, kes(13050), to: dollars);
       final refund = moneyIn(
         2,
         kes(500),
@@ -662,7 +676,7 @@ void main() {
     });
 
     test('a move that is undone pairs as a second transfer back', () {
-      final out = moneyOut(1, kes(13050));
+      final out = moneyOut(1, kes(13050), to: dollars);
       final into = moneyIn(2, usd(100));
       final dollarsBack = moneyOut(
         3,
@@ -670,6 +684,7 @@ void main() {
         accountId: dollars,
         currency: 'USD',
         minute: 40,
+        to: shillings,
       );
       final shillingsBack = moneyIn(
         4,
@@ -731,8 +746,9 @@ void main() {
       // nearer 150.
       final old = ratesFrom({'KES': 1, 'USD': 129.2}, approximate: true);
 
-      test('pairs amounts that fit it', () {
-        expect(pairs([out, into], rateOn: old), [const TransferPair(1, 2)]);
+      test('pairs amounts that fit it, with a tie', () {
+        final named = moneyOut(1, kes(13050), to: dollars);
+        expect(pairs([named, into], rateOn: old), [const TransferPair(1, 2)]);
       });
 
       test('never rules a pair out of what the person is offered', () {
@@ -840,6 +856,7 @@ void main() {
         1,
         kes(13050),
         categoryType: CategoryType.transfer,
+        to: dollars,
       );
       expect(pairs([moved, into]), hasLength(1));
     });
@@ -868,8 +885,9 @@ void main() {
       expect(pairs([out, into], declined: declined), isEmpty);
       expect(suggest(out, [out, into], declined: declined), isEmpty);
       // Another dollar amount can still take its place.
+      final named = moneyOut(1, kes(13050), to: dollars);
       final other = moneyIn(3, usd(100), minute: 5);
-      expect(pairs([out, into, other], declined: declined), [
+      expect(pairs([named, into, other], declined: declined), [
         const TransferPair(1, 3),
       ]);
     });
@@ -1003,7 +1021,7 @@ void main() {
 
     test('pairs the example with the rates the app keeps', () {
       final found = findCrossCurrencyTransfers(
-        [moneyOut(1, kes(13050)), moneyIn(2, usd(100))],
+        [moneyOut(1, kes(13050), to: dollars), moneyIn(2, usd(100))],
         accounts: accounts,
         rateOn: rateOn,
       ).single;

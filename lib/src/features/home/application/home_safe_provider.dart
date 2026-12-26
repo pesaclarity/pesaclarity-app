@@ -1,9 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/providers/provider_reader.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/repositories/daily_amounts_repository.dart';
+import '../../../data/repositories/plan_repository.dart';
 import '../../../domain/budget/safe_to_spend.dart';
 import '../../../domain/budget/until_next_money.dart';
+import '../../../domain/budget/usual_spending_safe.dart';
 import '../../../domain/income/income_sources.dart';
 import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
@@ -12,12 +15,15 @@ import 'cash_flow_forecast_provider.dart';
 import 'safe_to_spend_provider.dart';
 
 /// Which safe to spend Home shows: the month's plan for a salary alone
-/// ([monthly]), or what is on hand spread until the next money
-/// ([untilNext]) for everyone else. Both null until there is one.
+/// ([monthly]); with no day-to-day budget, what a usual day costs
+/// ([usual]); otherwise what is on hand spread until the next money
+/// ([untilNext]), which On hand and Make it last also read. All null until
+/// there is one.
 class HomeSafe {
-  const HomeSafe({this.monthly, this.untilNext});
+  const HomeSafe({this.monthly, this.usual, this.untilNext});
 
   final SafeToSpend? monthly;
+  final UsualSpendingSafe? usual;
   final UntilNextMoney? untilNext;
 
   /// Today's money is spent, the plan is used up or a payment may not go
@@ -25,11 +31,21 @@ class HomeSafe {
   bool tight({bool failingCharges = false}) =>
       (monthly != null &&
           (monthly!.isBudgetUsedUp || monthly!.leftTodayMinor <= 0)) ||
-      (untilNext != null &&
+      (usual != null && (usual!.belowZero || usual!.leftTodayMinor <= 0)) ||
+      (usual == null &&
+          untilNext != null &&
           !untilNext!.balanceUnknown &&
           (untilNext!.runsOutEarly || untilNext!.leftTodayMinor <= 0)) ||
       failingCharges;
 }
+
+/// The monthly figure Home shows from [monthlySafe]: a salary alone keeps
+/// it; everyone else plans until the next money (null).
+SafeToSpend? homeMonthly(SafeToSpend? monthlySafe, IncomeSources sources) =>
+    monthlySafe != null &&
+        monthlyPlanFits(sources, hasBudget: monthlySafe.budgetMinor > 0)
+    ? monthlySafe
+    : null;
 
 final homeSafeProvider = Provider<HomeSafe>((ref) {
   // A figure that fails leaves the card without one, never silently: the
@@ -42,20 +58,16 @@ final homeSafeProvider = Provider<HomeSafe>((ref) {
 
   final monthlyRead = ref.watch(safeToSpendTodayProvider);
   reportIfFailed(monthlyRead, "working out this month's Safe to spend");
-  final monthlySafe = monthlyRead.value;
-  final sources =
-      ref.watch(incomeSourcesProvider).value ?? const IncomeSources({});
-  // A salary alone keeps the monthly figure; everyone else plans until the
-  // next money.
-  final monthly =
-      monthlySafe != null &&
-          monthlyPlanFits(sources, hasBudget: monthlySafe.budgetMinor > 0)
-      ? monthlySafe
-      : null;
+  final monthly = homeMonthly(
+    monthlyRead.value,
+    ref.watch(incomeSourcesProvider).value ?? const IncomeSources({}),
+  );
   if (monthly != null) return HomeSafe(monthly: monthly);
+  final usual = ref.watch(usualSpendingSafeProvider);
+  reportIfFailed(usual, 'working out Safe to spend from usual spending');
   final untilNext = ref.watch(untilNextMoneyProvider);
   reportIfFailed(untilNext, 'working out Safe to spend until the next money');
-  return HomeSafe(untilNext: untilNext.value);
+  return HomeSafe(usual: usual.value, untilNext: untilNext.value);
 });
 
 /// Whether money is tight today (see [HomeSafe.tight]).
@@ -68,17 +80,56 @@ final homeMoneyTightProvider = Provider<bool>((ref) {
 
 /// The daily amount of someone on Home's monthly figure: the month's
 /// day-to-day money left at the start of today, spread over the days left
-/// in the month, today included. Kept each day as `untilNextMoney` keeps
-/// its own, so days within the daily amount, freezes, reminders and the
-/// look-back work for them too. Null when Home plans to the next money.
+/// in the month, today included. Null when Home plans to the next money.
+/// Reading it writes nothing: [keepTodaysDailyAmount] keeps it (DB-17).
 final monthlyDailyAmountProvider = FutureProvider<int?>((ref) async {
   final monthly = ref.watch(homeSafeProvider).monthly;
   if (monthly == null) return null;
-  final today = CalendarDate.local(ref.watch(clockProvider)());
-  final daily = monthlyDailyMinor(monthly, today);
-  await ref.read(dailyAmountsRepositoryProvider).record(today, daily);
-  return daily;
+  return monthlyDailyMinor(
+    monthly,
+    CalendarDate.local(ref.watch(clockProvider)()),
+  );
 });
+
+/// Keeps today's daily amount, the one Home shows: the monthly figure's
+/// for someone on it ([monthlyDailyMinor]), else what is on hand spread
+/// until the next money ([untilNextMoneyProvider]), unless the balance is
+/// not known. The last value of the day wins, so days within the daily
+/// amount, freezes, reminders and the look-back judge each day by its own
+/// amount. Writes only when it changed.
+///
+/// A job (`LedgerJobs`): it runs when the app opens Personal, after
+/// messages are read and after each change to the ledger, never while
+/// Home reads (DB-17).
+Future<void> keepTodaysDailyAmount(ProviderReader read) async {
+  final today = CalendarDate.local(read(clockProvider)());
+  final sources = await read(incomeSourcesProvider.future);
+  final monthly = homeMonthly(
+    await read(safeToSpendTodayProvider.future),
+    sources,
+  );
+  int? daily;
+  final usual = monthly == null
+      ? await read(usualSpendingSafeProvider.future)
+      : null;
+  if (monthly != null) {
+    daily = monthlyDailyMinor(monthly, today);
+  } else if (usual != null) {
+    // The amount Home shows before today's spending.
+    daily = usual.dayMinor;
+  } else {
+    final untilNext = await read(untilNextMoneyProvider.future);
+    final budget = await read(planRepositoryProvider)
+        .dayToDayBudgetMinor(today.yearMonth);
+    if (untilNext != null &&
+        !untilNext.balanceUnknown &&
+        !monthlyPlanFits(sources, hasBudget: budget > 0)) {
+      daily = untilNext.dailyMinor;
+    }
+  }
+  if (daily == null) return;
+  await read(dailyAmountsRepositoryProvider).record(today, daily);
+}
 
 /// [safe]'s money left at the start of [today] over the days left in the
 /// month, today included; never below zero.

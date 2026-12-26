@@ -7,6 +7,7 @@ import 'package:pesaclarity/src/data/repositories/own_moves.dart';
 import 'package:pesaclarity/src/data/repositories/review_inbox_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/ledger/message_twins.dart';
+import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 import 'package:pesaclarity/src/features/accounts/domain/institution.dart';
 import 'package:pesaclarity/src/features/sms/application/sms_ingestor.dart';
 import 'package:ujumbe/ujumbe.dart';
@@ -168,13 +169,19 @@ void main() {
       _mpesaReceived('TJB0000002', '4,000.00', 'KCB 1 522522', '3:04 PM'),
     ], _institutions(['mpesa', 'kcb']));
 
-    test('held as a move and asked about', () async {
+    // Audit C1: a guess is no longer held as a move (this expected a pair
+    // asked about: the defect). Both count as they are, and each is
+    // offered as the other's side, for the person to match.
+    test('two ordinary transactions, offered as each other\'s side', () async {
       await firstGuess();
       final [out, into] = await rows();
-      expectPaired(out, into);
-      final asked = await ownMoveQuestions(db);
-      expect(asked.keys, {out.id, into.id});
-      expect(asked[out.id]!.senderName, 'KCB 1');
+      expect([out.transferPairId, into.transferPairId], [null, null]);
+      expect(await ownMoveQuestions(db), isEmpty);
+      final entries = [moveEntryOf(out), moveEntryOf(into)];
+      expect(
+        suggestTransferPartners(entries.first, entries).single.partner.id,
+        into.id,
+      );
     });
 
     test('No: both count as they were, and the sender stays apart', () async {
@@ -204,7 +211,7 @@ void main() {
       expect(await ownMoveQuestions(db), isEmpty);
     });
 
-    test('matching by hand counts as Yes', () async {
+    test('matching by hand is never asked about', () async {
       await firstGuess();
       final [out, into] = await rows();
       await transactions.unmatch(out.id);

@@ -93,7 +93,7 @@ class DriftStockRepository implements StockRepository {
 
   final AppDatabase _db;
 
-  Item _item(ItemRecord r) => Item(
+  Item _item(ItemRecord r, {int? movesValueMinor}) => Item(
     id: r.id,
     kind: r.kind,
     name: r.name,
@@ -103,6 +103,7 @@ class DriftStockRepository implements StockRepository {
     averageCostMinor: r.averageCostMinor,
     warnBelowMilli: r.warnBelowMilli,
     grouping: r.grouping,
+    movesValueMinor: movesValueMinor,
   );
 
   @override
@@ -110,11 +111,19 @@ class DriftStockRepository implements StockRepository {
     final rows = await (_db.select(
       _db.items,
     )..where((i) => i.archived.equals(false))).get();
-    final list = [for (final r in rows) _item(r)]
-      ..sort((a, b) {
-        if (a.kind != b.kind) return a.kind.index.compareTo(b.kind.index);
-        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      });
+    // Value from the moves, as the books' Stock (DB-35).
+    final moved = <int, int>{};
+    for (final m in await _db.select(_db.stockMoves).get()) {
+      moved[m.itemId] =
+          (moved[m.itemId] ?? 0) +
+          (m.quantityMilli > 0 ? m.costMinor : -m.costMinor);
+    }
+    final list =
+        [for (final r in rows) _item(r, movesValueMinor: moved[r.id] ?? 0)]
+          ..sort((a, b) {
+            if (a.kind != b.kind) return a.kind.index.compareTo(b.kind.index);
+            return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+          });
     return list;
   }
 
@@ -257,7 +266,11 @@ class DriftStockRepository implements StockRepository {
             at: at,
             kind: StockMoveKind.sold,
             quantityMilli: -taken,
-            costMinor: costOf(taken, r.averageCostMinor),
+            costMinor: costTaken(
+              r.stockMilli,
+              r.stockMilli - taken,
+              r.averageCostMinor,
+            ),
             saleId: saleId,
           );
         }
@@ -362,7 +375,7 @@ class DriftStockRepository implements StockRepository {
       at: at,
       kind: StockMoveKind.counted,
       quantityMilli: difference,
-      costMinor: costOf(difference.abs(), r.averageCostMinor),
+      costMinor: costTaken(r.stockMilli, countedMilli, r.averageCostMinor),
       reason: reason,
     );
   });

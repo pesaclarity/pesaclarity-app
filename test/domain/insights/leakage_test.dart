@@ -103,11 +103,13 @@ void main() {
     // Transaction costs 30 + 70 and the 400 charge; the "fees" payee's
     // whole 200 payment is spending, not a cost.
     expect(b.feesMinor, kes(30 + 70 + 400));
-    // Fuliza's terms allow 1% a day: of the 300 the repayment paid beyond
-    // the 2,000 drawn two days before, only 40 can be daily charges; 260 is
-    // unexplained, not a fee (audit D2; this counted all 300).
-    expect(b.fulizaMinor, kes(40));
-    expect(b.costsMinor, kes(540));
+    // Encoded the defect (D2, D8): 40 of the 300 the repayment paid beyond
+    // the 2,000 drawn counted as daily charges by an unverified 1%-a-day
+    // rule. Owner decision (23 Dec 2026, D2/D8): under Safaricom's tariff
+    // 2,000 owed is 24.00 a day; 1 and 2 Oct explain 48, and 252 stays
+    // unexplained.
+    expect(b.fulizaMinor, kes(48));
+    expect(b.costsMinor, kes(548));
     expect(b.costGroups.map((g) => g.label), ['Fees', 'Fuliza fees']);
   });
 
@@ -235,9 +237,11 @@ void main() {
 
     test('counts spending with fees per month', () {
       // 16,200 + 7,400 + 5,300 + 200 + 25,000 spending, less the 1,000
-      // refund, plus 540 in fees (100 transaction costs, the 400 charge and
-      // 40 of Fuliza fees: see above; this counted 300, audit D2).
-      expect(summary.current.spendingMinor, kes(53640));
+      // refund, plus 500 in fees (100 transaction costs and the 400
+      // charge). Encoded the defect (D2, D8): this added 40 of Fuliza
+      // fees from an unverified rule (see above). Owner decision (23 Dec
+      // 2026, D2/D8): the 48 Safaricom's tariff explains is added.
+      expect(summary.current.spendingMinor, kes(53648));
       expect(summary.previous!.spendingMinor, kes(10900));
       expect(summary.trend.first.spendingMinor, 0);
     });

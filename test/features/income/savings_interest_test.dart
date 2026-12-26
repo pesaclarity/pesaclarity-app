@@ -86,11 +86,14 @@ void main() {
       balanceByPocket: {pocket: 3000000},
       at: DateTime.utc(2026, 11, 1, 6),
     );
-    // Typed this morning: 300 shillings more than was paid in.
+    // Typed this morning: 300 shillings more than was paid in, which the
+    // person says is interest.
     await savings.updateBalances(
       chumzId,
       balanceByPocket: {pocket: 3030000},
       at: DateTime.utc(2026, 11, 21, 6),
+      // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+      gapIsInterest: true,
     );
     await savings.dispose();
   });

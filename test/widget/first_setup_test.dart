@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/config/build_info.dart';
 import 'package:pesaclarity/src/config/flavor.dart';
 import 'package:pesaclarity/src/core/money/money.dart';
+import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_key_store.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
@@ -215,7 +216,16 @@ void main() {
     final db = openTestDatabase();
     final sms = FakeSmsSource(inbox: _inbox(), current: SmsAccess.denied);
     addTearDown(sms.close);
-    await pumpApp(tester, db: db, sms: sms);
+    // The day after the sample messages (26 October 2026), so Activity's
+    // first 60 days still hold them whatever today's date is.
+    await pumpApp(
+      tester,
+      db: db,
+      sms: sms,
+      overrides: [
+        clockProvider.overrideWithValue(() => DateTime(2026, 10, 27, 12)),
+      ],
+    );
 
     await _welcome(tester);
     await _currency(tester, second: 'USD');

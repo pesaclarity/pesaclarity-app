@@ -109,10 +109,10 @@ Widget _shotBuilder(BuildContext context, Widget? child) => Theme(
   child: AmountsHiddenScope(child: FieldStyleTheme(child: child!)),
 );
 
-/// [body] in the tab bar with the + beside it, as the app's shell shows
-/// it; over [root] when given, so it has a back arrow. The top bar stays
-/// above a tab's list, as in the app; with [compact], the tab bar is small,
-/// as while a list scrolls on.
+/// [body] over the tab bar with the +, as the app's shell shows it; over
+/// [root] when given, so it has a back arrow. The top bar stays above a
+/// tab's list, as in the app; with [compact], the tab bar is small, as
+/// while a list scrolls on.
 Widget tabShell(
   Widget body, {
   required List<PillDestination> tabs,
@@ -143,31 +143,15 @@ Widget tabShell(
         ),
   bottomNavigationBar: SafeArea(
     minimum: const EdgeInsets.fromLTRB(12, 0, 12, 20),
-    child: SizedBox(
-      height: PillNavigationBar.height,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Expanded(
-            child: PillNavigationBar(
-              destinations: tabs,
-              selectedIndex: index,
-              compact: compact,
-              glass: glass,
-              onSelected: (_) {},
-            ),
-          ),
-          const SizedBox(width: 12),
-          Padding(
-            padding: EdgeInsets.only(
-              bottom: compact
-                  ? 0
-                  : (PillNavigationBar.height - MainAddButton.size) / 2,
-            ),
-            child: MainAddButton(compact: compact),
-          ),
-        ],
-      ),
+    child: TabBarWithAdd(
+      tabs: tabs,
+      selectedIndex: index,
+      compact: compact,
+      glass: glass,
+      onSelected: (_) {},
+      // As the shell does: Personal's add button sits in the bar's middle.
+      centred: identical(tabs, personalTabs),
+      add: MainAddButton(compact: compact),
     ),
   ),
 );

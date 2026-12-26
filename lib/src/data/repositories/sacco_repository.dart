@@ -2,15 +2,19 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/accounts/sacco.dart';
-import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'loan_ledger.dart';
 import 'sacco_links.dart';
 
 export '../../domain/accounts/sacco.dart'
     show SaccoActivity, SaccoActivityKind, SaccoLoanInput;
 
 /// SACCO accounts: one account each, holding deposits, shares and a loan.
+/// The note on the correction a change of SACCO shares posts: the part of
+/// the change payments since the shares were last set do not explain.
+const saccoSharesSetNote = 'Shares set';
+
 class SaccoRepository {
   SaccoRepository(this._db);
 
@@ -60,14 +64,15 @@ class SaccoRepository {
       return accountId;
     });
     await syncSaccos(_db);
-    await takeCheckOffs(_db, CalendarDate.local(at));
+    await repostPaymentAccounts(_db, await saccoPaymentsBeforeAdded(_db));
     return id;
   }
 
   /// Changes a SACCO's details. [sharesMinor] is what the shares hold on
   /// [at] (now if null), payments since they were last set included: only
   /// the part of the change those payments do not explain moves the
-  /// account's balance (owner decision on E5, 20 Dec 2026).
+  /// account's balance (owner decision on E5, 20 Dec 2026). That part is a
+  /// correction dated [at]; the account's opening is never changed (I4).
   Future<void> update(
     int accountId, {
     required String name,
@@ -78,6 +83,7 @@ class SaccoRepository {
     DateTime? at,
   }) async {
     final now = at ?? DateTime.now();
+    final before = await saccoPaymentsBeforeAdded(_db);
     await _db.transaction(() async {
       final account = await (_db.select(
         _db.accounts,
@@ -92,16 +98,27 @@ class SaccoRepository {
               change,
               await _movedSince(accountId, setAt, now),
             );
-      await (_db.update(
-        _db.accounts,
-      )..where((a) => a.id.equals(accountId))).write(
-        AccountsCompanion(
-          name: Value(name.trim()),
-          openingBalanceMinor: Value(
-            (account.openingBalanceMinor ?? 0) + change - explained,
-          ),
-        ),
-      );
+      await (_db.update(_db.accounts)..where((a) => a.id.equals(accountId)))
+          .write(AccountsCompanion(name: Value(name.trim())));
+      final unexplained = change - explained;
+      if (unexplained != 0) {
+        await _db
+            .into(_db.transactions)
+            .insert(
+              TransactionsCompanion.insert(
+                accountId: accountId,
+                occurredAt: now,
+                amountMinor: unexplained.abs(),
+                direction: unexplained < 0
+                    ? TransactionDirection.outflow
+                    : TransactionDirection.inflow,
+                kind: const Value(TransactionKind.correction),
+                currency: Value(account.currency),
+                source: TransactionSource.manual,
+                item: const Value(saccoSharesSetNote),
+              ),
+            );
+      }
       await _db
           .into(_db.saccoDetails)
           .insertOnConflictUpdate(
@@ -128,6 +145,10 @@ class SaccoRepository {
       }
     });
     await syncSaccos(_db);
+    await repostPaymentAccounts(_db, {
+      ...before,
+      ...await saccoPaymentsBeforeAdded(_db),
+    });
   }
 
   /// What moved into SACCO [accountId] after [from] up to [to], less what
@@ -160,7 +181,6 @@ class SaccoRepository {
       await _setLoan(accountId, account.name, account.currency, loan, at);
     });
     await syncSaccos(_db);
-    await takeCheckOffs(_db, CalendarDate.local(at));
   }
 
   Future<void> _setLoan(
@@ -197,6 +217,13 @@ class SaccoRepository {
         ),
       );
     }
+    // The loan's stated balance is evidence too (D2).
+    await observeDebtBalance(
+      _db,
+      debtId: debtId,
+      balanceMinor: loan.owedMinor,
+      at: at,
+    );
     await (_db.update(
       _db.saccoDetails,
     )..where((s) => s.accountId.equals(accountId))).write(

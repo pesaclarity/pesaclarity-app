@@ -4,6 +4,7 @@ import '../../../core/time/clock.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/budget/safe_to_spend.dart';
+import '../../../domain/budget/usual_spending_safe.dart';
 import '../../../domain/ledger/on_hand.dart';
 import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
@@ -52,6 +53,38 @@ final safeToSpendTodayProvider = FutureProvider<SafeToSpend?>((ref) async {
     goalsKeptMinor: goals.totalMinor,
     periodFirst: cycle?.first,
     periodLast: cycle?.last,
+  );
+});
+
+/// Today's Safe to spend from usual spending ([UsualSpendingSafe]), for
+/// someone with no day-to-day budget; null otherwise, or without enough
+/// history.
+final usualSpendingSafeProvider = FutureProvider<UsualSpendingSafe?>((
+  ref,
+) async {
+  ref.watch(ledgerChangesProvider);
+  final today = CalendarDate.local(ref.watch(clockProvider)());
+  final budget = await ref
+      .watch(planRepositoryProvider)
+      .dayToDayBudgetMinor(today.yearMonth);
+  if (budget > 0) return null;
+  // Twice the days a usual day needs, so the history's start is seen.
+  final entries = await ref
+      .watch(transactionsRepositoryProvider)
+      .categoryEntries(
+        from: today.addDays(-2 * usualSpendingDays).startInstant,
+        to: today.addDays(1).startInstant,
+      );
+  // The bills due before the next money are set aside first, as Until next
+  // money sets them aside. Without that figure the bills are unknown, not
+  // none: no figure.
+  final untilNext = await ref.watch(untilNextMoneyProvider.future);
+  if (untilNext == null) return null;
+  return UsualSpendingSafe.calculate(
+    entries: entries,
+    today: today,
+    onHandMinor: await _onHand(ref),
+    billsMinor: untilNext.billsMinor,
   );
 });
 

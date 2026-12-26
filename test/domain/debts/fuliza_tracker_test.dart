@@ -3,6 +3,7 @@ import 'package:pesaclarity/src/domain/debts/fuliza_tracker.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
+import '../../helpers/fuliza_rules.dart';
 import '../fixtures.dart';
 
 void main() {
@@ -91,8 +92,28 @@ void main() {
       kes(550),
     ]);
     expect(months.map((m) => m.usage.drawCount), [1, 1, 3]);
-    expect(months.map((m) => m.usage.feesMinor), [0, kes(11), kes(6)]);
+    // Encoded the defect (D2, D8): this read 0, 11 and 6 of fees, what the
+    // repayments paid beyond the draws, as daily charges by an unverified
+    // 1%-a-day rule.
+    // Owner decision (23 Dec 2026, D2/D8): under Safaricom's tariff, 500
+    // owed from 30 Oct has 31 Oct, 1 and 2 Nov free, so the 10 stays
+    // unexplained; the 100 repaid the same day holds no day; from 1 Dec,
+    // 2-4 Dec are free and 5-8 Dec allow 3.00 a day, so the 6 is fees.
+    expect(months.map((m) => m.usage.feesMinor), [0, 0, kes(6)]);
     expect(months.map((m) => m.daysOverdrawn), [2, 3, 20]);
+  });
+
+  test('under a verified price list, the charges the journal posts', () {
+    final months = FulizaTracker.of(
+      entries,
+      asOf: CalendarDate(2026, 12, 31),
+      rules: verifiedTestRules,
+    ).months(YearMonth(2026, 10), YearMonth(2026, 12));
+    // 10 on the 500 repaid on 2 Nov, each day's on the day it accrued
+    // (audit D6): 3.33 on 31 Oct, 3.33 on 1 Nov and 3.34 on 2 Nov. 1 on
+    // the 100 repaid on 10 Nov. 6 on the 500 repaid on 8 Dec, over the
+    // days since 1 Dec, never on the days in November nothing was owed.
+    expect(months.map((m) => m.usage.feesMinor), [333, 334 + 333 + 100, 600]);
   });
 
   test('flags climbing use: more days overdrawn and more drawn', () {

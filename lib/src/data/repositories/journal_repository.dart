@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 
 import '../../core/money/exchange_rates.dart';
+import '../../core/providers/provider_reader.dart';
 import '../../domain/books/adjustment_postings.dart';
 import '../../domain/books/book_account.dart';
 import '../../domain/books/books.dart';
@@ -15,19 +16,24 @@ import '../../domain/books/journal_balances.dart';
 import '../../domain/consulting/billing/books_journal.dart';
 import '../../domain/ledger/balances.dart';
 import '../../domain/ledger/cross_currency_transfers.dart';
+import '../../domain/ledger/fuliza_terms.dart';
 import '../../domain/ledger/ledger_entry.dart';
+import '../../domain/ledger/ledger_queries.dart';
 import '../../domain/ledger/period_close.dart';
 import '../../domain/split/split_payment.dart';
 import '../../domain/time/calendar.dart';
 import '../currency/currency_service.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import '../database/financial_tables.dart';
 import 'accounts_repository.dart';
 import 'app_settings_repository.dart';
 import 'balance_records_repository.dart';
 import 'books_adjustments_journal.dart';
 import 'consulting_journal.dart';
 import 'fuliza_tracking.dart';
+import 'loan_ledger.dart';
+import 'own_moves.dart' show unconfirmedGuessIds;
 import 'split_repository.dart';
 import 'transactions_repository.dart';
 
@@ -50,6 +56,24 @@ class JournalSync {
 
   @override
   String toString() => 'JournalSync(posted: $posted, reversed: $reversed)';
+}
+
+/// The journal at one moment ([JournalRepository.snapshot]).
+class JournalSnapshot {
+  const JournalSnapshot({
+    required this.balances,
+    required this.live,
+    required this.openItems,
+  });
+
+  /// Its balances: the whole journal (DB-16).
+  final JournalBalances balances;
+
+  /// Its live entries, as the books read them.
+  final List<JournalEntry> live;
+
+  /// The gaps reported balances left that nobody sorted.
+  final List<OpenGapItem> openItems;
 }
 
 /// A gap a reported balance left unexplained (see
@@ -84,11 +108,19 @@ typedef OpenGapItem = ({
 /// at the rates kept with the space; when those change, the accounts of
 /// transfers across currencies are reposted.
 class JournalRepository {
-  JournalRepository(this._db, {DateTime Function()? clock, this._changes})
-    : _clock = clock ?? DateTime.now;
+  JournalRepository(
+    this._db, {
+    DateTime Function()? clock,
+    this._changes,
+    this._fulizaRules,
+  }) : _clock = clock ?? DateTime.now;
 
   final AppDatabase _db;
   final DateTime Function() _clock;
+
+  /// Fuliza's price list, versioned; the app's own ([fulizaRules]) when
+  /// null. Tests give a verified one to check how charges post (D2).
+  final FulizaRules? _fulizaRules;
 
   /// The ledger's changes, the same updates `ledgerChangesProvider` counts.
   final Stream<void>? _changes;
@@ -227,8 +259,17 @@ class JournalRepository {
   /// accounts of own transfers across currencies and of transactions in
   /// another currency than their account when the rates they were posted
   /// at changed.
+  ///
+  /// Reading the journal ([entries], [balances], [read]) syncs first, and
+  /// that is the one write a read may make, by design (doc 20, DB-17): the
+  /// journal is a cache derived from the records, rebuildable at any time
+  /// ([rebuild]), and a sync only brings it up to date with them. It
+  /// never changes a record, a balance the person set or anything they
+  /// decided. Every other job that writes runs in `LedgerJobs`, never
+  /// while a screen reads.
   Future<JournalSync> sync() => _db.transaction(() async {
     await _markExchangesIfRatesChanged();
+    await _markGuessesIfChanged();
     final consulting = await _consultingChanged();
     final dirty = {
       for (final d in await _db.select(_db.journalDirty).get()) d.accountId,
@@ -242,21 +283,39 @@ class JournalRepository {
       done = done + await _postBorrowedBefore();
     }
     if (consulting) done = done + await _postConsulting();
-    if (await _adjustmentsChanged()) done = done + await _postAdjustments();
+    final adjusted = await _adjustmentsChanged();
+    if (adjusted) {
+      done = done + await _postAdjustments();
+      // Which loans open on their own follows the debts and their links
+      // (D14), which the adjustments are read from.
+      if (dirty.isEmpty) done = done + await _postBorrowedBefore();
+    }
+    if (dirty.isNotEmpty || adjusted) await _keepDebtItems();
     return done;
   });
+
+  /// Each debt's open items against its stated balances, from the journal
+  /// as just posted (D2): derived, as the journal is.
+  Future<void> _keepDebtItems() async {
+    final ledgers = await readLoanSubLedgers(_db, sync: false);
+    if (ledgers != null) await keepDebtItems(_db, ledgers);
+  }
 
   /// Reposts every account, and reverses entries that belong to none.
   Future<JournalSync> rebuild() => _db.transaction(() async {
     await _markExchangesIfRatesChanged();
+    await _markGuessesIfChanged();
     await _consultingChanged();
     final done = await _repost(null);
     await _db.delete(_db.journalDirty).go();
     await _adjustmentsChanged();
-    return done +
+    final out =
+        done +
         await _postBorrowedBefore() +
         await _postConsulting() +
         await _postAdjustments();
+    await _keepDebtItems();
+    return out;
   });
 
   /// The fingerprint of what the adjustment entries are read from, as last
@@ -306,10 +365,13 @@ class JournalRepository {
             ],
           ),
     ];
+    // A loan with a sub-ledger opens on its own (D14): its transactions
+    // are left out of Borrowed before the records.
+    final onLoans = await subLedgerTransactions(_db);
     return _postKeyed(
       {JournalSource.borrowedBefore},
       [
-        for (final e in borrowedBeforeRecords(read))
+        for (final e in borrowedBeforeRecords(read, onLoans: onLoans))
           (e, List<int?>.filled(e.lines.length, null)),
       ],
     );
@@ -323,6 +385,12 @@ class JournalRepository {
   Map<int, (int, String)> _linked = const {};
 
   static const _linkedPostedKey = 'journal.consultingLinked';
+
+  /// The rule the linked receipts were posted by: 2 takes the allocated
+  /// part off whatever the receipt's category posted against, not its
+  /// income only (DB-4). A change reposts each linked receipt once, by
+  /// reversal and a new entry; nothing is deleted.
+  static const _linkedRule = 2;
 
   /// Whether consulting billing changed since it was last posted here.
   /// Marks the accounts of transactions whose linked receipts changed, so
@@ -340,7 +408,8 @@ class JournalRepository {
         int.parse(key): '$value',
     };
     final now = <int, String>{
-      for (final MapEntry(:key, value: (m, c)) in linked.entries) key: '$m $c',
+      for (final MapEntry(:key, value: (m, c)) in linked.entries)
+        key: '$m $c $_linkedRule',
     };
     final changed = {
       for (final id in {...before.keys, ...now.keys})
@@ -465,6 +534,62 @@ class JournalRepository {
   /// posted again once after the update.
   static const _ratesUse = 2;
 
+  static const _guessesPostedKey = 'journal.unconfirmedGuesses';
+
+  /// Marks for reposting the accounts of every transaction that became, or
+  /// stopped being, a side of an unconfirmed guess from before pairs kept
+  /// their proof ([unconfirmedGuessIds], audit C1) since it was last
+  /// posted. Such a pair posts as two ordinary transactions until the
+  /// person says Yes; an answer for one sender can settle other pairs
+  /// without touching their rows, so the set itself is compared. The first
+  /// sync after the update reposts every guess once.
+  Future<void> _markGuessesIfChanged() async {
+    final now = await unconfirmedGuessIds(_db);
+    final seen = _seenGuesses;
+    if (seen != null && seen.length == now.length && seen.containsAll(now)) {
+      return;
+    }
+    final settings = DriftAppSettingsRepository(_db);
+    final before = {
+      for (final id
+          in ((await settings.readJson(_guessesPostedKey))?['ids'] as List?) ??
+              const [])
+        if (id is int) id,
+    };
+    final changed = {
+      ...now.difference(before),
+      ...before.difference(now),
+    }.toList();
+    if (changed.isEmpty) {
+      _seenGuesses = now;
+      return;
+    }
+    for (var i = 0; i < changed.length; i += 500) {
+      final chunk = changed.sublist(i, min(i + 500, changed.length));
+      final accounts =
+          await (_db.selectOnly(_db.transactions, distinct: true)
+                ..addColumns([_db.transactions.accountId])
+                ..where(_db.transactions.id.isIn(chunk)))
+              .map((row) => row.read(_db.transactions.accountId)!)
+              .get();
+      for (final id in accounts) {
+        await _db
+            .into(_db.journalDirty)
+            .insertOnConflictUpdate(
+              JournalDirtyCompanion(accountId: Value(id)),
+            );
+      }
+    }
+    await settings.writeJson(_guessesPostedKey, {
+      'ids': (now.toList()..sort()),
+    });
+    _seenGuesses = now;
+  }
+
+  /// The guessed pairs last posted from this repository, so an unchanged
+  /// set is not read from the settings again.
+  Set<int>? _seenGuesses;
+
   /// Marks the accounts of own transfers across currencies, and of
   /// transactions in another currency than their account, for reposting
   /// when the rates have changed since they were posted: a day's rate kept
@@ -547,6 +672,7 @@ class JournalRepository {
           moved: r.moved,
           rateOn: acrossCurrencies ? dayRatesOf(converter) : null,
           borrowedBefore: false,
+          fulizaRules: _fulizaRules,
         ).map((e) {
           // A receipt linked to a consulting invoice settles the receivable;
           // its own income is replaced, never counted again (doc 18 §7.3).
@@ -790,18 +916,37 @@ class JournalRepository {
   }) async {
     await sync();
     final all = await _withPostings(null);
+    return _entriesOf(
+      live ? _currentOf(all) : all,
+      converter: converter,
+      rated: await _rated(converter),
+    );
+  }
+
+  /// The transactions with the rate the person got, by id, which an entry
+  /// in another currency converts at ([entries]); none without [converter].
+  Future<Map<int, TransactionRecord>> _rated(
+    CurrencyConverter? converter,
+  ) async => converter == null
+      ? const <int, TransactionRecord>{}
+      : {
+          for (final t in await (_db.select(
+            _db.transactions,
+          )..where((t) => t.fxRateMicros.isNotNull())).get())
+            t.id: t,
+        };
+
+  /// [rows] as [entries] reads them.
+  List<JournalEntry> _entriesOf(
+    List<(JournalEntryRow, List<Posting>)> rows, {
+    required CurrencyConverter? converter,
+    required Map<int, TransactionRecord> rated,
+  }) {
     final byEntry = [
-      for (final (row, postings) in live ? _currentOf(all) : all)
+      for (final (row, postings) in rows)
         if (postings.isNotEmpty) (row, postings),
     ];
-    final got = converter == null
-        ? const <int, TransactionRecord>{}
-        : {
-            for (final t in await (_db.select(
-              _db.transactions,
-            )..where((t) => t.fxRateMicros.isNotNull())).get())
-              t.id: t,
-          };
+    final got = rated;
     final out = <JournalEntry>[];
     // Each account's own postings in another currency than the base: when,
     // the amount in that currency, and in the base.
@@ -917,13 +1062,21 @@ class JournalRepository {
   /// transaction posted ([JournalBalances.partsOf]), including those that
   /// posted nothing.
   ///
-  /// Adjustment entries (credit sales, stock and the like) are left out:
-  /// they are for the books, which read [entries].
+  /// The whole journal, adjustment entries included (DB-16): interest a
+  /// lender added, interest paid by hand, bills paid from outside the app,
+  /// credit sales and purchases, stock and withheld tax are in its
+  /// balances as they are in the books', and in what they posted in a
+  /// period ([JournalBalances.adjustmentsIn]). No money account moves in
+  /// any of them, and a transaction's own parts ([JournalBalances.partsOf])
+  /// are its own entry's alone, so what pages read of the accounts and of
+  /// each transaction is as before.
   Future<JournalBalances> read({CurrencyConverter? converter}) async {
-    final all = [
-      for (final e in await entries(converter: converter))
-        if (!adjustmentSources.contains(e.source)) e,
-    ];
+    final all = await entries(converter: converter);
+    return JournalBalances(all, posted: await _postedTransactions());
+  }
+
+  /// The transactions the journal has an entry for, lines or not.
+  Future<Set<int>> _postedTransactions() async {
     final j = _db.journalEntries;
     final posted =
         await (_db.selectOnly(j, distinct: true)
@@ -931,13 +1084,44 @@ class JournalRepository {
               ..where(j.sourceKind.equalsValue(JournalSource.transaction)))
             .map((row) => row.read(j.sourceId)!)
             .get();
-    return JournalBalances(all, posted: posted.toSet());
+    return posted.toSet();
+  }
+
+  /// The journal at one moment, read once after one [sync] (doc 20 §7.3):
+  /// its balances ([read]), its live entries ([entries] with `live`), as
+  /// the books read them, and the gaps nobody sorted ([openItems]).
+  Future<JournalSnapshot> snapshot({CurrencyConverter? converter}) async {
+    await sync();
+    final all = await _withPostings(null);
+    final rated = await _rated(converter);
+    final balances = JournalBalances(
+      _entriesOf(all, converter: converter, rated: rated),
+      posted: await _postedTransactions(),
+    );
+    final current = _currentOf(all);
+    return JournalSnapshot(
+      balances: balances,
+      live: _entriesOf(current, converter: converter, rated: rated),
+      // In each account's own currency, as [openItems] reads them.
+      openItems: _openItemsOf(
+        _entriesOf(
+          [
+            for (final r in current)
+              if (r.$1.sourceKind == JournalSource.balanceDifference) r,
+          ],
+          converter: null,
+          rated: const {},
+        ),
+        await _ignoredGaps(),
+      ),
+    );
   }
 
   /// Each account's stored balance in each currency from entries dated
   /// before [at] (all of them without), positive in the account's normal
   /// direction. Reversals and the entries they cancel both count, so they
-  /// net out.
+  /// net out. What is stored, without a [sync]: a reader that needs what
+  /// was just written posted syncs first, as `closeMonth` does (DB-13).
   Future<Map<(BookAccount, String), int>> balances({DateTime? at}) async {
     final j = _db.journalEntries;
     final p = _db.postings;
@@ -975,14 +1159,22 @@ class JournalRepository {
   /// confirmed as a correction (Balance corrections takes it) or chose to
   /// ignore (an answer kept for the item as written off, B13). In date
   /// order.
-  Future<List<OpenGapItem>> openItems() async {
-    final ignored = {
-      for (final e in await _db.select(_db.reconciliationExceptions).get())
-        if (e.status == 'written_off' && e.checkpointId != null)
-          e.checkpointId!,
-    };
+  Future<List<OpenGapItem>> openItems() async =>
+      _openItemsOf(await entries(live: true), await _ignoredGaps());
+
+  /// The checkpoints whose gap the person chose to ignore.
+  Future<Set<int>> _ignoredGaps() async => {
+    for (final e in await _db.select(_db.reconciliationExceptions).get())
+      if (e.status == 'written_off' && e.checkpointId != null) e.checkpointId!,
+  };
+
+  /// [openItems] of the [live] entries, but those [ignored].
+  static List<OpenGapItem> _openItemsOf(
+    List<JournalEntry> live,
+    Set<int> ignored,
+  ) {
     final out = <OpenGapItem>[];
-    for (final e in await entries(live: true)) {
+    for (final e in live) {
       if (e.source != JournalSource.balanceDifference) continue;
       final id = e.accountId;
       if (id == null || ignored.contains(e.sourceId)) continue;
@@ -1262,9 +1454,15 @@ class _JournalWrites {
 /// When [row] belongs: the date a forwarded correction stands for (kept in
 /// its reason), else its own date. Shapes compare by it, so an unchanged
 /// entry forwarded once is not reposted again.
-DateTime _logicalAt(JournalEntryRow row) {
-  final m = RegExp(r'\[at ([^\]]+)\]$').firstMatch(row.reason ?? '');
-  return m == null ? row.occurredAt : DateTime.parse(m.group(1)!);
+DateTime _logicalAt(JournalEntryRow row) =>
+    journalLogicalAt(row.occurredAt, row.reason);
+
+/// When an entry stored at [occurredAt] with [reason] happened: the date a
+/// change to a closed month was first posted for (its reason ends
+/// `[at <date>]`), or [occurredAt].
+DateTime journalLogicalAt(DateTime occurredAt, String? reason) {
+  final m = RegExp(r'\[at ([^\]]+)\]$').firstMatch(reason ?? '');
+  return m == null ? occurredAt : DateTime.parse(m.group(1)!);
 }
 
 /// A stored live entry, with its postings and their shape for comparing.
@@ -1391,8 +1589,8 @@ String _shape(
 }
 
 /// Keeps a space database's journal posted as its records change: every
-/// write to transactions, payees, categories, accounts or declined
-/// transfers, from anywhere in the app, runs a [JournalRepository.sync].
+/// write to a table the journal posts from ([FinancialTables.journalTables]),
+/// from anywhere in the app, runs a [JournalRepository.sync].
 /// Syncs never overlap; changes during one run another after it.
 class JournalKeeper {
   JournalKeeper(this._db, {JournalRepository? journal})
@@ -1410,18 +1608,11 @@ class JournalKeeper {
   /// changed, including what was written while no keeper followed, such as
   /// from another space's screens.
   void start() {
-    _changes ??= _db
-        .tableUpdates(
-          TableUpdateQuery.onAllTables([
-            _db.transactions,
-            _db.payees,
-            _db.categories,
-            _db.accounts,
-            _db.declinedTransfers,
-            _db.balanceRecords,
-          ]),
-        )
-        .listen((_) => poke());
+    // What the journal posts from, as the one list of money tables names
+    // it ([FinancialTables.journalUpdates]): the consulting and adjustment
+    // entries' tables, the rates and the currency setting too, so balances
+    // and month closes read stored postings that are up to date.
+    _changes ??= FinancialTables.journalUpdates(_db).listen((_) => poke());
   }
 
   /// Syncs now, or once more after the sync under way.
@@ -1488,7 +1679,19 @@ final journalRepositoryProvider = Provider<JournalRepository>((ref) {
 /// once the next one is read and nothing watches them. A key of another
 /// repository (another space) is always the newest.
 final journalAtGenerationProvider = FutureProvider.autoDispose
-    .family<JournalBalances, (int, CurrencyConverter, JournalRepository)>((
+    .family<JournalBalances, (int, CurrencyConverter, JournalRepository)>(
+      (ref, key) async =>
+          (await ref.watch(journalSnapshotAtGenerationProvider(key).future))
+              .balances,
+    );
+
+/// The open space's journal at one ledger generation, read once
+/// ([JournalRepository.snapshot]): the balances [journalAtGenerationProvider]
+/// gives, the live entries the books read and the gaps nobody sorted, so
+/// every money figure at that generation comes from this one read (doc 20
+/// §7.3). Kept alive as [journalAtGenerationProvider] describes.
+final journalSnapshotAtGenerationProvider = FutureProvider.autoDispose
+    .family<JournalSnapshot, (int, CurrencyConverter, JournalRepository)>((
       ref,
       key,
     ) {
@@ -1508,7 +1711,7 @@ final journalAtGenerationProvider = FutureProvider.autoDispose
       } else {
         link.close();
       }
-      return journal.read(converter: converter);
+      return journal.snapshot(converter: converter);
     });
 
 /// The newest journal generation read, kept alive until the next.
@@ -1531,17 +1734,48 @@ final _latestJournalProvider = Provider<_LatestJournal>(
 /// while a recent Fuliza message is stored, even with "Track Fuliza" off
 /// (D12); with none, Fuliza is not tracked in any way. The postings are
 /// the same either way.
-Future<JournalBalances> readJournal(Ref ref) async {
-  final journal = ref.watch(journalRepositoryProvider);
-  final converter = ref.watch(currencyConverterProvider);
-  final tracked = ref.watch(fulizaTrackedProvider.future);
-  final db = ref.watch(appDatabaseProvider);
-  final balances = await ref.watch(
-    journalAtGenerationProvider((journal.generation, converter, journal))
+Future<JournalBalances> readJournal(Ref ref) => _readJournal(ref.watch);
+
+/// As [readJournal], for a job that runs outside any provider's build
+/// (`LedgerJobs`): it reads the same balances and follows nothing.
+Future<JournalBalances> readJournalNow(ProviderReader read) =>
+    _readJournal(read);
+
+Future<JournalBalances> _readJournal(ProviderReader get) async =>
+    (await readLedgerSnapshotWith(get)).journal;
+
+/// The open space's journal at the generation the ledger is at, read once
+/// and shared ([journalSnapshotAtGenerationProvider]): what `LedgerQueries`
+/// reads. Its balances show Fuliza as [readJournal]'s do. Providers that
+/// call this watch `ledgerChangesProvider` themselves.
+Future<LedgerSnapshot> readLedgerSnapshot(Ref ref) =>
+    readLedgerSnapshotWith(ref.watch);
+
+/// As [readLedgerSnapshot], through [get]: `ref.watch` in a provider's
+/// build, `read` in a job.
+Future<LedgerSnapshot> readLedgerSnapshotWith(ProviderReader get) async {
+  final journal = get(journalRepositoryProvider);
+  final converter = get(currencyConverterProvider);
+  final tracked = get(fulizaTrackedProvider.future);
+  final db = get(appDatabaseProvider);
+  final generation = journal.generation;
+  final snapshot = await get(
+    journalSnapshotAtGenerationProvider((generation, converter, journal))
         .future,
   );
   // Looked for at each read, as the journal is read again after each
   // change to the ledger: the first Fuliza message shows Fuliza.
   final seen = await fulizaSeenIn(db);
-  return balances.withFuliza(shown: await tracked && seen, counted: seen);
+  return LedgerSnapshot(
+    generation: generation,
+    journal: snapshot.balances.withFuliza(
+      shown: await tracked && seen,
+      counted: seen,
+    ),
+    books: snapshot.live,
+    openItems: [
+      for (final i in snapshot.openItems)
+        (accountId: i.accountId, at: i.at, currency: i.currency),
+    ],
+  );
 }

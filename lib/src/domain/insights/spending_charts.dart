@@ -1,8 +1,10 @@
 import '../../core/money/money.dart';
 import '../books/journal_balances.dart';
+import '../enums.dart';
 import '../ledger/fuliza.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_role.dart';
+import '../ledger/ledger_totals.dart';
 import '../time/calendar.dart';
 import '../time/week_start.dart';
 
@@ -122,7 +124,7 @@ class SpendingChart {
 
   /// Charts [window] against [previous] from [history], which should reach
   /// back to the start of [previous] and a month before it. With
-  /// [moneyIn], income by category in place of spending.
+  /// [moneyIn], money in by category in place of spending.
   factory SpendingChart.forWindow(
     Iterable<LedgerEntry> history, {
     required ChartWindow window,
@@ -135,7 +137,7 @@ class SpendingChart {
   }) {
     currency ??= BaseCurrency.code;
     final all = history.where((e) => e.currency == currency).toList();
-    final fuliza = FulizaLedger.of(all);
+    final fuliza = fulizaLedgerOf(all, journal);
     final before = previous;
 
     final byKey = <SliceKey, int>{};
@@ -146,7 +148,7 @@ class SpendingChart {
       final inWindow = window.contains(date);
       if (!inWindow && !before.contains(date)) continue;
       final parts = moneyIn
-          ? incomePartsOf(entry)
+          ? moneyInPartsOf(entry, journal: journal)
           : spendingPartsOf(entry, fuliza, journal: journal);
       if (parts.isEmpty) continue;
       if (inWindow) {
@@ -166,7 +168,7 @@ class SpendingChart {
     for (final (date, minor)
         in moneyIn
             ? const <(CalendarDate, int)>[]
-            : fulizaChargesByDay(journal, currency)) {
+            : fulizaChargesByDay(journal, currency, fuliza)) {
       if (window.contains(date)) {
         byKey[const FeesSlice()] = (byKey[const FeesSlice()] ?? 0) + minor;
         daily[window.start.daysUntil(date)] += minor;
@@ -243,16 +245,18 @@ class SpendingChart {
 }
 
 /// Daily Fuliza charges the [journal] posted on their own days, by day:
-/// fees no single entry's [spendingPartsOf] holds (audit D6). None
-/// without a journal, as each entry then reads alone.
+/// fees no single entry's [spendingPartsOf] holds (audit D6). Without a
+/// journal, the same charges from the walks it posts from ([fuliza]).
 Iterable<(CalendarDate, int)> fulizaChargesByDay(
   JournalBalances? journal,
   String currency,
-) => [
-  for (final (at, minor)
-      in journal?.fulizaChargesApart(currency) ?? const <(DateTime, int)>[])
-    (CalendarDate.of(at), minor),
-];
+  FulizaLedger fuliza,
+) => journal == null
+    ? [for (final c in fuliza.dailyCharges) (c.date, c.amountMinor)]
+    : [
+        for (final (at, minor) in journal.fulizaChargesApart(currency))
+          (CalendarDate.of(at), minor),
+      ];
 
 /// The spending in [entry], split into fees and the rest, as Insights counts
 /// it: spending net of refunds, plus every fee. With the space's [journal]
@@ -274,7 +278,11 @@ List<(SliceKey, int)> spendingPartsOf(
     ];
   }
   final parts = <(SliceKey, int)>[];
-  if (feeOf(entry) > 0) parts.add((const FeesSlice(), entry.feeMinor));
+  // A draw's access fee counts as the journal charges it.
+  final own = entry.kind == TransactionKind.fulizaDraw
+      ? (roleOf(entry) == LedgerRole.leftOut ? 0 : fuliza.chargesWith(entry))
+      : feeOf(entry);
+  if (own > 0) parts.add((const FeesSlice(), own));
   // What an own transfer across currencies cost to exchange; a gain lowers
   // fees.
   final exchange = entry.exchangeCostMinor ?? 0;
@@ -295,10 +303,16 @@ List<(SliceKey, int)> spendingPartsOf(
   return parts;
 }
 
-/// The income in [entry], by its category: money in less money given
-/// back, as Insights counts it with money in chosen.
-List<(SliceKey, int)> incomePartsOf(LedgerEntry entry) {
-  final amount = incomeOf(entry);
+/// The money in [entry], by its category, as Insights counts it with
+/// money in chosen: what arrived ([arrivedOf]), income and money from
+/// people not named yet, the figure Home's money in shows (L1-7). With
+/// the space's [journal], how much is read from [entry]'s postings where
+/// it is posted (DB-26).
+List<(SliceKey, int)> moneyInPartsOf(
+  LedgerEntry entry, {
+  JournalBalances? journal,
+}) {
+  final amount = arrivedOf(entry, journal?.partsOf(entry));
   if (amount == 0) return const [];
   final key = entry.categoryId == null
       ? const UncategorisedSlice()

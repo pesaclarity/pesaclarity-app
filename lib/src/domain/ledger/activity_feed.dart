@@ -230,21 +230,24 @@ List<ActivityDay> buildActivityFeed(
   final shownIds = {for (final e in list) e.id};
   final byId = {for (final e in all) e.id: e, for (final e in list) e.id: e};
 
+  // An unconfirmed guess from before pairs kept their proof (C1) still
+  // shows as one move, so its question is asked there, though it counts as
+  // two ordinary transactions until the person says Yes.
+  int? pairOf(LedgerEntry e) => e.transferPairId ?? e.guessedPairId;
   final kept = [
     for (final e in list)
-      if (!(e.isInflow &&
-          e.transferPairId != null &&
-          shownIds.contains(e.transferPairId)))
-        e,
+      if (!(e.isInflow && pairOf(e) != null && shownIds.contains(pairOf(e)))) e,
   ];
 
   final days = <CalendarDate, List<ActivityLine>>{};
   final order = <CalendarDate>[];
   for (final line in collapseNoise(kept)) {
     final ActivityLine mapped;
-    if (line is EntryLine && roleOf(line.entry) == LedgerRole.ownTransfer) {
+    if (line is EntryLine &&
+        (roleOf(line.entry) == LedgerRole.ownTransfer ||
+            line.entry.guessedPairId != null)) {
       final entry = line.entry;
-      final partner = byId[entry.transferPairId];
+      final partner = byId[pairOf(entry)];
       mapped = entry.isOutflow
           ? OwnTransferLine(outflow: entry, inflow: partner)
           : OwnTransferLine(outflow: partner, inflow: entry);
@@ -270,6 +273,14 @@ class WeekInOut {
     required this.inMinor,
     required this.outMinor,
   });
+
+  /// The week from [start] with [totals]' money in and out.
+  factory WeekInOut.ofTotals(CalendarDate start, LedgerTotals totals) =>
+      WeekInOut(
+        start: start,
+        inMinor: totals.moneyInMinor,
+        outMinor: totals.spendingMinor + totals.feesMinor,
+      );
 
   /// The day the week starts on.
   final CalendarDate start;
@@ -303,11 +314,7 @@ WeekInOut weekInOut(
     currency: currency,
     journal: journal,
   );
-  return WeekInOut(
-    start: start,
-    inMinor: totals.moneyInMinor,
-    outMinor: totals.spendingMinor + totals.feesMinor,
-  );
+  return WeekInOut.ofTotals(start, totals);
 }
 
 /// What each day of [shown] added or took: money in less spending and
@@ -318,13 +325,19 @@ Map<CalendarDate, int> dayNets(
   Iterable<LedgerEntry> history = const [],
   String? currency,
   JournalBalances? journal,
-}) => {
-  for (final MapEntry(key: day, value: t) in LedgerTotals.byDay(
+}) => netsByDay(
+  LedgerTotals.byDay(
     shown,
     history: history,
     currency: currency ?? BaseCurrency.code,
     journal: journal,
-  ).entries)
+  ),
+);
+
+/// What each day of [byDay] added or took: money in less spending and
+/// fees. Days that counted nothing are left out.
+Map<CalendarDate, int> netsByDay(Map<CalendarDate, LedgerTotals> byDay) => {
+  for (final MapEntry(key: day, value: t) in byDay.entries)
     if (t.moneyInMinor != 0 || t.spendingMinor + t.feesMinor != 0)
       day: t.moneyInMinor - (t.spendingMinor + t.feesMinor),
 };

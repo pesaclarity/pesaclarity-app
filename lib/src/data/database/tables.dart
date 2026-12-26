@@ -532,10 +532,15 @@ class SavingsReadings extends Table {
   DateTimeColumn get at => dateTime()();
   IntColumn get balanceMinor => integer()();
 
-  /// False once the person says what the balance shows beyond the records
-  /// is not interest. A pocket's first balance, and a balance read from a
-  /// message, are never interest whatever this says (see `settlePocket`).
-  BoolColumn get gapIsInterest => boolean().withDefault(const Constant(true))();
+  /// Whether what the balance shows beyond the records is interest: true
+  /// once the person says so (or a message states interest), false once
+  /// they say it is not, and null while nobody has said (version 101,
+  /// audits E1, E2, DB-25). Only true makes interest; an unanswered rise is
+  /// a change nothing explains, never income. Readings stored before
+  /// version 101 keep the value they had. A pocket's first balance, and a
+  /// balance read from a message, are never interest whatever this says
+  /// (see `settlePocket`).
+  BoolColumn get gapIsInterest => boolean().nullable()();
 
   /// Printed by a message, such as M-Shwari's balance in M-Pesa's message
   /// (decision 0026), rather than typed. It follows its message.
@@ -581,6 +586,14 @@ class LoanPayments extends Table {
   /// principal, as payments kept before it was asked.
   IntColumn get interestPartMinor => integer().nullable()();
 
+  /// Version 101 (audits DB-1, DB-2, D9): the transaction that carried this
+  /// same payment, once the two are linked. A linked row is the person's
+  /// note on that transaction, never a second payment: every reader counts
+  /// the transaction and skips the row. Kept to a transaction that exists
+  /// and names the same loan by triggers (`integrity_triggers.dart`), and
+  /// set back to null when that stops being so.
+  IntColumn get transactionId => integer().nullable()();
+
   @override
   List<String> get customConstraints => [
     'CHECK ((lent_loan_id IS NULL) != (debt_id IS NULL))',
@@ -605,6 +618,8 @@ class LoanPayments extends Table {
 @TableIndex(name: 'transactions_message', columns: {#messageHash})
 // Home, Activity, Plan and Insights read transactions by date alone.
 @TableIndex(name: 'transactions_occurred_at', columns: {#occurredAt})
+// Version 100: who points at a row as its other side (one only).
+@TableIndex(name: 'transactions_transfer_pair', columns: {#transferPairId})
 class Transactions extends Table {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get accountId => integer().references(Accounts, #id)();
@@ -649,6 +664,11 @@ class Transactions extends Table {
   TextColumn get item => text().nullable()();
   IntColumn get categoryOverrideId =>
       integer().nullable().references(Categories, #id)();
+
+  /// Retiring (D8, DB-43): no goal or figure reads it, and the app no
+  /// longer writes it. Kept, and copied back as it was when a deletion is
+  /// put back; read only as a mark of the person's hand by the space-leak
+  /// repair.
   IntColumn get goalId => integer().nullable().references(Goals, #id)();
   IntColumn get debtId => integer().nullable().references(Debts, #id)();
 
@@ -888,6 +908,59 @@ class DeclinedTransfers extends Table {
   Set<Column> get primaryKey => {outflowId, inflowId};
 }
 
+/// Version 100: how each own-transfer pair was proven (audits C1, C8), by
+/// its two sides. Only a code both sides print, a number a side prints or
+/// the person makes a pair; a guess from amount and time stays two
+/// ordinary transactions. Pairs from before the app kept this are
+/// [PairEvidence.legacy]: kept as they were, a guess among them still asked
+/// about. A row whose two sides no longer point at each other says
+/// nothing.
+@DataClassName('TransferEvidenceRow')
+class TransferEvidence extends Table {
+  IntColumn get outflowId =>
+      integer().references(Transactions, #id, onDelete: KeyAction.cascade)();
+  IntColumn get inflowId =>
+      integer().references(Transactions, #id, onDelete: KeyAction.cascade)();
+  TextColumn get evidence => textEnum<PairEvidence>()();
+  DateTimeColumn get recordedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {outflowId, inflowId};
+}
+
+/// Version 100: what the person deleted, by the identity of the message or
+/// statement line behind it (audit A13), so reading messages again, a
+/// rescan or another import never brings it back. Kept beyond Recently
+/// deleted, and let go of only when the transaction is put back.
+@DataClassName('TombstoneRow')
+@TableIndex(name: 'tombstones_message', columns: {#messageHash})
+@TableIndex(name: 'tombstones_twin', columns: {#twinMessageHash})
+@TableIndex(name: 'tombstones_receipt', columns: {#accountId, #receiptNo})
+class Tombstones extends Table {
+  /// The id it had (see [DeletedTransactions.transactionId]).
+  IntColumn get transactionId => integer()();
+  IntColumn get accountId => integer()();
+
+  /// The messages behind it, as on the transaction.
+  TextColumn get messageHash => text().nullable()();
+  TextColumn get twinMessageHash => text().nullable()();
+
+  /// The code it printed, its amount, way and kind: with the account, what
+  /// a statement line of the same money also prints.
+  TextColumn get receiptNo => text().nullable()();
+  IntColumn get amountMinor => integer()();
+  TextColumn get direction => textEnum<TransactionDirection>()();
+  TextColumn get kind => textEnum<TransactionKind>().nullable()();
+
+  /// When the money moved, as the transaction said: a message that prints
+  /// no code or time is told apart from the next like it by this.
+  DateTimeColumn get occurredAt => dateTime()();
+  DateTimeColumn get deletedAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {transactionId};
+}
+
 /// One entry of the space's double-entry journal (decision 0018): one money
 /// event, from one source document. Entries are never edited or deleted: a
 /// change posts an entry that [reverses] the old one, then a new entry.
@@ -985,6 +1058,11 @@ class Recurring extends Table {
     #id,
     onDelete: KeyAction.cascade,
   )();
+
+  /// Version 101: the colour the person gave the bill on Plan's bills
+  /// calendar, as a palette key (such as `teal`), never a colour value;
+  /// null for the default.
+  TextColumn get colour => text().nullable()();
 }
 
 /// Subscriptions the person tracks, and suggested ones they marked as
@@ -1117,7 +1195,9 @@ class Imports extends Table {
   DateTimeColumn get periodEnd => dateTime()();
   IntColumn get closingBalanceMinor => integer().nullable()();
 
-  /// Statement closing balance minus the ledger balance; zero when it reconciles.
+  /// Statement closing balance minus the ledger balance; zero when it
+  /// reconciles. As at import (DB-39): the statement's own lines, which
+  /// gave it, are not kept, so it is not worked out again.
   IntColumn get reconciliationGapMinor => integer().nullable()();
   DateTimeColumn get importedAt => dateTime()();
 
@@ -1140,6 +1220,10 @@ class Imports extends Table {
 }
 
 /// Installed SMS parser packs from the ujumbe package.
+///
+/// Retiring (DB-40, doc 20 §6): nothing in the app writes or reads it.
+/// It stays, unread, and is kept in the restore path; it may be dropped
+/// after two releases with no reads, never before.
 class ParserPacks extends Table {
   TextColumn get packId => text()();
   TextColumn get version => text()();
@@ -1382,6 +1466,14 @@ class QuickRecords extends Table {
     #id,
     onDelete: KeyAction.setNull,
   )();
+
+  /// The one money-owed-to-you loan a Got paid relieves (DB-33), so a
+  /// payment can settle a chosen credit sale rather than the oldest one in
+  /// the customer's name. Null for every record kept before version 101
+  /// (nothing is guessed) and until a reader sets it. A [LentLoans] id,
+  /// kept by trigger (version 101) so no table is rebuilt: it must exist,
+  /// and it goes back to null when the loan is deleted.
+  IntColumn get lentLoanId => integer().nullable()();
 }
 
 /// What a business sells: products with stock, and services. Quantities
@@ -1661,6 +1753,11 @@ class HourEntries extends Table {
 
   /// When a running timer started; null when none runs.
   DateTimeColumn get timerStartedAt => dateTime().nullable()();
+
+  /// Version 101: the colour the person gave the entry on the Work
+  /// calendar, as a palette key (such as `teal`), never a colour value;
+  /// null for the default.
+  TextColumn get colour => text().nullable()();
 
   /// Version 90 (doc 07 V3): when the work started and ended, optional
   /// context only; [minutes] stays what is billed. The app keeps
@@ -1980,14 +2077,20 @@ class InvoicePayments extends Table {
   IntColumn get referenceRateMicros => integer()();
 
   /// Paid against the invoice's credit sale, which counts it.
+  ///
+  /// Retiring (D3, DB-5): still written, never read. Whether a payment
+  /// counts through the sale is read from its claim: the transaction a
+  /// Customer paid took (`InvoicesRepository.paidThroughSales`).
   BoolColumn get onSale => boolean().withDefault(const Constant(false))();
 
   /// The person counts the bank costs as a bank charge for tax.
   BoolColumn get bankCharge => boolean().withDefault(const Constant(false))();
   DateTimeColumn get createdAt => dateTime()();
 
-  /// `payment`, `withheldTax` or `bankCharge`; null for older rows, read
-  /// as a payment.
+  /// `payment`, `withheldTax` or `bankCharge`. Never empty since version
+  /// 103 (D3): older rows were set to `payment`, a row written without
+  /// one becomes a payment, and none is emptied (triggers; the column
+  /// keeps its declaration, as nothing is rebuilt).
   TextColumn get kind => text().nullable()();
 
   /// The payment this row reverses (an explicit reversal; nothing is
@@ -2244,6 +2347,10 @@ class ShareDirty extends Table {
 
 /// Each shared record's fields as last put in the log, to tell what
 /// changed.
+///
+/// Retiring (DB-40, doc 20 §6): nothing in the app writes or reads it.
+/// It stays, unread, and is kept in the restore path; it may be dropped
+/// after two releases with no reads, never before.
 @DataClassName('ShareSeenRow')
 class ShareSeen extends Table {
   TextColumn get entity => text()();
@@ -2269,6 +2376,10 @@ class ShareFiles extends Table {
 /// it is worked out on a day and kept up to date with the day's last value.
 /// Days within the daily amount are judged against it. There are no rows
 /// from before this table existed: nothing is estimated for those days.
+///
+/// A snapshot (DB-17, D8): the amount Safe to spend gave that day, from
+/// what the app held then. It is not worked out again from today's
+/// records, which would change past days' verdicts.
 @DataClassName('DailyAmountRecord')
 class DailyAmounts extends Table {
   /// The start of the day, one row per day.
@@ -2730,6 +2841,12 @@ class InvoiceWriteOffs extends Table {
 }
 
 /// A credit note against an invoice.
+///
+/// Retiring (DB-40, doc 20 §6): nothing in the app writes or reads it.
+/// It stays, unread, and is kept in the restore path; it may be dropped
+/// after two releases with no reads, never before. A credit note is
+/// kept as an invoice write-off (`invoice_write_offs`); a row arriving
+/// here by restore or sync is not read.
 @DataClassName('CreditNoteRecord')
 @TableIndex(name: 'credit_notes_request', columns: {#requestId}, unique: true)
 class CreditNotes extends Table {
@@ -2747,6 +2864,10 @@ class CreditNotes extends Table {
   List<String> get customConstraints => ['CHECK (amount_minor > 0)'];
 }
 
+/// A line of a credit note.
+/// Retiring (DB-40, doc 20 §6): nothing in the app writes or reads it.
+/// It stays, unread, and is kept in the restore path; it may be dropped
+/// after two releases with no reads, never before.
 @DataClassName('CreditNoteLineRecord')
 class CreditNoteLines extends Table {
   IntColumn get id => integer().autoIncrement()();
@@ -3184,5 +3305,392 @@ class ImportRows extends Table {
   @override
   List<String> get customConstraints => [
     "CHECK (action IN ('add', 'merge', 'skip', 'error'))",
+  ];
+}
+
+/// Version 101 (doc 20 §5, audits DB-1, DB-3, DB-4, DB-5, DB-7): one
+/// money event and what it pays. [eventKey] is the event's one identity,
+/// `transaction:<id>` for money that moved an account the app keeps (with
+/// [transactionId]); each row allocates part of it to one target: an
+/// invoice, a sale, a loan and so on. The live allocations of a
+/// transaction never add up to more than it, and in its currency; a target
+/// is allocated a given event once while live. Append-only: undoing stamps
+/// [undoneAt] and keeps the row.
+///
+/// Created empty and read by no screen yet: the claim tables move onto it
+/// one by one (doc 20 §10, phase 3).
+@DataClassName('MoneyAllocationRow')
+@TableIndex(name: 'money_allocations_transaction', columns: {#transactionId})
+@TableIndex(name: 'money_allocations_target', columns: {#targetKind, #targetId})
+class MoneyAllocations extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get eventKey => text()();
+  IntColumn get transactionId =>
+      integer().nullable().references(Transactions, #id)();
+
+  /// `invoice_payment`, `sale_payment`, `quick_record`, `client_credit`,
+  /// `reimbursable_expense`, `tax_payment_allocation`, `client_receipt_entry`,
+  /// `plan_payment`, `debt`, `lent_loan` or `loan_payment`.
+  TextColumn get targetKind => text()();
+  IntColumn get targetId => integer()();
+
+  /// Above zero, in [currency].
+  IntColumn get amountMinor => integer()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+
+  /// The caller's key: saving again with it changes nothing.
+  TextColumn get requestId => text().nullable().unique()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get undoneAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor > 0)',
+    'CHECK (length(trim(event_key)) > 0)',
+    "CHECK (transaction_id IS NULL OR event_key = 'transaction:' || "
+        'transaction_id)',
+    "CHECK (target_kind IN ('invoice_payment', 'sale_payment', "
+        "'quick_record', 'client_credit', 'reimbursable_expense', "
+        "'tax_payment_allocation', 'client_receipt_entry', 'plan_payment', "
+        "'debt', 'lent_loan', 'loan_payment'))",
+  ];
+}
+
+/// Version 101 (doc 20 §5, audits C3, C4): money that left one account for
+/// another and has not been seen arriving: in transit, never spending and
+/// never yet in the other account. One row per outflow; it ends settled by
+/// the inflow that brought it, or expired or cancelled with the person's
+/// word. Created empty and read by no screen yet.
+@DataClassName('PendingSettlementRow')
+class PendingSettlements extends Table {
+  IntColumn get outflowId => integer().references(Transactions, #id)();
+
+  /// Where it is going, when known.
+  IntColumn get toAccountId => integer().nullable().references(Accounts, #id)();
+
+  /// What is in transit, above zero, in [currency].
+  IntColumn get amountMinor => integer()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+
+  /// `pending`, `settled`, `expired` or `cancelled`.
+  TextColumn get status => text().withDefault(const Constant('pending'))();
+
+  /// The inflow that settled it.
+  IntColumn get settledById =>
+      integer().nullable().references(Transactions, #id)();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get expiresAt => dateTime().nullable()();
+  DateTimeColumn get resolvedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {outflowId};
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor > 0)',
+    "CHECK (status IN ('pending', 'settled', 'expired', 'cancelled'))",
+    "CHECK ((status = 'settled') = (settled_by_id IS NOT NULL))",
+    "CHECK ((status = 'pending') = (resolved_at IS NULL))",
+    'CHECK (settled_by_id IS NULL OR settled_by_id <> outflow_id)',
+  ];
+}
+
+/// Version 101 (doc 20 §5, audits E1, E5, D15): a balance seen for an
+/// account, or for a debt on a lender's statement, at a moment: printed on
+/// a message ([transactionId]), on a statement ([importId]), typed by the
+/// person, or an opening. Evidence only: an observation never moves money;
+/// what it shows beyond the records is a [ReconciliationItems] row.
+/// Created empty and read by no screen yet.
+@DataClassName('BalanceObservationRow')
+@TableIndex(name: 'balance_observations_account', columns: {#accountId, #at})
+@TableIndex(name: 'balance_observations_debt', columns: {#debtId, #at})
+class BalanceObservations extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get accountId => integer().nullable().references(Accounts, #id)();
+  IntColumn get debtId => integer().nullable().references(Debts, #id)();
+  DateTimeColumn get at => dateTime()();
+
+  /// Signed, in [currency]: what the account holds, or what the debt owes.
+  IntColumn get balanceMinor => integer()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+
+  /// `message`, `statement`, `typed`, `lender` or `opening`.
+  TextColumn get kind => text()();
+  IntColumn get transactionId =>
+      integer().nullable().references(Transactions, #id)();
+  IntColumn get importId => integer().nullable().references(Imports, #id)();
+  DateTimeColumn get recordedAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK ((account_id IS NULL) != (debt_id IS NULL))',
+    "CHECK (kind IN ('message', 'statement', 'typed', 'lender', 'opening'))",
+    "CHECK (kind <> 'message' OR transaction_id IS NOT NULL)",
+    "CHECK (kind <> 'statement' OR import_id IS NOT NULL)",
+  ];
+}
+
+/// Version 101 (doc 20 §5, audits B1, B4, B13, E1, E2, D15): one stretch
+/// of an account, debt or savings pocket whose balance the records do not
+/// explain, from one observed balance ([fromAt], null for the start) to the
+/// next ([toAt]), and what it came to (signed, exact minor units). It is
+/// posted to the journal ([journalEntryId]) only once evidence or the
+/// person explains it ([resolution]); until then it stays open, never
+/// income or spending. Created empty and read by no screen yet.
+@DataClassName('ReconciliationItemRow')
+@TableIndex(
+  name: 'reconciliation_items_subject',
+  columns: {#subjectKind, #subjectId, #toAt},
+  unique: true,
+)
+class ReconciliationItems extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// `account`, `debt` or `savings_pocket`, and its id.
+  TextColumn get subjectKind => text()();
+  IntColumn get subjectId => integer()();
+  DateTimeColumn get fromAt => dateTime().nullable()();
+  DateTimeColumn get toAt => dateTime()();
+
+  /// The observed balance it ends at, when one is kept.
+  IntColumn get toObservationId =>
+      integer().nullable().references(BalanceObservations, #id)();
+  IntColumn get amountMinor => integer()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+
+  /// `open`, `resolved` or `dismissed`.
+  TextColumn get status => text().withDefault(const Constant('open'))();
+
+  /// What explained it, once resolved: `interest`, `fee`,
+  /// `missing_transaction`, `correction` or `opening`.
+  TextColumn get resolution => text().nullable()();
+
+  /// `evidence` or `person`: who explained it.
+  TextColumn get resolvedBy => text().nullable()();
+  IntColumn get journalEntryId =>
+      integer().nullable().references(JournalEntries, #id)();
+  TextColumn get reason => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get resolvedAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor <> 0)',
+    "CHECK (subject_kind IN ('account', 'debt', 'savings_pocket'))",
+    "CHECK (status IN ('open', 'resolved', 'dismissed'))",
+    "CHECK (resolution IS NULL OR resolution IN ('interest', 'fee', "
+        "'missing_transaction', 'correction', 'opening'))",
+    "CHECK (resolved_by IS NULL OR resolved_by IN ('evidence', 'person'))",
+    "CHECK ((status = 'resolved') = (resolution IS NOT NULL AND "
+        'resolved_by IS NOT NULL))',
+    "CHECK (status = 'resolved' OR journal_entry_id IS NULL)",
+    "CHECK ((status = 'open') = (resolved_at IS NULL))",
+    'CHECK (from_at IS NULL OR from_at < to_at)',
+  ];
+}
+
+// ---------------------------------------------------------------------------
+// Version 102, Phase D4 (DB-42, DB-43, C7): money facts held in
+// `app_settings` blobs move into tables of their own. Each setting they
+// came from is still written beside them for one release, so a file taken
+// back to the version before still reads what it always read; nothing reads
+// the settings any more.
+
+/// The one exact, dated store of exchange rates the app fetched (DB-42,
+/// C7): each rate an exact ratio of two integers ([rateNumerator] over
+/// [rateDenominator]), never a float. One [base] unit buys that ratio of
+/// [currency]. A [kind] `day` row is a local day's rates, the first fetched
+/// that day, which amounts from that day convert at (they replace what
+/// `rate_snapshots` kept, which is still written); a `latest` row is the
+/// latest rates fetched on [day] (what the `currency.rates` setting kept),
+/// and the newest day's stand for today. Rows are added, never edited,
+/// except that a later fetch on the same day replaces that day's `latest`.
+@DataClassName('DatedRateRow')
+@TableIndex(
+  name: 'dated_rates_key',
+  columns: {#kind, #day, #base, #currency},
+  unique: true,
+)
+class DatedRates extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// `day` or `latest`.
+  TextColumn get kind => text()();
+
+  /// The local date, as `2026-11-03`.
+  TextColumn get day => text().withLength(min: 10, max: 10)();
+  TextColumn get base => text().withLength(min: 3, max: 3)();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+  IntColumn get rateNumerator => integer()();
+  IntColumn get rateDenominator => integer()();
+  DateTimeColumn get fetchedAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (kind IN ('day', 'latest'))",
+    'CHECK (rate_numerator > 0)',
+    'CHECK (rate_denominator > 0)',
+  ];
+}
+
+/// The rates the person set for a currency (DB-42): one [base] unit buys
+/// [rateNumerator] over [rateDenominator] of [currency], an exact ratio.
+/// They take precedence over fetched rates. What the `currency.settings`
+/// setting kept under `ownRates`, which is still written.
+@DataClassName('OwnRateRow')
+class OwnRates extends Table {
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+  TextColumn get base => text().withLength(min: 3, max: 3)();
+  IntColumn get rateNumerator => integer()();
+  IntColumn get rateDenominator => integer()();
+
+  /// When the person set it; null for one kept from before version 102.
+  DateTimeColumn get setAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {currency};
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (rate_numerator > 0)',
+    'CHECK (rate_denominator > 0)',
+  ];
+}
+
+/// The person's answer to "Was this a move between your accounts?" for
+/// every move from one sender ([senderKey], see `moveSenderKey`): Yes
+/// ([yes] true) or No (DB-43). What the `ledger.ownMoveAnswers` setting
+/// kept, which is still written.
+@DataClassName('OwnMoveAnswerRow')
+class OwnMoveAnswers extends Table {
+  TextColumn get senderKey => text()();
+  BoolColumn get yes => boolean()();
+
+  /// When the person answered; null for one kept from before version 102.
+  DateTimeColumn get answeredAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {senderKey};
+}
+
+/// An unpaid bill a closed month carried into the next one's plan (DB-43),
+/// as Plan tracks it: [frozenMinor], what it was when the month froze or
+/// the person last set it (it never goes above this), and [leftMinor],
+/// what Plan last left it at (0 once taken out, when [budgetItemId] is
+/// null). [position] keeps the order Plan works through them in. What the
+/// `plan.carried_arrears` setting kept as JSON, which is still written.
+@DataClassName('CarriedArrearRow')
+class CarriedArrears extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get position => integer()();
+
+  /// The month whose plan it is in, as `yyyymm`: the one after the closed
+  /// month.
+  IntColumn get month => integer()();
+  TextColumn get name => text()();
+  IntColumn get categoryId => integer().nullable()();
+
+  /// Its plan item; null while Plan has taken it out. Not a foreign key:
+  /// an item the person deleted is told apart from one Plan took out by
+  /// this id staying set.
+  IntColumn get budgetItemId => integer().nullable()();
+  IntColumn get frozenMinor => integer()();
+  IntColumn get leftMinor => integer()();
+}
+
+/// A goal kept aside ("Keep it aside" on the goal), with what the person
+/// answered after a dip (DB-43): [gapMinor], what they chose to leave out
+/// of what is kept aside, and [seenDipMinor], the dip they answered. A note
+/// in the app, never a bank lock. What the `goals.keptAside` setting kept,
+/// which is still written.
+@DataClassName('KeptAsideRow')
+class KeptAsideGoals extends Table {
+  IntColumn get goalId => integer()();
+  IntColumn get gapMinor => integer().withDefault(const Constant(0))();
+  IntColumn get seenDipMinor => integer().withDefault(const Constant(0))();
+
+  @override
+  Set<Column> get primaryKey => {goalId};
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (gap_minor >= 0)',
+    'CHECK (seen_dip_minor >= 0)',
+  ];
+}
+
+/// A likely match the person said is not the same payment (DB-19, DB-20,
+/// DB-1, DB-2): [kind] `plan_payment` for a bill marked paid and a
+/// transaction ("Same payment?" No), `hand_repayment` for a loan repayment
+/// typed by hand and a transaction ("Same repayment?" No). That pair is
+/// never offered again; both keep counting. What the `plan.notSamePayment`
+/// and `debts.notSameRepayment` settings kept, which are still written.
+@DataClassName('DismissedMatchRow')
+class DismissedMatches extends Table {
+  TextColumn get kind => text()();
+
+  /// The plan payment's or the hand repayment's id.
+  IntColumn get recordId => integer()();
+  IntColumn get transactionId => integer()();
+
+  /// When the person answered; null for one kept from before version 102.
+  DateTimeColumn get answeredAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {kind, recordId, transactionId};
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (kind IN ('plan_payment', 'hand_repayment'))",
+  ];
+}
+
+/// Version 103, D1 (DB-41, A13, C1; doc 20 §5): the one record of what
+/// keeps a message, a statement line or a pair from coming back, whichever
+/// table it was kept in: `set_aside` (a message set aside, by its hash),
+/// `moved` (moved to another space, by account and dedupe key),
+/// `tombstone` (deleted, by its identity), `deleted` (Recently deleted,
+/// with [snapshotJson]) and `declined_pair` (an own transfer the person
+/// unmatched). [key] names each once.
+///
+/// The five tables it folds stay and are still written: triggers keep
+/// this table in step with every write to them, and the readers read it.
+@DataClassName('EvidenceRow')
+@TableIndex(name: 'evidence_message', columns: {#messageHash})
+@TableIndex(name: 'evidence_twin', columns: {#twinMessageHash})
+@TableIndex(name: 'evidence_kind_transaction', columns: {#kind, #transactionId})
+@TableIndex(name: 'evidence_receipt', columns: {#accountId, #receiptNo})
+class Evidence extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get kind => text()();
+  TextColumn get key => text().unique()();
+
+  /// The transaction it names (no reference: the evidence outlives it),
+  /// and for a declined pair its inflow.
+  IntColumn get transactionId => integer().nullable()();
+  IntColumn get pairTransactionId => integer().nullable()();
+  IntColumn get accountId => integer().nullable()();
+  TextColumn get messageHash => text().nullable()();
+  TextColumn get twinMessageHash => text().nullable()();
+  TextColumn get dedupeKey => text().nullable()();
+  TextColumn get receiptNo => text().nullable()();
+  IntColumn get amountMinor => integer().nullable()();
+  TextColumn get direction => text().nullable()();
+  TextColumn get transactionKind => text().nullable()();
+  DateTimeColumn get occurredAt => dateTime().nullable()();
+
+  /// The space a moved payment went to.
+  TextColumn get spaceId => text().nullable()();
+
+  /// What Recently deleted keeps of a deletion, as JSON.
+  TextColumn get snapshotJson => text().nullable()();
+
+  /// When it was kept (a deletion's time), where known.
+  DateTimeColumn get recordedAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (kind IN ('set_aside', 'moved', 'tombstone', 'deleted', "
+        "'declined_pair'))",
   ];
 }

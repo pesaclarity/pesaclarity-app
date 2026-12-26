@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/sales/sale_matching.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/format/date_labels.dart';
@@ -13,8 +14,9 @@ import 'choose_payments_sheet.dart';
 import 'pay_sheet.dart';
 
 /// Sales on Today whose M-Pesa or bank payment has not come in yet. Each
-/// matches on its own when the message arrives; tapping one offers what
-/// else to do with it.
+/// matches on its own when the message carries its code or names its
+/// customer (DB-19); tapping one offers messages of its amount and time to
+/// confirm, and what else to do with it.
 class WaitingPaymentsCard extends ConsumerWidget {
   const WaitingPaymentsCard({super.key});
 
@@ -35,7 +37,8 @@ class WaitingPaymentsCard extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(ledgerGutter, 0, ledgerGutter, 4),
           child: Text(
-            'Each one matches on its own when the message comes.',
+            'Each one matches on its own when the message names the '
+            'customer or its code. Otherwise tap it to confirm.',
             style: theme.textTheme.bodySmall!.copyWith(color: colors.textMuted),
           ),
         ),
@@ -55,9 +58,11 @@ class WaitingPaymentsCard extends ConsumerWidget {
     );
   }
 
-  /// A small sheet with what can be done with [payment]: choose its
-  /// payments (a sale can be paid by payments of other amounts), say it
-  /// was paid in cash, or delete it.
+  /// A small sheet with what can be done with [payment]: confirm a
+  /// message of its amount and time with one tap (DB-19: amount and time
+  /// alone never match on their own), choose its payments (a sale can be
+  /// paid by payments of other amounts), say it was paid in cash, or
+  /// delete it.
   Future<void> _choose(
     BuildContext context,
     SalesController controller,
@@ -68,7 +73,7 @@ class WaitingPaymentsCard extends ConsumerWidget {
       payment.amountMinor,
       currency: payment.currency,
     );
-    final choice = await showAppSheet<_Choice>(
+    final choice = await showAppSheet<Object>(
       context: context,
       builder: (context) {
         final error = Theme.of(context).colorScheme.error;
@@ -76,6 +81,32 @@ class WaitingPaymentsCard extends ConsumerWidget {
           title: waitingTitle(payment),
           subtitle: '$amount · ${_detail(payment)}',
           children: [
+            Consumer(
+              builder: (context, ref, _) {
+                final suggested =
+                    ref.watch(_suggestionsProvider(payment)).value ?? const [];
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final e in suggested.take(_suggestions))
+                      ListTile(
+                        key: Key('waiting-suggest-${e.id}'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.check_circle_outline),
+                        title: Text(
+                          payment.kind.isInflow
+                              ? 'Paid by ${_who(e) ?? 'this message'}'
+                              : 'Sent to ${_who(e) ?? 'this message'}',
+                        ),
+                        subtitle: Text(
+                          [?e.receiptNo, formatTime(e.occurredAt)].join(' · '),
+                        ),
+                        onTap: () => Navigator.pop(context, e),
+                      ),
+                  ],
+                );
+              },
+            ),
             if (payment.kind == WaitingKind.sale)
               ListTile(
                 key: const Key('waiting-choose'),
@@ -107,13 +138,15 @@ class WaitingPaymentsCard extends ConsumerWidget {
     );
     if (!context.mounted) return;
     switch (choice) {
+      case final LedgerEntry e:
+        await controller.confirm(payment, e);
       case _Choice.choose:
         await showChoosePaymentsSheet(context, payment);
       case _Choice.cash:
         await controller.paidInCash(payment);
       case _Choice.remove:
         await _confirmRemove(context, controller, payment);
-      case null:
+      case _:
         break;
     }
   }
@@ -134,6 +167,24 @@ class WaitingPaymentsCard extends ConsumerWidget {
 }
 
 enum _Choice { choose, cash, remove }
+
+/// Messages of a waiting payment's amount and time, to confirm with one
+/// tap (DB-19).
+final _suggestionsProvider = FutureProvider.autoDispose
+    .family<List<LedgerEntry>, WaitingPayment>(
+      (ref, w) => ref.read(salesControllerProvider).suggestionsFor(w),
+    );
+
+/// How many messages of the right amount and time to offer.
+const _suggestions = 3;
+
+/// Who the message names, if anyone.
+String? _who(LedgerEntry e) {
+  for (final name in [e.counterpartyName, e.payeeName, e.counterpartyValue]) {
+    if (name != null && name.trim().isNotEmpty) return name.trim();
+  }
+  return null;
+}
 
 /// What it was for and when: `Avocados · 14:30`.
 String _detail(WaitingPayment w) => [

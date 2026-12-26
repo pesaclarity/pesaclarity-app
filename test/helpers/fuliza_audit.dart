@@ -4,6 +4,7 @@ import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/books/journal.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/ledger/balances.dart';
+import 'package:pesaclarity/src/domain/ledger/fuliza_terms.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 
 /// A UTC instant for a Nairobi wall-clock time (EAT is UTC+3).
@@ -76,6 +77,7 @@ LedgerEntry repayment(
   int? balance,
   int? owed,
   TransactionSource source = TransactionSource.sms,
+  String? receipt,
 }) => msg(
   id,
   at,
@@ -84,15 +86,18 @@ LedgerEntry repayment(
   balance: balance,
   owed: owed,
   source: source,
+  receipt: receipt,
 );
 
 List<JournalEntry> journal(
   List<LedgerEntry> entries, {
   AccountOpening? account,
+  FulizaRules? rules,
 }) => postJournal(
   accounts: [account ?? mpesa],
   history: entries,
   categories: const {},
+  fulizaRules: rules,
 );
 
 /// Sum of postings to [account] (debit positive) in [entries], optionally

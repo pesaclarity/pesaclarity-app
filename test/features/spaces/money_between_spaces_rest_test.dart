@@ -24,6 +24,7 @@ import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
 import 'package:pesaclarity/src/domain/spaces/money_between_spaces.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/spaces/space_categories.dart';
+import 'package:pesaclarity/src/features/auth/application/auth_controller.dart';
 import 'package:pesaclarity/src/features/sales/application/pay_yourself.dart';
 import 'package:pesaclarity/src/features/sales/application/put_money_in.dart';
 import 'package:pesaclarity/src/features/sales/application/sales_providers.dart';
@@ -103,6 +104,7 @@ void main() {
         activeSpaceIdProvider.overrideWith(() => ActiveSpaceId(_stall.id)),
         activeSpaceProvider.overrideWithValue(_stall),
         spaceFilesProvider.overrideWithValue(_Files()),
+        displayNameProvider.overrideWithValue('Amina Wanjiru'),
       ],
     );
     addTearDown(c.dispose);
@@ -186,6 +188,7 @@ void main() {
     int amount, {
     required bool inflow,
     int minutes = 2,
+    String? from,
   }) => db
       .into(db.transactions)
       .insert(
@@ -198,6 +201,7 @@ void main() {
               : TransactionDirection.outflow,
           kind: const Value(TransactionKind.bank),
           source: TransactionSource.sms,
+          counterpartyName: Value(from),
         ),
       );
 
@@ -269,8 +273,24 @@ void main() {
       expect(await business.select(business.transactions).get(), isEmpty);
       expect(await personal.select(personal.transactions).get(), isEmpty);
 
-      final out = await message(personal, equity, _kes(3000), inflow: false);
-      final into = await message(business, kcb, _kes(3000), inflow: true);
+      // Encoded the defect (DB-19): these messages named no one and were
+      // paired on amount and time alone. Owner decision (23 Dec 2026):
+      // only a code or the name on the message proves it, so each names
+      // the other side: the stall, and the owner.
+      final out = await message(
+        personal,
+        equity,
+        _kes(3000),
+        inflow: false,
+        from: 'VEGETABLE STALL',
+      );
+      final into = await message(
+        business,
+        kcb,
+        _kes(3000),
+        inflow: true,
+        from: 'AMINA WANJIRU',
+      );
       expect(await c.read(payYourselfControllerProvider).matchInPersonal(), 1);
       await c.read(salesControllerProvider).matchWaiting();
 
@@ -330,13 +350,23 @@ void main() {
       // Nothing shows in Personal until the message comes.
       expect(await personal.select(personal.transactions).get(), isEmpty);
       // The same amount into Equity is not the pay.
+      // Encoded the defect (DB-19): the messages named no one and the pay
+      // was filed on amount and time alone. Owner decision (23 Dec 2026):
+      // the name on the message proves it, so both name the stall.
       final elsewhere = await message(
         personal,
         equity,
         _kes(2500),
         inflow: true,
+        from: 'VEGETABLE STALL',
       );
-      final mine = await message(personal, mpesa, _kes(2500), inflow: true);
+      final mine = await message(
+        personal,
+        mpesa,
+        _kes(2500),
+        inflow: true,
+        from: 'VEGETABLE STALL',
+      );
       expect(await c.read(payYourselfControllerProvider).matchInPersonal(), 1);
       expect(await categoryOf(personal, elsewhere), isNull);
       expect(
@@ -522,12 +552,40 @@ void main() {
       );
     });
 
+    Future<void> keptAsDatedCorrection() async {
+      // Encoded the defect (I4): this test expected no transactions left
+      // because the 650 went into the account's opening. It is now one
+      // correction dated when the cleared payment was (18 Nov, 14:06), and
+      // the opening stays what it was.
+      final owners = await (business.select(
+        business.accounts,
+      )..where((a) => a.type.equalsValue(AccountType.ownersAccount))).get();
+      expect(owners, hasLength(1));
+      expect(owners.single.openingBalanceMinor ?? 0, 0);
+      final left = await business.select(business.transactions).get();
+      expect(left, hasLength(1));
+      expect(left.single.accountId, owners.single.id);
+      expect(left.single.kind, TransactionKind.correction);
+      expect(left.single.direction, TransactionDirection.inflow);
+      expect(left.single.amountMinor, _kes(650));
+      expect(
+        left.single.occurredAt.isAtSameMomentAs(
+          DateTime.utc(2026, 11, 18, 14, 6),
+        ),
+        isTrue,
+      );
+    }
+
     test('"Keep it apart": the cleared stall keeps On your M-Pesa 650 as '
-        'its opening amount, so both sides agree', () async {
+        'a correction dated with the payment, so both sides agree', () async {
+      final before = await (business.select(
+        business.accounts,
+      )..where((a) => a.type.equalsValue(AccountType.ownersAccount))).get();
+      expect(before.single.openingBalanceMinor ?? 0, 0, reason: 'setup');
       await c
           .read(spaceManagerProvider)
           .clear(_stall, keep: false, held: HeldOnClear.apart);
-      expect(await business.select(business.transactions).get(), isEmpty);
+      await keptAsDatedCorrection();
       await JournalRepository(business).sync();
       expect(
         (await _between(business)).onAccountsOf(personalSpaceId),
@@ -582,6 +640,7 @@ void main() {
               from: DateTime.utc(2026, 11, 18),
               to: DateTime.utc(2026, 11, 19),
             );
+        await keptAsDatedCorrection();
         await JournalRepository(business).sync();
         expect(
           (await _between(business)).onAccountsOf(personalSpaceId),

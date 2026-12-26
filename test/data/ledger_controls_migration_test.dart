@@ -12,6 +12,8 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/upgrade_guard.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 
+import 'links_and_foundations_schema_test.dart' show v101Downgrades;
+
 /// Takes a current file back to version 80.
 final v81Downgrades = [
   'DROP INDEX IF EXISTS reconciliation_exceptions_window',
@@ -80,7 +82,7 @@ void main() {
     }
     await JournalRepository(db).rebuild();
     await db.customStatement('PRAGMA foreign_keys = OFF');
-    for (final s in [...v81Downgrades, ...extra]) {
+    for (final s in [...v101Downgrades, ...v81Downgrades, ...extra]) {
       await db.customStatement(s);
     }
     await db.customStatement('PRAGMA user_version = 80');

@@ -11,6 +11,7 @@ import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
+import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 import 'package:pesaclarity/src/domain/payees/payee_identifier.dart';
 import 'package:pesaclarity/src/domain/savings/savings_account.dart';
 import 'package:pesaclarity/src/domain/savings/savings_product.dart';
@@ -278,6 +279,44 @@ void main() {
     });
   });
 
+  group('a given opening', () {
+    // Audit I4, B2: an opening the person, the bank or a statement gave
+    // is a known balance at a known time; finding an older payment never
+    // moves it.
+    test(
+      'stays where a statement put it when an older payment turns up',
+      () async {
+        await history();
+        final id = (await addChumz()).accountId;
+        // As a statement gave it: 10,000 held on 1 October.
+        await (db.update(db.accounts)..where((a) => a.id.equals(id))).write(
+          AccountsCompanion(
+            openingBalanceMinor: Value(kes(10000)),
+            openingDate: Value(eat(2026, 10, 1)),
+            openingBalanceSource: const Value(BalanceSource.statementImported),
+          ),
+        );
+        // A payment from July, found later.
+        await transactions.addNew([paid(eat(2026, 7, 15), 2000)]);
+
+        final row = await (db.select(
+          db.accounts,
+        )..where((a) => a.id.equals(id))).getSingle();
+        expect(row.openingDate, _moment(eat(2026, 10, 1)));
+        expect(row.openingBalanceMinor, kes(10000));
+        expect(row.openingBalanceSource, BalanceSource.statementImported);
+
+        await journal.sync();
+        final money = BookAccount.money(id);
+        // Everything before 1 October is in the statement's 10,000.
+        expect(await held(money, at: eat(2026, 10, 1, 13)), kes(10000));
+        // Then 1,500 in on 2 October, 1,000 back on 10 November, 50 in
+        // today: 10,000 + 1,500 - 1,000 + 50.
+        expect(await held(money), kes(10550));
+      },
+    );
+  });
+
   group('add', () {
     test('makes the account and turns the payments into transfers', () async {
       await history();
@@ -537,8 +576,9 @@ void main() {
               openingDate: eat(2026, 7, 1),
             ),
           );
-      // Money into the bank the minute the paybill was paid: pairing takes
-      // the two for one transfer.
+      // Money into the bank the minute the paybill was paid: an older
+      // version's guess took the two for one transfer (guesses no longer
+      // pair by themselves, audit C1, so the pair is stored as it kept it).
       await transactions.addNew([
         paid(eat(2026, 10, 2, 9), 1500, code: 'CH67890'),
         TransactionsCompanion.insert(
@@ -551,6 +591,12 @@ void main() {
           messageHash: const Value('hash-bank-credit'),
         ),
       ]);
+      await transactions.saveTransferPairs([
+        TransferPair(
+          (await rowsOn(mpesa)).single.id,
+          (await rowsOn(kcb)).single.id,
+        ),
+      ], evidence: PairEvidence.legacy);
       final payment = (await rowsOn(mpesa)).single;
       final credit = (await rowsOn(kcb)).single;
       expect(payment.transferPairId, credit.id);
@@ -1047,6 +1093,8 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(3200), school: kes(1500)},
         at: typedAt,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       final account = await summary();
       expect(account.balanceMinor, kes(4700));
@@ -1107,6 +1155,8 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(3200), school: kes(1500)},
         at: typedAt,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       final [(_, tx)] = await derived();
       final category = await (db.select(
@@ -1141,6 +1191,8 @@ void main() {
           accountId,
           balanceByPocket: {christmas: kes(shillings)},
           at: typedAt.add(const Duration(milliseconds: 400)),
+          // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+          gapIsInterest: true,
         );
       }
       // The two first balances, and the one typed twice.
@@ -1214,6 +1266,8 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(3200)},
         at: typedAt,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       final [(_, before)] = await derived();
       expect(before.amountMinor, kes(85));
@@ -1263,6 +1317,8 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(3200)},
         at: typedAt,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
 
       await savings.assignEntry(loose.transactionId, christmas);
@@ -1270,6 +1326,8 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(2910)},
         at: later,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       final account = await summary();
       expect(account.unassigned, isEmpty);
@@ -1361,12 +1419,15 @@ void main() {
         accountId,
         balanceByPocket: {christmas: kes(3200)},
         at: typedAt,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
       );
       final second = eat(2026, 12, 21);
       await savings.updateBalances(
         accountId,
         balanceByPocket: {christmas: kes(3240)},
         at: second,
+        gapIsInterest: true,
       );
       expect((await summary()).interestMinor, kes(125));
       expect((await summary()).updates.map((u) => u.at), [
@@ -1377,6 +1438,41 @@ void main() {
       await savings.undoUpdate(accountId, second);
       expect((await summary()).interestMinor, kes(85));
       expect((await summary()).balanceSetAt, _moment(typedAt));
+    });
+
+    test('a fall takes back interest shown before, as a dated reversal '
+        '(E2)', () async {
+      await firstBalances();
+      await savings.updateBalances(
+        accountId,
+        balanceByPocket: {christmas: kes(3200)},
+        at: typedAt,
+        // Owner decision (23 Dec 2026): unexplained rise is not interest until confirmed
+        gapIsInterest: true,
+      );
+      expect((await totals()).incomeMinor, kes(85));
+      await savings.updateBalances(
+        accountId,
+        balanceByPocket: {christmas: kes(3115)},
+        at: eat(2026, 12, 21),
+      );
+      final [(_, rise), (entry, fall)] = await derived();
+      // The interest first shown stays as it was.
+      expect(rise.amountMinor, kes(85));
+      expect(rise.direction, TransactionDirection.inflow);
+      expect(entry.kind, SavingsEntryKind.interest);
+      expect(fall.amountMinor, kes(85));
+      expect(fall.direction, TransactionDirection.outflow);
+      expect(fall.kind, TransactionKind.reversal);
+      final account = await summary();
+      expect(account.interestMinor, 0);
+      expect(account.balanceMinor, kes(4615));
+      final sums = await totals();
+      expect(sums.incomeMinor, 0);
+      expect(sums.spendingMinor, 0);
+      await journal.sync();
+      expect(await held(BookAccount.money(accountId)), kes(4615));
+      expect(await journal.unbalanced(), isEmpty);
     });
 
     test('undoing a correction it showed removes that balance', () async {

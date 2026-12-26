@@ -56,6 +56,50 @@ void main() {
     },
   );
 
+  test("an account's opening keeps where it came from on every phone "
+      '(I4)', () async {
+    final me = Phone('Achieng');
+    final jane = Phone('Jane Wairimu');
+    final cash = await me.account('Cash box');
+    // A statement gave its opening: 5,000 on 1 January.
+    await (me.db.update(me.db.accounts)..where((a) => a.id.equals(cash))).write(
+      const AccountsCompanion(
+        openingBalanceSource: Value(BalanceSource.statementImported),
+      ),
+    );
+    await share(me, {jane: ShareRole.member});
+    Future<Account> janes() => jane.db.select(jane.db.accounts).getSingle();
+    expect((await janes()).openingBalanceMinor, kes(5000));
+    expect(
+      (await janes()).openingBalanceSource,
+      BalanceSource.statementImported,
+    );
+
+    // The amount changes, its source does not: it still goes with it.
+    me.now += const Duration(hours: 1).inMilliseconds;
+    await (me.db.update(me.db.accounts)..where((a) => a.id.equals(cash))).write(
+      AccountsCompanion(openingBalanceMinor: Value(kes(5200))),
+    );
+    await me.sendTo(jane);
+    expect((await janes()).openingBalanceMinor, kes(5200));
+    expect(
+      (await janes()).openingBalanceSource,
+      BalanceSource.statementImported,
+    );
+
+    // The person types it.
+    me.now += const Duration(hours: 1).inMilliseconds;
+    await (me.db.update(me.db.accounts)..where((a) => a.id.equals(cash))).write(
+      AccountsCompanion(
+        openingBalanceMinor: Value(kes(6000)),
+        openingBalanceSource: const Value(BalanceSource.userSet),
+      ),
+    );
+    await me.sendTo(jane);
+    expect((await janes()).openingBalanceMinor, kes(6000));
+    expect((await janes()).openingBalanceSource, BalanceSource.userSet);
+  });
+
   test('three members: changes pass on through whoever sends them', () async {
     final me = Phone('Achieng');
     final jane = Phone('Jane Wairimu');

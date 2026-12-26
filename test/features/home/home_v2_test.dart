@@ -5,6 +5,7 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/domain/budget/safe_to_spend.dart';
 import 'package:pesaclarity/src/domain/budget/until_next_money.dart';
+import 'package:pesaclarity/src/domain/budget/usual_spending_safe.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/home/home_period.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
@@ -200,6 +201,73 @@ void main() {
       tester.widget<HeroFigureCard>(find.byType(HeroFigureCard)).belowZero,
       isFalse,
     );
+  });
+
+  testAppWidgets('no budget: Safe to spend from usual spending', (
+    tester,
+  ) async {
+    // A usual day of 1,200, 500 spent today, plenty on hand (owner's
+    // decision, 26 December 2026: usual spending comes first).
+    const usual = UsualSpendingSafe(
+      usualDayMinor: 120000,
+      days: 30,
+      onHandMinor: 5000000,
+      spentTodayMinor: 50000,
+    );
+    await _pump(
+      tester,
+      entries: _history,
+      safe: const HomeSafe(usual: usual),
+    );
+    expect(find.text('KES 700'), findsOneWidget);
+    expect(find.text('Based on your usual spending'), findsOneWidget);
+    expect(find.textContaining('a day for'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('home-safe')));
+    await tester.pumpAndSettle();
+    expect(find.text('Usual day (30-day average)'), findsOneWidget);
+    expect(find.text('Capped at On hand'), findsNothing);
+    expect(find.text('− Spent today'), findsOneWidget);
+    expect(find.text('= Left today'), findsOneWidget);
+  });
+
+  testAppWidgets('usual spending is held to On hand', (tester) async {
+    const usual = UsualSpendingSafe(
+      usualDayMinor: 120000,
+      days: 30,
+      onHandMinor: 80000,
+      spentTodayMinor: 0,
+    );
+    await _pump(
+      tester,
+      entries: _history,
+      safe: const HomeSafe(usual: usual),
+    );
+    expect(find.text('KES 800'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home-safe')));
+    await tester.pumpAndSettle();
+    expect(find.text('Capped at On hand'), findsOneWidget);
+  });
+
+  testAppWidgets('usual spending sets the bills aside first', (tester) async {
+    // On hand 19,000, Rent 18,000 due before the next money: 1,000 today,
+    // not the usual 1,200 (audit SB-1).
+    const usual = UsualSpendingSafe(
+      usualDayMinor: 120000,
+      days: 30,
+      onHandMinor: 1900000,
+      spentTodayMinor: 0,
+      billsMinor: 1800000,
+    );
+    await _pump(
+      tester,
+      entries: _history,
+      safe: const HomeSafe(usual: usual),
+    );
+    expect(find.text('KES 1,000'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home-safe')));
+    await tester.pumpAndSettle();
+    expect(find.text('Capped at On hand less bills'), findsOneWidget);
   });
 
   testAppWidgets('a new person sees how to start, not zeros', (tester) async {

@@ -1,9 +1,7 @@
 import '../../core/money/money.dart';
 import '../books/journal_balances.dart';
-import '../enums.dart';
 import '../time/calendar.dart';
 import 'fuliza.dart';
-import 'fuliza_debt.dart';
 import 'ledger_entry.dart';
 import 'ledger_role.dart';
 
@@ -58,7 +56,8 @@ class LedgerTotals {
   }) {
     currency ??= BaseCurrency.code;
     final all = history.where((e) => e.currency == currency).toList();
-    final tally = _Tally(_fulizaOf(all, journal), journal, (from, to));
+    final fuliza = fulizaLedgerOf(all, journal);
+    final tally = _Tally(fuliza, journal, (from, to));
     for (final entry in all) {
       if (entry.occurredAt.isBefore(from) || !entry.occurredAt.isBefore(to)) {
         // A closed month's transaction, or an edit to one, posted in this
@@ -73,7 +72,7 @@ class LedgerTotals {
     // Daily Fuliza charges post on their own days, not with an entry.
     tally.fees +=
         journal?.fulizaChargesApartIn(currency: currency, from: from, to: to) ??
-        0;
+        fuliza.dailyChargesIn(from, to);
     return tally.totals;
   }
 
@@ -95,7 +94,7 @@ class LedgerTotals {
         if (e.currency == currency) e,
     ];
     final ids = {for (final e in counted) e.id};
-    final fuliza = _fulizaOf([
+    final fuliza = fulizaLedgerOf([
       for (final e in history)
         if (e.currency == currency && !ids.contains(e.id)) e,
       ...counted,
@@ -113,6 +112,57 @@ class LedgerTotals {
       for (final MapEntry(:key, :value) in days.entries) key: value.totals,
     };
   }
+
+  /// These totals with what [posted] adds: the journal's postings of
+  /// records that are no transaction, such as its adjustment entries
+  /// (`JournalBalances.adjustmentsIn`, DB-16). They move no account the
+  /// app keeps, so money in, own moves and borrowing stay as they are.
+  LedgerTotals plus(PostedParts posted) => LedgerTotals(
+    incomeMinor: incomeMinor + posted.incomeMinor,
+    spendingMinor: spendingMinor + posted.spendingMinor,
+    feesMinor: feesMinor + posted.allFeesMinor,
+    taxMinor: taxMinor + posted.taxMinor,
+    savingMinor: savingMinor + posted.savingMinor,
+    debtRepaymentMinor: debtRepaymentMinor,
+    borrowingMinor: borrowingMinor,
+    ownTransferMinor: ownTransferMinor,
+    awaitingPayeeMinor: awaitingPayeeMinor,
+    moneyInMinor: moneyInMinor,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is LedgerTotals &&
+      other.incomeMinor == incomeMinor &&
+      other.spendingMinor == spendingMinor &&
+      other.feesMinor == feesMinor &&
+      other.taxMinor == taxMinor &&
+      other.savingMinor == savingMinor &&
+      other.debtRepaymentMinor == debtRepaymentMinor &&
+      other.borrowingMinor == borrowingMinor &&
+      other.ownTransferMinor == ownTransferMinor &&
+      other.awaitingPayeeMinor == awaitingPayeeMinor &&
+      other.moneyInMinor == moneyInMinor;
+
+  @override
+  int get hashCode => Object.hash(
+    incomeMinor,
+    spendingMinor,
+    feesMinor,
+    taxMinor,
+    savingMinor,
+    debtRepaymentMinor,
+    borrowingMinor,
+    ownTransferMinor,
+    awaitingPayeeMinor,
+    moneyInMinor,
+  );
+
+  @override
+  String toString() =>
+      'LedgerTotals(income: $incomeMinor, moneyIn: $moneyInMinor, '
+      'spending: $spendingMinor, fees: $feesMinor, tax: $taxMinor, '
+      'saving: $savingMinor)';
 
   final int incomeMinor;
 
@@ -142,30 +192,36 @@ class LedgerTotals {
   final int moneyInMinor;
 }
 
-/// Fuliza's draws and repayments in [all]. What came off Fuliza owed is
-/// read from the [journal]'s postings when there is one, so a repayment
-/// M-Pesa made from money coming in, with no message, counts like one with
-/// a message (audit D5); without one, from the messages and the M-Pesa
-/// wallets' balances ([fulizaAutoRepaid]).
-FulizaLedger _fulizaOf(List<LedgerEntry> all, JournalBalances? journal) {
-  final anyFuliza = all.any(
-    (e) =>
-        e.kind == TransactionKind.fulizaDraw ||
-        e.kind == TransactionKind.fulizaRepayment,
-  );
-  if (!anyFuliza) return FulizaLedger.of(all);
-  if (journal == null) {
-    final auto = fulizaAutoRepaid(all);
-    if (auto.isEmpty) return FulizaLedger.of(all);
-    return FulizaLedger.of(
-      all,
-      repaid: {
-        for (final e in all)
-          if (e.kind == TransactionKind.fulizaRepayment) e.id: e.amountMinor,
-        ...auto,
-      },
-    );
-  }
+/// What [entry] adds to money in, the figure Home, Insights and every
+/// "money in" show: Home's definition, money that arrived (income and
+/// money from someone not named yet, [isMoneyArrived]). Which entries
+/// count follows the record; how much follows [posted], the entry's
+/// journal postings, where there are any (DB-26, DB-27): its income, and
+/// what it paid off money owed to the space (a customer's debt, a receipt
+/// linked to an invoice). Money from someone not named yet waits in Not
+/// yet sorted, which other lines share, so it counts as it arrived.
+/// Without [posted], as the entry reads alone ([moneyInOf]).
+int arrivedOf(LedgerEntry entry, PostedParts? posted) {
+  if (posted == null || !entry.isInflow) return moneyInOf(entry);
+  return switch (roleOf(entry)) {
+    LedgerRole.income => posted.incomeMinor + posted.collectedMinor,
+    LedgerRole.awaitingPayee => entry.amountMinor,
+    _ => 0,
+  };
+}
+
+/// What [entry] adds to spending: its journal entry's posted spending
+/// where [journal] posted it, otherwise as it reads alone ([spendingOf]).
+int postedSpendingOf(LedgerEntry entry, JournalBalances? journal) =>
+    journal?.partsOf(entry)?.spendingMinor ?? spendingOf(entry);
+
+/// Fuliza's draws, repayments and charges in [all]. What came off Fuliza
+/// owed is read from the [journal]'s postings when there is one, so a
+/// repayment M-Pesa made from money coming in, with no message, counts
+/// like one with a message (audit D5); without one, from the walks of the
+/// M-Pesa wallets the journal posts from ([FulizaLedger.of]).
+FulizaLedger fulizaLedgerOf(List<LedgerEntry> all, JournalBalances? journal) {
+  if (journal == null) return FulizaLedger.of(all);
   return FulizaLedger.of(
     all,
     repaid: {
@@ -218,7 +274,7 @@ class _Tally {
 
   void add(LedgerEntry entry) {
     final amount = entry.amountMinor;
-    arrived += moneyInOf(entry);
+    arrived += arrivedOf(entry, _posted(entry));
     // Fuliza M-Pesa took from this entry's money, with no message of its
     // own (audit D5).
     repayment += fuliza.repaidFrom(entry);

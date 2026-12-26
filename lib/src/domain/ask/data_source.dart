@@ -45,6 +45,22 @@ class AskSafeToSpend {
 /// Everything Ask reads, from the open space only. The app's version reads
 /// the space's repositories and the same providers its screens use, so an
 /// answer always matches what the screen shows.
+/// A period's money in, spending and money out, in the base currency's
+/// minor units ([AskDataSource.flowTotals]).
+class AskFlowTotals {
+  const AskFlowTotals({
+    required this.moneyInMinor,
+    required this.spendingMinor,
+    required this.moneyOutMinor,
+  });
+
+  final int moneyInMinor;
+  final int spendingMinor;
+
+  /// Spending and charges.
+  final int moneyOutMinor;
+}
+
 abstract interface class AskDataSource {
   /// Categories, payees, accounts and stock items Ask can name.
   Future<List<AskEntity>> entities();
@@ -90,6 +106,13 @@ abstract interface class AskDataSource {
   /// Charges paid in [period], as Insights counts them: transaction fees
   /// and Fuliza charges, from the journal.
   Future<int> fees(AskPeriod period);
+
+  /// The space's money in, spending and money out in [period], as Home and
+  /// Insights show them (the ledger's query layer, doc 20 §7), or null to
+  /// sum the entries. Ask uses them for a total with nothing named (no
+  /// category, payee or account), so its "Spending", "Money out" and
+  /// "Money in" are Home's (DB-27); a named total sums its entries.
+  Future<AskFlowTotals?> flowTotals(AskPeriod period);
 
   /// Items running low, with what is left as [AskLine.count] in thousandths.
   Future<List<AskLine>> lowStock();

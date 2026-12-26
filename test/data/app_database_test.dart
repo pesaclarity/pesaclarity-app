@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/connection.dart';
 import 'package:pesaclarity/src/data/database/database_key_store.dart';
+import 'package:pesaclarity/src/data/database/integrity_triggers.dart'
+    show checkpointTriggers;
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/institutions_repository.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
@@ -18,6 +20,8 @@ import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../helpers/balance_oracle.dart';
+import 'evidence_tombstones_schema_test.dart' show v100Downgrades;
+import 'links_and_foundations_schema_test.dart' show v101Downgrades;
 
 void main() {
   group('SQLCipher', () {
@@ -145,6 +149,7 @@ void main() {
           TransactionDirection direction,
           TransactionKind kind, {
           int? payeeId,
+          int? to,
         }) => transactions.add(
           TransactionsCompanion.insert(
             accountId: account,
@@ -153,6 +158,7 @@ void main() {
             direction: direction,
             kind: Value(kind),
             payeeId: Value(payeeId),
+            transferAccountId: Value(to),
             source: TransactionSource.sms,
           ),
         );
@@ -163,6 +169,8 @@ void main() {
           500000,
           TransactionDirection.outflow,
           TransactionKind.bank,
+          // Named by the person: amount and time alone never pair (C1).
+          to: mpesa,
         );
         final into = await add(
           mpesa,
@@ -230,6 +238,9 @@ void main() {
     /// Fuliza and snacks had their own categories.
     Future<AppDatabase> version11() async {
       final old = AppDatabase(NativeDatabase(file));
+      for (final s in [...v101Downgrades, ...v100Downgrades]) {
+        await old.customStatement(s);
+      }
       await old.customStatement(
         "DELETE FROM categories WHERE key IN ('fuliza_repayment', 'snacks')",
       );
@@ -923,6 +934,9 @@ void main() {
     /// Takes the current schema in [old] back to version 45, before money
     /// lent from a transaction.
     Future<void> toVersion45(AppDatabase old) async {
+      for (final s in [...v101Downgrades, ...v100Downgrades]) {
+        await old.customStatement(s);
+      }
       await old.customStatement(
         'ALTER TABLE transactions DROP COLUMN lent_loan_id',
       );
@@ -1915,9 +1929,11 @@ void main() {
       await reading(second);
       // One balance per pocket at a time.
       await expectLater(reading(first), throwsA(isA<SqliteException>()));
+      // Owner decision (23 Dec 2026): unexplained rise is not interest until
+      // confirmed: a new reading starts with no answer, not a default Yes.
       expect(
         (await db.select(db.savingsReadings).get()).every(
-          (r) => r.gapIsInterest,
+          (r) => r.gapIsInterest == null,
         ),
         isTrue,
       );
@@ -2016,6 +2032,11 @@ void main() {
             );
       }
       await old.customStatement('DROP TABLE declined_transfers');
+      // A version 32 file has no version 103 triggers, which name the
+      // columns dropped below.
+      for (final trigger in checkpointTriggers) {
+        await old.customStatement('DROP TRIGGER $trigger');
+      }
       // transfer_account_id stays: SQLite cannot drop a foreign key column,
       // and the step adds it only when missing.
       for (final column in [

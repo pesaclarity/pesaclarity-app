@@ -1,8 +1,7 @@
 import '../../core/money/money.dart';
 import '../books/journal_balances.dart';
-import '../ledger/fuliza.dart';
 import '../ledger/ledger_entry.dart';
-import '../ledger/ledger_role.dart';
+import '../ledger/ledger_totals.dart';
 import '../time/calendar.dart';
 import 'spending_charts.dart';
 
@@ -44,7 +43,7 @@ class MonthLookBack {
   }) {
     currency ??= BaseCurrency.code;
     final all = history.where((e) => e.currency == currency).toList();
-    final fuliza = FulizaLedger.of(all);
+    final fuliza = fulizaLedgerOf(all, journal);
     final before = month.previous;
     var spent = 0, income = 0, spentBefore = 0, incomeBefore = 0;
     final byDay = <CalendarDate, int>{};
@@ -55,7 +54,8 @@ class MonthLookBack {
       if (!inMonth && !before.contains(date)) continue;
       final out = spendingPartsOf(e, fuliza, journal: journal);
       final outMinor = out.fold(0, (sum, p) => sum + p.$2);
-      final inMinor = incomeOf(e);
+      // Money in as Home shows it (L1-7), from the journal where posted.
+      final inMinor = arrivedOf(e, journal?.partsOf(e));
       if (!inMonth) {
         spentBefore += outMinor;
         incomeBefore += inMinor;
@@ -64,7 +64,7 @@ class MonthLookBack {
       spent += outMinor;
       income += inMinor;
       byDay[date] = (byDay[date] ?? 0) + outMinor;
-      final one = moneyIn ? inMinor : spendingOf(e);
+      final one = moneyIn ? inMinor : postedSpendingOf(e, journal);
       if (one > 0) {
         payments.add((
           name: e.payeeName ?? e.counterpartyName ?? 'Payment',
@@ -76,7 +76,7 @@ class MonthLookBack {
     }
     // Daily Fuliza charges posted on their own days (audit D6) are money
     // out, but a day with only a charge is still a day nothing was spent.
-    for (final (date, minor) in fulizaChargesByDay(journal, currency)) {
+    for (final (date, minor) in fulizaChargesByDay(journal, currency, fuliza)) {
       if (month.contains(date)) {
         spent += minor;
       } else if (before.contains(date)) {

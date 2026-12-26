@@ -126,5 +126,10 @@ void main() {
     await debts.addInterestAdjustment(loan, check, reason: 'Interest', at: at);
     await debts.confirmBalance(loan, 21000000, DateTime.utc(2026, 12, 10));
     expect(await owed(), 21000000);
+    // The records hold the adjustment, 212,400; the lender's 210,000
+    // shows, and the 2,400 between them is asked about, never posted.
+    final debt = (await debts.debts(today: today)).single;
+    expect(debt.recordsBalanceMinor, 21240000);
+    expect(debt.unexplainedMinor, -240000);
   });
 }

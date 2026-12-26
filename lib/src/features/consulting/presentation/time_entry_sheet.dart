@@ -7,10 +7,12 @@ import '../../../domain/hours/hours.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/colour_row.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../theme/layout.dart';
 import '../application/client_providers.dart';
 import '../application/timesheet_providers.dart';
+import 'ledger_parts.dart' show clientColour, clientColourKey;
 
 /// Opens a new time entry for [day] (mockup 11).
 Future<void> showTimeEntrySheet(
@@ -43,6 +45,10 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
   final _hours = TextEditingController();
   bool _billable = true;
   bool _busy = false;
+
+  /// The entry's colour on the Work calendar, a palette key; null for the
+  /// client's.
+  String? _colour;
 
   @override
   void dispose() {
@@ -97,6 +103,8 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
           onChanged: (v) => setState(() {
             _client = v;
             _engagement = null;
+            // Another client: its own colour is Default.
+            if (v != null && _colour == clientColourKey(v)) _colour = null;
           }),
         ),
         if (engagements.isNotEmpty) ...[
@@ -185,6 +193,18 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
           value: _billable,
           onChanged: (v) => setState(() => _billable = v),
         ),
+        if (client != null) ...[
+          const SizedBox(height: 8),
+          // Owner decision (23 Dec 2026): Default is the client's colour,
+          // shown once.
+          ColourRow(
+            key: const Key('entry-colour'),
+            defaultColour: clientColour(client),
+            defaultKey: clientColourKey(client),
+            selected: _colour,
+            onChanged: (key) => setState(() => _colour = key),
+          ),
+        ],
         const SizedBox(height: 8),
         Text('RATE', style: theme.textTheme.labelMedium),
         const SizedBox(height: 4),
@@ -234,6 +254,9 @@ class _TimeEntrySheetState extends ConsumerState<TimeEntrySheet> {
                       billable: _billable,
                       engagementId: _engagement,
                       engagementProjectId: _project,
+                      colour: _colour == clientColourKey(client)
+                          ? null
+                          : _colour,
                     ),
                   )
                 : null,

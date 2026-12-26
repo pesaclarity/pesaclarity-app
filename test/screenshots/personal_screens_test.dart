@@ -1,15 +1,18 @@
 // Personal screens for the marketing screenshots: a made-up salaried
 // person's months, drawn by the app's own widgets (README, Screenshots).
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/domain/budget/usual_spending_safe.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/features/activity/presentation/activity_screen.dart';
 import 'package:pesaclarity/src/features/currency/application/currency_controller.dart';
 import 'package:pesaclarity/src/features/debts/presentation/debts_screen.dart';
 import 'package:pesaclarity/src/features/goals/presentation/goals_screen.dart';
+import 'package:pesaclarity/src/features/home/application/home_safe_provider.dart';
 import 'package:pesaclarity/src/features/home/presentation/home_screen.dart';
 import 'package:pesaclarity/src/features/home/presentation/things_to_sort_screen.dart';
 import 'package:pesaclarity/src/features/insights/presentation/insights_screen.dart';
@@ -33,7 +36,12 @@ Widget _shell(Widget screen, int tab, {Widget? root, bool compact = false}) =>
       compact: compact,
     );
 
-Future<void> _pump(WidgetTester tester, Widget home, {bool seed = true}) async {
+Future<void> _pump(
+  WidgetTester tester,
+  Widget home, {
+  bool seed = true,
+  List<Override> overrides = const [],
+}) async {
   final db = openTestDatabase();
   if (seed) await tester.runAsync(() => PersonalRecords(db).seed());
   await tester.pumpWidget(
@@ -44,6 +52,7 @@ Future<void> _pump(WidgetTester tester, Widget home, {bool seed = true}) async {
         deviceRegionProvider.overrideWithValue('KE'),
         activeSpaceProvider.overrideWithValue(Space.personal),
         ...appLockOverrides(),
+        ...overrides,
       ],
       child: shotApp(home),
     ),
@@ -55,6 +64,30 @@ Future<void> _pump(WidgetTester tester, Widget home, {bool seed = true}) async {
 void main() {
   screenshot('home', (tester) async {
     await _pump(tester, _shell(const HomeScreen(), 0));
+    await snap(tester);
+  });
+
+  // No day-to-day budget: Safe to spend from usual spending, opened to its
+  // lines (owner's decision, 26 December 2026).
+  screenshot('home-usual-spending', (tester) async {
+    await _pump(
+      tester,
+      _shell(const HomeScreen(), 0),
+      overrides: [
+        homeSafeProvider.overrideWithValue(
+          const HomeSafe(
+            usual: UsualSpendingSafe(
+              usualDayMinor: 120000,
+              days: 30,
+              onHandMinor: 5000000,
+              spentTodayMinor: 50000,
+            ),
+          ),
+        ),
+      ],
+    );
+    await tester.tap(find.byKey(const Key('home-safe')));
+    await tester.pumpAndSettle();
     await snap(tester);
   });
 

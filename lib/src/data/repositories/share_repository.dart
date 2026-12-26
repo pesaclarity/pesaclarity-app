@@ -463,6 +463,7 @@ class ShareRepository {
             '${sharedAccountTypeSql('a.type')} AS type, '
             'a.type AS $accountTypeField, a.currency, '
             'a.opening_balance_minor AS opening, a.opening_date AS since, '
+            'a.opening_balance_source AS $openingSourceField, '
             'r.rate_basis_points AS $rateField, '
             'r.rate_set_at AS $rateSetField, '
             'r.start_day AS $rateStartField, '
@@ -544,10 +545,6 @@ class ShareRepository {
           );
           log.add(c);
           await _log(c);
-          await (_db.delete(
-                _db.shareSeen,
-              )..where((r) => r.entity.equals(entity.name) & r.uid.equals(uid)))
-              .go();
           count++;
         }
         continue;
@@ -569,10 +566,18 @@ class ShareRepository {
         final (by, recordedBy) =
             log.addedBy(entity, uid) ?? (s.myMemberId, null);
         final mine = by == s.myMemberId || recordedBy == s.myMemberId;
+        bool changed(String key) =>
+            (seen.containsKey(key) ? seen[key] : _unsent[key]) != fields[key];
+        // An opening's source goes again with every change to the opening,
+        // so its clock says it speaks for them ([accountOpeningSource]).
+        final openingMoved =
+            entity == ShareEntity.account &&
+            (changed('opening') || changed('since'));
         for (final MapEntry(:key, :value) in fields.entries) {
           // A field an older version never sent reads as its default.
-          final before = seen.containsKey(key) ? seen[key] : _unsent[key];
-          if (before == value) continue;
+          if (!changed(key) && !(openingMoved && key == openingSourceField)) {
+            continue;
+          }
           // Only the member who added a transaction says where it came
           // from: another's row here reads as typed in until they do.
           if (entity == ShareEntity.transaction &&
@@ -1389,17 +1394,36 @@ class ShareRepository {
             : 0);
     items.sort((a, b) => rank(a).compareTo(rank(b)));
     final members = log.members;
+    final written = <String>{};
     for (final (entity, uid) in items) {
       if (entity.logOnly) continue;
+      written.add(shareTables[entity.name]!);
       final fields = log.fields(entity, uid);
       if (fields == null) {
         await _deleteRow(entity, uid);
       } else {
         final (by, recordedBy) = log.addedBy(entity, uid) ?? (null, null);
-        await _upsertRow(entity, uid, fields, by, recordedBy, members);
+        await _upsertRow(
+          entity,
+          uid,
+          entity == ShareEntity.account
+              ? {
+                  ...fields,
+                  openingSourceField: accountOpeningSource(log, uid, fields),
+                }
+              : fields,
+          by,
+          recordedBy,
+          members,
+        );
       }
     }
     await _db.delete(_db.shareDirty).go();
+    // The rows above go in with raw SQL, which drift does not report: say
+    // which tables changed, so Home, Activity and the journal recompute.
+    if (written.isNotEmpty) {
+      _db.notifyUpdates({for (final t in written) TableUpdate(t)});
+    }
   }
 
   int _order(ShareEntity e) {
@@ -1516,18 +1540,23 @@ class ShareRepository {
           f['currency'],
           f['opening'],
           f['since'],
+          // Where the opening came from, when the phone that set it said
+          // ([accountOpeningSource]); otherwise not known.
+          f[openingSourceField],
         ];
         if (id == null) {
           await _db.customStatement(
             'INSERT INTO accounts (name, type, currency, '
-            'opening_balance_minor, opening_date, share_uid) '
-            'VALUES (?, ?, ?, ?, ?, ?)',
+            'opening_balance_minor, opening_date, opening_balance_source, '
+            'share_uid) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?)',
             [...values, uid],
           );
         } else {
           await _db.customStatement(
             'UPDATE accounts SET name = ?, type = ?, currency = ?, '
-            'opening_balance_minor = ?, opening_date = ? WHERE id = ?',
+            'opening_balance_minor = ?, opening_date = ?, '
+            'opening_balance_source = ? WHERE id = ?',
             [...values, id],
           );
         }

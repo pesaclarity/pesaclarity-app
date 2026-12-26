@@ -7,6 +7,7 @@ import '../../domain/ledger/message_twins.dart';
 import '../../domain/ledger/own_transfers.dart' show statementDateOffset;
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
+import '../database/integrity_triggers.dart';
 import 'app_settings_repository.dart';
 import 'correction_trail.dart';
 import 'fuliza_split_repair.dart';
@@ -358,8 +359,10 @@ Future<int> removeMessageCopies(AppDatabase db) async {
 /// way on the same account, in the account's currency, with no reference
 /// of the same kind that differs, whose amount is what the payment took:
 /// what the rate the person got gives, when the payment has one against
-/// the account's currency, else an amount that agrees with it as a card
-/// payment and its account's debit do ([cardAmountsAgree]). A payment with
+/// the account's currency, or that prints the same reference, else
+/// exactly its amount at the day's rate
+/// ([cardAmountsAgree]); a line only close to it stays, asked about as a
+/// likely duplicate (A12). A payment with
 /// more than one such line, or a line such for more than one payment, is
 /// left as it is: either could be a real purchase. The payment stays,
 /// taking what the person set on the line, and the line's amount as the
@@ -401,6 +404,12 @@ Future<int?> mergeStatementCopiesAbroad(AppDatabase db) async {
           dateOnly(r))
         r,
   ];
+  // The same reference on both: one payment, whatever the margin (A12).
+  bool sameReceipt(TransactionRecord a, TransactionRecord b) {
+    final ra = a.receiptNo?.trim().toUpperCase() ?? '';
+    return ra.isNotEmpty && ra == (b.receiptNo?.trim().toUpperCase() ?? '');
+  }
+
   bool receiptsDiffer(TransactionRecord a, TransactionRecord b) {
     final ra = a.receiptNo?.trim().toUpperCase() ?? '';
     final rb = b.receiptNo?.trim().toUpperCase() ?? '';
@@ -434,12 +443,13 @@ Future<int?> mergeStatementCopiesAbroad(AppDatabase db) async {
       inAccount,
       [
         for (final line in sameDay)
-          if (rateGot
-              ? (line.amountMinor - inAccount).abs() <= rounding
-              : cardAmountsAgree(
-                  foreignInBase: inAccount,
-                  accountInBase: line.amountMinor,
-                ))
+          if (sameReceipt(line, payment) ||
+              (rateGot
+                  ? (line.amountMinor - inAccount).abs() <= rounding
+                  : cardAmountsAgree(
+                      foreignInBase: inAccount,
+                      accountInBase: line.amountMinor,
+                    )))
             line,
       ],
     );
@@ -505,12 +515,13 @@ Future<void> _removeInto(
       transferAccountId: Value(now.transferAccountId ?? copy.transferAccountId),
     ),
   );
-  for (final table in ['sale_payments', 'quick_records']) {
-    await db.customStatement(
-      'UPDATE $table SET transaction_id = ? WHERE transaction_id = ?',
-      [kept.id, copy.id],
-    );
-  }
+  await db.customStatement(
+    'UPDATE sale_payments SET transaction_id = ? WHERE transaction_id = ?',
+    [kept.id, copy.id],
+  );
+  // One payment settles one quick record: the copy's moves only when
+  // the row kept settles none; any other waits again.
+  await db.customStatement(moveQuickRecordSql, [kept.id, copy.id]);
   await db.customStatement(
     'INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) '
     'SELECT ?, tag_id FROM transaction_tags WHERE transaction_id = ?',

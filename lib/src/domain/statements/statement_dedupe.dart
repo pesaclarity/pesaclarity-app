@@ -74,9 +74,10 @@ const defaultDedupeWindow = Duration(minutes: 10);
 /// ([DedupeFields.inLineCurrencyMinor]), such as a card payment abroad,
 /// never matches by its amount: last, it matches a line the same way
 /// within [window] (the same day for a line with only a date), with no
-/// receipt that rules it out as above, whose amount it agrees with as a
-/// card payment and its account's debit do ([cardAmountsAgree]), the
-/// closest first. A transaction two such lines of different amounts fit,
+/// receipt that rules it out as above, that prints the same receipt
+/// (whatever the bank's margin) or whose amount is exactly its amount at
+/// the day's rate ([cardAmountsAgree]); a line only close to it is added
+/// and asked about as a likely duplicate (A12). A transaction two such lines of different amounts fit,
 /// or a line two such transactions of different amounts fit, matches
 /// none: it could be either, such as the bank's debit for a card payment
 /// and a purchase in the account's currency that day.
@@ -89,24 +90,60 @@ List<int?> matchStatementLines(
   final used = <int>{};
   final result = List<int?>.filled(lines.length, null);
 
+  // Each line takes its closest free transaction. A line left with none
+  // then takes one from a line this pass matched, if that line can move to
+  // another free one: the most lines matched, never one left out that a
+  // one-to-one pairing would match (A3).
   void pass(bool Function(DedupeFields line, DedupeFields known) matches) {
-    for (var i = 0; i < lines.length; i++) {
-      if (result[i] != null) continue;
-      LedgerCandidate? best;
-      for (final candidate in existing) {
-        if (used.contains(candidate.id)) continue;
-        if (!matches(lines[i], candidate.fields)) continue;
-        if (best == null ||
-            _distance(lines[i], candidate.fields) <
-                _distance(lines[i], best.fields)) {
-          best = candidate;
-        }
-      }
+    final open = [
+      for (var i = 0; i < lines.length; i++)
+        if (result[i] == null) i,
+    ];
+    // Each open line's fitting transactions, closest first, then in the
+    // order given.
+    final fits = <int, List<LedgerCandidate>>{};
+    for (final i in open) {
+      final found = [
+        for (final (k, candidate) in existing.indexed)
+          if (!used.contains(candidate.id) &&
+              matches(lines[i], candidate.fields))
+            (k, candidate),
+      ];
+      found.sort((a, b) {
+        final byTime = _distance(
+          lines[i],
+          a.$2.fields,
+        ).compareTo(_distance(lines[i], b.$2.fields));
+        return byTime != 0 ? byTime : a.$1.compareTo(b.$1);
+      });
+      fits[i] = [for (final (_, candidate) in found) candidate];
+    }
+    // Which line of this pass holds each transaction.
+    final holder = <int, int>{};
+    for (final i in open) {
+      final best = fits[i]!.where((c) => !holder.containsKey(c.id)).firstOrNull;
       if (best != null) {
-        used.add(best.id);
+        holder[best.id] = i;
         result[i] = best.id;
       }
     }
+    bool augment(int i, Set<int> seen) {
+      for (final candidate in fits[i]!) {
+        if (!seen.add(candidate.id)) continue;
+        final other = holder[candidate.id];
+        if (other == null || augment(other, seen)) {
+          holder[candidate.id] = i;
+          result[i] = candidate.id;
+          return true;
+        }
+      }
+      return false;
+    }
+
+    for (final i in open) {
+      if (result[i] == null) augment(i, {});
+    }
+    used.addAll(holder.keys);
   }
 
   bool sameAmount(DedupeFields a, DedupeFields b) =>
@@ -154,11 +191,19 @@ List<int?> matchStatementLines(
               ? !_sameShapeReceiptsDiffer(a, b) &&
                     _dayOf(a.occurredAt, dayOffset) ==
                         _dayOf(b.occurredAt, dayOffset)
-              : !_receiptsDiffer(a, b) && _distance(a, b) <= window) ||
-          !cardAmountsAgree(
-            foreignInBase: inLines,
-            accountInBase: a.amountMinor,
-          )) {
+              : !_receiptsDiffer(a, b) && _distance(a, b) <= window)) {
+        continue;
+      }
+      // The same reference on both is the same payment whatever the
+      // bank's margin, and the surest pair (A12).
+      if (_sameReceipt(a, b)) {
+        abroad.add((i, candidate, -1));
+        continue;
+      }
+      if (!cardAmountsAgree(
+        foreignInBase: inLines,
+        accountInBase: a.amountMinor,
+      )) {
         continue;
       }
       abroad.add((i, candidate, (a.amountMinor - inLines).abs()));
@@ -166,13 +211,17 @@ List<int?> matchStatementLines(
   }
   final amountsFor = <int, Set<int>>{};
   final amountsOn = <int, Set<int>>{};
-  for (final (i, candidate, _) in abroad) {
+  for (final (i, candidate, off) in abroad) {
+    if (off < 0) continue;
     (amountsFor[candidate.id] ??= {}).add(lines[i].amountMinor);
     (amountsOn[i] ??= {}).add(candidate.fields.inLineCurrencyMinor!);
   }
   abroad
     ..removeWhere(
-      (x) => amountsFor[x.$2.id]!.length > 1 || amountsOn[x.$1]!.length > 1,
+      (x) =>
+          x.$3 >= 0 &&
+          ((amountsFor[x.$2.id]?.length ?? 0) > 1 ||
+              (amountsOn[x.$1]?.length ?? 0) > 1),
     )
     ..sort(
       (x, y) => x.$3 != y.$3

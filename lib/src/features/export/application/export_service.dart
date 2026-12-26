@@ -13,14 +13,13 @@ import '../../../core/export/pdf_encoder.dart';
 import '../../../core/export/xlsx_encoder.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/repositories/export_repository.dart';
-import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/journal_balances.dart';
 import '../../../domain/export/export_tables.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/tags/tag_totals.dart';
 import '../../../domain/time/calendar.dart';
-import '../../currency/application/currency_controller.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 
 /// File formats an export can take.
 enum ExportFormat {
@@ -383,8 +382,7 @@ final exportServiceProvider = Provider<ExportService>(
     cacheDirectory: ref.watch(exportCacheDirectoryProvider),
     sharer: ref.watch(fileSharerProvider),
     clock: ref.watch(clockProvider),
-    journal: () => ref
-        .read(journalRepositoryProvider)
-        .read(converter: ref.read(currencyConverterProvider)),
+    // The journal snapshot the screens read at this generation (doc 20 §7).
+    journal: () async => (await readLedgerQueriesNow(ref.read)).journal,
   ),
 );

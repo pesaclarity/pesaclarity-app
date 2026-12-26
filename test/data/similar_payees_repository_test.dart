@@ -224,11 +224,21 @@ void main() {
       setByHand: groceries,
       transferAccountId: other,
     );
+    // A loan that exists: a transaction never points at one that does not.
+    final lent = await space.db
+        .into(space.db.lentLoans)
+        .insert(
+          LentLoansCompanion.insert(
+            person: 'MFANO MOJA',
+            amountMinor: 100000,
+            lentOn: DateTime.utc(2026, 9),
+          ),
+        );
     await space.paid(
       'MFANO MOJA',
       till: '000333',
       setByHand: groceries,
-      lentLoanId: 1,
+      lentLoanId: lent,
     );
 
     final index = await space.index();

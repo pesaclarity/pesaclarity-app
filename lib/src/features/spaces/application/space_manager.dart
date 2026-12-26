@@ -31,8 +31,11 @@ import 'spaces_providers.dart';
 /// categories. Every other table is its records.
 const _keptOnClear = {
   'app_settings',
-  // Cleared records stay cleared when messages are read again.
+  // Cleared records stay cleared when messages are read again; the one
+  // evidence record (D1) keeps them as set_aside_messages does, and lets
+  // go of the rest as their own tables are cleared.
   'set_aside_messages',
+  'evidence',
   'accounts',
   'categories',
   'tags',
@@ -40,6 +43,14 @@ const _keptOnClear = {
   'parser_packs',
   'reader_templates',
   'rate_snapshots',
+  // Money facts that lived in app_settings until version 102 (D4), kept as
+  // the settings were.
+  'dated_rates',
+  'own_rates',
+  'own_move_answers',
+  'carried_arrears',
+  'kept_aside_goals',
+  'dismissed_matches',
   // A savings account keeps its goals, as it is kept itself.
   'savings_pockets',
 };
@@ -202,13 +213,16 @@ class SpaceManager {
     final (db, close) = await _open(space.id);
     try {
       final range = from != null && to != null;
-      final parts = held == null || space.id == personalSpaceId
-          ? const <int, int>{}
-          : await ownersPartIn(
+      final kept = held == null || space.id == personalSpaceId
+          ? const <int, ({int minor, DateTime last})>{}
+          : await ownersPartsIn(
               db,
               from: range ? from : null,
               to: range ? to : null,
             );
+      final parts = {
+        for (final MapEntry(:key, :value) in kept.entries) key: value.minor,
+      };
       if (held == HeldOnClear.mine) {
         final personal = _ref.read(personalDatabaseProvider);
         final pay = await ensureCategory(personal, payFromBusinessSeed);
@@ -234,7 +248,7 @@ class SpaceManager {
       }
       if (range) {
         await clearSpaceRange(db, from, to);
-        if (held == HeldOnClear.apart) await keepOwnersPart(db, parts);
+        if (held == HeldOnClear.apart) await keepOwnersPart(db, kept);
         return false;
       }
       await setForeignKeys(db, on: false);
@@ -248,7 +262,7 @@ class SpaceManager {
             if (_keptOnClear.contains(table.actualTableName)) continue;
             await db.delete(table).go();
           }
-          if (held == HeldOnClear.apart) await keepOwnersPart(db, parts);
+          if (held == HeldOnClear.apart) await keepOwnersPart(db, kept);
           // The journal went with the records: post it again from the
           // accounts kept, each with its opening balance.
           await JournalRepository.markForRebuild(db);

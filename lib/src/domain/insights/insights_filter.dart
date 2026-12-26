@@ -1,6 +1,6 @@
 import '../income/payday_rule.dart';
+import '../ledger/financial_scope.dart';
 import '../ledger/ledger_entry.dart';
-import '../ledger/ledger_role.dart';
 import '../time/calendar.dart';
 import 'spending_charts.dart';
 
@@ -187,25 +187,14 @@ class InsightsFilter {
   /// are left out; a move between two picked accounts stays a move, left
   /// out of totals as on Home; a move to or from an account not picked
   /// counts as money out or in.
-  List<LedgerEntry> onPicked(List<LedgerEntry> entries) {
-    final picked = accountIds;
-    if (picked == null) return entries;
-    final accountOf = {for (final e in entries) e.id: e.accountId};
-    return [
-      for (final e in entries)
-        if (picked.contains(e.accountId))
-          if (_otherAccount(e, accountOf) case final other?
-              when !picked.contains(other))
-            e.asMoneyOutOrIn()
-          else
-            e,
-    ];
-  }
+  List<LedgerEntry> onPicked(List<LedgerEntry> entries) =>
+      entriesOnAccounts(entries, accountIds);
 
-  static int? _otherAccount(LedgerEntry e, Map<int, int> accountOf) {
-    if (roleOf(e) != LedgerRole.ownTransfer) return null;
-    return e.transferAccountId ?? accountOf[e.transferPairId];
-  }
+  /// The accounts the filter picked, as a scope of the query layer.
+  AccountScope get accountScope => switch (accountIds) {
+    final ids? => AccountScope.ids(ids),
+    null => AccountScope.all,
+  };
 
   @override
   bool operator ==(Object other) =>

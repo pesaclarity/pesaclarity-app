@@ -11,16 +11,20 @@ import 'quick_records_repository.dart';
 
 /// Withholding tax kept back by clients, with its certificates.
 abstract interface class TaxRepository {
-  /// [person] kept back [amountMinor] of what they owed and paid it to KRA;
-  /// it comes off what they owe, oldest credit first.
+  /// [person] kept back [amountMinor] of what they owed and paid it to KRA.
+  /// It comes off loan [lentLoanId], the debt it was withheld from, and
+  /// off no other (DB-33); with none named, no debt is relieved and the
+  /// person matches it by hand.
   Future<int> withhold({
     required String person,
     required int amountMinor,
     required DateTime at,
     String? certificate,
+    int? lentLoanId,
   });
 
-  /// Everything withheld, oldest first.
+  /// Everything withheld, oldest first, consulting withholding included
+  /// unless reversed.
   Future<List<Withheld>> withheld();
 
   /// Saves the certificate number for withheld record [id].
@@ -68,6 +72,7 @@ class DriftTaxRepository implements TaxRepository {
     required int amountMinor,
     required DateTime at,
     String? certificate,
+    int? lentLoanId,
   }) => _db.transaction(() async {
     final id = await _db
         .into(_db.withheldTaxes)
@@ -80,28 +85,38 @@ class DriftTaxRepository implements TaxRepository {
             certificate: Value(certificate),
           ),
         );
-    await takeOffOwed(_db, person, amountMinor, at);
+    if (lentLoanId != null) {
+      await takeOffLoan(_db, lentLoanId, amountMinor, at);
+    }
     return id;
   });
 
   @override
-  Future<List<Withheld>> withheld() async => [
-    // Consulting withholding (linked to an invoice payment) is in its
-    // invoice's currency; it joins the tax figures with doc 15 §D.
-    for (final r
-        in await (_db.select(_db.withheldTaxes)
-              ..where((w) => w.invoicePaymentId.isNull())
-              ..orderBy([(w) => OrderingTerm.asc(w.at)]))
-            .get())
-      Withheld(
-        id: r.id,
-        person: r.person,
-        amountMinor: r.amountMinor,
-        currency: r.currency,
-        at: r.at,
-        certificate: r.certificate,
-      ),
-  ];
+  Future<List<Withheld>> withheld() async {
+    // Consulting withholding (linked to an invoice payment) is listed too,
+    // in its invoice's currency, unless its allocation was reversed
+    // (DB-32).
+    final reversed = {
+      for (final p in await (_db.select(
+        _db.invoicePayments,
+      )..where((p) => p.reversesId.isNotNull())).get())
+        p.reversesId!,
+    };
+    return [
+      for (final r in await (_db.select(
+        _db.withheldTaxes,
+      )..orderBy([(w) => OrderingTerm.asc(w.at)])).get())
+        if (!reversed.contains(r.invoicePaymentId))
+          Withheld(
+            id: r.id,
+            person: r.person,
+            amountMinor: r.amountMinor,
+            currency: r.currency,
+            at: r.at,
+            certificate: r.certificate,
+          ),
+    ];
+  }
 
   @override
   Future<void> setCertificate(int id, String? number) async {
@@ -178,15 +193,25 @@ class DriftTaxRepository implements TaxRepository {
   };
 
   @override
-  Future<List<WithheldTax>> bookEntries() async => [
-    for (final w in await withheld())
-      WithheldTax(
-        sourceId: w.id,
-        at: w.at,
-        amountMinor: w.amountMinor,
-        currency: w.currency,
-      ),
-  ];
+  Future<List<WithheldTax>> bookEntries() async {
+    // One rule (DB-31): the marker `books.withheldBookedAsTaxThrough` is
+    // read no more. What it kept on Tax moved to the Withholding tax
+    // credit at version 102; the setting stays where it is, unread.
+    return [
+      // Consulting withholding posts with its invoice, never here.
+      for (final w
+          in await (_db.select(_db.withheldTaxes)
+                ..where((w) => w.invoicePaymentId.isNull())
+                ..orderBy([(w) => OrderingTerm.asc(w.at)]))
+              .get())
+        WithheldTax(
+          sourceId: w.id,
+          at: w.at,
+          amountMinor: w.amountMinor,
+          currency: w.currency,
+        ),
+    ];
+  }
 }
 
 final taxRepositoryProvider = Provider<TaxRepository>(

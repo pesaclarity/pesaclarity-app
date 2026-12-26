@@ -48,7 +48,7 @@ class MoneyRepair {
   /// Whether anything is there to repair: markers in Personal, or an
   /// account in another space that is Personal's line.
   Future<bool> needed() async {
-    if ((await personal.select(personal.movedTransactions).get()).isNotEmpty) {
+    if ((await _markers()).isNotEmpty) {
       return true;
     }
     final lines = await _personalLines();
@@ -91,8 +91,21 @@ class MoneyRepair {
     ];
   }
 
+  /// Personal's markers, read from the one evidence record (D1);
+  /// `moved_transactions` is still written beside it.
+  Future<List<MovedTransaction>> _markers() async => [
+    for (final e in await (personal.select(
+      personal.evidence,
+    )..where((e) => e.kind.equals('moved'))).get())
+      MovedTransaction(
+        accountId: e.accountId!,
+        dedupeKey: e.dedupeKey!,
+        spaceId: e.spaceId!,
+      ),
+  ];
+
   Future<MoneyRepairResult> run() async {
-    final markers = await personal.select(personal.movedTransactions).get();
+    final markers = await _markers();
     final listed = {for (final s in spaces) s.id: s};
     final personalLines = await _personalLines();
     final switched = <String, int>{};
@@ -438,6 +451,22 @@ Future<Map<int, int>> ownersPartIn(
   AppDatabase business, {
   DateTime? from,
   DateTime? to,
+}) async => {
+  for (final MapEntry(:key, :value) in (await ownersPartsIn(
+    business,
+    from: from,
+    to: to,
+  )).entries)
+    key: value.minor,
+};
+
+/// What the payments [from] to [to] (all of them when null) hold on each
+/// of the owner's accounts, as [ownersPartIn] reads it, with when the
+/// last of them was: where "Keep it apart" dates what it keeps.
+Future<Map<int, ({int minor, DateTime last})>> ownersPartsIn(
+  AppDatabase business, {
+  DateTime? from,
+  DateTime? to,
 }) async {
   final owners = [
     for (final a
@@ -462,15 +491,21 @@ Future<Map<int, int>> ownersPartIn(
                     : t.occurredAt.isSmallerThanValue(to)),
           ))
           .get();
-  final out = <int, int>{};
+  final out = <int, ({int minor, DateTime last})>{};
   for (final t in rows) {
     final signed = t.direction == TransactionDirection.inflow
         ? t.amountMinor
         : -t.amountMinor;
     final fee = t.kind == TransactionKind.fulizaDraw ? 0 : t.feeMinor;
-    out[t.accountId] = (out[t.accountId] ?? 0) + signed - fee;
+    final was = out[t.accountId];
+    out[t.accountId] = (
+      minor: (was?.minor ?? 0) + signed - fee,
+      last: was == null || t.occurredAt.isAfter(was.last)
+          ? t.occurredAt
+          : was.last,
+    );
   }
-  return out..removeWhere((_, v) => v == 0);
+  return out..removeWhere((_, v) => v.minor == 0);
 }
 
 /// "It is mine now" on Clear data for a date range (owner's decision 9):
@@ -528,21 +563,38 @@ Future<void> settleHeldPart({
 }
 
 /// "Keep it apart" on Clear data (owner's decision 9): the business keeps
-/// what the cleared payments [parts] held on each owner's account as that
-/// account's opening amount ("On your M-Pesa 650"), so it still agrees
-/// with what Personal holds for it.
-Future<void> keepOwnersPart(AppDatabase business, Map<int, int> parts) async {
-  for (final MapEntry(key: id, value: minor) in parts.entries) {
+/// what the cleared payments [parts] held on each owner's account ("On
+/// your M-Pesa 650"), so it still agrees with what Personal holds for it.
+/// Each is a correction dated when the last of those payments was, so
+/// every balance from then on reads as it did; the account's opening is
+/// never changed (I4).
+Future<void> keepOwnersPart(
+  AppDatabase business,
+  Map<int, ({int minor, DateTime last})> parts,
+) async {
+  for (final MapEntry(key: id, value: part) in parts.entries) {
     final account = await (business.select(
       business.accounts,
     )..where((a) => a.id.equals(id))).getSingleOrNull();
-    if (account == null) continue;
-    await (business.update(
-      business.accounts,
-    )..where((a) => a.id.equals(id))).write(
-      AccountsCompanion(
-        openingBalanceMinor: Value((account.openingBalanceMinor ?? 0) + minor),
-      ),
-    );
+    if (account == null || part.minor == 0) continue;
+    await business
+        .into(business.transactions)
+        .insert(
+          TransactionsCompanion.insert(
+            accountId: id,
+            occurredAt: part.last,
+            amountMinor: part.minor.abs(),
+            direction: part.minor < 0
+                ? TransactionDirection.outflow
+                : TransactionDirection.inflow,
+            kind: const Value(TransactionKind.correction),
+            currency: Value(account.currency),
+            source: TransactionSource.manual,
+            item: const Value(keptApartNote),
+          ),
+        );
   }
 }
+
+/// The note on what "Keep it apart" keeps on an owner's account.
+const keptApartNote = 'Kept from cleared payments';
