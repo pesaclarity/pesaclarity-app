@@ -4,6 +4,11 @@ name: Check
 # test and the accessibility check) on each pull request into dev, so
 # branches can be checked side by side instead of one at a time on one
 # machine. A pull request into dev merges only when this passes.
+#
+# The parts run side by side (tool/check --part): the tests in three
+# shards and the accessibility check each on their own runner. One run
+# took 56 minutes end to end; side by side the longest part sets the
+# time. The time limit only stops a hung run.
 on:
   pull_request:
     branches: [dev]
@@ -21,17 +26,22 @@ env:
   FLUTTER_VERSION: "3.50.1"
 
 jobs:
-  check:
-    name: tool/check
+  part:
+    name: ${{ matrix.name }}
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "Format, analyse, layers", args: "static" }
+          - { name: "Tests 1/3", args: "tests 1/3" }
+          - { name: "Tests 2/3", args: "tests 2/3" }
+          - { name: "Tests 3/3", args: "tests 3/3" }
+          - { name: "Accessibility", args: "a11y" }
     steps:
       - uses: actions/checkout@v7
-        with:
-          # tool/check compares with origin/dev to decide whether the UI
-          # flows changed.
-          fetch-depth: 0
 
       - uses: subosito/flutter-action@v2
         with:
@@ -39,11 +49,22 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
 
-      - name: Fetch dev to compare with
-        run: git fetch --no-tags origin dev:refs/remotes/origin/dev
+      - name: Run tool/check --part ${{ matrix.args }}
+        run: tool/check --part ${{ matrix.args }}
 
-      # Format, analyse, all tests and the accessibility check. The
-      # dependency scan and UI flows skip themselves here (no osv-scanner,
-      # no device), as they do on a machine without them.
-      - name: Run tool/check
-        run: tool/check
+  # One result under the name pull requests already wait for. The
+  # dependency scan and UI flows skip themselves in CI (no osv-scanner, no
+  # device), as they do on a machine without them.
+  check:
+    name: tool/check
+    if: always() && github.event.pull_request.draft != true
+    needs: part
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.part.result }}
+        run: |
+          echo "Parts: $RESULT"
+          test "$RESULT" = success
