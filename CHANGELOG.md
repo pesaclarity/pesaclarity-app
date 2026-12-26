@@ -2,6 +2,14 @@
 
 All notable changes to the app. Versions follow [semantic versioning](https://semver.org): until 1.0, a `feat` bumps the minor version and a `fix` the patch. Entries from 0.2.0 on are written by release-please from commit titles (pull request titles until pull requests into `dev` were rebase-merged).
 
+## [0.8.1](https://github.com/pesaclarity/pesaclarity-app/compare/v0.8.0...v0.8.1) (2026-12-25)
+
+
+### Fixes
+
+* **home:** keep Safe to spend on Home when On hand fails ([a9452f8](https://github.com/pesaclarity/pesaclarity-app/commit/a9452f8c19dd700336b6e904887c975a3616fd82))
+* **home:** keep Safe to spend on Home when On hand fails ([b1fc483](https://github.com/pesaclarity/pesaclarity-app/commit/b1fc4831fe55d8ed90450e27e55b9bae822b64f6))
+
 ## [0.8.0](https://github.com/pesaclarity/pesaclarity-app/compare/v0.7.0...v0.8.0) (2026-12-22)
 
 
