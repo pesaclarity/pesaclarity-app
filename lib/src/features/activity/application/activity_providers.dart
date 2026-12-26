@@ -37,6 +37,17 @@ final activityEntriesProvider =
           );
     });
 
+/// The day of the latest transaction up to today, or null with none.
+/// Activity opens there when its first [activityPageDays] hold nothing.
+final activityLatestDayProvider = FutureProvider<CalendarDate?>((ref) async {
+  ref.watch(ledgerChangesProvider);
+  final today = CalendarDate.local(ref.watch(clockProvider)());
+  final at = await ref
+      .watch(transactionsRepositoryProvider)
+      .latestBefore(today.addDays(1).startInstant);
+  return at == null ? null : CalendarDate.local(at);
+});
+
 /// The open space's journal, which Activity's week in and out read
 /// (decision 0018, stage 4), following every change to the ledger.
 final activityJournalProvider = FutureProvider<JournalBalances>((ref) {

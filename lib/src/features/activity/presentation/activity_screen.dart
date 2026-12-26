@@ -166,7 +166,18 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
   @override
   Widget build(BuildContext context) {
     final today = CalendarDate.local(ref.watch(clockProvider)());
-    final from = _filter.from ?? today.addDays(-activityPageDays * _pages);
+    // With nothing in the first 60 days, Activity opens on the day of the
+    // latest transaction instead of saying there are none; "Show older"
+    // goes back from there.
+    final firstDay = today.addDays(-activityPageDays);
+    final latestRead = ref.watch(activityLatestDayProvider);
+    final latest = latestRead.value;
+    final opensAt = latest != null && latest.isBefore(firstDay)
+        ? latest
+        : firstDay;
+    final reachedBack = _filter.from == null && opensAt != firstDay;
+    final from =
+        _filter.from ?? opensAt.addDays(-activityPageDays * (_pages - 1));
     final loaded = ref.watch(activityEntriesProvider(from));
     final entries = loaded.value ?? const <LedgerEntry>[];
     // Split payments by their parts: a category filter lists the part in
@@ -333,7 +344,8 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
       const SizedBox(height: 16),
       _WeekCard(week, code: code, others: others),
       const SizedBox(height: 8),
-      if (loaded.isLoading && !loaded.hasValue)
+      if ((loaded.isLoading && !loaded.hasValue) ||
+          (latestRead.isLoading && !latestRead.hasValue))
         const LoadingView(inList: true)
       else if (days.isEmpty && entries.isEmpty)
         EmptyAction(
@@ -345,7 +357,9 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
           onAction: () => showAddTransactionSheet(context),
         )
       else if (days.isEmpty)
-        const EmptyNote('Nothing matches these filters.'),
+        const EmptyNote('Nothing matches these filters.')
+      else if (reachedBack)
+        const _QuietNote('Nothing in the last 60 days.'),
     ];
     // A savings app's question under the payment it is about, and the
     // line that confirms it was added, under the same payment.
@@ -1531,3 +1545,21 @@ class _Choosable extends StatelessWidget {
 }
 
 String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+/// One muted line above the list, such as "Nothing in the last 60 days."
+class _QuietNote extends StatelessWidget {
+  const _QuietNote(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+    child: Text(
+      text,
+      key: const Key('activity-reached-back'),
+      style: Theme.of(context).textTheme.bodyMedium!
+          .copyWith(color: PesaColors.of(context).textMuted),
+    ),
+  );
+}
