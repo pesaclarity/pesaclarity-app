@@ -2,6 +2,27 @@
 
 All notable changes to the app. Versions follow [semantic versioning](https://semver.org): until 1.0, a `feat` bumps the minor version and a `fix` the patch. Entries from 0.2.0 on are written by release-please from commit titles (pull request titles until pull requests into `dev` were rebase-merged).
 
+## [0.8.2](https://github.com/pesaclarity/pesaclarity-app/compare/v0.8.1...v0.8.2) (2026-12-26)
+
+
+### Features
+
+* **home:** Safe to spend from usual spending when there is no budget ([d808fac](https://github.com/pesaclarity/pesaclarity-app/commit/d808facb25a2a0bab82425deaf86af374c674262))
+* **home:** Safe to spend from usual spending when there is no budget ([5f68d6d](https://github.com/pesaclarity/pesaclarity-app/commit/5f68d6da0944cf66d9792048efb5d5da9fef54c2))
+
+
+### Fixes
+
+* **activity:** open on the latest transactions when 60 days hold none ([cbda806](https://github.com/pesaclarity/pesaclarity-app/commit/cbda806ea66b88c6cbd4d7e69092e8762ab46fae))
+* **activity:** open on the latest transactions when 60 days hold none ([4eea198](https://github.com/pesaclarity/pesaclarity-app/commit/4eea1984b37479c377350d12d6ad9ac9c4e3f027))
+* **home:** usual spending sets the bills due before the next money aside ([e3fb82f](https://github.com/pesaclarity/pesaclarity-app/commit/e3fb82f3bfcaef2529c6144943419e411da23eef))
+* **home:** usual spending sets the bills due before the next money aside ([b36a209](https://github.com/pesaclarity/pesaclarity-app/commit/b36a209d484876b2c792409a0a11eb71306d05c8))
+
+
+### Chores
+
+* release 0.8.2 ([9a76055](https://github.com/pesaclarity/pesaclarity-app/commit/9a76055f1192bfe76d718c51619d6425c2b5eca0))
+
 ## [0.8.1](https://github.com/pesaclarity/pesaclarity-app/compare/v0.8.0...v0.8.1) (2026-12-25)
 
 
