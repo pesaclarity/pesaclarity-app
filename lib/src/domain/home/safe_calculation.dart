@@ -85,7 +85,11 @@ List<CalcLine> usualLines(UsualSpendingSafe u) => [
     source: CalcSource.spent,
   ),
   if (u.capped)
-    CalcLine('Capped at On hand', u.onHandMinor, source: CalcSource.onHand),
+    CalcLine(
+      u.billsMinor > 0 ? 'Capped at On hand less bills' : 'Capped at On hand',
+      u.freeMinor,
+      source: CalcSource.onHand,
+    ),
   CalcLine('Spent today', u.spentTodayMinor, op: '−', source: CalcSource.spent),
   CalcLine('Left today', u.leftTodayMinor, op: '=', source: CalcSource.result),
 ];

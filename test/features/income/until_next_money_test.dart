@@ -284,6 +284,22 @@ void main() {
       expect(coming.single.amountMinor, plan.billsMinor);
     });
 
+    test(
+      'is set aside before a usual day too (no budget, audit SB-1)',
+      () async {
+        final container = containerAt(DateTime.utc(2026, 11, 27, 5));
+        await container.read(incomeSourcesProvider.notifier).choose({
+          IncomeSource.business,
+        });
+        await container.read(ledgerJobsProvider).run();
+        final usual = (await container.read(usualSpendingSafeProvider.future))!;
+        // On hand 18,000 less the rent of 15,000 due on 1 December.
+        expect(usual.onHandMinor, 1800000);
+        expect(usual.billsMinor, 1500000);
+        expect(usual.freeMinor, 300000);
+      },
+    );
+
     test('is left out when it falls after the days planned', () async {
       // Monday 23 November 2026, 08:00 EAT: the week ends on the 29th.
       final container = containerAt(DateTime.utc(2026, 11, 23, 5));

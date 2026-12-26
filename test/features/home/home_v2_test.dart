@@ -249,6 +249,27 @@ void main() {
     expect(find.text('Capped at On hand'), findsOneWidget);
   });
 
+  testAppWidgets('usual spending sets the bills aside first', (tester) async {
+    // On hand 19,000, Rent 18,000 due before the next money: 1,000 today,
+    // not the usual 1,200 (audit SB-1).
+    const usual = UsualSpendingSafe(
+      usualDayMinor: 120000,
+      days: 30,
+      onHandMinor: 1900000,
+      spentTodayMinor: 0,
+      billsMinor: 1800000,
+    );
+    await _pump(
+      tester,
+      entries: _history,
+      safe: const HomeSafe(usual: usual),
+    );
+    expect(find.text('KES 1,000'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home-safe')));
+    await tester.pumpAndSettle();
+    expect(find.text('Capped at On hand less bills'), findsOneWidget);
+  });
+
   testAppWidgets('a new person sees how to start, not zeros', (tester) async {
     await _pump(tester);
     expect(find.text('No transactions yet'), findsOneWidget);
