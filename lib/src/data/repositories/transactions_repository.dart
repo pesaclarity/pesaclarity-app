@@ -93,6 +93,10 @@ abstract interface class TransactionsRepository {
     bool dayToDayOnly = false,
   });
 
+  /// When the latest transaction before [before] happened, or null with
+  /// none: where Activity opens when its first days hold nothing.
+  Future<DateTime?> latestBefore(DateTime before);
+
   /// [ledgerEntries] with each split payment read as its parts (see
   /// `splitIntoParts`): the one source every total by category reads, such
   /// as budgets, Plan, Insights, exports and Ask.
@@ -566,6 +570,15 @@ class DriftTransactionsRepository implements TransactionsRepository {
   /// join, which maps every column of both tables through a map per row:
   /// with years of messages that mapping was most of the time Home, Insights
   /// and the journal spent reading the ledger, all of it on the UI isolate.
+  @override
+  Future<DateTime?> latestBefore(DateTime before) async {
+    final latest = _db.transactions.occurredAt.max();
+    final query = _db.selectOnly(_db.transactions)
+      ..addColumns([latest])
+      ..where(_db.transactions.occurredAt.isSmallerThanValue(before));
+    return (await query.getSingle()).read(latest);
+  }
+
   @override
   Future<List<LedgerEntry>> ledgerEntries({
     required DateTime from,
