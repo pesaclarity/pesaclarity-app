@@ -13,7 +13,7 @@
 #   tool/check --part static | tests I/N | a11y
 #                       one part of the full check, for CI to run the parts
 #                       side by side: format, analyse, layers and duplication;
-#                       shard I of N of the tests; the accessibility check
+#                       every Nth test file from the Ith; the accessibility check
 #
 # Settings (versions, test folders, paths) are in tool/check.env.
 set -uo pipefail
@@ -177,8 +177,12 @@ case "$mode" in
         ;;
       tests)
         shard="$3"
-        step "Tests (shard $shard)" "fix the failing tests; rerun one with: flutter test <file>" \
-          flutter test --total-shards "${shard#*/}" --shard-index "$(( ${shard%/*} - 1 ))"
+        # Whole files, every Nth one: flutter test --total-shards splits
+        # the tests inside a file, and some files' tests build on each other.
+        mapfile -t files < <(find test -name '*_test.dart' | LC_ALL=C sort |
+          awk -v i="${shard%/*}" -v n="${shard#*/}" '(NR - i) % n == 0')
+        step "Tests (shard $shard, ${#files[@]} files)" "fix the failing tests; rerun one with: flutter test <file>" \
+          flutter test "${files[@]}"
         ;;
     esac
     ;;
