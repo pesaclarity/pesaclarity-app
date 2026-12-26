@@ -11,13 +11,15 @@ const usualSpendingMinDays = 7;
 
 /// Safe to spend for someone with no day-to-day budget (owner's decision,
 /// 25 December 2026): what a usual day costs them, never more than they
-/// can spend, less what they spent today.
+/// can spend once the bills due before the next money are set aside, less
+/// what they spent today.
 class UsualSpendingSafe {
   const UsualSpendingSafe({
     required this.usualDayMinor,
     required this.days,
     required this.onHandMinor,
     required this.spentTodayMinor,
+    this.billsMinor = 0,
   });
 
   /// Day-to-day spending over the last [days] complete days, divided by
@@ -34,14 +36,24 @@ class UsualSpendingSafe {
   /// Day-to-day spending so far today.
   final int spentTodayMinor;
 
+  /// Bills still to pay before the next money, set aside first (the bills
+  /// Until next money sets aside).
+  final int billsMinor;
+
   /// On hand is below zero: nothing is safe to spend.
   bool get belowZero => onHandMinor < 0;
 
-  /// The usual day was more than On hand, so today is held to On hand.
-  bool get capped => !belowZero && onHandMinor < usualDayMinor;
+  /// What On hand leaves once the bills are set aside; never below zero.
+  int get freeMinor {
+    final free = onHandMinor - billsMinor;
+    return free < 0 ? 0 : free;
+  }
+
+  /// The usual day was more than [freeMinor], so today is held to it.
+  bool get capped => !belowZero && freeMinor < usualDayMinor;
 
   /// Today's amount before today's spending.
-  int get dayMinor => belowZero ? 0 : (capped ? onHandMinor : usualDayMinor);
+  int get dayMinor => belowZero ? 0 : (capped ? freeMinor : usualDayMinor);
 
   /// What is left of today's amount; never below zero.
   int get leftTodayMinor {
@@ -57,6 +69,7 @@ class UsualSpendingSafe {
     required Iterable<LedgerEntry> entries,
     required CalendarDate today,
     required int? onHandMinor,
+    int billsMinor = 0,
     String? currency,
   }) {
     if (onHandMinor == null) return null;
@@ -88,6 +101,7 @@ class UsualSpendingSafe {
       days: days,
       onHandMinor: onHandMinor,
       spentTodayMinor: spentToday < 0 ? 0 : spentToday,
+      billsMinor: billsMinor,
     );
   }
 }

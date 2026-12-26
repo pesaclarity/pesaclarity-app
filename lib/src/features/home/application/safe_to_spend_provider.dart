@@ -75,10 +75,16 @@ final usualSpendingSafeProvider = FutureProvider<UsualSpendingSafe?>((
         from: today.addDays(-2 * usualSpendingDays).startInstant,
         to: today.addDays(1).startInstant,
       );
+  // The bills due before the next money are set aside first, as Until next
+  // money sets them aside. Without that figure the bills are unknown, not
+  // none: no figure.
+  final untilNext = await ref.watch(untilNextMoneyProvider.future);
+  if (untilNext == null) return null;
   return UsualSpendingSafe.calculate(
     entries: entries,
     today: today,
     onHandMinor: await _onHand(ref),
+    billsMinor: untilNext.billsMinor,
   );
 });
 
