@@ -6,6 +6,7 @@ import '../../../data/repositories/daily_amounts_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
 import '../../../domain/budget/safe_to_spend.dart';
 import '../../../domain/budget/until_next_money.dart';
+import '../../../domain/budget/usual_spending_safe.dart';
 import '../../../domain/income/income_sources.dart';
 import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
@@ -14,12 +15,15 @@ import 'cash_flow_forecast_provider.dart';
 import 'safe_to_spend_provider.dart';
 
 /// Which safe to spend Home shows: the month's plan for a salary alone
-/// ([monthly]), or what is on hand spread until the next money
-/// ([untilNext]) for everyone else. Both null until there is one.
+/// ([monthly]); with no day-to-day budget, what a usual day costs
+/// ([usual]); otherwise what is on hand spread until the next money
+/// ([untilNext]), which On hand and Make it last also read. All null until
+/// there is one.
 class HomeSafe {
-  const HomeSafe({this.monthly, this.untilNext});
+  const HomeSafe({this.monthly, this.usual, this.untilNext});
 
   final SafeToSpend? monthly;
+  final UsualSpendingSafe? usual;
   final UntilNextMoney? untilNext;
 
   /// Today's money is spent, the plan is used up or a payment may not go
@@ -27,7 +31,9 @@ class HomeSafe {
   bool tight({bool failingCharges = false}) =>
       (monthly != null &&
           (monthly!.isBudgetUsedUp || monthly!.leftTodayMinor <= 0)) ||
-      (untilNext != null &&
+      (usual != null && (usual!.belowZero || usual!.leftTodayMinor <= 0)) ||
+      (usual == null &&
+          untilNext != null &&
           !untilNext!.balanceUnknown &&
           (untilNext!.runsOutEarly || untilNext!.leftTodayMinor <= 0)) ||
       failingCharges;
@@ -57,9 +63,11 @@ final homeSafeProvider = Provider<HomeSafe>((ref) {
     ref.watch(incomeSourcesProvider).value ?? const IncomeSources({}),
   );
   if (monthly != null) return HomeSafe(monthly: monthly);
+  final usual = ref.watch(usualSpendingSafeProvider);
+  reportIfFailed(usual, 'working out Safe to spend from usual spending');
   final untilNext = ref.watch(untilNextMoneyProvider);
   reportIfFailed(untilNext, 'working out Safe to spend until the next money');
-  return HomeSafe(untilNext: untilNext.value);
+  return HomeSafe(usual: usual.value, untilNext: untilNext.value);
 });
 
 /// Whether money is tight today (see [HomeSafe.tight]).
@@ -101,8 +109,14 @@ Future<void> keepTodaysDailyAmount(ProviderReader read) async {
     sources,
   );
   int? daily;
+  final usual = monthly == null
+      ? await read(usualSpendingSafeProvider.future)
+      : null;
   if (monthly != null) {
     daily = monthlyDailyMinor(monthly, today);
+  } else if (usual != null) {
+    // The amount Home shows before today's spending.
+    daily = usual.dayMinor;
   } else {
     final untilNext = await read(untilNextMoneyProvider.future);
     final budget = await read(planRepositoryProvider)
