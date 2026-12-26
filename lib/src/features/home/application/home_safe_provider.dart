@@ -70,6 +70,38 @@ final homeSafeProvider = Provider<HomeSafe>((ref) {
   return HomeSafe(usual: usual.value, untilNext: untilNext.value);
 });
 
+/// Today's Safe to spend as Home's card shows it, for readers outside Home
+/// (the daily notification, Ask): the same figure in the same order, the
+/// monthly plan for a salary alone, else usual spending, else until the
+/// next money (audit SB-4). Null when Home shows no figure.
+final homeSafeTodayProvider =
+    FutureProvider<({int leftTodayMinor, int overTodayMinor})?>((ref) async {
+      final monthly = homeMonthly(
+        await ref.watch(safeToSpendTodayProvider.future),
+        await ref.watch(incomeSourcesProvider.future),
+      );
+      if (monthly != null) {
+        return (
+          leftTodayMinor: monthly.leftTodayMinor,
+          overTodayMinor: monthly.overTodayMinor,
+        );
+      }
+      final usual = await ref.watch(usualSpendingSafeProvider.future);
+      if (usual != null) {
+        final over = usual.spentTodayMinor - usual.dayMinor;
+        return (
+          leftTodayMinor: usual.leftTodayMinor,
+          overTodayMinor: over < 0 ? 0 : over,
+        );
+      }
+      final untilNext = await ref.watch(untilNextMoneyProvider.future);
+      if (untilNext == null || untilNext.balanceUnknown) return null;
+      return (
+        leftTodayMinor: untilNext.leftTodayMinor,
+        overTodayMinor: untilNext.overTodayMinor,
+      );
+    });
+
 /// Whether money is tight today (see [HomeSafe.tight]).
 final homeMoneyTightProvider = Provider<bool>((ref) {
   final forecast = ref.watch(cashFlowForecastProvider).value;
