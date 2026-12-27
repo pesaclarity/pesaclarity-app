@@ -6,13 +6,21 @@
 // Synthetic: KCB opened by hand at 50,000 on 1 Dec 2026. A November
 // statement opens at 30,000 and closes at 48,000 (a 20,000 credit, a 2,000
 // debit), so on 1 Dec it says 48,000: 2,000 less than typed.
+//
+// The item shows on the account and in Things to sort (mockup approved 27
+// Dec 2026); "The statement is right" resolves it as the person's
+// correction, posting nothing, as the books already follow the statement.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/statement_imports_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/features/accounts/domain/institution.dart';
+import 'package:pesaclarity/src/features/balances/application/account_items.dart';
 import 'package:pesaclarity/src/features/statements/application/statement_importer.dart';
 import 'package:ujumbe/ujumbe.dart';
 
@@ -138,5 +146,61 @@ void main() {
       )..where((o) => o.kind.equals('typed'))).get(),
       isEmpty,
     );
+  });
+
+  test('the item lists what was typed and what the statement said; "The '
+      'statement is right" resolves it and changes no balance', () async {
+    final kcb = await db
+        .into(db.accounts)
+        .insert(
+          AccountsCompanion.insert(
+            name: 'KCB',
+            type: AccountType.bank,
+            openingDate: eat(2026, 12, 1, 0),
+            institutionId: const Value('kcb'),
+            openingBalanceMinor: Value(kes(50000)),
+            openingBalanceSource: const Value(BalanceSource.userSet),
+          ),
+        );
+    expect(await importNovember(), isA<StatementImported>());
+    final c = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => eat(2026, 12, 2, 10)),
+      ],
+    );
+    addTearDown(c.dispose);
+    c.listen(accountItemsProvider, (_, _) {});
+
+    final item = (await c.read(accountItemsProvider.future)).single;
+    expect(item.accountId, kcb);
+    expect(item.accountName, 'KCB');
+    expect(item.amountMinor, kes(2000));
+    expect(item.typedMinor, kes(50000));
+    // 30,000 + 20,000 - 2,000, worked out apart from the item.
+    expect(item.statedMinor, kes(30000 + 20000 - 2000));
+
+    final accountBefore = await db.select(db.accounts).get();
+    final rowsBefore = await db.select(db.transactions).get();
+    await acceptStatementFor(c, item);
+
+    expect(await c.read(accountItemsProvider.future), isEmpty);
+    final row = await (db.select(
+      db.reconciliationItems,
+    )..where((r) => r.id.equals(item.id))).getSingle();
+    expect(row.status, 'resolved');
+    expect(row.resolution, 'correction');
+    expect(row.resolvedBy, 'person');
+    expect(row.journalEntryId, isNull);
+    expect(row.resolvedAt!.isAtSameMomentAs(eat(2026, 12, 2, 10)), isTrue);
+    // The typed figure stays in the history; nothing else moves.
+    expect(
+      (await (db.select(
+        db.balanceObservations,
+      )..where((o) => o.kind.equals('typed'))).getSingle()).balanceMinor,
+      kes(50000),
+    );
+    expect(await db.select(db.accounts).get(), accountBefore);
+    expect(await db.select(db.transactions).get(), rowsBefore);
   });
 }

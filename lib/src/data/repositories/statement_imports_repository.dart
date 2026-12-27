@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'account_items.dart' show accountSubject;
 
 /// Records of imported statements, and the ledger reads an import needs.
 abstract interface class StatementImportsRepository {
@@ -119,7 +120,7 @@ class DriftStatementImportsRepository implements StatementImportsRepository {
             .into(_db.reconciliationItems)
             .insert(
               ReconciliationItemsCompanion.insert(
-                subjectKind: 'account',
+                subjectKind: accountSubject,
                 subjectId: accountId,
                 fromAt: Value(at.isBefore(typedAt) ? at : null),
                 toAt: typedAt,

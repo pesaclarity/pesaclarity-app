@@ -28,6 +28,7 @@ import '../../spaces/application/money_between_spaces_providers.dart';
 import '../application/balances_providers.dart';
 import '../application/bank_balance_actions.dart';
 import 'account_detail.dart';
+import 'account_item_sheet.dart';
 import 'add_account_sheet.dart';
 import 'balance_text.dart';
 import 'banks_today.dart';
@@ -350,6 +351,8 @@ class _AccountRowState extends ConsumerState<_AccountRow> {
                             ),
                         ],
                       ),
+                    // What a statement disagrees with (SS-1).
+                    AccountItemButtons(account.id),
                     // Never what its entries add up to from zero. Under the
                     // name, so the row keeps its width at twice the text size.
                     if (balance.unknown)
