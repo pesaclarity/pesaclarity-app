@@ -112,7 +112,15 @@ Answered by the owner on 26 December 2026:
 - **D-4:** all the schema changes in this document are approved, including the `reconciliation_items` rebuild.
 - **D15:** money in that nobody filed waits for review in business spaces too.
 
-Still open:
+Answered by the owner on 27 December 2026 ("Go ahead"), as recommended:
+
+- **D-5:** shared spaces, phase 1: merged changes that break an invariant raise open items. Replicating claims and allocations comes later.
+- **D-6:** older foreign invoices settle through the consulting engine.
+- **D-7:** T3-L3 and T3-W3 expect doc 21's behaviour: 0 payments and still owed; nothing relieved without a named debt.
+- **D-8:** Fuliza price-list readings stay estimated until confirmed.
+- **D-9:** property tests: fix the app where it is wrong; where a test asks the app to invent facts, it expects an open item instead. Both then run in CI.
+
+The questions as asked:
 
 | # | Question | Recommendation |
 |---|---|---|
