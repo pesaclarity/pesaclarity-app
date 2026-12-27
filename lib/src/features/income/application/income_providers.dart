@@ -361,37 +361,25 @@ Future<List<ScheduledFlow>> _scheduledFlowsIn(
   );
 }
 
-/// Safe to spend until the next money, from day-to-day accounts. Null
-/// without any. My plan's settings set its end, pace and what is protected.
-final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
-  final history = await ref.watch(planHistoryProvider.future);
-  if (history == null) return null;
+/// The bills still to pay from [history]'s today until [horizon], soonest
+/// first: the plan's bills not yet paid or marked paid, in this month and
+/// the months up to [horizon], as Coming up on Home shows them. What Until
+/// next money and the monthly Safe to spend set aside (audit SB-1).
+Future<List<BillDue>> _billsDueBefore(
+  Ref ref,
+  PlanHistory history,
+  CalendarDate horizon,
+) async {
   final today = history.today;
   final entries = history.entries;
-  final sources = await ref.watch(incomeSourcesProvider.future);
-  final pattern = await ref.watch(incomePatternProvider.future);
-  final settings = await ref.watch(myPlanProvider.future);
   final plans = ref.watch(planRepositoryProvider);
-  final plan = history.plan;
-  final scheduledIds = history.billCategoryIds;
-
-  // The main payday sets the next money, as Home's since payday block.
-  final payday = await ref.watch(paydayProvider.future);
-  final basis = nextMoneyBasis(sources, pattern, payday: payday);
-  final next = payday?.nextAfter(today) ?? pattern.nextExpected(today);
-  final lastDay = settings.lastDayOn(today);
-  final horizon = lastDay != null
-      ? lastDay.addDays(1)
-      : basis == NextMoneyBasis.rhythm && next != null
-      ? next
-      : today.addDays(rollingPlanDays);
   // A bill marked paid without a transaction is not still to pay.
   final payments = ref.watch(planPaymentsRepositoryProvider);
-  final marked = await payments.markedPaid(plan);
-  final bills = [
+  final marked = await payments.markedPaid(history.plan);
+  return [
     for (final f in [
       ...scheduledFlows(
-        plan,
+        history.plan,
         entries,
         today: today,
         markedPaidMinor: marked.byCategory,
@@ -409,6 +397,40 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
       if (!f.isIncome && f.date.isBefore(horizon))
         BillDue(name: f.name, due: f.date, amountMinor: f.amountMinor),
   ]..sort((a, b) => a.due.compareTo(b.due));
+}
+
+/// The bills still to pay from today until [horizon] (exclusive), summed;
+/// null without day-to-day accounts, when they cannot be worked out.
+Future<int?> billsDueBeforeMinor(Ref ref, CalendarDate horizon) async {
+  final history = await ref.watch(planHistoryProvider.future);
+  if (history == null) return null;
+  final bills = await _billsDueBefore(ref, history, horizon);
+  return bills.fold<int>(0, (sum, b) => sum + b.amountMinor);
+}
+
+/// Safe to spend until the next money, from day-to-day accounts. Null
+/// without any. My plan's settings set its end, pace and what is protected.
+final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
+  final history = await ref.watch(planHistoryProvider.future);
+  if (history == null) return null;
+  final today = history.today;
+  final entries = history.entries;
+  final sources = await ref.watch(incomeSourcesProvider.future);
+  final pattern = await ref.watch(incomePatternProvider.future);
+  final settings = await ref.watch(myPlanProvider.future);
+  final scheduledIds = history.billCategoryIds;
+
+  // The main payday sets the next money, as Home's since payday block.
+  final payday = await ref.watch(paydayProvider.future);
+  final basis = nextMoneyBasis(sources, pattern, payday: payday);
+  final next = payday?.nextAfter(today) ?? pattern.nextExpected(today);
+  final lastDay = settings.lastDayOn(today);
+  final horizon = lastDay != null
+      ? lastDay.addDays(1)
+      : basis == NextMoneyBasis.rhythm && next != null
+      ? next
+      : today.addDays(rollingPlanDays);
+  final bills = await _billsDueBefore(ref, history, horizon);
   final pin = await ref.watch(makeItLastProvider.future);
   final latest = await ref.watch(latestArrivalProvider.future);
   final spentToday = entries

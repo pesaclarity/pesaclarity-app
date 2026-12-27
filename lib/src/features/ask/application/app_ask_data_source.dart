@@ -23,7 +23,7 @@ import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
 import '../../business_insights/application/business_report_providers.dart';
 import '../../currency/application/currency_controller.dart';
-import '../../home/application/safe_to_spend_provider.dart';
+import '../../home/application/home_safe_provider.dart';
 import '../../home/application/upcoming_bills_provider.dart';
 import '../../ledger/application/ledger_queries_providers.dart';
 import '../../lending/application/lending_providers.dart';
@@ -59,7 +59,8 @@ class AppAskDataSource implements AskDataSource {
 
   @override
   Future<AskSafeToSpend?> safeToSpend() async {
-    final safe = await _ref.read(safeToSpendTodayProvider.future);
+    // The figure Home shows, whichever plan it uses (audit SB-4).
+    final safe = await _ref.read(homeSafeTodayProvider.future);
     if (safe == null) return null;
     return AskSafeToSpend(
       leftTodayMinor: safe.leftTodayMinor,

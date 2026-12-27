@@ -12,11 +12,14 @@ import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../accounts/presentation/line_questions.dart';
 import '../../app_status/presentation/app_notice_cards.dart';
+import '../../balances/presentation/account_item_sheet.dart';
+import '../../balances/presentation/fuliza_still_owed_sheet.dart';
 import '../../habits/application/habits_providers.dart';
 import '../../habits/presentation/habits_home_cards.dart';
 import '../../invoices/application/invoice_payments.dart';
 import '../../onboarding/presentation/about_you_cards.dart';
 import '../../plan/presentation/budget_alert_cards.dart';
+import '../../plan/presentation/same_payment_sheet.dart';
 import '../../review/presentation/skip_widgets.dart';
 import '../../review/presentation/sort_from_widgets.dart';
 import '../../settings/application/week_start_provider.dart';
@@ -73,6 +76,9 @@ class ThingsToSortScreen extends ConsumerWidget {
           ),
         const GoalDipCards(),
         const SplitAskCards(),
+        const SamePaymentCards(),
+        const FulizaStillOwedCard(),
+        const AccountItemCards(),
         const _CertificatesCard(),
         SkipThing(
           name: restoreCheckThing,

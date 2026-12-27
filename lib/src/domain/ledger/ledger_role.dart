@@ -199,21 +199,11 @@ LedgerRole roleOf(LedgerEntry entry) {
   }
 
   if (entry.isInflow) {
-    if (entry.kind == TransactionKind.received &&
-        entry.categoryType == null &&
-        (entry.payeeId == null || entry.inPersonalSpace)) {
-      // In Personal, money from a person is not income until the person
-      // says what it was, even once they are named (PF-09, LG-11). A
-      // business's customers keep paying it income.
-      return LedgerRole.awaitingPayee;
-    }
-    // In Personal, any other money in nobody filed waits to be reviewed
-    // rather than counting as income (audit PF-01): a loan a bank paid in
-    // reads just like pay. Filed salary, and a business's sales, are as
-    // before.
-    if (entry.categoryType == null && entry.inPersonalSpace) {
-      return LedgerRole.awaitingPayee;
-    }
+    // Money in nobody filed waits to be reviewed rather than counting as
+    // income, in every space (audit PF-01, PF-09, LG-11; owner's decision of
+    // 26 December 2026 for business spaces, D15): a loan a bank paid in
+    // reads just like pay or a sale. Filed salary and filed sales count.
+    if (entry.categoryType == null) return LedgerRole.awaitingPayee;
     return switch (entry.categoryType) {
       CategoryType.debt => LedgerRole.borrowing,
       // Money back from savings comes out of them (E6), and a refund filed
@@ -297,12 +287,12 @@ int savedByTransferOf(LedgerEntry entry) {
   return saved < 0 ? 0 : saved;
 }
 
-/// Whether [entry] is money in that counted as income before Personal's
-/// unfiled money in waited for review (audit PF-01, PF-09): payday still
-/// finds a salary nobody filed, as it always did.
+/// Whether [entry] is money in that counted as income before unfiled money
+/// in waited for review (audit PF-01, PF-09; in business spaces too since
+/// the owner's decision of 26 December 2026, D15): payday still finds a
+/// salary nobody filed, as it always did.
 bool isUnfiledIncome(LedgerEntry entry) =>
     entry.isInflow &&
-    entry.inPersonalSpace &&
     entry.categoryType == null &&
     !(entry.kind == TransactionKind.received && entry.payeeId == null) &&
     roleOf(entry) == LedgerRole.awaitingPayee;

@@ -94,6 +94,9 @@ void main() {
       'income=${bal(BookAccount.uncategorisedIncome)}',
     );
     expect(bal(BookAccount.moneyInTransit), 0);
-    expect(bal(BookAccount.uncategorisedIncome), kes(10000));
+    // Owner's decision (26 December 2026, D15): money in nobody filed waits in
+    // Not yet sorted in every space
+    // (Uncategorised income before).
+    expect(bal(BookAccount.notYetSorted), kes(10000));
   });
 }

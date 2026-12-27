@@ -12,6 +12,7 @@ import '../../../shared/widgets/figures.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../balances/application/balances_providers.dart';
+import '../../balances/presentation/balance_text.dart';
 import '../../balances/presentation/balance_warning.dart';
 import '../../balances/presentation/on_hand_sheet.dart';
 import '../../currency/application/currency_controller.dart';
@@ -60,6 +61,13 @@ class YourMonthSection extends ConsumerWidget {
             _plain(context, goalsWanted),
           )
         : GoalsAsideText.setAsideLine(_plain(context, goalsWanted));
+    // Cash nobody has counted: left out of On hand here (SB-5).
+    final uncounted = onHandParts?.uncountedCashMinor ?? 0;
+    final cashNote = uncounted <= 0
+        ? null
+        : BalanceText.cashNotCounted(
+            shownMoney(context, uncounted, withCurrency: true),
+          );
     final currency = ref.watch(currencyControllerProvider).value;
     final now = ref.watch(clockProvider)();
     // The second currency under the main figure, when there is a rate.
@@ -99,9 +107,9 @@ class YourMonthSection extends ConsumerWidget {
                     : _plain(context, untilNext.onHandMinor),
                 note: untilNext.balanceUnknown
                     ? 'A bank balance is missing'
-                    : held == null && goalsNote == null
+                    : held == null && goalsNote == null && cashNote == null
                     ? second(untilNext.onHandMinor)
-                    : [?held, ?goalsNote].join(' · '),
+                    : [?held, ?goalsNote, ?cashNote].join(' · '),
                 belowZero: untilNext.belowZero,
                 onTap: () => showOnHandSheet(context),
               )

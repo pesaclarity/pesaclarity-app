@@ -19,6 +19,7 @@ import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/presentation/add_transaction_sheet.dart';
+import '../../balances/application/balance_actions.dart';
 import '../../balances/presentation/balance_text.dart';
 import '../../habits/presentation/within_daily_amount_widgets.dart';
 import '../../review/presentation/review_spike_card.dart';
@@ -379,7 +380,9 @@ class _SafeTodayState extends ConsumerState<_SafeToday> {
       below = untilNext.belowZero;
       amount = below ? untilNext.onHandMinor : untilNext.leftTodayMinor;
       line = below
-          ? (untilNext.fulizaOwedMinor > 0
+          // Fuliza owed always counts (D-3); with Track Fuliza off the
+          // line does not name it.
+          ? (untilNext.fulizaOwedMinor > 0 && ref.watch(fulizaShownProvider)
                 ? BalanceText.belowZeroFuliza
                 : BalanceText.belowZero)
           : about(untilNext.dailyMinor, untilNext.days);
@@ -388,10 +391,11 @@ class _SafeTodayState extends ConsumerState<_SafeToday> {
       below = onHand != null && onHand < 0;
       amount = below ? onHand : monthly.leftTodayMinor;
       final days = monthly.weekdaysLeft + monthly.weekendDaysLeft;
-      final left = monthly.leftThisMonthMinor;
+      // Held to On hand less the bills when that is less (audit SB-3).
+      final left = monthly.leftToSpreadMinor;
       line = below
           ? BalanceText.belowZero
-          : left <= 0
+          : monthly.leftThisMonthMinor <= 0
           ? (monthly.payCycle
                 ? "This pay cycle's day-to-day budget is used up"
                 : "This month's day-to-day budget is used up")

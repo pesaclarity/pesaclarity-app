@@ -16,6 +16,7 @@ LedgerEntry _unnamed(
   int day = 10,
   String currency = 'KES',
   int? payeeId,
+  CategoryType? categoryType,
 }) => LedgerEntry(
   id: _id++,
   accountId: 1,
@@ -25,6 +26,7 @@ LedgerEntry _unnamed(
   kind: TransactionKind.received,
   currency: currency,
   payeeId: payeeId,
+  categoryType: categoryType,
   counterpartyName: name,
   counterpartyKind: phone == null ? null : PayeeIdentifierKind.phone,
   counterpartyValue: phone,
@@ -33,7 +35,14 @@ LedgerEntry _unnamed(
 void main() {
   test('nothing waiting is empty', () {
     final sorted = NotYetSorted.of([
-      inflow(at: eat(2026, 11, 3), amount: kes(500), payeeId: 4),
+      // Filed: Owner's decision (26 December 2026, D15): money in nobody filed
+      // waits in Not yet sorted in every space.
+      inflow(
+        at: eat(2026, 11, 3),
+        amount: kes(500),
+        payeeId: 4,
+        categoryType: CategoryType.income,
+      ),
       entry(at: eat(2026, 11, 3), amount: kes(200)),
     ], const []);
     expect(sorted.isEmpty, isTrue);
@@ -46,8 +55,9 @@ void main() {
       _unnamed(kes(3000), day: 12),
       _unnamed(kes(1000), day: 9),
       _unnamed(kes(400), phone: '0711000000'),
-      // Named: sorted already.
-      _unnamed(kes(9000), payeeId: 2),
+      // Named and filed: sorted already. Named but unfiled waits too
+      // (owner's decision, 26 December 2026, D15).
+      _unnamed(kes(9000), payeeId: 2, categoryType: CategoryType.income),
     ], const []);
     expect(sorted.amountMinor, kes(4400));
     expect(sorted.peopleNotNamed, 2);
