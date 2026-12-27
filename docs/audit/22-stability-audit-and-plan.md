@@ -202,10 +202,23 @@ Every expected value was worked out by hand. "Before" is what the base gave.
 | SB-2 | 6d2705e | `test/features/home/safe_to_spend_bills_test.dart` | Unanchored bank: monthly figure from the budget alone | No figure | none |
 | SB-3 | 6d2705e | `safe_to_spend_bills_test`, `safe_calculation_test` | Caption divided the budget only | Caption and figure held to On hand less bills, with a "Capped at" line | none |
 | SB-4 | 44a5939 | `test/features/home/home_safe_today_test.dart` | Notification and Ask read the monthly figure | No budget, 10,000, 500 spent: Home, notification and Ask all left 0, over 200 | none |
-| SB-6 | 2af8ef5 | `test/domain/plan/guessed_bill_payment_test.dart` | Rent 32,000 paid by a guessed 32,000 send | Rent stays 32,000 unpaid and reserved | "Same payment?" question: mockup |
+| SB-6 | 2af8ef5 | `test/domain/plan/guessed_bill_payment_test.dart` | Rent 32,000 paid by a guessed 32,000 send | Rent stays 32,000 unpaid and reserved | none: question built (below) |
 | D-3 | 32f9a7e | `fuliza_tracking_test`, `fuliza_visibility_lineage_test` | Track Fuliza off: On hand 150 (owed ignored) | -1,150 either way; the switch hides rows only | none |
-| FZ-1 | d71df3b | `test/features/balances/fuliza_owed_still_counts_test.dart` | 2,020 owed since 1 Aug, 3 Nov: owed 0 | Owed 2,020; On hand and net worth 6,980 | "Still owed?" item after 90 days: mockup |
+| FZ-1 | d71df3b | `test/features/balances/fuliza_owed_still_counts_test.dart` | 2,020 owed since 1 Aug, 3 Nov: owed 0 | Owed 2,020; On hand and net worth 6,980 | "I owe a different amount": schema (below) |
 | SB-5 | 56bdbfb | `test/features/balances/uncounted_cash_test.dart` | 3 × 5,000 withdrawn, nothing counted: spendable 17,000 | Spendable 2,000; On hand 17,000 with "KES 15,000 cash not counted"; counted 12,000: spendable 14,000 | none |
 | WH-2 | f15a6f0 | `test/features/invoices/withholding_no_rate_test.dart` | USD 50.00 withheld, no rate: nothing kept | One withheld row of USD 50.00, posted in USD; KES credit 0 | KES amount entry: with D-6 |
 | DS-1 | 7092796 | `local_database_backup_test` (`restoreDatabaseFile`) | Swap first, upgrade on next open; old file deleted | Upgrade first: an injected failure leaves the live file byte-identical; the old file is kept as `.before-restore` | none |
-| SS-1 | 70aa149 | `test/features/statements/typed_opening_kept_test.dart` | Typed 50,000 replaced, nothing kept | Opening 30,000 on 1 Nov, `typed` observation 50,000, one open item of 2,000, no correction | No screen lists account items yet: mockup |
+| SS-1 | 70aa149 | `test/features/statements/typed_opening_kept_test.dart` | Typed 50,000 replaced, nothing kept | Opening 30,000 on 1 Nov, `typed` observation 50,000, one open item of 2,000, no correction | none: listed and answerable (below) |
+
+### Questions (mockups approved 27 Dec 2026)
+
+Each question changes no figure until it is answered, and no answer invents a transaction.
+
+| Finding | Commit | Test | Where | Answers |
+|---|---|---|---|---|
+| SB-6 | ed25be2 | `test/features/plan/guess_paid_question_test.dart` | "Same payment?" on the Plan bill; Things to sort | Yes confirms the category, which pays the bill; No opens the category picker; Not now |
+| FZ-1 | e0cc6ca | `test/features/balances/fuliza_still_owed_test.dart` | Things to sort, after three months with no Fuliza message (one printing what is owed counts) | "Yes, still owed" quiets it for 90 days or until owed changes; "I paid it" opens Activity from the last message |
+| SS-1 | 5402a2c | `typed_opening_kept_test` (third test) | "KES 2,000 to explain" on the account in Balances; Things to sort | "The statement is right" resolves the item as the person's correction, nothing posted; "Find what's missing" opens the account's Activity; "Leave it open" |
+| All | af0fb72 | `test/features/balances/open_question_cards_test.dart`, `hot_paths_benchmark_test` | Things to sort cards; Home cost within noise | — |
+
+Not built: FZ-1's "I owe a different amount". It needs a place to record the amount the person states. `reconciliation_items` accepts only account, debt and savings_pocket subjects, so this needs a schema change and waits for owner approval.
