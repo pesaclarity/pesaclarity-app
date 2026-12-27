@@ -8,16 +8,20 @@ import '../../../domain/goals/goals_aside.dart';
 import '../../../domain/habits/week_check_in.dart';
 import '../../../domain/income/income_sources.dart';
 import '../../../domain/income/make_it_last.dart';
+import '../../../domain/ledger/account_item.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../domain/time/calendar.dart';
 import '../../accounts/application/mpesa_lines_providers.dart';
 import '../../accounts/application/my_accounts_providers.dart';
 import '../../app_status/application/app_status_providers.dart';
+import '../../balances/application/account_items.dart';
+import '../../balances/application/fuliza_still_owed.dart';
 import '../../habits/application/habits_providers.dart';
 import '../../income/application/income_providers.dart';
 import '../../invoices/application/invoice_payments.dart';
 import '../../onboarding/application/about_you_providers.dart';
 import '../../plan/application/budget_alert_providers.dart';
+import '../../plan/application/same_payment.dart';
 import '../../review/application/review_providers.dart';
 import '../../review/application/skip_providers.dart';
 import '../../settings/application/week_start_provider.dart';
@@ -122,6 +126,18 @@ final thingsToSortProvider = Provider<List<SortThing>>((ref) {
     things.add(
       SortThing(needs, '$asks ${asks == 1 ? 'split' : 'splits'} to check'),
     );
+  }
+  for (final l in ref.watch(samePaymentLinesProvider)) {
+    things.add(
+      SortThing(needs, '${l.line.billName ?? l.line.name}: same payment?'),
+    );
+  }
+  if (ref.watch(fulizaStillOwedProvider).value != null) {
+    things.add(const SortThing(needs, 'Fuliza still owed?'));
+  }
+  for (final item
+      in ref.watch(accountItemsProvider).value ?? const <AccountItem>[]) {
+    things.add(SortThing(needs, '${item.accountName} to explain'));
   }
   final skipped = ref.watch(skippedKeysProvider);
   bool shown(String name) => !skipped.contains(skippedThingKey(name));
