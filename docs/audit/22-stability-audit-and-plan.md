@@ -190,3 +190,22 @@ One branch from `dev`: `fix/stability-release`. Each batch ends green: analyze, 
    - Classic stays the default (already true: `look_settings.dart:42`).
 
 Evidence for each resolved finding goes into this document: the commit, the test, and the old and new figures.
+
+## 8. Evidence: batch 1
+
+Every expected value was worked out by hand. "Before" is what the base gave.
+
+| Finding | Commit | Test | Before | After | Open |
+|---|---|---|---|---|---|
+| D15 | 50bfb2d | `ledger_role_test`, `income_reclassification_test`, `d_loans_audit_test` | Unfiled bank credit in a business space: income | Waits for review (Not yet sorted) | none |
+| SB-1 | 6d2705e | `test/domain/budget/safe_to_spend_bills_test.dart`, `test/features/home/safe_to_spend_bills_test.dart` | 14 Dec, On hand 20,000, Rent 18,000 due, budget left 18,000: 1,000 a day | 111.11 a day; overdue rent still set aside, paid rent not | none |
+| SB-2 | 6d2705e | `test/features/home/safe_to_spend_bills_test.dart` | Unanchored bank: monthly figure from the budget alone | No figure | none |
+| SB-3 | 6d2705e | `safe_to_spend_bills_test`, `safe_calculation_test` | Caption divided the budget only | Caption and figure held to On hand less bills, with a "Capped at" line | none |
+| SB-4 | 44a5939 | `test/features/home/home_safe_today_test.dart` | Notification and Ask read the monthly figure | No budget, 10,000, 500 spent: Home, notification and Ask all left 0, over 200 | none |
+| SB-6 | 2af8ef5 | `test/domain/plan/guessed_bill_payment_test.dart` | Rent 32,000 paid by a guessed 32,000 send | Rent stays 32,000 unpaid and reserved | "Same payment?" question: mockup |
+| D-3 | 32f9a7e | `fuliza_tracking_test`, `fuliza_visibility_lineage_test` | Track Fuliza off: On hand 150 (owed ignored) | -1,150 either way; the switch hides rows only | none |
+| FZ-1 | d71df3b | `test/features/balances/fuliza_owed_still_counts_test.dart` | 2,020 owed since 1 Aug, 3 Nov: owed 0 | Owed 2,020; On hand and net worth 6,980 | "Still owed?" item after 90 days: mockup |
+| SB-5 | 56bdbfb | `test/features/balances/uncounted_cash_test.dart` | 3 × 5,000 withdrawn, nothing counted: spendable 17,000 | Spendable 2,000; On hand 17,000 with "KES 15,000 cash not counted"; counted 12,000: spendable 14,000 | none |
+| WH-2 | f15a6f0 | `test/features/invoices/withholding_no_rate_test.dart` | USD 50.00 withheld, no rate: nothing kept | One withheld row of USD 50.00, posted in USD; KES credit 0 | KES amount entry: with D-6 |
+| DS-1 | 7092796 | `local_database_backup_test` (`restoreDatabaseFile`) | Swap first, upgrade on next open; old file deleted | Upgrade first: an injected failure leaves the live file byte-identical; the old file is kept as `.before-restore` | none |
+| SS-1 | 70aa149 | `test/features/statements/typed_opening_kept_test.dart` | Typed 50,000 replaced, nothing kept | Opening 30,000 on 1 Nov, `typed` observation 50,000, one open item of 2,000, no correction | No screen lists account items yet: mockup |
