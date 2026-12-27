@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../data/repositories/fuliza_tracking.dart';
 import '../../../domain/home/home_period.dart';
 import '../../../domain/home/safe_calculation.dart';
 import '../../../domain/ledger/activity_feed.dart';
@@ -379,7 +380,10 @@ class _SafeTodayState extends ConsumerState<_SafeToday> {
       below = untilNext.belowZero;
       amount = below ? untilNext.onHandMinor : untilNext.leftTodayMinor;
       line = below
-          ? (untilNext.fulizaOwedMinor > 0
+          // Fuliza owed always counts (D-3); with Track Fuliza off the
+          // line does not name it.
+          ? (untilNext.fulizaOwedMinor > 0 &&
+                    (ref.watch(fulizaTrackingProvider).value?.shown ?? true)
                 ? BalanceText.belowZeroFuliza
                 : BalanceText.belowZero)
           : about(untilNext.dailyMinor, untilNext.days);

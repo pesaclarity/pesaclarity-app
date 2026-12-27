@@ -78,12 +78,17 @@ class OnHand {
           .fold(0, (sum, e) => sum + e.signedMinor);
       // Money on its way to a bank is the person's (net worth counts it in
       // transit) but not spendable until the bank shows it (C4).
+      // Fuliza owed always comes off, whether or not its rows are shown:
+      // Track Fuliza only hides them (owner's decision D-3, 26 Dec 2026).
       byAccount[account.id] = inBase(
-        balances.heldAt(account, at: start) + setToday,
+        balances.worthAt(account, at: start) + setToday,
         account.currency,
       )!;
       owed += inBase(
-        balances.fulizaOwedAt(account, at: today.addDays(1).startInstant),
+        balances.fulizaOwedCountedAt(
+          account,
+          at: today.addDays(1).startInstant,
+        ),
         account.currency,
       )!;
     }

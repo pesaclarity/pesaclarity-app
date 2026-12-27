@@ -230,7 +230,10 @@ void main() {
         // M-Pesa at the balance M-Pesa reported: 0, not -1,300.
         expect(mpesa.heldMinor, 0);
         expect(overview.totalMinor('KES'), kes(150));
-        expect((await c.read(onHandProvider.future))!.totalMinor, kes(150));
+        // Owner's decision (26 Dec 2026, D-3): Fuliza owed always comes off
+        // On hand and Safe to spend; the switch only hides its rows. 150 -
+        // 1,300 (150 before, under the 20 Dec D12 split).
+        expect((await c.read(onHandProvider.future))!.totalMinor, kes(-1150));
         final debts = await c.read(debtsOverviewProvider.future);
         // Owner decision (22 Dec 2026): active Fuliza is a real debt, so
         // Debts lists what is owed with the switch off; its usage card
@@ -240,10 +243,10 @@ void main() {
         expect(await c.read(fulizaAutoProvider.future), isEmpty);
         if (daily.isNotEmpty) {
           final safeOff = (await c.read(safeToSpendTodayProvider.future))!;
-          // On, M-Pesa is below zero once Fuliza counts, so nothing is safe;
-          // off, the money on hand is the 150 the accounts report.
+          // M-Pesa is below zero once Fuliza counts, on or off (D-3; off
+          // gave the 150 the accounts report before), so nothing is safe.
           expect(safeOn!.onHandMinor, kes(-1150));
-          expect(safeOff.onHandMinor, kes(150));
+          expect(safeOff.onHandMinor, kes(-1150));
         }
         final text = await ask("what's my M-Pesa balance");
         expect(text, isNot(contains('Fuliza')));
