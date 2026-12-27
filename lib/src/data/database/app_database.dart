@@ -183,7 +183,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 103;
+  static const latestSchemaVersion = 104;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1037,6 +1037,12 @@ class AppDatabase extends _$AppDatabase {
           if (from < 103 && _at(103)) {
             await transaction(() => _consolidatePhaseD2(m));
           }
+          // Audit FZ-1: Fuliza owed can have an open item, for an amount
+          // the person says differs from the records, which the item keeps.
+          // The table is rebuilt for its new rule; every row is kept.
+          if (from < 104 && _at(104)) {
+            await transaction(() => _fulizaItems(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1064,6 +1070,28 @@ class AppDatabase extends _$AppDatabase {
       await upgradeGuard?.opened(this, details);
     },
   );
+
+  /// Version 104 (audit FZ-1): [reconciliationItems] rebuilt to allow a
+  /// `fuliza` subject, with [ReconciliationItems.statedMinor] added. Every
+  /// row and its index are kept. Skipped when the table already allows it,
+  /// as one made at version 101 or later by this app does.
+  Future<void> _fulizaItems(Migrator m) async {
+    final sql = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = "
+      "'reconciliation_items'",
+    ).map((r) => r.read<String>('sql')).getSingleOrNull();
+    if (sql == null || sql.contains("'fuliza'")) return;
+    final hasStated = await customSelect(
+      "SELECT 1 FROM pragma_table_info('reconciliation_items') "
+      "WHERE name = 'stated_minor'",
+    ).get();
+    await m.alterTable(
+      TableMigration(
+        reconciliationItems,
+        newColumns: [if (hasStated.isEmpty) reconciliationItems.statedMinor],
+      ),
+    );
+  }
 
   /// Version 100: [transferEvidence] filled with every pair stored so far
   /// as [PairEvidence.legacy], [tombstones] from what Recently deleted

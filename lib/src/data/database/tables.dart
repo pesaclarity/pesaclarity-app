@@ -3446,7 +3446,9 @@ class BalanceObservations extends Table {
 class ReconciliationItems extends Table {
   IntColumn get id => integer().autoIncrement()();
 
-  /// `account`, `debt` or `savings_pocket`, and its id.
+  /// `account`, `debt`, `savings_pocket` or (version 104, audit FZ-1)
+  /// `fuliza`, the Fuliza owed on the M-Pesa account of that id; and its
+  /// id.
   TextColumn get subjectKind => text()();
   IntColumn get subjectId => integer()();
   DateTimeColumn get fromAt => dateTime().nullable()();
@@ -3457,6 +3459,11 @@ class ReconciliationItems extends Table {
       integer().nullable().references(BalanceObservations, #id)();
   IntColumn get amountMinor => integer()();
   TextColumn get currency => text().withLength(min: 3, max: 3)();
+
+  /// Version 104 (FZ-1): what the person said the subject held or owed,
+  /// when the item comes from their answer and no balance observation can
+  /// keep it, as for Fuliza owed. Null otherwise.
+  IntColumn get statedMinor => integer().nullable()();
 
   /// `open`, `resolved` or `dismissed`.
   TextColumn get status => text().withDefault(const Constant('open'))();
@@ -3476,7 +3483,8 @@ class ReconciliationItems extends Table {
   @override
   List<String> get customConstraints => [
     'CHECK (amount_minor <> 0)',
-    "CHECK (subject_kind IN ('account', 'debt', 'savings_pocket'))",
+    "CHECK (subject_kind IN ('account', 'debt', 'savings_pocket', "
+        "'fuliza'))",
     "CHECK (status IN ('open', 'resolved', 'dismissed'))",
     "CHECK (resolution IS NULL OR resolution IN ('interest', 'fee', "
         "'missing_transaction', 'correction', 'opening'))",
