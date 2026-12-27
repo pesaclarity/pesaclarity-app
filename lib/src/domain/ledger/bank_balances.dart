@@ -48,6 +48,21 @@ bool isUnanchored(AccountOpening account, Iterable<LedgerEntry> all) =>
     !account.openingKnown &&
     !_own(account, all).any((e) => e.balanceAfterMinor != null);
 
+/// Whether [account] is cash in hand that nobody has counted: it opened
+/// at nothing the person typed (the app opens Cash in hand at 0 on the
+/// first withdrawal) and has had no count since. Agent withdrawals add to
+/// it, but what was spent from it in cash leaves no record, so its figure
+/// is a guess (audit SB-5). An opening other than 0 from before openings
+/// kept their source was typed by the person, so it counts as counted.
+bool isUncountedCash(AccountOpening account, Iterable<LedgerEntry> all) =>
+    account.type == AccountType.cash &&
+    account.openingSource != BalanceSource.userSet &&
+    account.openingBalanceMinor == 0 &&
+    !_own(
+      account,
+      all,
+    ).any((e) => e.isCorrection && e.balanceAfterMinor != null);
+
 /// Where checkpoint [e] came from: a balance the person set or confirmed,
 /// one a message printed, or one a statement gave.
 BalanceSource checkpointSource(LedgerEntry e) => e.isCorrection

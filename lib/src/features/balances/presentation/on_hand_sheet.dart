@@ -69,6 +69,9 @@ class OnHandSheet extends ConsumerWidget {
           LabelValueRow(
             key: Key('on-hand-account-$id'),
             label: accounts[id]?.name ?? 'Account',
+            detail: onHand.uncountedCashAccountIds.contains(id)
+                ? BalanceText.notCounted
+                : null,
             value: money(minor),
           ),
         for (final id in onHand.unknownAccountIds)
@@ -110,6 +113,9 @@ class OnHandSheet extends ConsumerWidget {
               '${BalanceText.fulizaTakenOff(money(onHand.fulizaOwedMinor))}.',
             BalanceText.savingsNotCounted,
             if (onHand.goalsWantedMinor > 0) GoalsAsideText.onHandNote,
+            if (onHand.uncountedCashMinor > 0)
+              '${BalanceText.cashNotCounted(shownMoney(context, onHand.uncountedCashMinor, withCurrency: true))}. '
+                  '${BalanceText.safeToSpendLeavesOut}',
             if (heldLine(
                   between?.heldBySpace ?? const {},
                   ref.watch(spaceNamesProvider),

@@ -18,6 +18,7 @@ class OnHand {
     this.unknownAccountIds = const {},
     this.leftOutAccountIds = const {},
     this.notOwnMinor = 0,
+    this.uncountedCashAccountIds = const {},
   });
 
   /// What day-to-day [accounts] held at the start of [today], from the
@@ -53,6 +54,7 @@ class OnHand {
     var owed = 0;
     final unknown = <int>{};
     final leftOut = <int>{};
+    final uncounted = <int>{};
     // [minor] of [from] in [base] on [today]; null with no rate.
     int? inBase(int minor, String from) => from == base
         ? minor
@@ -67,6 +69,7 @@ class OnHand {
         unknown.add(account.id);
         continue;
       }
+      if (isUncountedCash(account, list)) uncounted.add(account.id);
       final setToday = list
           .where(
             (e) =>
@@ -100,6 +103,7 @@ class OnHand {
       unknownAccountIds: unknown,
       leftOutAccountIds: leftOut,
       notOwnMinor: notOwnMinor,
+      uncountedCashAccountIds: uncounted,
     );
   }
 
@@ -111,8 +115,20 @@ class OnHand {
   final int notOwnMinor;
 
   /// What Safe to spend and Until next money start from: On hand less
-  /// what the accounts hold for another space. One figure for both (E13).
-  int get spendableMinor => totalMinor - notOwnMinor;
+  /// what the accounts hold for another space, and less cash in hand
+  /// nobody has counted ([uncountedCashMinor]). One figure for both (E13).
+  int get spendableMinor => totalMinor - notOwnMinor - uncountedCashMinor;
+
+  /// Cash in hand accounts nobody has counted (see [isUncountedCash]): in
+  /// [byAccount], shown as unverified, but left out of what Safe to spend
+  /// shares until counted (owner's decision D-2, audit SB-5).
+  final Set<int> uncountedCashAccountIds;
+
+  /// What those accounts read as holding, when more than nothing.
+  int get uncountedCashMinor => uncountedCashAccountIds.fold(0, (sum, id) {
+    final held = byAccount[id] ?? 0;
+    return held > 0 ? sum + held : sum;
+  });
 
   /// Day-to-day accounts whose balance nobody knows (see
   /// [isUnanchored]); left out of [byAccount].
