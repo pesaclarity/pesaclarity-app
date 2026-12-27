@@ -64,16 +64,19 @@ void main() {
     expect(r.reviewQueue, [bankLoan, fromNamedFriend]);
   });
 
-  test('a business space changed nothing', () {
+  test('a business space: unfiled money in waits too', () {
+    // Owner's decision (26 December 2026, D15): money in nobody filed waits in
+    // Not yet sorted in every space:
+    // nothing changed here before.
     final sale = inflow(
       at: eat(2026, 11, 2),
       amount: kes(5000),
       kind: TransactionKind.bank,
     );
     final r = IncomeReclassification.of([sale]);
-    expect(r.changed, isEmpty);
-    expect(r.reviewQueue, isEmpty);
-    expect(r.months.single.afterMinor, kes(5000));
+    expect(r.reviewQueue, [sale]);
+    expect(r.months.single.beforeMinor, kes(5000));
+    expect(r.months.single.afterMinor, 0);
   });
 
   test('other currencies are left out', () {

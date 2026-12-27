@@ -70,6 +70,38 @@ final homeSafeProvider = Provider<HomeSafe>((ref) {
   return HomeSafe(usual: usual.value, untilNext: untilNext.value);
 });
 
+/// Today's Safe to spend as Home's card shows it, for readers outside Home
+/// (the daily notification, Ask): the same figure in the same order, the
+/// monthly plan for a salary alone, else usual spending, else until the
+/// next money (audit SB-4). Null when Home shows no figure.
+final homeSafeTodayProvider =
+    FutureProvider<({int leftTodayMinor, int overTodayMinor})?>((ref) async {
+      final monthly = homeMonthly(
+        await ref.watch(safeToSpendTodayProvider.future),
+        await ref.watch(incomeSourcesProvider.future),
+      );
+      if (monthly != null) {
+        return (
+          leftTodayMinor: monthly.leftTodayMinor,
+          overTodayMinor: monthly.overTodayMinor,
+        );
+      }
+      final usual = await ref.watch(usualSpendingSafeProvider.future);
+      if (usual != null) {
+        final over = usual.spentTodayMinor - usual.dayMinor;
+        return (
+          leftTodayMinor: usual.leftTodayMinor,
+          overTodayMinor: over < 0 ? 0 : over,
+        );
+      }
+      final untilNext = await ref.watch(untilNextMoneyProvider.future);
+      if (untilNext == null || untilNext.balanceUnknown) return null;
+      return (
+        leftTodayMinor: untilNext.leftTodayMinor,
+        overTodayMinor: untilNext.overTodayMinor,
+      );
+    });
+
 /// Whether money is tight today (see [HomeSafe.tight]).
 final homeMoneyTightProvider = Provider<bool>((ref) {
   final forecast = ref.watch(cashFlowForecastProvider).value;
@@ -78,9 +110,9 @@ final homeMoneyTightProvider = Provider<bool>((ref) {
       .tight(failingCharges: forecast?.failingCharges.isNotEmpty ?? false);
 });
 
-/// The daily amount of someone on Home's monthly figure: the month's
-/// day-to-day money left at the start of today, spread over the days left
-/// in the month, today included. Null when Home plans to the next money.
+/// The daily amount of someone on Home's monthly figure: the period's
+/// day-to-day money left at the start of today ([monthlyDailyMinor]),
+/// spread over the days left in it, today included. Null when Home plans to the next money.
 /// Reading it writes nothing: [keepTodaysDailyAmount] keeps it (DB-17).
 final monthlyDailyAmountProvider = FutureProvider<int?>((ref) async {
   final monthly = ref.watch(homeSafeProvider).monthly;
@@ -131,10 +163,15 @@ Future<void> keepTodaysDailyAmount(ProviderReader read) async {
   await read(dailyAmountsRepositoryProvider).record(today, daily);
 }
 
-/// [safe]'s money left at the start of [today] over the days left in the
-/// month, today included; never below zero.
+/// [safe]'s money left at the start of [today] (the budget left, held to
+/// On hand less the bills when that is less) over the days left in its
+/// period, today included; never below zero.
 int monthlyDailyMinor(SafeToSpend safe, CalendarDate today) {
-  final daysLeft = today.daysUntil(today.yearMonth.next.firstDay);
-  final left = safe.budgetMinor - safe.spentBeforeTodayMinor;
-  return left <= 0 ? 0 : left ~/ daysLeft;
+  // The period's own days (a pay cycle's, not the calendar month's), and
+  // no more than On hand less the bills allows (audit SB-3).
+  final daysLeft = safe.weekdaysLeft + safe.weekendDaysLeft;
+  var left = safe.budgetMinor - safe.spentBeforeTodayMinor;
+  final cap = safe.capMinor;
+  if (cap != null && cap < left) left = cap;
+  return left <= 0 || daysLeft <= 0 ? 0 : left ~/ daysLeft;
 }

@@ -210,11 +210,14 @@ void main() {
     expect(bal(BookAccount.borrowed), kes(4000));
     // Someone not named yet: not yet sorted, never income; less the 5 the
     // Fuliza repayment paid beyond the draw (below).
-    expect(bal(BookAccount.notYetSorted), kes(695));
+    // And the 800 nobody filed: Owner's decision (26 December 2026, D15): money
+    // in nobody filed waits in Not yet sorted in every space
+    // (695 before, and 800 Uncategorised income).
+    expect(bal(BookAccount.notYetSorted), kes(695 + 800));
     expect(bal(BookAccount.awaitingPayee), 0);
     expect(bal(BookAccount.savings), kes(1000));
     expect(bal(BookAccount.tax), kes(450));
-    expect(bal(BookAccount.uncategorisedIncome), kes(800));
+    expect(bal(BookAccount.uncategorisedIncome), 0);
     expect(bal(BookAccount.uncategorisedSpending), kes(250));
     expect(bal(const BookAccount.category(2, income: false)), kes(11000 - 300));
     expect(bal(const BookAccount.category(1, income: true)), kes(15000 - 200));

@@ -9,7 +9,7 @@ import 'package:pesaclarity/src/domain/books/journal_balances.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
 
-import '../test/helpers/fuliza_audit.dart' as h;
+import '../../helpers/fuliza_audit.dart' as h;
 
 void main() {
   group('D14 Fuliza owed the journal holds is hidden from what M-Pesa is '

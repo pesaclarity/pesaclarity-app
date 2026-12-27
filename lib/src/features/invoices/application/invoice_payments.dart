@@ -348,7 +348,11 @@ class InvoicePaymentsController {
   }
 
   /// Once [view] is paid in full, what the client withheld is tax paid, in
-  /// the base currency at [reference] when it is in another.
+  /// the base currency at the reference rate of the day when it is in
+  /// another. With no rate that day it is kept in the invoice's currency,
+  /// listed and waiting for its KES amount: never dropped, never converted
+  /// at a rate nobody gave (audit WH-2). It then relieves no debt, as the
+  /// debt is kept in KES.
   Future<void> _withhold(
     InvoiceView view,
     int appliedMinor,
@@ -362,7 +366,17 @@ class InvoicePaymentsController {
     final rate = i.currency == base
         ? const FxRate(FxRate.scale)
         : referenceRate(_ref, i.currency, base, day.startInstant);
-    if (rate == null) return;
+    if (rate == null) {
+      await _ref
+          .read(taxRepositoryProvider)
+          .withhold(
+            person: i.client,
+            amountMinor: withheld,
+            currency: i.currency,
+            at: day.startInstant,
+          );
+      return;
+    }
     await _ref
         .read(taxRepositoryProvider)
         .withhold(

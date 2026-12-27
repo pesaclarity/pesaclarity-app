@@ -150,13 +150,12 @@ void main() {
     expect(shown.netWorth, -kes(1010));
   });
 
-  // Owner decision (20 Dec 2026, D12 split): net worth always counts recent
-  // Fuliza owed; On hand, Balances and Safe to spend follow the "Track
-  // Fuliza" switch. The reviewer expected no change; with the switch off
-  // this figure leaves the 1,010 out.
-  test('On hand (Home) follows Track Fuliza', () {
+  // Owner's decision (26 Dec 2026, D-3), replacing the 20 Dec D12 split:
+  // Fuliza owed always comes off On hand and Safe to spend; the switch only
+  // hides rows. Off, On hand left the 1,010 out before (0).
+  test('On hand (Home) does not change with Track Fuliza', () {
     expect(shown.onHand, -kes(1010));
-    expect(hidden.onHand, 0);
+    expect(hidden.onHand, -kes(1010));
   });
 
   test('Net worth (Goals) does not change with Track Fuliza', () {

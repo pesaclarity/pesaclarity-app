@@ -52,14 +52,20 @@ void main() {
         LedgerRole.ownTransfer,
       );
       final namedNoCategory = inflow(at: at, amount: 1, payeeId: 1);
-      expect(roleOf(namedNoCategory), LedgerRole.income);
+      // Owner's decision (26 December 2026, D15): money in nobody filed waits
+      // in Not yet sorted in every space, never income
+      // (income before).
+      expect(roleOf(namedNoCategory), LedgerRole.awaitingPayee);
       expect(needsPayeeName(namedNoCategory), isFalse);
     });
 
-    test('a salary credit at the bank is income even unnamed', () {
+    test('a bank credit nobody filed waits for review', () {
+      // Owner's decision (26 December 2026, D15): money in nobody filed waits
+      // in Not yet sorted in every space, never income
+      // (income before).
       expect(
         roleOf(inflow(kind: TransactionKind.bank, at: at, amount: 1)),
-        LedgerRole.income,
+        LedgerRole.awaitingPayee,
       );
     });
   });
@@ -129,10 +135,14 @@ void main() {
 
     test('sums one Nairobi month honestly', () {
       final entries = [
+        // Pay filed as income: Owner's decision (26 December 2026, D15): money
+        // in nobody filed waits in Not yet sorted in every space,
+        // so an unfiled credit would not be income.
         inflow(
           kind: TransactionKind.bank,
           at: eat(2026, 10, 1, 0),
           amount: kes(80000),
+          categoryType: CategoryType.income,
         ),
         inflow(at: eat(2026, 10, 2), amount: kes(3000)),
         entry(at: eat(2026, 10, 3), amount: kes(1200), fee: kes(7)),

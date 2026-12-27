@@ -31,6 +31,7 @@ import '../../../domain/tax/tax_estimate.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_formats.dart';
 import '../../habits/application/habits_providers.dart';
+import '../../home/application/home_safe_provider.dart';
 import '../../home/application/safe_to_spend_provider.dart';
 import '../../income/application/income_providers.dart';
 import '../../ledger/application/ledger_queries_providers.dart';
@@ -284,8 +285,11 @@ class ReminderSync {
 
     int? safeToday;
     if (settings.dailySafeToSpend) {
-      _ref.invalidate(safeToSpendTodayProvider);
-      safeToday = (await _ref.read(safeToSpendTodayProvider.future))
+      // The figure Home shows, whichever plan it uses (audit SB-4).
+      _ref
+        ..invalidate(safeToSpendTodayProvider)
+        ..invalidate(homeSafeTodayProvider);
+      safeToday = (await _ref.read(homeSafeTodayProvider.future))
           ?.leftTodayMinor;
     }
 

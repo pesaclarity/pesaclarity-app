@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/connection.dart';
 import 'package:pesaclarity/src/data/database/database_key_store.dart';
+import 'package:pesaclarity/src/data/database/upgrade_guard.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/features/backup/data/local_database_backup.dart';
 import 'package:pesaclarity/src/features/home/application/reported_issues_provider.dart';
@@ -148,7 +149,9 @@ void main() {
   });
 
   group('swapDatabaseFiles', () {
-    test('puts the staged file in place and removes the old one', () async {
+    // Audit DS-1, as the approved plan (doc 22) sets it: the old file is
+    // kept for undo. It was deleted before.
+    test('puts the staged file in place and keeps the old one', () async {
       final live = File(p.join(dir.path, 'live.sqlite'))
         ..writeAsStringSync('old');
       final staged = File(p.join(dir.path, 'staged.sqlite'))
@@ -156,7 +159,8 @@ void main() {
       await swapDatabaseFiles(live: live, staged: staged);
       expect(live.readAsStringSync(), 'new');
       expect(staged.existsSync(), isFalse);
-      expect(dir.listSync(), hasLength(1));
+      expect(File('${live.path}.before-restore').readAsStringSync(), 'old');
+      expect(dir.listSync(), hasLength(2));
     });
 
     test('keeps the current file if the swap fails', () async {
@@ -171,4 +175,85 @@ void main() {
       expect(dir.listSync(), hasLength(1));
     });
   });
+
+  // Audit DS-1: a backup that cannot be brought up to date leaves the live
+  // file byte for byte as it was; a good restore keeps the old file.
+  group('restoreDatabaseFile', () {
+    /// An exported backup, rekeyed to [deviceKey], on the schema before
+    /// this app's.
+    Future<File> olderBackup(String deviceKey) async {
+      final (file, key) = await exportSample();
+      checkAndRekeyDatabase(
+        path: file.path,
+        stagedKeyHex: key,
+        deviceKeyHex: deviceKey,
+        maxSchemaVersion: schema,
+      );
+      final db = sqlite3.open(file.path);
+      applyCipherKey(db, deviceKey);
+      db
+        ..execute('PRAGMA user_version = ${schema - 1}')
+        ..close();
+      return file;
+    }
+
+    test('an upgrade that fails changes nothing', () async {
+      final deviceKey = generateDatabaseKey();
+      final staged = await olderBackup(deviceKey);
+      final live = File(p.join(dir.path, 'live.sqlite'))
+        ..writeAsBytesSync([1, 2, 3, 4, 5]);
+      final before = live.readAsBytesSync();
+      var swapped = false;
+      await expectLater(
+        restoreDatabaseFile(
+          live: live,
+          staged: staged,
+          keyHex: deviceKey,
+          beforeSwap: () async => swapped = true,
+          guard: _FailingGuard(),
+        ),
+        throwsA(isA<RestoredDataException>()),
+      );
+      expect(swapped, isFalse);
+      expect(live.readAsBytesSync(), before);
+      expect(File('${live.path}.before-restore').existsSync(), isFalse);
+    });
+
+    test('a good restore swaps in the upgraded file and keeps the old '
+        'one', () async {
+      final deviceKey = generateDatabaseKey();
+      final (staged, key) = await exportSample();
+      checkAndRekeyDatabase(
+        path: staged.path,
+        stagedKeyHex: key,
+        deviceKeyHex: deviceKey,
+        maxSchemaVersion: schema,
+      );
+      final live = File(p.join(dir.path, 'live.sqlite'))
+        ..writeAsBytesSync([1, 2, 3, 4, 5]);
+      await restoreDatabaseFile(live: live, staged: staged, keyHex: deviceKey);
+      expect(File('${live.path}.before-restore').readAsBytesSync(), [
+        1,
+        2,
+        3,
+        4,
+        5,
+      ]);
+      final db = sqlite3.open(live.path);
+      addTearDown(db.close);
+      applyCipherKey(db, deviceKey);
+      expect(db.select('PRAGMA user_version').first.values.first, schema);
+      expect(
+        db.select('SELECT name FROM accounts').map((r) => r['name']),
+        contains('John M-Pesa'),
+      );
+    });
+  });
+}
+
+/// Fails the upgrade before its first step.
+class _FailingGuard extends UpgradeGuard {
+  @override
+  Future<void> beforeUpgrade(AppDatabase db, int from, int to) =>
+      Future.error(StateError('injected'));
 }

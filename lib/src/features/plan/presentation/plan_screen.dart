@@ -38,6 +38,7 @@ import 'payday_banner.dart';
 import 'plan_budget_rows.dart';
 import 'plan_item_sheet.dart';
 import 'plan_starters.dart';
+import 'same_payment_sheet.dart';
 
 /// Plan tab: what's coming, and is it covered?
 class PlanScreen extends ConsumerStatefulWidget {
@@ -698,6 +699,7 @@ class _LinesSection extends ConsumerWidget {
                       ),
                     ),
                     ?markPaidRowFor(view, group.single),
+                    ?samePaymentTagFor(view, group.single),
                   ] else
                     _BillWithParts(
                       parts: group,

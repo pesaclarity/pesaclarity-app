@@ -14,13 +14,16 @@ abstract interface class TaxRepository {
   /// [person] kept back [amountMinor] of what they owed and paid it to KRA.
   /// It comes off loan [lentLoanId], the debt it was withheld from, and
   /// off no other (DB-33); with none named, no debt is relieved and the
-  /// person matches it by hand.
+  /// person matches it by hand. [currency] is the base currency unless
+  /// given: withholding in another currency with no rate to KES is kept
+  /// as it was withheld (audit WH-2).
   Future<int> withhold({
     required String person,
     required int amountMinor,
     required DateTime at,
     String? certificate,
     int? lentLoanId,
+    String? currency,
   });
 
   /// Everything withheld, oldest first, consulting withholding included
@@ -73,6 +76,7 @@ class DriftTaxRepository implements TaxRepository {
     required DateTime at,
     String? certificate,
     int? lentLoanId,
+    String? currency,
   }) => _db.transaction(() async {
     final id = await _db
         .into(_db.withheldTaxes)
@@ -80,7 +84,7 @@ class DriftTaxRepository implements TaxRepository {
           WithheldTaxesCompanion.insert(
             person: person.trim(),
             amountMinor: amountMinor,
-            currency: Value(BaseCurrency.code),
+            currency: Value(currency ?? BaseCurrency.code),
             at: at,
             certificate: Value(certificate),
           ),
@@ -198,7 +202,9 @@ class DriftTaxRepository implements TaxRepository {
     // read no more. What it kept on Tax moved to the Withholding tax
     // credit at version 102; the setting stays where it is, unread.
     return [
-      // Consulting withholding posts with its invoice, never here.
+      // Consulting withholding posts with its invoice, never here. Older
+      // withholding in another currency posts in that currency, so the
+      // KES credit holds none of it (audit WH-2).
       for (final w
           in await (_db.select(_db.withheldTaxes)
                 ..where((w) => w.invoicePaymentId.isNull())

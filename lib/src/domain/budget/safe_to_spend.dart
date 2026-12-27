@@ -32,6 +32,7 @@ class SafeToSpend {
     required this.weekdayLimitMinor,
     required this.weekendLimitMinor,
     this.onHandMinor,
+    this.billsMinor = 0,
     this.goalsKeptMinor = 0,
     this.periodFirst,
     this.periodLast,
@@ -47,8 +48,10 @@ class SafeToSpend {
   /// counts. Refunds in day-to-day categories reduce it.
   ///
   /// When [onHandMinor] is known (goals kept aside, [goalsKeptMinor],
-  /// already taken off it), the days ahead share no more than it, so the
-  /// plan never offers money the accounts do not hold or what is set aside.
+  /// already taken off it), the days ahead share no more than it less the
+  /// [billsMinor] still to pay before the period ends, so the plan never
+  /// offers money the accounts do not hold, what is set aside, or what the
+  /// bills need (audit SB-1).
   factory SafeToSpend.calculate({
     required int budgetMinor,
     required Iterable<LedgerEntry> entries,
@@ -57,6 +60,7 @@ class SafeToSpend {
     String? currency,
     int? onHandMinor,
     int goalsKeptMinor = 0,
+    int billsMinor = 0,
     CalendarDate? periodFirst,
     CalendarDate? periodLast,
   }) {
@@ -97,10 +101,10 @@ class SafeToSpend {
 
     var left = budgetMinor - before;
     // The days ahead never share more than the money on hand (after goals
-    // kept aside), whatever the budget has left. Unknown on-hand money is
-    // not zero: the budget alone sets the limits then.
-    if (onHandMinor != null && onHandMinor < left) {
-      left = onHandMinor;
+    // kept aside) less the bills still to pay, whatever the budget has
+    // left. Callers show no figure while On hand is unknown (audit SB-2).
+    if (onHandMinor != null && onHandMinor - billsMinor < left) {
+      left = onHandMinor - billsMinor;
     }
     var weekdayLimit = 0;
     var weekendLimit = 0;
@@ -122,6 +126,7 @@ class SafeToSpend {
       weekdayLimitMinor: weekdayLimit,
       weekendLimitMinor: weekendLimit,
       onHandMinor: onHandMinor,
+      billsMinor: billsMinor,
       goalsKeptMinor: goalsKeptMinor,
       periodFirst: first,
       periodLast: last,
@@ -155,6 +160,37 @@ class SafeToSpend {
 
   /// What goals kept aside hold, already out of [onHandMinor].
   final int goalsKeptMinor;
+
+  /// Bills still to pay before the period ends, set aside from
+  /// [onHandMinor] before the days ahead share it.
+  final int billsMinor;
+
+  /// What the days ahead may share at the start of today: [onHandMinor]
+  /// less [billsMinor], never below zero; null when On hand is unknown.
+  int? get capMinor {
+    final onHand = onHandMinor;
+    if (onHand == null) return null;
+    final cap = onHand - billsMinor;
+    return cap < 0 ? 0 : cap;
+  }
+
+  /// Whether On hand (less the bills) and not the budget sets the limits.
+  bool get capped {
+    final cap = capMinor;
+    return cap != null && cap < budgetMinor - spentBeforeTodayMinor;
+  }
+
+  /// What the rest of the period may spend after today's spending: the
+  /// budget left, or less when [capped]. Never below zero. Home's "about
+  /// so much a day" spreads this over the days left (audit SB-3).
+  int get leftToSpreadMinor {
+    var left = leftThisMonthMinor;
+    final cap = capMinor;
+    if (cap != null && cap - spentTodayMinor < left) {
+      left = cap - spentTodayMinor;
+    }
+    return left < 0 ? 0 : left;
+  }
 
   /// Whether the free money is used up and only what is set aside for
   /// goals is left: nothing is safe to spend, but nothing is below zero.

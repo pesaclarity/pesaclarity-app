@@ -316,6 +316,10 @@ abstract final class BalanceText {
 
   /// After the line that says how much is another space's (decision 0027).
   static const safeToSpendLeavesOut = 'Safe to spend leaves it out.';
+
+  /// Cash in hand nobody has counted (audit SB-5): shown, not spendable.
+  static const notCounted = 'Not counted';
+  static String cashNotCounted(String amount) => '$amount cash not counted';
   static const savingsNotCounted = 'Savings accounts are not counted.';
   static const seeAllBalances = 'See all balances';
   static String fulizaTakenOff(String amount) => 'Includes $amount Fuliza owed';

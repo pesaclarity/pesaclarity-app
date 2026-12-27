@@ -512,7 +512,12 @@ class _CertificatesSheet extends ConsumerWidget {
           ListTile(
             key: Key('withheld-${w.id}'),
             contentPadding: EdgeInsets.zero,
-            title: Text('${w.person} · ${plain(w.amountMinor)}'),
+            // In another currency (consulting, or with no rate to KES,
+            // audit WH-2) it says so.
+            title: Text(
+              '${w.person} · '
+              '${w.currency == BaseCurrency.code ? plain(w.amountMinor) : shownMoney(context, w.amountMinor, currency: w.currency, withCurrency: true)}',
+            ),
             subtitle: Text(
               w.certificate == null
                   ? '${shortDate(CalendarDate.local(w.at))} · add the '

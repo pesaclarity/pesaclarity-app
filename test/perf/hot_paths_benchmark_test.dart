@@ -17,15 +17,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/data/repositories/fuliza_tracking.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
+import 'package:pesaclarity/src/domain/time/calendar.dart';
+import 'package:pesaclarity/src/features/balances/application/account_items.dart';
 import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
+import 'package:pesaclarity/src/features/balances/application/fuliza_still_owed.dart';
 import 'package:pesaclarity/src/features/home/application/cash_flow_forecast_provider.dart';
 import 'package:pesaclarity/src/features/home/application/health_index_provider.dart';
 import 'package:pesaclarity/src/features/home/application/not_yet_sorted_provider.dart';
 import 'package:pesaclarity/src/features/home/application/safe_to_spend_provider.dart';
 import 'package:pesaclarity/src/features/home/application/upcoming_bills_provider.dart';
 import 'package:pesaclarity/src/features/insights/application/insights_providers.dart';
+import 'package:pesaclarity/src/features/plan/application/plan_providers.dart';
 
 import 'synthetic_ledger.dart';
 
@@ -189,6 +194,23 @@ void main() {
       ]),
     );
     check('Home: not yet sorted', await screen([notYetSortedProvider]));
+    // Home as shown: Things to sort reads this month's plan (for budget
+    // alerts and "Same payment?", SB-6) and Fuliza tracking, then the
+    // questions FZ-1 and SS-1 add.
+    final shown = <FutureProvider<Object?>>[
+      safeToSpendTodayProvider,
+      healthIndexProvider,
+      cashFlowForecastProvider,
+      upcomingBillsProvider,
+      notYetSortedProvider,
+      planViewProvider(YearMonth.local(ledger.end)),
+      fulizaTrackingProvider,
+    ];
+    check('Home with Things to sort, before', await screen(shown));
+    check(
+      'Home with Things to sort',
+      await screen([...shown, fulizaStillOwedProvider, accountItemsProvider]),
+    );
     check('Balances', await screen([balancesOverviewProvider]));
     check(
       'Insights',

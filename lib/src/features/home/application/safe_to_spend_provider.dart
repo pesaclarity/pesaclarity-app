@@ -42,6 +42,14 @@ final safeToSpendTodayProvider = FutureProvider<SafeToSpend?>((ref) async {
         to: today.addDays(1).startInstant,
       );
 
+  // Unknown On hand is not a budget's worth: no figure (audit SB-2).
+  final onHand = await _onHand(ref);
+  if (onHand == null) return null;
+  // The bills still to pay before the period ends come off first (SB-1);
+  // when they cannot be worked out they are unknown, not none.
+  final last = cycle?.last ?? month.lastDay;
+  final bills = await billsDueBeforeMinor(ref, last.addDays(1));
+  if (bills == null) return null;
   final goals = await ref.watch(goalsAsideProvider.future);
   return SafeToSpend.calculate(
     budgetMinor: budget,
@@ -49,8 +57,9 @@ final safeToSpendTodayProvider = FutureProvider<SafeToSpend?>((ref) async {
     today: today,
     weekendWeightPercent: weekendWeightFromHistory(entries, today: today),
     // Below zero once Fuliza is counted: nothing is safe to spend.
-    onHandMinor: await _onHand(ref),
+    onHandMinor: onHand,
     goalsKeptMinor: goals.totalMinor,
+    billsMinor: bills,
     periodFirst: cycle?.first,
     periodLast: cycle?.last,
   );

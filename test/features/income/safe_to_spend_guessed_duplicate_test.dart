@@ -3,9 +3,9 @@
 // on 1 Dec and an unrelated 32,000 send on 3 Dec is guessed as Rent, its
 // question open. Before, the guess took the mark's place, so the data read
 // exactly as if nothing had been marked; now the mark counts and the guess
-// is held out of Rent. Both leave Rent paid once, so Safe to spend today
-// and until the next money match the data with no mark, and the figures
-// below, which the code before this change gives too. Synthetic data.
+// is held out of Rent, leaving Rent paid once: the figures below, which
+// the code before this change gives too. With no mark, the guess alone no
+// longer pays Rent (audit SB-6). Synthetic data.
 //
 // M-Pesa opens with 100,000 on 1 Nov. Food is a day-to-day budget of
 // 30,000 a month; 6,000 spent on Food on 5 Dec. Rent 32,000 is a bill due
@@ -127,11 +127,9 @@ void main() {
   test('a mark with an open guessed duplicate leaves Safe to spend as it '
       'was', () async {
     final withMark = await _figures(marked: true);
-    final withoutMark = await _figures(marked: false);
-    expect(withMark, withoutMark);
-    // As the code before this change (48c68d4) gives for this data, run on
-    // both: On hand 62,000, 6,000 spent before today, Rent paid once so no
-    // bill still due, 1,860 a day for 30 days until the next money, and
+    // As the code before this change (48c68d4) gives for this data: On
+    // hand 62,000, 6,000 spent before today, Rent paid once so no bill
+    // still due, 1,860 a day for 30 days until the next money, and
     // 1,090.90 a day today.
     expect(withMark, (
       weekdayLimit: 109090,
@@ -143,4 +141,25 @@ void main() {
       days: 30,
     ));
   });
+
+  test(
+    'with no mark, the guess alone does not pay Rent (audit SB-6)',
+    () async {
+      // Before SB-6 this matched the marked case: the 32,000 send guessed as
+      // Rent paid it. A guessed category never pays a bill on its own, so
+      // Rent stays owed and set aside until the person confirms the send.
+      final withoutMark = await _figures(marked: false);
+      expect(withoutMark, (
+        // Budget left 24,000 is below On hand less Rent (30,000): unchanged.
+        weekdayLimit: 109090,
+        weekendLimit: 109090,
+        spentBefore: kes(6000),
+        onHand: kes(62000),
+        bills: kes(32000),
+        // (62,000 less the 10% buffer of 6,200 and Rent 32,000) over 30 days.
+        daily: (kes(62000) - kes(6200) - kes(32000)) ~/ 30,
+        days: 30,
+      ));
+    },
+  );
 }
