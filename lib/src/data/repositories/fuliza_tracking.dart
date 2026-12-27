@@ -33,6 +33,24 @@ Future<bool> fulizaSeenIn(AppDatabase db) async {
   return (await _fulizaQuery(db, fulizaRecentSince(last)).get()).isNotEmpty;
 }
 
+/// When [db]'s latest Fuliza message came: a draw, a repayment, or any
+/// message that printed what Fuliza owes. Null with none.
+Future<DateTime?> lastFulizaAt(AppDatabase db) async {
+  final t = db.transactions;
+  final newest = t.occurredAt.max();
+  return (db.selectOnly(t)
+        ..addColumns([newest])
+        ..where(
+          t.kind.isIn([
+                TransactionKind.fulizaDraw.name,
+                TransactionKind.fulizaRepayment.name,
+              ]) |
+              t.owedAfterMinor.isNotNull(),
+        ))
+      .map((r) => r.read(newest))
+      .getSingleOrNull();
+}
+
 Selectable<QueryRow> _fulizaQuery(AppDatabase db, DateTime since) =>
     db.customSelect(
       'SELECT 1 FROM transactions WHERE kind IN (?, ?) AND occurred_at >= ? '
