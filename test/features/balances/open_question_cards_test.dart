@@ -1,7 +1,7 @@
 // The Things to sort cards for SS-1 and FZ-1 (mockups approved 27 Dec
 // 2026): each lists its question, opens its sheet, and goes once answered.
 // Synthetic data.
-import 'package:drift/drift.dart' hide isNull, isNotNull;
+import 'package:drift/drift.dart' hide Column, isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,6 +44,68 @@ Future<void> _pump(
     ),
   );
   await _settle(tester);
+}
+
+/// M-Pesa from 1 Aug, 2,020 Fuliza owed after a 1 Aug draw; a bank spends
+/// on 2 Nov; no Fuliza message after 1 Aug.
+Future<void> _seedFuliza(AppDatabase db) async {
+  Future<int> account(String name, AccountType type, int opening) => db
+      .into(db.accounts)
+      .insert(
+        AccountsCompanion.insert(
+          name: name,
+          type: type,
+          openingDate: eat(2026, 8, 1, 0),
+          openingBalanceMinor: Value(kes(opening)),
+        ),
+      );
+  final mpesa = await account('M-Pesa', AccountType.mpesa, 0);
+  final bank = await account('Bank', AccountType.bank, 10000);
+  Future<void> add(
+    int on,
+    DateTime at,
+    int shillings,
+    TransactionKind kind, {
+    bool inflow = false,
+    int fee = 0,
+    int? balance,
+    int? owed,
+  }) => db
+      .into(db.transactions)
+      .insert(
+        TransactionsCompanion.insert(
+          accountId: on,
+          occurredAt: at,
+          amountMinor: kes(shillings),
+          direction: inflow
+              ? TransactionDirection.inflow
+              : TransactionDirection.outflow,
+          kind: Value(kind),
+          feeMinor: Value(kes(fee)),
+          balanceAfterMinor: Value(balance == null ? null : kes(balance)),
+          owedAfterMinor: Value(owed == null ? null : kes(owed)),
+          source: TransactionSource.sms,
+        ),
+      );
+  await add(
+    mpesa,
+    eat(2026, 8, 1, 9),
+    2000,
+    TransactionKind.received,
+    inflow: true,
+    balance: 2000,
+  );
+  await add(mpesa, eat(2026, 8, 1, 10), 3000, TransactionKind.till, balance: 0);
+  await add(
+    mpesa,
+    eat(2026, 8, 1, 10, 1),
+    2000,
+    TransactionKind.fulizaDraw,
+    inflow: true,
+    fee: 20,
+    owed: 2020,
+  );
+  await add(bank, eat(2026, 11, 2, 9), 1000, TransactionKind.bank);
 }
 
 void main() {
@@ -118,71 +180,7 @@ void main() {
     tester,
   ) async {
     final db = openTestDatabase();
-    await tester.runAsync(() async {
-      Future<int> account(String name, AccountType type, int opening) => db
-          .into(db.accounts)
-          .insert(
-            AccountsCompanion.insert(
-              name: name,
-              type: type,
-              openingDate: eat(2026, 8, 1, 0),
-              openingBalanceMinor: Value(kes(opening)),
-            ),
-          );
-      final mpesa = await account('M-Pesa', AccountType.mpesa, 0);
-      final bank = await account('Bank', AccountType.bank, 10000);
-      Future<void> add(
-        int on,
-        DateTime at,
-        int shillings,
-        TransactionKind kind, {
-        bool inflow = false,
-        int fee = 0,
-        int? balance,
-        int? owed,
-      }) => db
-          .into(db.transactions)
-          .insert(
-            TransactionsCompanion.insert(
-              accountId: on,
-              occurredAt: at,
-              amountMinor: kes(shillings),
-              direction: inflow
-                  ? TransactionDirection.inflow
-                  : TransactionDirection.outflow,
-              kind: Value(kind),
-              feeMinor: Value(kes(fee)),
-              balanceAfterMinor: Value(balance == null ? null : kes(balance)),
-              owedAfterMinor: Value(owed == null ? null : kes(owed)),
-              source: TransactionSource.sms,
-            ),
-          );
-      await add(
-        mpesa,
-        eat(2026, 8, 1, 9),
-        2000,
-        TransactionKind.received,
-        inflow: true,
-        balance: 2000,
-      );
-      await add(
-        mpesa,
-        eat(2026, 8, 1, 10),
-        3000,
-        TransactionKind.till,
-        balance: 0,
-      );
-      await add(
-        mpesa,
-        eat(2026, 8, 1, 10, 1),
-        2000,
-        TransactionKind.fulizaDraw,
-        inflow: true,
-        fee: 20,
-        owed: 2020,
-      );
-      await add(bank, eat(2026, 11, 2, 9), 1000, TransactionKind.bank);
-    });
+    await tester.runAsync(() => _seedFuliza(db));
     await _pump(tester, db, eat(2026, 11, 3, 9), const FulizaStillOwedCard());
 
     expect(find.text('Fuliza: still owed?'), findsOneWidget);
@@ -195,6 +193,49 @@ void main() {
     await tester.tap(find.byKey(const Key('still-owed-yes')));
     await _settle(tester);
     expect(find.text('Fuliza: still owed?'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(db.close);
+  });
+
+  testAppWidgets('"I owe a different amount": 0 keeps "Fuliza: KES 2,020 to '
+      'explain"', (tester) async {
+    final db = openTestDatabase();
+    await tester.runAsync(() => _seedFuliza(db));
+    await _pump(
+      tester,
+      db,
+      eat(2026, 11, 3, 9),
+      const Column(children: [FulizaStillOwedCard(), AccountItemCards()]),
+    );
+
+    await tester.tap(find.text('Fuliza: still owed?'));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('still-owed-different')));
+    await _settle(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const Key('still-owed-amount')),
+        matching: find.byType(TextFormField),
+      ),
+      '0',
+    );
+    await tester.tap(find.byKey(const Key('still-owed-save')));
+    await _settle(tester);
+
+    expect(find.text('Fuliza: still owed?'), findsNothing);
+    expect(find.text('Fuliza: KES 2,020 to explain'), findsOneWidget);
+    await tester.tap(find.text('Fuliza: KES 2,020 to explain'));
+    await _settle(tester);
+    expect(find.text('Fuliza owed on 3 Nov'), findsOneWidget);
+    expect(find.text('You said you owe'), findsOneWidget);
+    expect(find.text('KES 0'), findsOneWidget);
+    expect(find.text('Records count'), findsOneWidget);
+    expect(find.text('KES 2,020'), findsNWidgets(2));
+    expect(find.text('The records are right'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('account-item-leave')));
+    await _settle(tester);
+    expect(find.text('Fuliza: KES 2,020 to explain'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.runAsync(db.close);
   });

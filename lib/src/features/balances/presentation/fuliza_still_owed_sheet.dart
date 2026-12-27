@@ -2,11 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/money/money_format.dart';
 import '../../../domain/ledger/activity_feed.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/form_fields.dart';
 import '../../../theme/app_typography.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../debts/presentation/debts_screen.dart' show monthLabel;
@@ -28,6 +30,12 @@ abstract final class StillOwedText {
   static const stillCounted = 'Still counted';
   static const yes = 'Yes, still owed';
   static const findPayment = 'I paid it: find the payment';
+  static const different = 'I owe a different amount';
+  static const owedNow = 'What you owe now';
+  static const save = 'Save';
+  static const differentEffect =
+      'Kept as an item to explain. Owed counts the records until a message '
+      'shows otherwise.';
   static const notNow = 'Not now';
   static const effect =
       'It counts until a repayment shows. Find the payment opens Activity '
@@ -65,14 +73,42 @@ class FulizaStillOwedCard extends ConsumerWidget {
   }
 }
 
-class FulizaStillOwedSheet extends ConsumerWidget {
+class FulizaStillOwedSheet extends ConsumerStatefulWidget {
   const FulizaStillOwedSheet({required this.question, super.key});
 
   final FulizaStillOwed question;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final q = question;
+  ConsumerState<FulizaStillOwedSheet> createState() =>
+      _FulizaStillOwedSheetState();
+}
+
+class _FulizaStillOwedSheetState extends ConsumerState<FulizaStillOwedSheet> {
+  final _form = GlobalKey<FormState>();
+  final _amount = TextEditingController();
+  var _different = false;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_form.currentState!.validate()) return;
+    final said = parseMoneyMinor(_amount.text) ?? 0;
+    final navigator = Navigator.of(context);
+    await reportFulizaOwed(
+      ProviderScope.containerOf(context, listen: false),
+      widget.question,
+      said,
+    );
+    navigator.pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = widget.question;
     final since = _day(q.lastSeen);
     final owed = shownMoney(context, q.owedMinor);
     final theme = Theme.of(context);
@@ -123,6 +159,43 @@ class FulizaStillOwedSheet extends ConsumerWidget {
           },
           child: const Text(StillOwedText.findPayment),
         ),
+        if (_different)
+          Form(
+            key: _form,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 8),
+                AmountField(
+                  key: const Key('still-owed-amount'),
+                  controller: _amount,
+                  label: StillOwedText.owedNow,
+                  allowZero: true,
+                  requireAmount: true,
+                  autofocus: true,
+                ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  key: const Key('still-owed-save'),
+                  onPressed: _save,
+                  child: const Text(StillOwedText.save),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  StillOwedText.differentEffect,
+                  style: theme.textTheme.bodySmall!.copyWith(
+                    color: PesaColors.of(context).textMuted,
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          TextButton(
+            key: const Key('still-owed-different'),
+            onPressed: () => setState(() => _different = true),
+            child: const Text(StillOwedText.different),
+          ),
         TextButton(
           key: const Key('still-owed-not-now'),
           onPressed: () => Navigator.of(context).pop(),

@@ -2,12 +2,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/time/clock.dart';
 import '../../../data/database/database_providers.dart';
+import '../../../data/repositories/account_items.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/fuliza_tracking.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/time/calendar.dart';
+import 'account_items.dart';
 
 /// Fuliza owed that no message has backed for three months (audit FZ-1):
 /// it still counts, as a debt does not end because its messages stopped,
@@ -55,6 +57,11 @@ final fulizaStillOwedProvider = FutureProvider<FulizaStillOwed?>((ref) async {
     if (!account.canOweFuliza) continue;
     final owed = journal.fulizaOwedCountedAt(account, at: at);
     if (owed <= 0) continue;
+    // Answered with a different amount: its open item asks instead.
+    if (await openFulizaItemId(ref.watch(appDatabaseProvider), account.id) !=
+        null) {
+      continue;
+    }
     final answer = await ref
         .watch(appSettingsRepositoryProvider)
         .readJson(fulizaStillOwedKey);
@@ -85,4 +92,26 @@ Future<void> confirmFulizaStillOwed(
     'at': c.read(clockProvider)().toUtc().toIso8601String(),
   });
   c.invalidate(fulizaStillOwedProvider);
+}
+
+/// "I owe a different amount": [saidMinor] is kept as an open item beside
+/// what the records count (FZ-1). Owed still counts the records' figure
+/// until a message explains the difference. The same amount as the records
+/// is "Yes, still owed".
+Future<void> reportFulizaOwed(
+  ProviderContainer c,
+  FulizaStillOwed q,
+  int saidMinor,
+) async {
+  if (saidMinor == q.owedMinor) return confirmFulizaStillOwed(c, q);
+  await addFulizaItem(
+    c.read(appDatabaseProvider),
+    accountId: q.accountId,
+    owedMinor: q.owedMinor,
+    saidMinor: saidMinor,
+    at: c.read(clockProvider)(),
+  );
+  c
+    ..invalidate(fulizaStillOwedProvider)
+    ..invalidate(accountItemsProvider);
 }

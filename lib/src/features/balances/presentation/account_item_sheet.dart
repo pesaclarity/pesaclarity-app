@@ -31,6 +31,22 @@ abstract final class AccountItemText {
       'marked corrected. Balances already follow the statement.';
 }
 
+/// What an open item of Fuliza owed says (audit FZ-1).
+abstract final class FulizaItemText {
+  static String toExplain(String amount) => 'Fuliza: $amount to explain';
+  static const sortDetail = 'What you owe differs from the records';
+  static String title(String day) => 'Fuliza owed on $day';
+  static const why = 'You said a different amount from what the records count.';
+  static const youSaid = 'You said you owe';
+  static const recordsCount = 'Records count';
+  static const fromMessages = 'From Fuliza messages';
+  static const recordsRight = 'The records are right';
+  static const findPayment = 'Find the payment';
+  static const effect =
+      'Owed counts the records until a message shows otherwise. Your figure '
+      'stays in the history either way.';
+}
+
 String _day(DateTime at) {
   final d = CalendarDate.local(at);
   return '${d.day} ${monthLabel(d.yearMonth).split(' ').first}';
@@ -38,6 +54,13 @@ String _day(DateTime at) {
 
 String _money(BuildContext context, AccountItem item, int minor) =>
     shownMoney(context, minor, currency: item.currency, withCurrency: true);
+
+String _difference(BuildContext context, AccountItem item) =>
+    _money(context, item, item.amountMinor.abs());
+
+String _toExplain(BuildContext context, AccountItem item) => item.fuliza
+    ? FulizaItemText.toExplain(_difference(context, item))
+    : AccountItemText.toExplain(_difference(context, item));
 
 /// "KES 2,000 to explain" on an account's row in Balances, one per open
 /// item, opening [AccountItemSheet].
@@ -61,11 +84,7 @@ class AccountItemButtons extends ConsumerWidget {
           TextButton(
             key: Key('account-item-${item.id}'),
             onPressed: () => showAccountItemSheet(context, item),
-            child: Text(
-              AccountItemText.toExplain(
-                _money(context, item, item.amountMinor.abs()),
-              ),
-            ),
+            child: Text(_toExplain(context, item)),
           ),
       ],
     );
@@ -87,12 +106,18 @@ class AccountItemCards extends ConsumerWidget {
             child: ListTile(
               key: Key('sort-account-item-${item.id}'),
               title: Text(
-                AccountItemText.sortRow(
-                  item.accountName,
-                  _money(context, item, item.amountMinor.abs()),
-                ),
+                item.fuliza
+                    ? FulizaItemText.toExplain(_difference(context, item))
+                    : AccountItemText.sortRow(
+                        item.accountName,
+                        _difference(context, item),
+                      ),
               ),
-              subtitle: const Text(AccountItemText.sortDetail),
+              subtitle: Text(
+                item.fuliza
+                    ? FulizaItemText.sortDetail
+                    : AccountItemText.sortDetail,
+              ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => showAccountItemSheet(context, item),
             ),
@@ -118,6 +143,7 @@ class AccountItemSheet extends ConsumerWidget {
     final theme = Theme.of(context);
     final figure = AppTypography.rowAmount(theme.colorScheme.onSurface);
     final day = _day(item.at);
+    final fuliza = item.fuliza;
     Widget row(String label, String? detail, int minor, {bool bold = false}) =>
         ListTile(
           title: Text(
@@ -128,23 +154,35 @@ class AccountItemSheet extends ConsumerWidget {
           trailing: Text(_money(context, item, minor), style: figure),
         );
     return SheetBody(
-      title: AccountItemText.title(item.accountName, day),
-      subtitle: AccountItemText.why,
+      title: fuliza
+          ? FulizaItemText.title(day)
+          : AccountItemText.title(item.accountName, day),
+      subtitle: fuliza ? FulizaItemText.why : AccountItemText.why,
       children: [
         Card(
           margin: EdgeInsets.zero,
           child: Column(
             children: [
               if (item.typedMinor case final typed?) ...[
-                row(AccountItemText.youSaid(day), BalanceText.typedIn, typed),
+                if (fuliza)
+                  row(FulizaItemText.youSaid, null, typed)
+                else
+                  row(AccountItemText.youSaid(day), BalanceText.typedIn, typed),
                 const Divider(height: 1),
               ],
               if (item.statedMinor case final stated?) ...[
-                row(
-                  BalanceText.saidAt(item.accountName, day),
-                  BalanceText.fromStatement,
-                  stated,
-                ),
+                if (fuliza)
+                  row(
+                    FulizaItemText.recordsCount,
+                    FulizaItemText.fromMessages,
+                    stated,
+                  )
+                else
+                  row(
+                    BalanceText.saidAt(item.accountName, day),
+                    BalanceText.fromStatement,
+                    stated,
+                  ),
                 const Divider(height: 1),
               ],
               row(
@@ -167,7 +205,11 @@ class AccountItemSheet extends ConsumerWidget {
             );
             navigator.pop();
           },
-          child: const Text(AccountItemText.statementRight),
+          child: Text(
+            fuliza
+                ? FulizaItemText.recordsRight
+                : AccountItemText.statementRight,
+          ),
         ),
         const SizedBox(height: 8),
         OutlinedButton(
@@ -180,13 +222,16 @@ class AccountItemSheet extends ConsumerWidget {
               AppRoutes.activityWith(
                 ActivityFilter(
                   accountId: item.accountId,
-                  from: to.addDays(-31),
+                  // Fuliza: the three quiet months before the answer.
+                  from: to.addDays(fuliza ? -92 : -31),
                   to: to,
                 ),
               ),
             );
           },
-          child: const Text(AccountItemText.findMissing),
+          child: Text(
+            fuliza ? FulizaItemText.findPayment : AccountItemText.findMissing,
+          ),
         ),
         TextButton(
           key: const Key('account-item-leave'),
@@ -194,7 +239,7 @@ class AccountItemSheet extends ConsumerWidget {
           child: const Text(AccountItemText.leaveOpen),
         ),
         Text(
-          AccountItemText.effect,
+          fuliza ? FulizaItemText.effect : AccountItemText.effect,
           style: theme.textTheme.bodySmall!.copyWith(
             color: PesaColors.of(context).textMuted,
           ),

@@ -12,6 +12,7 @@ class AccountItem {
     required this.amountMinor,
     required this.currency,
     this.typedMinor,
+    this.fuliza = false,
   });
 
   final int id;
@@ -25,9 +26,14 @@ class AccountItem {
   final int amountMinor;
   final String currency;
 
-  /// What the person typed then, when kept.
+  /// What the person typed then, when kept: for [fuliza], what they said
+  /// is owed.
   final int? typedMinor;
 
+  /// Of the Fuliza owed on the account (FZ-1), not its balance.
+  final bool fuliza;
+
   /// What the evidence said then: the typed figure less the difference.
+  /// For [fuliza], what the records counted as owed.
   int? get statedMinor => typedMinor == null ? null : typedMinor! - amountMinor;
 }

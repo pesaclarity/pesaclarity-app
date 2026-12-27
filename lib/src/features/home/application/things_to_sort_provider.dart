@@ -137,7 +137,12 @@ final thingsToSortProvider = Provider<List<SortThing>>((ref) {
   }
   for (final item
       in ref.watch(accountItemsProvider).value ?? const <AccountItem>[]) {
-    things.add(SortThing(needs, '${item.accountName} to explain'));
+    things.add(
+      SortThing(
+        needs,
+        item.fuliza ? 'Fuliza to explain' : '${item.accountName} to explain',
+      ),
+    );
   }
   final skipped = ref.watch(skippedKeysProvider);
   bool shown(String name) => !skipped.contains(skippedThingKey(name));
