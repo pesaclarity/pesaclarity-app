@@ -1764,14 +1764,14 @@ Future<LedgerSnapshot> readLedgerSnapshotWith(ProviderReader get) async {
         .future,
   );
   // Looked for at each read, as the journal is read again after each
-  // change to the ledger: the first Fuliza message shows Fuliza.
+  // change to the ledger: the first Fuliza message shows Fuliza. The
+  // three-month rule decides only whether Fuliza's rows show; what is owed
+  // always counts (owner's decision D-1, audit FZ-1): a debt does not end
+  // because its messages stopped.
   final seen = await fulizaSeenIn(db);
   return LedgerSnapshot(
     generation: generation,
-    journal: snapshot.balances.withFuliza(
-      shown: await tracked && seen,
-      counted: seen,
-    ),
+    journal: snapshot.balances.withFuliza(shown: await tracked && seen),
     books: snapshot.live,
     openItems: [
       for (final i in snapshot.openItems)

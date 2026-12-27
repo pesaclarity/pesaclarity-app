@@ -196,8 +196,8 @@ class JournalBalances {
 
   /// Whether Fuliza owed counts in net worth ([worthAt]) whether or not it
   /// is shown: a real debt, which net worth never hides (D12). The app
-  /// counts it while a recent Fuliza message is stored; with none, Fuliza
-  /// is not tracked in any way.
+  /// always counts it (owner's decision D-1, audit FZ-1); only a view of
+  /// other records turns it off.
   final bool fulizaCounted;
 
   /// The money accounts a view reads daily Fuliza charges on
