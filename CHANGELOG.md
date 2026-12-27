@@ -2,6 +2,30 @@
 
 All notable changes to the app. Versions follow [semantic versioning](https://semver.org): until 1.0, a `feat` bumps the minor version and a `fix` the patch. Entries from 0.2.0 on are written by release-please from commit titles (pull request titles until pull requests into `dev` were rebase-merged).
 
+## [0.9.0](https://github.com/pesaclarity/pesaclarity-app/compare/v0.8.2...v0.9.0) (2026-12-27)
+
+
+### Features
+
+* **balances:** answer "I owe a different amount" to "Still owed?" (FZ-1) ([da143cb](https://github.com/pesaclarity/pesaclarity-app/commit/da143cbdd1fe9e46983c22dcceb3f249e97d3972))
+* **balances:** ask whether Fuliza is still owed after three quiet months (FZ-1) ([e0cc6ca](https://github.com/pesaclarity/pesaclarity-app/commit/e0cc6ca16fbad54f774a9ea2b4bd176c97755c0a))
+* **balances:** show an account's open items and accept the statement (SS-1) ([5402a2c](https://github.com/pesaclarity/pesaclarity-app/commit/5402a2ceb2722cb4efac0a05cc4a29833dda8d4a))
+* **db:** let Fuliza owed have an open item (v104) ([e0d7065](https://github.com/pesaclarity/pesaclarity-app/commit/e0d7065bb2c3c9fa5930115fc6233018a65f5b81))
+* **home:** list the three questions in Things to sort ([af0fb72](https://github.com/pesaclarity/pesaclarity-app/commit/af0fb723cb52ffe55f25d75028c8efed3acbc273))
+* **plan:** ask "Same payment?" before a guess pays a bill (SB-6) ([ed25be2](https://github.com/pesaclarity/pesaclarity-app/commit/ed25be270ec1d66a186d8dc70b1144458220279f))
+* stability release batch 1 ([d58cd11](https://github.com/pesaclarity/pesaclarity-app/commit/d58cd116b669ce6a3498ac72baaa3a321fdaf8bd))
+
+
+### Fixes
+
+* **backup:** a restore upgrades the backup before it replaces anything (DS-1) ([7092796](https://github.com/pesaclarity/pesaclarity-app/commit/709279624147dc3c2481fc8f5fed50141f69b020))
+* **balances:** cash nobody has counted is not safe to spend (SB-5) ([56bdbfb](https://github.com/pesaclarity/pesaclarity-app/commit/56bdbfb9632504436e20e49e219819310856bb4f))
+* **balances:** Fuliza owed always comes off On hand and Safe to spend (D-3) ([32f9a7e](https://github.com/pesaclarity/pesaclarity-app/commit/32f9a7efe796a72f3566fc4bc795cbbfbfdae030))
+* **fuliza:** what is owed keeps counting after the messages stop (FZ-1) ([d71df3b](https://github.com/pesaclarity/pesaclarity-app/commit/d71df3bf507992620f133f8a6f4361bd5e101c9b))
+* **invoices:** withholding with no rate to KES is kept, not dropped (WH-2) ([f15a6f0](https://github.com/pesaclarity/pesaclarity-app/commit/f15a6f00f8118848729f6d915b70590de383dc19))
+* stability release batch 1 (P0 fixes, open questions, v104) ([9b584e2](https://github.com/pesaclarity/pesaclarity-app/commit/9b584e209a5779fd27ecd1e57f69a797e4181f36))
+* **statements:** an earlier statement keeps the opening the person typed (SS-1) ([70aa149](https://github.com/pesaclarity/pesaclarity-app/commit/70aa149be01adc43ad288ec5cedb19126c814034))
+
 ## [0.8.2](https://github.com/pesaclarity/pesaclarity-app/compare/v0.8.1...v0.8.2) (2026-12-26)
 
 
