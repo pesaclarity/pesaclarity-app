@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
@@ -10,6 +11,7 @@ import '../../../data/database/connection.dart';
 import '../../../data/database/database_key_store.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/database/space_databases.dart';
+import '../../../data/database/upgrade_guard.dart';
 import '../../../domain/spaces/space.dart';
 import '../domain/restored_data_exception.dart';
 
@@ -198,8 +200,80 @@ void keepSettings({
   }
 }
 
+/// Brings [staged] (keyed with [keyHex]) up to this app's schema, then
+/// moves it into [live]'s place (audit DS-1). The upgrade runs before the
+/// live file is touched: a backup that cannot be upgraded leaves the live
+/// file as it was and throws [RestoredDataException]. [beforeSwap] runs once
+/// the upgrade worked, to close the live file and carry settings over.
+/// After the swap the old file is kept beside the new one for undo
+/// ([swapDatabaseFiles]). [guard] watches the upgrade (tests inject a
+/// failure through it).
+Future<void> restoreDatabaseFile({
+  required File live,
+  required File staged,
+  required String keyHex,
+  Future<void> Function()? beforeSwap,
+  UpgradeGuard? guard,
+}) async {
+  final db = AppDatabase(
+    NativeDatabase.createInBackground(staged, setup: _keyed(keyHex)),
+    upgradeGuard: guard,
+  );
+  try {
+    // The first query opens the file, which runs its upgrade.
+    await db.customSelect('SELECT 1').get();
+  } on Object {
+    throw const RestoredDataException(
+      'This backup could not be brought up to date. Nothing was changed.',
+    );
+  } finally {
+    await db.close();
+  }
+  await beforeSwap?.call();
+  await swapDatabaseFiles(live: live, staged: staged);
+}
+
+/// [checkAndRekeyDatabase] in a background isolate. Top level, so the
+/// closure sent holds only these values, not the restore's lock.
+Future<void> _checkAndRekeyAside(
+  String path, {
+  required String stagedKeyHex,
+  required String deviceKeyHex,
+  required int maxSchemaVersion,
+  required bool? personal,
+}) => Isolate.run(
+  () => checkAndRekeyDatabase(
+    path: path,
+    stagedKeyHex: stagedKeyHex,
+    deviceKeyHex: deviceKeyHex,
+    maxSchemaVersion: maxSchemaVersion,
+    personal: personal,
+  ),
+);
+
+/// [keepSettings] in a background isolate. Top level, so the closure sent
+/// holds only these values, not the restore's lock.
+Future<void> _keepSettingsAside(
+  String path,
+  String keyHex,
+  Map<String, String> settings,
+) => Isolate.run(
+  () => keepSettings(
+    path: path,
+    keyHex: keyHex,
+    keys: everySpaceSettingKeys,
+    settings: settings,
+  ),
+);
+
+/// Made here so the closure sent to the database isolate holds only the
+/// key.
+void Function(Database) _keyed(String hexKey) =>
+    (db) => applyCipherKey(db, hexKey);
+
 /// Moves [staged] into [live]'s place, putting the old file back if the move
-/// fails. The old file is removed only after the new one is in place.
+/// fails. The old file is kept as `.before-restore` beside the new one, so
+/// a restore can be undone (audit DS-1); the next restore replaces it.
 Future<void> swapDatabaseFiles({
   required File live,
   required File staged,
@@ -224,9 +298,6 @@ Future<void> swapDatabaseFiles({
       await File(target).rename(original);
     }
     rethrow;
-  }
-  for (final target in moved.values) {
-    await File(target).delete();
   }
 }
 
@@ -283,52 +354,47 @@ class SqlCipherLocalDataStore implements LocalDataStore {
     final current = _ref.read(appDatabaseProvider);
     final maxSchema = current.schemaVersion;
     final path = staged.path;
-    await Isolate.run(
-      () => checkAndRekeyDatabase(
-        path: path,
-        stagedKeyHex: stagedKeyHex,
-        deviceKeyHex: deviceKey,
-        maxSchemaVersion: maxSchema,
-        personal: personal,
-      ),
+    await _checkAndRekeyAside(
+      path,
+      stagedKeyHex: stagedKeyHex,
+      deviceKeyHex: deviceKey,
+      maxSchemaVersion: maxSchema,
+      personal: personal,
     );
 
     final lock = _ref.read(databaseFileLockProvider);
-    final release = lock.hold();
+    final spaceId = _ref.read(activeSpaceIdProvider);
+    void Function()? release;
     try {
-      final spaceId = _ref.read(activeSpaceIdProvider);
-      // Restoring Personal's records must not change which spaces exist:
-      // its settings about every space stay as they are now.
-      final Map<String, String>? everySpace = spaceId == personalSpaceId
-          ? {
-              for (final row in await (current.select(
-                current.appSettings,
-              )..where((s) => s.key.isIn(everySpaceSettingKeys))).get())
-                row.key: row.value,
-            }
-          : null;
-      _ref.invalidate(
-        spaceId == personalSpaceId
-            ? personalDatabaseProvider
-            : appDatabaseProvider,
-      );
-      await lock.close(current);
-      if (everySpace != null) {
-        await Isolate.run(
-          () => keepSettings(
-            path: path,
-            keyHex: deviceKey,
-            keys: everySpaceSettingKeys,
-            settings: everySpace,
-          ),
-        );
-      }
-      await swapDatabaseFiles(
+      await restoreDatabaseFile(
         live: await databaseFile(spaceId),
         staged: staged,
+        keyHex: deviceKey,
+        beforeSwap: () async {
+          release = lock.hold();
+          // Restoring Personal's records must not change which spaces exist:
+          // its settings about every space stay as they are now.
+          final Map<String, String>? everySpace = spaceId == personalSpaceId
+              ? {
+                  for (final row in await (current.select(
+                    current.appSettings,
+                  )..where((s) => s.key.isIn(everySpaceSettingKeys))).get())
+                    row.key: row.value,
+                }
+              : null;
+          _ref.invalidate(
+            spaceId == personalSpaceId
+                ? personalDatabaseProvider
+                : appDatabaseProvider,
+          );
+          await lock.close(current);
+          if (everySpace != null) {
+            await _keepSettingsAside(path, deviceKey, everySpace);
+          }
+        },
       );
     } finally {
-      release();
+      release?.call();
     }
   }
 }
