@@ -403,7 +403,14 @@ class StatementImporter {
             occurredAt: at[i],
           ),
     ]);
-    await _imports.openEarlier(accountId, balanceMinor: opening, at: from);
+    await _imports.openEarlier(
+      accountId,
+      balanceMinor: opening,
+      at: from,
+      statedAt: (typedAt) =>
+          statedBalanceAt(parsed, opening: opening, to: to, at: typedAt),
+      recordedAt: _now(),
+    );
 
     // "Matches" when what Balances will show at the statement's end is its
     // closing balance, and the lines add up to it from its opening one: a
@@ -815,3 +822,28 @@ final statementImporterProvider = Provider<StatementImporter>(
 final statementReadBatchProvider = Provider<StatementReadBatch>(
   (ref) => readStatementInBackground,
 );
+
+/// What a statement says its account held at [at]: the balance printed on
+/// its last line before [at], else its [opening] moved by the lines before
+/// [at]. Null when the statement ends before [at] (its period ends at
+/// [to]): what happened between is not in it (audit SS-1).
+@visibleForTesting
+int? statedBalanceAt(
+  List<ParsedTransaction> lines, {
+  required int opening,
+  required DateTime to,
+  required DateTime at,
+}) {
+  if (to.isBefore(at)) return null;
+  var running = opening;
+  for (final l in lines) {
+    if (!l.time.isBefore(at)) break;
+    running =
+        l.balanceMinor ??
+        running +
+            (l.direction == Direction.incoming
+                ? l.amountMinor
+                : -l.amountMinor - (l.feeMinor ?? 0));
+  }
+  return running;
+}
