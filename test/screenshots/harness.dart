@@ -466,11 +466,14 @@ int _lineCount(RenderParagraph text) => {
     box.top.round(),
 }.length;
 
-/// Adds a line to `<kind>.jsonl` in [accessibilityDir].
+/// Adds a line to `<kind>-<pid>.jsonl` in [accessibilityDir].
+///
+/// One file per test process: `flutter test` runs files in parallel, and
+/// appends from several processes to one file can tear a line.
 void _report(String kind, String screen, Map<String, Object?> fields) {
   final theme = '${_contrast ? 'contrast-' : ''}${_dark ? 'dark' : 'light'}';
   Directory(accessibilityDir).createSync(recursive: true);
-  File('$accessibilityDir/$kind.jsonl').writeAsStringSync(
+  File('$accessibilityDir/$kind-$pid.jsonl').writeAsStringSync(
     '${jsonEncode({'screen': screen, 'theme': theme, 'scale': _scale, ...fields})}\n',
     mode: FileMode.append,
   );
