@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
+import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
@@ -11,6 +12,7 @@ import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/budget/my_plan.dart';
 import '../../../domain/budget/safe_to_spend.dart';
 import '../../../domain/budget/until_next_money.dart';
+import '../../../domain/debts/instalments_due.dart';
 import '../../../domain/forecast/cash_flow_forecast.dart';
 import '../../../domain/income/income_pattern.dart';
 import '../../../domain/income/income_sources.dart';
@@ -406,6 +408,13 @@ Future<List<BillDue>> _billsDueBefore(
     ])
       if (!f.isIncome && f.date.isBefore(horizon))
         BillDue(name: f.name, due: f.date, amountMinor: f.amountMinor),
+    // Debt instalments due before then that no bill repays (SB-8).
+    ...debtInstalmentsDue(
+      await ref.watch(debtsRepositoryProvider).debts(today: today),
+      today: today,
+      horizon: horizon,
+      coveredDebtIds: await plans.debtsWithBills(today),
+    ),
   ]..sort((a, b) => a.due.compareTo(b.due));
 }
 

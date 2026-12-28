@@ -136,7 +136,9 @@ class _MakeItLastSheetState extends ConsumerState<MakeItLastSheet> {
                     title: Text(bill.name),
                     subtitle: Text('Due ${shortDate(bill.due)}'),
                     trailing: Text(
-                      plain(bill.amountMinor),
+                      bill.amountKnown
+                          ? plain(bill.amountMinor)
+                          : 'Amount not known',
                       style: AppTypography.rowAmount(onSurface),
                     ),
                   ),

@@ -31,11 +31,16 @@ class BillDue {
     required this.name,
     required this.due,
     required this.amountMinor,
+    this.amountKnown = true,
   });
 
   final String name;
   final CalendarDate due;
   final int amountMinor;
+
+  /// False for a debt instalment with no amount recorded: listed so it is
+  /// not forgotten, never counted as 0 owed (audit SB-8).
+  final bool amountKnown;
 }
 
 /// Safe to spend for people without a payday: what is on hand now, less
