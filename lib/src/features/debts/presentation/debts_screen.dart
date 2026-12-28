@@ -77,6 +77,13 @@ class DebtsScreen extends ConsumerWidget {
                 Layout.listEnd(context),
               ),
               children: [
+                // One figure for what is owed, as Goals and Ask show it
+                // (NW-4, mockup 7).
+                if (overview.debts.isNotEmpty ||
+                    overview.owed.totalMinor != 0) ...[
+                  _RemainingCard(overview),
+                  const SizedBox(height: Layout.cardGap),
+                ],
                 if (overview.debts.isEmpty)
                   EmptyAction(
                     icon: Icons.account_balance_outlined,
@@ -90,8 +97,6 @@ class DebtsScreen extends ConsumerWidget {
                         showDebtSheet(context, today: overview.today),
                   )
                 else ...[
-                  _RemainingCard(overview),
-                  const SizedBox(height: Layout.cardGap),
                   _StrategyPicker(overview),
                   const SizedBox(height: Layout.cardGap),
                   _DebtList(overview),
@@ -148,10 +153,18 @@ class _RemainingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final owed = overview.owed;
+    final caption = [
+      if (overview.debts.isNotEmpty) _planSummary(overview, overview.plan),
+      // A debt in a currency with no rate is not counted as base units.
+      if (owed.leftOutCurrencies.isNotEmpty)
+        'without ${owed.leftOutCurrencies.join(', ')} debts',
+    ];
     return HeroFigureCard(
-      label: 'Remaining',
-      figure: shownMoney(context, overview.remainingMinor, withCurrency: true),
-      caption: _planSummary(overview, overview.plan),
+      key: const Key('debts-what-you-owe'),
+      label: 'What you owe',
+      figure: shownMoney(context, owed.totalMinor, withCurrency: true),
+      caption: caption.isEmpty ? null : caption.join(' · '),
       // The app bar has the eye.
       showEye: false,
     );

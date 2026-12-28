@@ -129,14 +129,19 @@ class GoalsScreen extends ConsumerWidget {
               : [
                   '${debts.count - debts.clearedCount}',
                   if (month != null) 'clear by ${monthLabel(month)}',
-                  // Debts in another currency, in their own (E12).
-                  for (final MapEntry(:key, :value)
-                      in debts.remainingElsewhere.entries)
-                    '+ ${shownMoney(context, value, currency: key, withCurrency: true)}',
+                  // Debts in another currency count at today's rate; with
+                  // no rate they are left out, and named (E12, NW-4).
+                  if (overview.owed.leftOutCurrencies.isNotEmpty)
+                    'without ${overview.owed.leftOutCurrencies.join(', ')} debts',
                 ].join(' · '),
-          value: debts.remainingMinor == 0
+          // What you owe, as Debts and Ask show it (NW-4).
+          value: overview.owed.totalMinor == 0
               ? null
-              : shownMoney(context, debts.remainingMinor, withCurrency: false),
+              : shownMoney(
+                  context,
+                  overview.owed.totalMinor,
+                  withCurrency: false,
+                ),
           gutter: 0,
           onTap: () => context.go(AppRoutes.debts),
         ),

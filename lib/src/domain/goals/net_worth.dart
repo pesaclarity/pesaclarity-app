@@ -18,6 +18,7 @@ class NetWorth {
     required this.debtsMinor,
     required this.startOfMonthMinor,
     this.outsideDebtsMinor = 0,
+    this.fulizaInDebtsCountedMinor = 0,
     this.leftOutAccountIds = const {},
     this.leftOutDebtCurrencies = const {},
   });
@@ -216,6 +217,7 @@ class NetWorth {
           lentOutstandingAtMonthStartMinor -
           elsewhereAt(owedBy(registeredThen, monthStart), monthStart),
       outsideDebtsMinor: debtsNow - elsewhereAt(registeredNow, now),
+      fulizaInDebtsCountedMinor: countedTwice(now),
       leftOutAccountIds: leftOut,
       leftOutDebtCurrencies: missingDebts,
     );
@@ -228,6 +230,10 @@ class NetWorth {
   /// What [debtsMinor] holds beyond the debts in Debts: borrowed money no
   /// debt holds ([borrowedOutsideDebts]), in base units.
   final int outsideDebtsMinor;
+
+  /// Of the debts registered as Fuliza, what M-Pesa's Fuliza owed already
+  /// counts, so [debtsMinor] leaves it out.
+  final int fulizaInDebtsCountedMinor;
 
   /// Accounts not counted: in a currency with no rate, or with a balance
   /// nothing anchors.

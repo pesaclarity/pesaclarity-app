@@ -375,9 +375,10 @@ void main() {
     expect((await ask.debts()).fold(0, (sum, l) => sum + l.amountMinor), debt);
 
     // Debts and Goals: what is owed and net worth.
-    expect((await read(debtsOverviewProvider.future)).remainingMinor, debt);
+    expect((await read(debtsOverviewProvider.future)).owed.totalMinor, debt);
     final goals = await read(goalsOverviewProvider.future);
     expect(goals.netWorth.debtsMinor, debt);
+    expect(goals.owed.totalMinor, debt);
     expect(goals.netWorth.valueMinor, netWorth);
     expect(queries.debt(scope, registers: _registers(debt)).value, debt);
 

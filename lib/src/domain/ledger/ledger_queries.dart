@@ -3,6 +3,7 @@ import '../books/book_account.dart';
 import '../books/books.dart';
 import '../books/business_report.dart';
 import '../books/journal_balances.dart';
+import '../debts/what_you_owe.dart';
 import '../goals/net_worth.dart';
 import '../plan/month_plan.dart';
 import '../plan/plan_payment.dart';
@@ -463,6 +464,66 @@ class LedgerQueries {
     // Net worth's debts leave out the Fuliza owed M-Pesa's balance already
     // takes off, registered as a debt or not: it counts here once.
     return worth.map((w) => w.debtsMinor + fuliza);
+  }
+
+  /// "What you owe" at [FinancialScope.asOf] in the scope's currency, line
+  /// by line: [debts] (the register [registers] sums), Fuliza owed on each
+  /// tracked M-Pesa line ([names] by account id) and the borrowed money no
+  /// debt holds. Its total is [debt]'s (Phase 1, NW-4).
+  LedgerFigure<WhatYouOwe> whatYouOwe(
+    FinancialScope scope, {
+    required LoanRegisters registers,
+    required Iterable<OwedDebt> debts,
+    Map<int, String> names = const {},
+  }) {
+    final worth = netWorth(scope, registers: registers);
+    final w = worth.value;
+    final base = scope.currency;
+    final leftOut = <String>{};
+    final lines = [
+      ...owedDebtLines(
+        debts,
+        base: base,
+        convert: (minor, from) =>
+            converter?.convertTo(minor, from, base, scope.asOf)?.minor,
+        fulizaCountedMinor: w.fulizaInDebtsCountedMinor,
+        leftOut: leftOut,
+      ),
+    ];
+    final mpesa = [
+      for (final a in accounts)
+        if (!untracked.contains(a.id) && a.currency == base)
+          if (journal.fulizaOwedCountedAt(a, at: scope.asOf) case final owed
+              when owed != 0)
+            (a, owed),
+    ];
+    for (final (a, owed) in mpesa) {
+      lines.add(
+        OwedLine(
+          kind: OwedKind.fuliza,
+          name: mpesa.length == 1 || names[a.id] == null
+              ? 'Fuliza'
+              : 'Fuliza · ${names[a.id]}',
+          minor: owed,
+          accountId: a.id,
+        ),
+      );
+    }
+    if (w.outsideDebtsMinor != 0) {
+      lines.add(
+        OwedLine(
+          kind: OwedKind.borrowed,
+          name: 'Borrowed, not in Debts',
+          minor: w.outsideDebtsMinor,
+        ),
+      );
+    }
+    return worth.map(
+      (_) => WhatYouOwe(
+        lines: lines,
+        leftOutCurrencies: {...leftOut, ...w.leftOutDebtCurrencies},
+      ),
+    );
   }
 
   /// Budget actuals for [plan]'s month: spending, tax, saving and debt
