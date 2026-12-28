@@ -138,3 +138,17 @@ Each batch ends green: analyze, tests, `tool/check --fast`, accessibility.
 | D-12 | What a purge after 30 days keeps | Hash, account and day only, enough to stop reimport. No text, name or amount. |
 | D-13 | A transaction linked to an invoice payment, client receipt or credit | Delete is refused, saying which record to change first. Nothing cascades. |
 | D-14 | The eight screens in §3 | Approved as shown. Ignoring all similar messages makes a rule at once, after showing the count; a balance enquiry can be kept as a check. |
+
+## 7. Progress
+
+| Batch | Finding | State | Tests |
+|---|---|---|---|
+| A | FX-1 | Built (v105): exact ratios from the two amounts; the rounding cent is gone | `test/money_audit/fx_exact_rate_test.dart`, `test/data/fx_rate_exact_schema_test.dart` |
+| A | FX-3, FX-4, an exchange with no rate | Not started | |
+| B | SB-11 | Built: an unreadable part of On hand leaves it not known and says which part | `test/domain/ledger/on_hand_not_read_test.dart`, `test/features/home/safe_to_spend_shown_test.dart` |
+| B | SB-10 | Built: a chosen daily amount is held to what the money allows | `test/domain/budget/until_next_money_test.dart` |
+| B | SB-12 | Built: a mark waiting on a tracked account keeps its bill set aside until the transaction is found | `test/features/home/marked_paid_bills_test.dart` |
+| B | SB-8 | Built: debt instalments no bill repays are set aside; a missing amount is listed as not known. Fuliza and overdrafts are left out, already off On hand | `test/domain/debts/instalments_due_test.dart`, `test/features/income/safe_to_spend_debt_instalments_test.dart` |
+| B | SB-7 | Built: undated one-offs and arrears are set aside from today. An unclosed month's unpaid bills are not carried; that stays with month close | `test/features/income/safe_to_spend_undated_test.dart` |
+| B | Other | Balances names accounts with no rate it leaves out. The negative On hand clamp only feeds the buffer and day counts (`belowZero` keeps the real value): no change | `test/features/balances/no_rate_total_test.dart` |
+| CI | Accessibility | Fixed: one contrast report per test process (torn lines failed #660) | `tool/accessibility.sh` |
