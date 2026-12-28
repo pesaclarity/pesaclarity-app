@@ -420,6 +420,31 @@ class LedgerQueries {
     });
   }
 
+  /// Money borrowed into the tracked accounts, still owed at [asOf], that
+  /// no debt holds and the person has not answered "Not borrowed" for
+  /// ([notBorrowed]): what "Is this one of your debts?" asks about, oldest
+  /// first, in every account currency (NW-1). Net worth counts each beside
+  /// the debts until it is answered.
+  List<({LedgerEntry entry, int leftMinor})> borrowingQuestions({
+    required DateTime asOf,
+    Set<int> notBorrowed = const {},
+  }) {
+    final tracked = [
+      for (final a in accounts)
+        if (!untracked.contains(a.id)) a,
+    ];
+    return [
+      for (final c in {for (final a in tracked) a.currency})
+        ...borrowingOutsideDebts(
+          tracked,
+          _history,
+          currency: c,
+          at: asOf,
+          notBorrowed: notBorrowed,
+        ),
+    ]..sort((a, b) => a.entry.occurredAt.compareTo(b.entry.occurredAt));
+  }
+
   /// Debt at [FinancialScope.asOf] in the scope's currency: Fuliza owed
   /// whenever it is counted (D12, whatever Track Fuliza shows), and every
   /// debt in Debts, plus the borrowed money no debt holds (as net worth

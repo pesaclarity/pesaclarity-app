@@ -27,6 +27,7 @@ import '../../../theme/pesa_colors.dart';
 import '../../balances/presentation/fuliza_paid.dart';
 import '../application/debt_actions.dart';
 import '../application/debts_overview_provider.dart';
+import 'borrowing_question_card.dart';
 import 'debt_row.dart';
 import 'debt_sheet.dart';
 import 'due_line.dart';
@@ -94,6 +95,18 @@ class DebtsScreen extends ConsumerWidget {
                   _StrategyPicker(overview),
                   const SizedBox(height: Layout.cardGap),
                   _DebtList(overview),
+                ],
+                // Borrowed money no debt holds (NW-1, mockup 7).
+                for (final b in overview.borrowing) ...[
+                  const SizedBox(height: Layout.cardGap),
+                  BorrowingQuestionCard(
+                    entry: b.entry,
+                    leftMinor: b.leftMinor,
+                    debts: [
+                      for (final d in overview.debts)
+                        if (d.currency == b.entry.currency) d,
+                    ],
+                  ),
                 ],
                 if (overview.fulizaDebt case final owed?) ...[
                   const SizedBox(height: Layout.cardGap),

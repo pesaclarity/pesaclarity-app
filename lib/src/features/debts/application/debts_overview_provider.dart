@@ -4,6 +4,7 @@ import '../../../core/time/clock.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
+import '../../../data/repositories/borrowing_items.dart';
 import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/sacco_links.dart';
@@ -14,7 +15,10 @@ import '../../../domain/debts/payoff_order.dart';
 import '../../../domain/debts/payoff_plan.dart';
 import '../../../domain/ledger/balances.dart';
 import '../../../domain/ledger/fuliza_debt.dart';
+import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/time/calendar.dart';
+import '../../balances/application/balances_providers.dart';
+import '../../ledger/application/ledger_queries_providers.dart';
 
 /// Where the chosen payoff strategy is kept.
 const debtStrategySettingKey = 'debts.strategy';
@@ -87,7 +91,12 @@ class DebtsOverview {
     this.fulizaAccount,
     this.fulizaWalletMinor = 0,
     this.checkOffDays = const {},
+    this.borrowing = const [],
   });
+
+  /// Money borrowed that no debt holds, oldest first, with what of each is
+  /// still owed: "Is this one of your debts?" (NW-1).
+  final List<({LedgerEntry entry, int leftMinor})> borrowing;
 
   /// SACCO loans taken off by check-off from salary: the payday each is
   /// taken on, by debt id.
@@ -202,5 +211,9 @@ final debtsOverviewProvider = FutureProvider<DebtsOverview>((ref) async {
     fulizaAccount: fulizaAccount,
     fulizaWalletMinor: fulizaWallet,
     checkOffDays: checkOffs,
+    borrowing: (await readLedgerQueries(
+      ref,
+      untracked: await ref.watch(untrackedAccountIdsProvider.future),
+    )).borrowingQuestions(asOf: now, notBorrowed: await notBorrowedIds(db)),
   );
 });
