@@ -238,6 +238,23 @@ class AppDatabase extends _$AppDatabase {
               await _exists('table', payees.actualTableName)) {
             await _addColumnIfMissing(m, payees, payees.askPurpose);
           }
+          // Phase 1, FX-1 (D-4): the rate a person got kept exactly beside
+          // its millionths. Two columns added; nothing stored changes.
+          // Earlier steps read transactions with every column, so it goes
+          // first.
+          if (from < 105 && _at(105)) {
+            await _addColumnIfMissing(m, transactions, transactions.fxRateNum);
+            await _addColumnIfMissing(m, transactions, transactions.fxRateDen);
+          }
+          // Phase 1, FX-3 (D-4): a consulting posting keeps its functional
+          // value exactly. One column added; nothing stored changes. First,
+          // as earlier steps read postings with every column; a file from
+          // before the journal gets it with the table.
+          if (from < 106 &&
+              _at(106) &&
+              await _exists('table', postings.actualTableName)) {
+            await _addColumnIfMissing(m, postings, postings.functionalMinor);
+          }
           if (from < 2 && _at(2)) {
             await m.addColumn(transactions, transactions.kind);
             await m.addColumn(transactions, transactions.feeMinor);
@@ -1042,29 +1059,6 @@ class AppDatabase extends _$AppDatabase {
           // The table is rebuilt for its new rule; every row is kept.
           if (from < 104 && _at(104)) {
             await transaction(() => _fulizaItems(m));
-          }
-          // Phase 1, FX-1 (D-4): the rate a person got kept exactly beside
-          // its millionths. Two columns added; nothing stored changes.
-          if (from < 105 && _at(105)) {
-            await transaction(() async {
-              await _addColumnIfMissing(
-                m,
-                transactions,
-                transactions.fxRateNum,
-              );
-              await _addColumnIfMissing(
-                m,
-                transactions,
-                transactions.fxRateDen,
-              );
-            });
-          }
-          // Phase 1, FX-3 (D-4): a consulting posting keeps its functional
-          // value exactly. One column added; nothing stored changes.
-          if (from < 106 && _at(106)) {
-            await transaction(
-              () => _addColumnIfMissing(m, postings, postings.functionalMinor),
-            );
           }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
