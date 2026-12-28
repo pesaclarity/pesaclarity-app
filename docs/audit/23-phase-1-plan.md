@@ -144,7 +144,14 @@ Each batch ends green: analyze, tests, `tool/check --fast`, accessibility.
 | Batch | Finding | State | Tests |
 |---|---|---|---|
 | A | FX-1 | Built (v105): exact ratios from the two amounts; the rounding cent is gone | `test/money_audit/fx_exact_rate_test.dart`, `test/data/fx_rate_exact_schema_test.dart` |
-| A | FX-3, FX-4, an exchange with no rate | Not started | |
+| A | FX-2 | Built: the converter reads each kept rate as its exact ratio and converts with integers, own, dated, latest and the onward step | `test/core/money/exact_converter_test.dart` |
+| A | FX-3 | Built (v106): a consulting line keeps its functional value exactly (`postings.functional_minor`); older postings read their rate as before and are not reposted | `test/data/functional_minor_schema_test.dart`, `test/money_audit/consulting_books_journal_test.dart` |
+| A | FX-4 | Built: one rate's lines round together by largest remainder, not leftover to the largest line | `test/domain/money/convert_lines_test.dart` |
+| A | FX-5 | Built: income with a statutory rate counts at it, from its own currency; other lines as the books hold them | `test/features/tax/tax_test.dart` |
+| A | FX-6 | Rate built: the reference rate is the exact ratio of the two kept rates. The duplicate rate column is not touched | `test/features/invoices/reference_rate_exact_test.dart` |
+| A | FX-7 | Not started: needs the typed figure kept in millionths beside the text (`fx_snapshots` keeps the text but not its decimal style), one additive column | |
+| A | An exchange with no rate | No change: nothing is invented. With no rate the whole amount stays in Currency exchange and no cost line posts; the cost people see reads not known (`exchangeCostOf` is null) | |
+| A | A card twin with no rate | Not started: with no rate and no shared reference the two messages stay apart. A "Same payment?" question needs a mockup first | |
 | B | SB-11 | Built: an unreadable part of On hand leaves it not known and says which part | `test/domain/ledger/on_hand_not_read_test.dart`, `test/features/home/safe_to_spend_shown_test.dart` |
 | B | SB-10 | Built: a chosen daily amount is held to what the money allows | `test/domain/budget/until_next_money_test.dart` |
 | B | SB-12 | Built: a mark waiting on a tracked account keeps its bill set aside until the transaction is found | `test/features/home/marked_paid_bills_test.dart` |
