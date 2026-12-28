@@ -183,7 +183,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 106;
+  static const latestSchemaVersion = 107;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -254,6 +254,19 @@ class AppDatabase extends _$AppDatabase {
               _at(106) &&
               await _exists('table', postings.actualTableName)) {
             await _addColumnIfMissing(m, postings, postings.functionalMinor);
+          }
+          // Phase 1, FX-7 (approved 28 Dec 2026): a rate typed the other way
+          // round keeps the figure as typed. One column added; nothing
+          // stored changes. First, as earlier steps read fx_snapshots with
+          // every column.
+          if (from < 107 &&
+              _at(107) &&
+              await _exists('table', fxSnapshots.actualTableName)) {
+            await _addColumnIfMissing(
+              m,
+              fxSnapshots,
+              fxSnapshots.inverseRateMicros,
+            );
           }
           if (from < 2 && _at(2)) {
             await m.addColumn(transactions, transactions.kind);

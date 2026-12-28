@@ -152,6 +152,25 @@ int convertMinorByInverse(
   );
 }
 
+/// [amountMinor] of [from] in minor units of [to] at a kept rate: by the
+/// figure typed the other way round when [inverseMicros] is kept and still
+/// names [rateMicros], so a typed "1 [to] = x [from]" converts exactly
+/// (Phase 1, FX-7); otherwise at [rateMicros].
+int convertKept(
+  int amountMinor,
+  String from,
+  String to,
+  int rateMicros,
+  int? inverseMicros,
+) {
+  if (inverseMicros != null &&
+      inverseMicros > 0 &&
+      mulDivRound(1000000, 1000000, inverseMicros) == rateMicros) {
+    return convertMinorByInverse(amountMinor, from, to, inverseMicros);
+  }
+  return convertMinor(amountMinor, from, to, rateMicros);
+}
+
 /// A currency code that is not a known ISO 4217 code, or a pair whose two
 /// sides are the same currency.
 class InvalidCurrencyError extends ArgumentError {
@@ -226,6 +245,10 @@ class RateChoice {
   /// direction typed (1 [to] in [from] when [enteredInverse]); null when
   /// the rate was not typed. Kept from the parse, never re-parsed.
   final int? typedRateMicros;
+
+  /// The figure typed the other way round, in millionths; null when the
+  /// rate was typed as 1 [from] in [to].
+  int? get inverseMicros => enteredInverse ? typedRateMicros : null;
 
   /// The decimal mark the rate was typed with; null when not typed.
   final RateDecimal? enteredDecimal;

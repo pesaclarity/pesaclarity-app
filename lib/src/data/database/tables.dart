@@ -2805,6 +2805,13 @@ class FxSnapshots extends Table {
   BoolColumn get enteredInverse =>
       boolean().withDefault(const Constant(false))();
 
+  /// The figure typed the other way round, in millionths: 1 [toCurrency]
+  /// = [inverseRateMicros] / 1e6 [fromCurrency], exactly as typed (Phase 1,
+  /// FX-7). Amounts convert by dividing by it, so the six-decimal
+  /// [rateMicros] never stands in for it. Null unless [enteredInverse], and
+  /// for snapshots kept before version 107.
+  IntColumn get inverseRateMicros => integer().nullable()();
+
   /// When the person confirmed it (required before issue).
   DateTimeColumn get confirmedAt => dateTime().nullable()();
   DateTimeColumn get createdAt => dateTime()();
