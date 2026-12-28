@@ -382,14 +382,23 @@ Future<List<BillDue>> _billsDueBefore(
   final stillIn = {for (final a in history.accounts) a.id};
   final marked = await payments.markedPaid(history.plan, stillIn: stillIn);
   return [
+    // This month's one-offs and arrears with no due date are due any day,
+    // so they are set aside now, not on the month's last day after the
+    // next money has come (SB-7).
+    for (final f in scheduledFlows(
+      history.plan,
+      entries,
+      today: today,
+      markedPaidMinor: marked.byCategory,
+      heldOut: marked.heldOut,
+    ))
+      if (!f.isIncome && (f.anyDay || f.date.isBefore(horizon)))
+        BillDue(
+          name: f.name,
+          due: f.anyDay ? today : f.date,
+          amountMinor: f.amountMinor,
+        ),
     for (final f in [
-      ...scheduledFlows(
-        history.plan,
-        entries,
-        today: today,
-        markedPaidMinor: marked.byCategory,
-        heldOut: marked.heldOut,
-      ),
       // The days planned can run past month end: the months after have
       // bills due in them too, as Coming up on Home shows.
       for (

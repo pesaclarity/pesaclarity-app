@@ -92,12 +92,18 @@ class ScheduledFlow {
     required this.date,
     required this.amountMinor,
     required this.isIncome,
+    this.anyDay = false,
   });
 
   final String name;
   final CalendarDate date;
   final int amountMinor;
   final bool isIncome;
+
+  /// A one-off or arrear with no due date: due any day of the month. The
+  /// forecast draws it on the last day; Safe to spend sets it aside now
+  /// (audit SB-7).
+  final bool anyDay;
 }
 
 /// One day of the forecast.
@@ -364,6 +370,7 @@ List<ScheduledFlow> scheduledFlows(
               : (due.isBefore(today) ? today : due),
           amountMinor: progress.unpaidMinor,
           isIncome: false,
+          anyDay: due == null,
         ),
       );
     }
