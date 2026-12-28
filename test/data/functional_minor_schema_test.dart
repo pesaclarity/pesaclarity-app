@@ -12,6 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:sqlite3/sqlite3.dart' as raw;
 
+/// What takes the current schema back to version 105 ([downgradesTo]).
+const v106Downgrades = <String>[
+  'ALTER TABLE postings DROP COLUMN functional_minor',
+];
+
 const _rows =
     'SELECT id, entry_id, account, amount_minor, currency, rate_micros '
     'FROM postings ORDER BY id';

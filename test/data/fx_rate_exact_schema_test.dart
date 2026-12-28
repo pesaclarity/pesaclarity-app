@@ -11,6 +11,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:sqlite3/sqlite3.dart' as raw;
 
+/// What takes the current schema back to version 104 ([downgradesTo]).
+const v105Downgrades = <String>[
+  'ALTER TABLE transactions DROP COLUMN fx_rate_num',
+  'ALTER TABLE transactions DROP COLUMN fx_rate_den',
+];
+
 const _rows =
     'SELECT id, account_id, amount_minor, currency, fx_rate_micros, '
     'fx_rate_currency FROM transactions ORDER BY id';
