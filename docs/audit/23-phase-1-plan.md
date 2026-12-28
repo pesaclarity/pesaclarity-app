@@ -87,7 +87,7 @@ Decision D-4 already approved FX-1, FX-3, NW-1 (with a transactional rebuild of 
 
 ## 3. Screens that need mockups first
 
-These would be presented in chat, one artifact, before any UI work:
+Presented in chat as one artifact ("Phase 1 screens") and approved by the owner on 28 Dec 2026 (D-14):
 
 1. "Not a transaction" sheet: Ignore this message, or Ignore all similar (showing how many waiting messages it affects).
 2. Message rules screen: list, turn off, edit scope, undo.
@@ -129,7 +129,7 @@ Each batch ends green: analyze, tests, `tool/check --fast`, accessibility.
 | Mark a posted message row as information | E, F | Its money impact is removed; its balance is kept as evidence |
 | A critical read fails | B | No money total is shown |
 
-## 6. Decisions (owner, 28 Dec 2026: all four as recommended)
+## 6. Decisions (owner, 28 Dec 2026)
 
 | # | Question | Decision |
 |---|---|---|
@@ -137,3 +137,4 @@ Each batch ends green: analyze, tests, `tool/check --fast`, accessibility.
 | D-11 | Message rows (SMS, statements): allow "Not a transaction" and correcting the type, not only hiding | Allowed. The message stays as evidence, its tombstone stops reimport, and its balance is kept (S6). |
 | D-12 | What a purge after 30 days keeps | Hash, account and day only, enough to stop reimport. No text, name or amount. |
 | D-13 | A transaction linked to an invoice payment, client receipt or credit | Delete is refused, saying which record to change first. Nothing cascades. |
+| D-14 | The eight screens in §3 | Approved as shown. Ignoring all similar messages makes a rule at once, after showing the count; a balance enquiry can be kept as a check. |
