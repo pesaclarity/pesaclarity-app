@@ -183,7 +183,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 105;
+  static const latestSchemaVersion = 106;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1058,6 +1058,13 @@ class AppDatabase extends _$AppDatabase {
                 transactions.fxRateDen,
               );
             });
+          }
+          // Phase 1, FX-3 (D-4): a consulting posting keeps its functional
+          // value exactly. One column added; nothing stored changes.
+          if (from < 106 && _at(106)) {
+            await transaction(
+              () => _addColumnIfMissing(m, postings, postings.functionalMinor),
+            );
           }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {

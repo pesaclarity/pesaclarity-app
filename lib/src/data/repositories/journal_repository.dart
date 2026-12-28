@@ -338,7 +338,7 @@ class JournalRepository {
   Future<JournalSync> _postAdjustments() async =>
       _postKeyed(adjustmentSources, [
         for (final e in await BooksAdjustmentsJournal(_db).wanted())
-          (e, List<int?>.filled(e.lines.length, null)),
+          (e, List<int?>.filled(e.lines.length, null), null),
       ]);
 
   /// Posts the Borrowed owed from before the records (audit D16), one
@@ -374,7 +374,7 @@ class JournalRepository {
       {JournalSource.borrowedBefore},
       [
         for (final e in borrowedBeforeRecords(read, onLoans: onLoans))
-          (e, List<int?>.filled(e.lines.length, null)),
+          (e, List<int?>.filled(e.lines.length, null), null),
       ],
     );
   }
@@ -452,7 +452,7 @@ class JournalRepository {
         : const <ConsultingJournalEntry>[];
     return _postKeyed(
       {JournalSource.consulting},
-      [for (final w in wanted) (w.entry, w.rates)],
+      [for (final w in wanted) (w.entry, w.rates, w.functionals)],
     );
   }
 
@@ -464,7 +464,7 @@ class JournalRepository {
   /// is deleted.
   Future<JournalSync> _postKeyed(
     Set<JournalSource> sources,
-    List<(JournalEntry, List<int?>)> wanted,
+    List<(JournalEntry, List<int?>, List<int?>?)> wanted,
   ) async {
     final live = <String, List<_Stored>>{};
     for (final s in await _liveKeyed(sources)) {
@@ -478,7 +478,9 @@ class JournalRepository {
     // journal refuses a second live entry with it (v82 guard): the same
     // entry wanted twice is posted once.
     final handled = <String?, String>{};
-    for (final (e, rates) in wanted) {
+    // The functional values are not part of the shape: entries posted
+    // before version 106 have none and are not posted again for it (FX-3).
+    for (final (e, rates, functionals) in wanted) {
       final shape = _ratedShape(e.at, e.memo, [
         for (final (i, l) in e.lines.indexed)
           (l.account.key, l.amountMinor, e.currency, rates[i]),
@@ -496,7 +498,7 @@ class JournalRepository {
         }
       }
       if (kept) continue;
-      writes.postRated(e, rates, now);
+      writes.postRated(e, rates, now, functionals: functionals);
       posted++;
     }
     for (final gone in live.values.expand((s) => s)) {
@@ -848,7 +850,8 @@ class JournalRepository {
         .customSelect(
           'SELECT j.id, j.occurred_at, j.source_kind, j.source_id, j.memo, '
           'j.reason, j.reverses, j.recorded_at, j.account_id, p.id AS posting_id, '
-          'p.account, p.amount_minor, p.currency, p.rate_micros '
+          'p.account, p.amount_minor, p.currency, p.rate_micros, '
+          'p.functional_minor '
           'FROM journal_entries j LEFT JOIN postings p ON p.entry_id = j.id'
           '${where == null ? '' : ' WHERE $where'} ORDER BY j.id, p.id',
           variables: variables,
@@ -889,6 +892,7 @@ class JournalRepository {
           amountMinor: data['amount_minor']! as int,
           currency: data['currency']! as String,
           rateMicros: data['rate_micros'] as int?,
+          functionalMinor: data['functional_minor'] as int?,
         ),
       );
     }
@@ -1007,8 +1011,12 @@ class JournalRepository {
             (
               account,
               // A consulting posting keeps the functional value it was
-              // posted at (doc 18 §3): never a later day's rate.
-              converter != null && l.rateMicros != null
+              // posted at (doc 18 §3): never a later day's rate. Kept
+              // exactly since version 106 (FX-3); older postings rebuild
+              // it from their rate in millionths.
+              converter != null && l.functionalMinor != null
+                  ? l.functionalMinor
+                  : converter != null && l.rateMicros != null
                   ? (l.amountMinor * l.rateMicros! / 1e6).round()
                   : inBase(l.amountMinor),
             ),
@@ -1387,15 +1395,25 @@ class _JournalWrites {
   }
 
   /// Adds [e] with each line's own rate ([rates], in line order).
-  void postRated(JournalEntry e, List<int?> rates, DateTime now) {
+  void postRated(
+    JournalEntry e,
+    List<int?> rates,
+    DateTime now, {
+    List<int?>? functionals,
+  }) {
     e.checkBalanced();
-    _addWith(e, rates, now);
+    _addWith(e, rates, now, functionals: functionals);
   }
 
   void _add(JournalEntry e, int? rate, DateTime now) =>
       _addWith(e, List.filled(e.lines.length, rate), now);
 
-  void _addWith(JournalEntry e, List<int?> rates, DateTime now) {
+  void _addWith(
+    JournalEntry e,
+    List<int?> rates,
+    DateTime now, {
+    List<int?>? functionals,
+  }) {
     final (at, reason) = _place(e.at, '${e.source.name} ${e.sourceId}');
     _rows.add((
       JournalEntriesCompanion.insert(
@@ -1409,7 +1427,13 @@ class _JournalWrites {
       ),
       [
         for (final (i, l) in e.lines.indexed)
-          _posting(l.account.key, l.amountMinor, e.currency, rates[i]),
+          _posting(
+            l.account.key,
+            l.amountMinor,
+            e.currency,
+            rates[i],
+            functionals?[i],
+          ),
       ],
     ));
   }
@@ -1429,7 +1453,13 @@ class _JournalWrites {
       ),
       [
         for (final p in s.postings)
-          _posting(p.account, -p.amountMinor, p.currency, p.rateMicros),
+          _posting(
+            p.account,
+            -p.amountMinor,
+            p.currency,
+            p.rateMicros,
+            p.functionalMinor == null ? null : -p.functionalMinor!,
+          ),
       ],
     ));
   }
@@ -1438,14 +1468,16 @@ class _JournalWrites {
     String account,
     int amountMinor,
     String currency,
-    int? rateMicros,
-  ) => PostingsCompanion.insert(
+    int? rateMicros, [
+    int? functionalMinor,
+  ]) => PostingsCompanion.insert(
     // Filled in by [flush], once the entry's id is known.
     entryId: 0,
     account: account,
     amountMinor: amountMinor,
     currency: currency,
     rateMicros: Value(rateMicros),
+    functionalMinor: Value(functionalMinor),
   );
 
   /// Writes everything added, inside the caller's transaction.

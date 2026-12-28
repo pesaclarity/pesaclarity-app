@@ -1037,6 +1037,11 @@ class Postings extends Table {
   /// The rate the person got for the transaction behind it, in millionths,
   /// as on the transaction. Null uses the rates of its day.
   IntColumn get rateMicros => integer().nullable()();
+
+  /// What the line was worth in the functional currency when posted, kept
+  /// exactly rather than rebuilt from [rateMicros] (Phase 1, FX-3). Null
+  /// for lines posted before version 106, which still read [rateMicros].
+  IntColumn get functionalMinor => integer().nullable()();
 }
 
 class TransactionTags extends Table {

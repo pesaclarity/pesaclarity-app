@@ -180,6 +180,38 @@ void main() {
       expect(await kes(transit), 0);
     });
 
+    test('FX-3: the functional value is kept exactly, not rebuilt', () async {
+      await invoice();
+      await journal.sync();
+      final eur = await (db.select(
+        db.postings,
+      )..where((p) => p.currency.equals('EUR'))).get();
+      expect(eur, isNotEmpty);
+      for (final p in eur) {
+        expect(p.functionalMinor, isNotNull, reason: p.account);
+        expect(p.functionalMinor, (p.amountMinor * 147.34).round());
+      }
+      expect(await kes(fees), -14734000);
+      // A rate in millionths that no longer agrees does not move it. The
+      // journal refuses edits; the test lifts that only to prove the read.
+      await db.customStatement('DROP TRIGGER postings_never_edited');
+      await db
+          .update(db.postings)
+          .write(const PostingsCompanion(rateMicros: Value(1)));
+      expect(await kes(fees), -14734000);
+    });
+
+    test('FX-3: a posting from before version 106 reads its rate', () async {
+      await invoice();
+      await journal.sync();
+      // As kept before 106: no functional value (edits lifted for the test).
+      await db.customStatement('DROP TRIGGER postings_never_edited');
+      await db
+          .update(db.postings)
+          .write(const PostingsCompanion(functionalMinor: Value(null)));
+      expect(await kes(fees), -14734000);
+    });
+
     test('posting is idempotent with deterministic identities', () async {
       final id = await invoice();
       final t = await moneyIn(15000000, 20);
