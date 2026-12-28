@@ -1,3 +1,4 @@
+import '../../core/money/exact_rate.dart';
 import '../../core/money/exchange_rates.dart';
 import '../../core/money/money.dart';
 import '../accounts/account_reference.dart';
@@ -623,6 +624,15 @@ double rateGotOf(LedgerEntry out, LedgerEntry into) =>
 int? arrivedInOutCurrency(LedgerEntry out, LedgerEntry into, DayRate rateOn) {
   // The rate the person got on either side comes first (transfer FX,
   // doc 15 §A.6): one of its currency bought this much of the side's.
+  final exact = _gotExact(out, into);
+  if (exact != null) {
+    return convertMinorExact(
+      _amount(into),
+      from: _currency(into),
+      to: _currency(out),
+      rate: exact,
+    );
+  }
   final got = _gotRate(out, into);
   if (got != null) {
     return convertMinor(
@@ -689,6 +699,20 @@ FxBreakdown? conversionBreakdown(
     receivedMinor: _amount(into),
     reference: reference,
   );
+}
+
+/// [_gotRate] kept exactly (Phase 1, FX-1); null when neither side kept
+/// its rate exactly.
+ExactRate? _gotExact(LedgerEntry out, LedgerEntry into) {
+  final o = _currency(out);
+  final i = _currency(into);
+  if (into.gotRateExact case final r? when into.gotRateCurrency == o) {
+    return r.inverse; // 1 out bought r into.
+  }
+  if (out.gotRateExact case final r? when out.gotRateCurrency == i) {
+    return r; // 1 into bought r out.
+  }
+  return null;
 }
 
 /// The rate of one of [into]'s currency in [out]'s, from the rate the

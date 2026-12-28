@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show KeepAliveLink;
 
+import '../../core/money/exact_rate.dart';
 import '../../core/money/exchange_rates.dart';
 import '../../core/providers/provider_reader.dart';
 import '../../domain/books/adjustment_postings.dart';
@@ -984,6 +985,11 @@ class JournalRepository {
               gotRate: record?.fxRateMicros == null
                   ? null
                   : record!.fxRateMicros! / 1e6,
+              gotExact: ExactRate.kept(
+                micros: record?.fxRateMicros,
+                numerator: record?.fxRateNum,
+                denominator: record?.fxRateDen,
+              ),
             )
             ?.baseMinor;
       }

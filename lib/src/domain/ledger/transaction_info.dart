@@ -1,3 +1,4 @@
+import '../../core/money/exact_rate.dart';
 import '../enums.dart';
 import 'ledger_entry.dart';
 import 'manual_entry.dart';
@@ -15,6 +16,7 @@ class TransactionInfo {
     required this.source,
     this.kind,
     this.fxRateMicros,
+    this.rateGotExact,
     this.fxRateCurrency,
     this.payeeId,
     this.counterpartyKind,
@@ -43,6 +45,9 @@ class TransactionInfo {
   /// The rate the person got, in millionths, against [fxRateCurrency].
   final int? fxRateMicros;
   final String? fxRateCurrency;
+
+  /// The same rate kept exactly (Phase 1, FX-1), when it was.
+  final ExactRate? rateGotExact;
   final int? payeeId;
   final PayeeIdentifierKind? counterpartyKind;
   final String? counterpartyValue;
@@ -57,7 +62,9 @@ class TransactionInfo {
   final String? linkId;
 
   /// The rate the person got, when they set one.
-  double? get rateGot => fxRateMicros == null ? null : fxRateMicros! / 1e6;
+  double? get rateGot =>
+      rateGotExact?.value ??
+      (fxRateMicros == null ? null : fxRateMicros! / 1e6);
 
   /// The transaction as its Edit form fills in from it.
   ManualEntry get manualEntry => ManualEntry(

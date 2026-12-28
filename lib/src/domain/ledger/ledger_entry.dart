@@ -1,3 +1,4 @@
+import '../../core/money/exact_rate.dart';
 import '../../core/money/money.dart';
 import '../enums.dart';
 import '../money/amount_checks.dart';
@@ -65,6 +66,7 @@ class LedgerEntry {
     this.originalCurrency,
     this.exchangeCostMinor,
     this.gotRateMicros,
+    this.gotRateExact,
     this.gotRateCurrency,
     this.linkedSpaceId,
     this.heldForAccountId,
@@ -210,6 +212,10 @@ class LedgerEntry {
   /// [gotRateCurrency] bought this many millionths of this entry's
   /// currency. Null when none was kept.
   final int? gotRateMicros;
+
+  /// The same rate kept exactly (Phase 1, FX-1), when it was; conversions
+  /// use it in place of [gotRateMicros].
+  final ExactRate? gotRateExact;
   final String? gotRateCurrency;
 
   /// The space on the other side of money between spaces (decision 0027):
@@ -531,6 +537,7 @@ class LedgerEntry {
       originalCurrency: originalCurrency,
       exchangeCostMinor: keep(exchangeCostMinor, this.exchangeCostMinor),
       gotRateMicros: gotRateMicros,
+      gotRateExact: gotRateExact,
       gotRateCurrency: gotRateCurrency,
       linkedSpaceId: linkedSpaceId,
       heldForAccountId: heldForAccountId,

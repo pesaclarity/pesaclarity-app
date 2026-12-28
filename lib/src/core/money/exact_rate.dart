@@ -1,3 +1,5 @@
+import 'money.dart';
+
 /// An exchange rate kept as an exact ratio of two positive integers
 /// ([numerator] over [denominator]), never as a float (DB-42, C7).
 ///
@@ -45,6 +47,71 @@ class ExactRate {
     }
     if (digits <= BigInt.zero || digits > _maxInt) return null;
     return ExactRate(digits.toInt(), _ten.pow(scale).toInt());
+  }
+
+  /// The rate one unit of [fromCurrency] bought in [toCurrency] when
+  /// [fromMinor] of it became [toMinor]: exact, from the two amounts
+  /// themselves (Phase 1, FX-1). Null when either is not positive or the
+  /// ratio, in lowest terms, does not fit 64 bits.
+  static ExactRate? fromAmounts({
+    required int fromMinor,
+    required String fromCurrency,
+    required int toMinor,
+    required String toCurrency,
+  }) {
+    if (fromMinor <= 0 || toMinor <= 0) return null;
+    // (to / 10^dt) / (from / 10^df) = to·10^df / (from·10^dt).
+    final n = BigInt.from(toMinor) * _ten.pow(minorUnitDigits(fromCurrency));
+    final d = BigInt.from(fromMinor) * _ten.pow(minorUnitDigits(toCurrency));
+    return _lowest(n, d);
+  }
+
+  /// The exact rate a transaction keeps ([numerator] over [denominator]),
+  /// when it still agrees with the millionths kept beside it ([micros]):
+  /// a writer that changed only the millionths leaves a ratio that no
+  /// longer agrees, which is then not read. Null otherwise.
+  static ExactRate? kept({int? micros, int? numerator, int? denominator}) {
+    if (micros == null || numerator == null || denominator == null) {
+      return null;
+    }
+    if (numerator <= 0 || denominator <= 0) return null;
+    final rate = ExactRate(numerator, denominator);
+    return (rate.micros - micros).abs() <= 1 ? rate : null;
+  }
+
+  /// This rate in lowest terms.
+  ExactRate get reduced =>
+      _lowest(BigInt.from(numerator), BigInt.from(denominator)) ?? this;
+
+  /// The other way round: what one unit of the second currency bought of
+  /// the first.
+  ExactRate get inverse => ExactRate(denominator, numerator);
+
+  /// This rate in millionths, rounded once, half away from zero: the
+  /// `fx_rate_micros` column kept beside the exact one for one release.
+  int get micros => mulDivRound(numerator, 1000000, denominator);
+
+  /// [value] times [numerator] over [denominator], rounded once, half away
+  /// from zero, with no overflow on the way.
+  static int mulDivRound(int value, int numerator, int denominator) =>
+      roundRatio(
+        BigInt.from(value) * BigInt.from(numerator),
+        BigInt.from(denominator),
+      );
+
+  /// [n] over [d] (d > 0) rounded half away from zero.
+  static int roundRatio(BigInt n, BigInt d) {
+    final v = (n.abs() * BigInt.two + d) ~/ (d * BigInt.two);
+    return (n.isNegative ? -v : v).toInt();
+  }
+
+  static ExactRate? _lowest(BigInt n, BigInt d) {
+    if (n <= BigInt.zero || d <= BigInt.zero) return null;
+    final g = n.gcd(d);
+    final a = n ~/ g;
+    final b = d ~/ g;
+    if (a > _maxInt || b > _maxInt) return null;
+    return ExactRate(a.toInt(), b.toInt());
   }
 
   static final _ten = BigInt.from(10);

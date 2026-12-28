@@ -275,6 +275,12 @@ class TransactionEdits {
         fxRateCurrency: old.currency != changes.currency
             ? const Value(null)
             : const Value.absent(),
+        fxRateNum: old.currency != changes.currency
+            ? const Value(null)
+            : const Value.absent(),
+        fxRateDen: old.currency != changes.currency
+            ? const Value(null)
+            : const Value.absent(),
         transferPairId: unmatch || rewrite
             ? const Value(null)
             : const Value.absent(),
