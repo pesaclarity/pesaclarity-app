@@ -86,10 +86,19 @@ class AppAskDataSource implements AskDataSource {
   /// What you owe, line by line, as Debts shows it: every debt (another
   /// currency at today's rate), Fuliza on each line and borrowed money no
   /// debt holds, so the total is Debts' and Goals' (NW-4).
-  Future<List<AskLine>> debts() async => [
-    for (final l in (await _ref.read(debtsOverviewProvider.future)).owed.lines)
-      if (l.minor > 0) AskLine(l.name, l.minor),
-  ];
+  Future<List<AskLine>> debts() async {
+    // Listened to while it loads: a provider nothing listens to is paused
+    // and would never give its value.
+    final listened = _ref.listen(debtsOverviewProvider.future, (_, _) {});
+    try {
+      return [
+        for (final l in (await listened.read()).owed.lines)
+          if (l.minor > 0) AskLine(l.name, l.minor),
+      ];
+    } finally {
+      listened.close();
+    }
+  }
 
   @override
   Future<List<AskLine>> lent() async {
