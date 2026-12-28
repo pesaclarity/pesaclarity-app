@@ -21,6 +21,7 @@ import '../../domain/ledger/fuliza_terms.dart';
 import '../../domain/ledger/ledger_entry.dart';
 import '../../domain/ledger/ledger_queries.dart';
 import '../../domain/ledger/period_close.dart';
+import '../../domain/money/convert_lines.dart';
 import '../../domain/split/split_payment.dart';
 import '../../domain/time/calendar.dart';
 import '../currency/currency_service.dart';
@@ -995,18 +996,33 @@ class JournalRepository {
       }
 
       final rated = row.sourceKind == JournalSource.consulting;
-      final converted = [
+      final parsed = [
         for (final l in postings)
-          if (BookAccount.parse(l.account) case final account?)
+          if (BookAccount.parse(l.account) case final account?) (account, l),
+      ];
+      final List<(BookAccount, int?)> converted;
+      if (rated) {
+        converted = [
+          for (final (account, l) in parsed)
             (
               account,
               // A consulting posting keeps the functional value it was
               // posted at (doc 18 §3): never a later day's rate.
-              rated && converter != null && l.rateMicros != null
+              converter != null && l.rateMicros != null
                   ? (l.amountMinor * l.rateMicros! / 1e6).round()
                   : inBase(l.amountMinor),
             ),
-      ];
+        ];
+      } else {
+        // One rate for the whole entry: the lines add up to the converted
+        // total exactly (FX-4).
+        final lines = convertLines([
+          for (final (_, l) in parsed) l.amountMinor,
+        ], inBase);
+        converted = [
+          for (var k = 0; k < parsed.length; k++) (parsed[k].$1, lines?[k]),
+        ];
+      }
       final allConverted = converted.every((c) => c.$2 != null);
       final lines = allConverted
           ? [for (final (a, m) in converted) JournalLine(a, m!)]
@@ -1015,8 +1031,9 @@ class JournalRepository {
                 if (BookAccount.parse(l.account) case final account?)
                   JournalLine(account, l.amountMinor),
             ];
-      // Rounding each line on its own can leave a unit over: the largest
-      // line takes it, so the entry still balances.
+      // Consulting lines, each at its own rate, are rounded one by one and
+      // can leave a unit over: the largest line takes it, so the entry
+      // still balances. Other entries already add up (FX-4).
       if (allConverted && lines.length > 1) {
         final over = lines.fold(0, (s, l) => s + l.amountMinor);
         if (over != 0) {
