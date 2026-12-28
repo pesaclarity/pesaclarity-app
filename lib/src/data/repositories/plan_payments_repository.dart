@@ -356,7 +356,16 @@ class PlanPaymentsRepository {
   /// and the guess is held out of the categories ([BillsMarkedPaid]).
   /// Guesses are held out whatever month they fall in, so a guess in the
   /// next month does not count beside a mark in this one.
-  Future<BillsMarkedPaid> markedPaid(MonthPlan plan) async {
+  ///
+  /// With [stillIn], what is set aside for bills: a mark still waiting that
+  /// names one of these accounts, with no transaction found for it and no
+  /// "Same payment?" question open, is left out, so its bill stays set
+  /// aside. No money has left that account yet as far as its balance
+  /// knows (audit SB-12).
+  Future<BillsMarkedPaid> markedPaid(
+    MonthPlan plan, {
+    Set<int> stillIn = const {},
+  }) async {
     final marked = await inMonth(plan.month);
     final found = <int, int>{};
     for (final p in marked) {
@@ -367,9 +376,18 @@ class PlanPaymentsRepository {
         found[p.id] = transaction;
       }
     }
+    final guesses = await openGuesses();
+    bool moneyStillIn(PlanPayment p) =>
+        PlanPaymentStatus.of(p.status) == PlanPaymentStatus.waiting &&
+        stillIn.contains(p.accountId) &&
+        !found.containsKey(p.id) &&
+        !guesses.containsKey(p.id);
     return BillsMarkedPaid(
-      bills: markedPaidBillsOf(plan, marked, found),
-      heldOut: {...(await openGuesses()).values},
+      bills: markedPaidBillsOf(plan, [
+        for (final p in marked)
+          if (!moneyStillIn(p)) p,
+      ], found),
+      heldOut: {...guesses.values},
     );
   }
 

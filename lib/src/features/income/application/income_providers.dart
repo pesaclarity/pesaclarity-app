@@ -348,10 +348,11 @@ Future<List<ScheduledFlow>> _scheduledFlowsIn(
   PlanPaymentsRepository payments,
   YearMonth month,
   Iterable<LedgerEntry> entries,
-  CalendarDate today,
-) async {
+  CalendarDate today, {
+  Set<int> stillIn = const {},
+}) async {
   final plan = await plans.monthPlan(month);
-  final marked = await payments.markedPaid(plan);
+  final marked = await payments.markedPaid(plan, stillIn: stillIn);
   return scheduledFlows(
     plan,
     entries,
@@ -373,9 +374,11 @@ Future<List<BillDue>> _billsDueBefore(
   final today = history.today;
   final entries = history.entries;
   final plans = ref.watch(planRepositoryProvider);
-  // A bill marked paid without a transaction is not still to pay.
+  // A bill marked paid without a transaction is not still to pay, unless
+  // the money is still in a day-to-day account's balance (SB-12).
   final payments = ref.watch(planPaymentsRepositoryProvider);
-  final marked = await payments.markedPaid(history.plan);
+  final stillIn = {for (final a in history.accounts) a.id};
+  final marked = await payments.markedPaid(history.plan, stillIn: stillIn);
   return [
     for (final f in [
       ...scheduledFlows(
@@ -392,7 +395,14 @@ Future<List<BillDue>> _billsDueBefore(
         month.firstDay.isBefore(horizon);
         month = month.next
       )
-        ...await _scheduledFlowsIn(plans, payments, month, entries, today),
+        ...await _scheduledFlowsIn(
+          plans,
+          payments,
+          month,
+          entries,
+          today,
+          stillIn: stillIn,
+        ),
     ])
       if (!f.isIncome && f.date.isBefore(horizon))
         BillDue(name: f.name, due: f.date, amountMinor: f.amountMinor),
