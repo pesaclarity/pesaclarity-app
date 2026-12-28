@@ -330,7 +330,7 @@ void main() {
     await _mpesa(db, day: 20, kes: 9000);
 
     final safe = await _homeSafe(
-      _container(db, failing: false),
+      _container(db),
       const IncomeSources({IncomeSource.business}),
     );
     expect(safe.untilNext!.leftTodayMinor, 27000);
