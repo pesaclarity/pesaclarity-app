@@ -183,7 +183,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 104;
+  static const latestSchemaVersion = 105;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1042,6 +1042,22 @@ class AppDatabase extends _$AppDatabase {
           // The table is rebuilt for its new rule; every row is kept.
           if (from < 104 && _at(104)) {
             await transaction(() => _fulizaItems(m));
+          }
+          // Phase 1, FX-1 (D-4): the rate a person got kept exactly beside
+          // its millionths. Two columns added; nothing stored changes.
+          if (from < 105 && _at(105)) {
+            await transaction(() async {
+              await _addColumnIfMissing(
+                m,
+                transactions,
+                transactions.fxRateNum,
+              );
+              await _addColumnIfMissing(
+                m,
+                transactions,
+                transactions.fxRateDen,
+              );
+            });
           }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {

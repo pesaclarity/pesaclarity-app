@@ -81,7 +81,10 @@ void main() {
 
     final s = raw.sqlite3.open(file.path);
     addTearDown(s.close);
-    expect(s.select('PRAGMA user_version').first.values.first, 104);
+    expect(
+      s.select('PRAGMA user_version').first.values.first,
+      AppDatabase.latestSchemaVersion,
+    );
     expect(s.select(_rows).map((r) => r.values).toList(), rows);
     expect(
       s
@@ -138,7 +141,10 @@ void main() {
     await db.close();
     final again = raw.sqlite3.open(file.path);
     addTearDown(again.close);
-    expect(again.select('PRAGMA user_version').first.values.first, 104);
+    expect(
+      again.select('PRAGMA user_version').first.values.first,
+      AppDatabase.latestSchemaVersion,
+    );
     expect(again.select(_rows).map((r) => r.values).toList(), rows);
     expect(again.select(_tableSql).first['sql'], sql);
   });
@@ -170,7 +176,10 @@ void main() {
     await db.customSelect('SELECT 1').get();
     final after = raw.sqlite3.open(file.path);
     addTearDown(after.close);
-    expect(after.select('PRAGMA user_version').first.values.first, 104);
+    expect(
+      after.select('PRAGMA user_version').first.values.first,
+      AppDatabase.latestSchemaVersion,
+    );
     expect(after.select(_rows).map((r) => r.values).toList(), rows);
   });
 }

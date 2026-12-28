@@ -643,6 +643,15 @@ class Transactions extends Table {
   TextColumn get fxRateCurrency =>
       text().withLength(min: 3, max: 3).nullable()();
 
+  /// Version 105 (Phase 1, FX-1; decision D-4): the same rate as
+  /// [fxRateMicros], exactly, as [fxRateNum] over [fxRateDen], from the two
+  /// amounts when both are known (a card payment and the account's debit
+  /// for it) or the rate as typed. Read only while [fxRateMicros] still
+  /// agrees with it, so a writer that changes the micros alone never meets
+  /// a stale ratio. Null on rows kept before 105: they read as before.
+  IntColumn get fxRateNum => integer().nullable()();
+  IntColumn get fxRateDen => integer().nullable()();
+
   /// Version 84 (doc 15 §A.6, approved 2026-12-15): this money in KES for
   /// tax, at [taxKesRateMicros] (one unit of [currency] in millionths of
   /// KES), with where the rate came from in [taxKesRateSource]. Null means
