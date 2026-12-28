@@ -145,6 +145,57 @@ void main() {
     expect(customers.where((x) => x.owedMinor > 0), isEmpty);
   });
 
+  test(
+    'FX-5: income with a statutory rate counts at it, not the day\'s',
+    () async {
+      final c = container();
+      await services(c);
+      final bank = await db
+          .into(db.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'Sample Bank USD',
+              type: AccountType.bank,
+              openingDate: eat(2026, 1, 1, 0),
+              currency: const Value('USD'),
+            ),
+          );
+      // USD 1,000.00 of fees, received at the day's 130.00.
+      final usd = await db
+          .into(db.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: bank,
+              occurredAt: eat(2026, 10, 2, 9),
+              amountMinor: 100000,
+              direction: TransactionDirection.inflow,
+              kind: const Value(TransactionKind.received),
+              source: TransactionSource.manual,
+              counterpartyName: const Value('Bidii Traders Ltd'),
+              categoryOverrideId: Value(await ensureCategory(db, salesSeed)),
+              currency: const Value('USD'),
+              // One KES bought 1/130 USD, kept exactly (FX-1).
+              fxRateCurrency: const Value('KES'),
+              fxRateMicros: const Value(7692),
+              fxRateNum: const Value(1),
+              fxRateDen: const Value(130),
+            ),
+          );
+      expect(
+        (await c.read(taxViewProvider.future)).income.figures.incomeMinor,
+        13000000,
+      );
+      // The statutory rate is 129.2025: tax income is KES 129,202.50.
+      await c
+          .read(taxRepositoryProvider)
+          .setTaxKesRate(usd, rateMicros: 129202500, source: 'Mean rate');
+      c.invalidate(taxViewProvider);
+      final f = (await c.read(taxViewProvider.future)).income.figures;
+      expect(f.incomeMinor, 12920250);
+      expect(f.needsRateMinor, isEmpty);
+    },
+  );
+
   test('the estimate: fees, costs, withheld and paid to KRA', () async {
     final c = container();
     await services(c);

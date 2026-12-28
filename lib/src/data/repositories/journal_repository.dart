@@ -929,6 +929,27 @@ class JournalRepository {
     );
   }
 
+  /// The entries of [source] for [ids], live as the books hold them
+  /// ([_currentOf]), each in its own currency: what the tax figures count
+  /// at a statutory rate rather than the day's (Phase 1, FX-5). Reads what
+  /// is posted; does not sync.
+  Future<List<JournalEntry>> ownCurrencyEntriesOf(
+    JournalSource source,
+    Set<int> ids,
+  ) async {
+    if (ids.isEmpty) return const [];
+    final list = ids.toList()..sort();
+    final rows = await _withPostings(
+      'j.source_kind = ? AND j.source_id IN '
+      '(${List.filled(list.length, '?').join(', ')})',
+      [
+        Variable.withString(source.name),
+        for (final id in list) Variable.withInt(id),
+      ],
+    );
+    return _entriesOf(_currentOf(rows), converter: null, rated: const {});
+  }
+
   /// The transactions with the rate the person got, by id, which an entry
   /// in another currency converts at ([entries]); none without [converter].
   Future<Map<int, TransactionRecord>> _rated(

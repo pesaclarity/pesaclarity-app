@@ -7,6 +7,7 @@ import '../../../core/money/money.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/consulting_billing_repository.dart';
+import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/book_account.dart';
@@ -163,7 +164,21 @@ TaxFigures taxFigures(
   required String currency,
   Map<int, String> categoryNames = const {},
   Map<int, int> kesRates = const {},
+  List<JournalEntry> ownCurrency = const [],
 }) {
+  // Income with a statutory rate counts at that rate from its own currency
+  // ([ownCurrency]): the books hold it in the base at the day's rate, which
+  // would bypass it (Phase 1, FX-5). Its other lines, a fee say, count as
+  // the books hold them.
+  final ownOf = <int, List<JournalEntry>>{};
+  for (final e in ownCurrency) {
+    if (e.source == JournalSource.transaction &&
+        e.currency != currency &&
+        kesRates.containsKey(e.sourceId)) {
+      (ownOf[e.sourceId] ??= []).add(e);
+    }
+  }
+  final atStatutory = <int>{};
   var income = 0;
   final needsRate = <String, int>{};
   var costs = 0;
@@ -187,8 +202,14 @@ TaxFigures taxFigures(
       }
       continue;
     }
+    final statutory = e.source == JournalSource.transaction
+        ? ownOf[e.sourceId]
+        : null;
+    if (statutory != null) atStatutory.add(e.sourceId);
     for (final l in e.lines) {
       switch (l.account.accountClass) {
+        case BookAccountClass.income when statutory != null:
+          break;
         case BookAccountClass.income:
           income -= l.amountMinor;
         // What clients withheld is apart ([withheldIn]), never paid.
@@ -199,6 +220,20 @@ TaxFigures taxFigures(
           byCost[l.account] = (byCost[l.account] ?? 0) + l.amountMinor;
         case _:
           break;
+      }
+    }
+  }
+  for (final id in atStatutory) {
+    for (final e in ownOf[id]!) {
+      if (e.at.isBefore(from) || !e.at.isBefore(to)) continue;
+      for (final l in e.lines) {
+        if (l.account.accountClass != BookAccountClass.income) continue;
+        income -= convertMinor(
+          l.amountMinor,
+          e.currency,
+          currency,
+          kesRates[id]!,
+        );
       }
     }
   }
@@ -312,6 +347,9 @@ final taxViewProvider = FutureProvider<TaxView>((ref) async {
   final currency = BaseCurrency.code;
   final tomorrow = today.addDays(1).startInstant;
   final kesRates = await ref.watch(taxRepositoryProvider).taxKesRates();
+  final ownCurrency = await ref
+      .watch(journalRepositoryProvider)
+      .ownCurrencyEntriesOf(JournalSource.transaction, kesRates.keys.toSet());
 
   TaxFigures figures(CalendarDate from, CalendarDate to) => taxFigures(
     books,
@@ -320,6 +358,7 @@ final taxViewProvider = FutureProvider<TaxView>((ref) async {
     currency: currency,
     categoryNames: names,
     kesRates: kesRates,
+    ownCurrency: ownCurrency,
   );
 
   final year = figures(today.addDays(-365), today.addDays(1));
