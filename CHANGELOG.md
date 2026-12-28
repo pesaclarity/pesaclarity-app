@@ -22,7 +22,11 @@ All notable changes to the app. Versions follow [semantic versioning](https://se
 * **balances:** cash nobody has counted is not safe to spend (SB-5) ([56bdbfb](https://github.com/pesaclarity/pesaclarity-app/commit/56bdbfb9632504436e20e49e219819310856bb4f))
 * **balances:** Fuliza owed always comes off On hand and Safe to spend (D-3) ([32f9a7e](https://github.com/pesaclarity/pesaclarity-app/commit/32f9a7efe796a72f3566fc4bc795cbbfbfdae030))
 * **fuliza:** what is owed keeps counting after the messages stop (FZ-1) ([d71df3b](https://github.com/pesaclarity/pesaclarity-app/commit/d71df3bf507992620f133f8a6f4361bd5e101c9b))
+* **home:** monthly Safe to spend sets bills aside and needs On hand (SB-1, SB-2, SB-3) ([6d2705e](https://github.com/pesaclarity/pesaclarity-app/commit/6d2705eb4a11cc5df94c07abe3603c8b3aa6b9b7))
+* **home:** the notification and Ask give the figure Home shows (SB-4) ([44a5939](https://github.com/pesaclarity/pesaclarity-app/commit/44a59396249bb645939b02ca0ffcfdc77e06c9ff))
 * **invoices:** withholding with no rate to KES is kept, not dropped (WH-2) ([f15a6f0](https://github.com/pesaclarity/pesaclarity-app/commit/f15a6f00f8118848729f6d915b70590de383dc19))
+* **ledger:** unfiled money in waits for review in business spaces too (D15) ([50bfb2d](https://github.com/pesaclarity/pesaclarity-app/commit/50bfb2df26a72f5234891d4dda951dc5c810b17e))
+* **plan:** a guessed category never pays a bill on its own (SB-6) ([2af8ef5](https://github.com/pesaclarity/pesaclarity-app/commit/2af8ef5d48922be9582a8602bfb227d1966e9261))
 * stability release batch 1 (P0 fixes, open questions, v104) ([9b584e2](https://github.com/pesaclarity/pesaclarity-app/commit/9b584e209a5779fd27ecd1e57f69a797e4181f36))
 * **statements:** an earlier statement keeps the opening the person typed (SS-1) ([70aa149](https://github.com/pesaclarity/pesaclarity-app/commit/70aa149be01adc43ad288ec5cedb19126c814034))
 

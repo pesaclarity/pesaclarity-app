@@ -7,6 +7,7 @@ How a release of the app is built, signed and published. Nothing here has been s
 1. Bump `version` in `pubspec.yaml` (`name+code`, for example `0.2.0+2`). The code must go up on every release.
 2. Add `fastlane/metadata/android/en-US/changelogs/<code>.txt`: a few plain sentences on what changed. F-Droid and the release notes read this file.
 3. Make sure `tool/check` (tests and dependency scan) passes on the release commit, then tag it `vX.Y.Z`.
+4. Before merging release-please's pull request, check its changelog lists every `feat` and `fix` since the last release. release-please stops at the last release commit by date, so a commit dated before that release but merged after it is left out (0.9.0 lost SB-1 to SB-4, SB-6 and D15 this way). Add any missing line to `CHANGELOG.md` in that pull request.
 
 ## 2. Build settings
 
