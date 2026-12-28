@@ -93,6 +93,8 @@ abstract final class BalanceText {
   static String setOn(String when) => 'You set it $when';
   static String leftOut(int n) =>
       'Leaves out ${n == 1 ? '1 bank' : '$n banks'} with no balance yet';
+  static String noRateLeftOut(int n) =>
+      'Leaves out ${n == 1 ? '1 account' : '$n accounts'} with no exchange rate';
   static const whatsInThese = "What's in these today?";
   static const whatsInTheseIntro =
       "These banks don't send a balance. Check your bank app and type what's "

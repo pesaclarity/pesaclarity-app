@@ -169,6 +169,18 @@ class BalancesOverview {
       if (a.unknown && !a.account.hidden) a,
   ];
 
+  /// Day-to-day accounts in another currency with no rate to [base], left
+  /// out of [totalMinor] and said so, never counted as 0 (Phase 1).
+  List<AccountBalance> noRate(String base) => [
+    for (final a in accounts)
+      if (!a.isSavings &&
+          !a.unknown &&
+          !a.account.hidden &&
+          a.opening.currency != base &&
+          a.inBaseMinor == null)
+        a,
+  ];
+
   /// The first account whose set balance is due a "Still right?".
   AccountBalance? get stillRight =>
       accounts.where((a) => a.stillRightDue && !a.account.hidden).firstOrNull;
@@ -215,7 +227,7 @@ class BalancesOverview {
 
   /// What the day-to-day accounts are worth, in the base currency: savings
   /// are left out, as On hand leaves them out, and so is an account whose
-  /// currency has no rate, or whose balance is unknown.
+  /// currency has no rate ([noRate]), or whose balance is unknown.
   int totalMinor(String base) => accounts
       .where((a) => !a.isSavings && !a.unknown)
       .fold(

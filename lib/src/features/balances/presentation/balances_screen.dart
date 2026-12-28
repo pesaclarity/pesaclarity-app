@@ -131,6 +131,9 @@ class _Body extends ConsumerWidget {
             ),
             // Banks of unknown balance are not in the total: said so.
             if (unknown.isNotEmpty) BalanceText.leftOut(unknown.length),
+            // As is an account in another currency with no rate.
+            if (overview.noRate(base).isNotEmpty)
+              BalanceText.noRateLeftOut(overview.noRate(base).length),
           ].join(' · '),
           showEye: false,
           belowZero: overview.totalMinor(base) < 0,
