@@ -105,6 +105,10 @@ class ExactRate {
     return (n.isNegative ? -v : v).toInt();
   }
 
+  /// [n] over [d] in lowest terms; null when either is not positive or
+  /// the ratio does not fit 64 bits.
+  static ExactRate? ratio(BigInt n, BigInt d) => _lowest(n, d);
+
   static ExactRate? _lowest(BigInt n, BigInt d) {
     if (n <= BigInt.zero || d <= BigInt.zero) return null;
     final g = n.gcd(d);
