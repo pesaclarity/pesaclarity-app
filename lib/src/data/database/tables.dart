@@ -410,6 +410,13 @@ class Debts extends Table {
   /// The payee repayments go to, for suggesting which debt a payment repays.
   IntColumn get payeeId => integer().nullable().references(Payees, #id)();
 
+  /// Version 108 (Phase 1, NW-2/NW-3): the account this debt is owed on,
+  /// when it is that account's own borrowing: an overdraft on its bank
+  /// account, or Fuliza on its M-Pesa account. The account's balance
+  /// already counts it, so it is counted once, by this link, never by
+  /// matching amounts. Null for every other debt.
+  IntColumn get accountId => integer().nullable().references(Accounts, #id)();
+
   /// Position in the user's own payoff order; null when not placed.
   IntColumn get customOrder => integer().nullable()();
 
@@ -3467,8 +3474,10 @@ class BalanceObservations extends Table {
 class ReconciliationItems extends Table {
   IntColumn get id => integer().autoIncrement()();
 
-  /// `account`, `debt`, `savings_pocket` or (version 104, audit FZ-1)
-  /// `fuliza`, the Fuliza owed on the M-Pesa account of that id; and its
+  /// `account`, `debt`, `savings_pocket`, (version 104, audit FZ-1)
+  /// `fuliza`, the Fuliza owed on the M-Pesa account of that id, or
+  /// (version 108, NW-1) `borrowing`, money borrowed in the transaction of
+  /// that id that no debt holds ("Is this one of your debts?"); and its
   /// id.
   TextColumn get subjectKind => text()();
   IntColumn get subjectId => integer()();
@@ -3505,7 +3514,7 @@ class ReconciliationItems extends Table {
   List<String> get customConstraints => [
     'CHECK (amount_minor <> 0)',
     "CHECK (subject_kind IN ('account', 'debt', 'savings_pocket', "
-        "'fuliza'))",
+        "'fuliza', 'borrowing'))",
     "CHECK (status IN ('open', 'resolved', 'dismissed'))",
     "CHECK (resolution IS NULL OR resolution IN ('interest', 'fee', "
         "'missing_transaction', 'correction', 'opening'))",

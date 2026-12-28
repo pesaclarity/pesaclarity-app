@@ -14,6 +14,7 @@ import 'package:sqlite3/sqlite3.dart' as raw;
 /// `stated_minor`.
 String _version103Table(String current) {
   final old = current
+      .replaceFirst(', \'borrowing\'', '')
       .replaceFirst(', \'fuliza\'', '')
       .replaceFirst('"stated_minor" INTEGER NULL, ', '');
   expect(old, isNot(current));

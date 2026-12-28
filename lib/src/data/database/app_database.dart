@@ -183,7 +183,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 107;
+  static const latestSchemaVersion = 108;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -267,6 +267,14 @@ class AppDatabase extends _$AppDatabase {
               fxSnapshots,
               fxSnapshots.inverseRateMicros,
             );
+          }
+          // Phase 1, NW-2/NW-3 (D-4): a debt can name the account it is
+          // owed on. One column added; nothing stored changes. First, as
+          // earlier steps read debts with every column.
+          if (from < 108 &&
+              _at(108) &&
+              await _exists('table', debts.actualTableName)) {
+            await _addColumnIfMissing(m, debts, debts.accountId);
           }
           if (from < 2 && _at(2)) {
             await m.addColumn(transactions, transactions.kind);
@@ -1073,6 +1081,12 @@ class AppDatabase extends _$AppDatabase {
           if (from < 104 && _at(104)) {
             await transaction(() => _fulizaItems(m));
           }
+          // Phase 1, NW-1 (D-4): borrowing no debt holds can have an item
+          // ("Is this one of your debts?"). The table is rebuilt for its
+          // new rule; every row is kept.
+          if (from < 108 && _at(108)) {
+            await transaction(() => _borrowingItems(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1121,6 +1135,19 @@ class AppDatabase extends _$AppDatabase {
         newColumns: [if (hasStated.isEmpty) reconciliationItems.statedMinor],
       ),
     );
+  }
+
+  /// Version 108 (NW-1): [reconciliationItems] rebuilt to allow a
+  /// `borrowing` subject. Every row and its index are kept. Skipped when
+  /// the table already allows it, as one made or rebuilt by this app at
+  /// version 108 does.
+  Future<void> _borrowingItems(Migrator m) async {
+    final sql = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = "
+      "'reconciliation_items'",
+    ).map((r) => r.read<String>('sql')).getSingleOrNull();
+    if (sql == null || sql.contains("'borrowing'")) return;
+    await m.alterTable(TableMigration(reconciliationItems));
   }
 
   /// Version 100: [transferEvidence] filled with every pair stored so far
