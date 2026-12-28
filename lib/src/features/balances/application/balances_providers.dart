@@ -451,16 +451,20 @@ final onHandProvider = FutureProvider<OnHand?>((ref) async {
   ref.watch(ledgerChangesProvider);
   final today = CalendarDate.local(ref.watch(clockProvider)());
   // Lines not tracked and other spaces' money came in with E13 (0.8.0). A
-  // failure reading either is reported and On hand goes on without it, as
-  // before 0.8.0, rather than taking Safe to spend off Home.
+  // failure reading either is reported, and On hand is then not known
+  // (Phase 1, SB-11): never a figure that counts lines the person left
+  // out, or another space's money as theirs.
+  final notRead = <OnHandGap>{};
   final untracked = await orReported(
     ref.watch(untrackedAccountIdsProvider.future),
-    const <int>{},
+    null,
     'reading the M-Pesa lines not tracked for On hand',
+    ref: ref,
   );
+  if (untracked == null) notRead.add(OnHandGap.untrackedLines);
   final accounts = [
     for (final a in await ref.watch(accountsRepositoryProvider).openings())
-      if (!a.isSavings && !untracked.contains(a.id)) a,
+      if (!a.isSavings && !(untracked?.contains(a.id) ?? false)) a,
   ];
   if (accounts.isEmpty) return null;
   var from = today.startInstant;
@@ -474,6 +478,13 @@ final onHandProvider = FutureProvider<OnHand?>((ref) async {
   );
   final fund = await ref.watch(rainyDayFundProvider.future);
   final goals = await ref.watch(goalsAsideProvider.future);
+  final notOwn = await orReported(
+    notOwnMinorAt(ref, today.startInstant),
+    null,
+    "reading another space's money for On hand",
+    ref: ref,
+  );
+  if (notOwn == null) notRead.add(OnHandGap.otherSpacesMoney);
   return OnHand.at(
     accounts,
     entries,
@@ -484,20 +495,27 @@ final onHandProvider = FutureProvider<OnHand?>((ref) async {
     converter: ref.watch(currencyConverterProvider),
     // What the accounts hold for another space is not the owner's to
     // spend (decision 0027, owner's decision 3).
-    notOwnMinor: await orReported(
-      notOwnMinorAt(ref, today.startInstant),
-      0,
-      "reading another space's money for On hand",
-    ),
+    notOwnMinor: notOwn ?? 0,
+    notRead: notRead,
   );
 });
 
 /// [read]'s value, or [instead] if it fails. The failure is reported
 /// (crash reports, when the person allows them), never silent.
-Future<T> orReported<T>(Future<T> read, T instead, String doing) async {
+///
+/// With [ref], a read cut short because the build was replaced (no longer
+/// mounted) is not a failure: it is rethrown, and the build that replaced
+/// it reads again.
+Future<T?> orReported<T>(
+  Future<T> read,
+  T? instead,
+  String doing, {
+  Ref? ref,
+}) async {
   try {
     return await read;
   } on Object catch (error, stack) {
+    if (ref != null && !ref.mounted) rethrow;
     reportReadFailure(error, stack, doing);
     return instead;
   }

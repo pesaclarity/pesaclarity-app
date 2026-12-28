@@ -1,10 +1,16 @@
 // 0.8.0 took Safe to spend off Home for most people: the card read "Needs
 // your messages and a budget in Plan." with no figure. Since E13 both of
 // its figures start from one On hand, so one failure there took both, and
-// `.value` hid it. A failure in what On hand reads only since 0.8.0 (lines
-// not tracked) is simulated here; On hand goes on without it, as 0.7.0
-// did, and the failure is reported. Synthetic data only; amounts worked by
-// hand in minor units.
+// `.value` hid it. Cases (a) to (e) show each figure with nothing failing.
+//
+// Phase 1, SB-11 (doc 23): a failure in what On hand reads (here, the lines
+// not tracked) used to be swallowed, and On hand went on as if no line were
+// left out, so Safe to spend showed a figure that could count money the
+// person left out. Cases (a) to (e) used to run with that failure and
+// expect a figure; they now run without it, and the last tests show that
+// with it there is no figure: the balance reads as not known, and the
+// failure is reported. Synthetic data only; amounts worked by hand in
+// minor units.
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -18,6 +24,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/database/space_databases.dart';
 import 'package:pesaclarity/src/domain/income/income_sources.dart';
+import 'package:pesaclarity/src/domain/ledger/on_hand.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
@@ -74,7 +81,7 @@ Future<void> _budget(AppDatabase db, int kes) async {
       );
 }
 
-ProviderContainer _container(AppDatabase db, {bool failing = true}) {
+ProviderContainer _container(AppDatabase db, {bool failing = false}) {
   final c = ProviderContainer(
     overrides: [
       appDatabaseProvider.overrideWithValue(db),
@@ -140,7 +147,7 @@ void main() {
       expect(safe.monthly, isNotNull);
       expect(safe.monthly!.leftTodayMinor, 500000);
       expect(safe.monthly!.onHandMinor, 5000000);
-      expectReportedOnce();
+      expect(reported, isEmpty);
     },
   );
 
@@ -159,7 +166,7 @@ void main() {
     expect(safe.untilNext, isNotNull);
     expect(safe.untilNext!.onHandMinor, 900000);
     expect(safe.untilNext!.leftTodayMinor, 27000);
-    expectReportedOnce();
+    expect(reported, isEmpty);
   });
 
   test(
@@ -222,7 +229,7 @@ void main() {
       expect(safe.untilNext!.fulizaOwedMinor, 101000);
       expect(safe.untilNext!.onHandMinor, 299000);
       expect(safe.untilNext!.leftTodayMinor, 8970);
-      expectReportedOnce();
+      expect(reported, isEmpty);
     },
   );
 
@@ -246,7 +253,7 @@ void main() {
       // As (b), from the records 0.7.0 kept: KES 270.
       expect(safe.untilNext, isNotNull);
       expect(safe.untilNext!.leftTodayMinor, 27000);
-      expectReportedOnce();
+      expect(reported, isEmpty);
     },
   );
 
@@ -273,7 +280,6 @@ void main() {
         ),
         clockProvider.overrideWithValue(() => _now),
         appResumedProvider.overrideWithValue(const Stream.empty()),
-        _failingUntracked,
       ],
       retry: (_, _) => null,
     );
@@ -288,7 +294,7 @@ void main() {
     expect(safe.untilNext, isNotNull);
     expect(safe.untilNext!.onHandMinor, 900000);
     expect(safe.untilNext!.leftTodayMinor, 27000);
-    expectReportedOnce();
+    expect(reported, isEmpty);
   });
 
   test('a figure that fails is reported, not hidden', () async {
@@ -329,5 +335,40 @@ void main() {
     );
     expect(safe.untilNext!.leftTodayMinor, 27000);
     expect(reported, isEmpty);
+  });
+
+  test('the lines not tracked cannot be read: no figure, the balance is not '
+      'known, and the failure is reported (SB-11)', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await _mpesa(db, day: 20, kes: 9000);
+    final c = _container(db, failing: true);
+
+    final onHand = await c.read(onHandProvider.future);
+    expect(onHand!.known, isFalse);
+    expect(onHand.notRead, {OnHandGap.untrackedLines});
+
+    final safe = await _homeSafe(
+      c,
+      const IncomeSources({IncomeSource.business}),
+    );
+    expect(safe.monthly, isNull);
+    expect(safe.untilNext?.balanceUnknown ?? true, isTrue);
+    expect(reported, isNotEmpty);
+    expect(reported.every((r) => r.exception is StateError), isTrue);
+  });
+
+  test('a monthly budget waits too while the lines cannot be read', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await _mpesa(db, day: 1, kes: 50000);
+    await _budget(db, 30000);
+
+    final safe = await _homeSafe(
+      _container(db, failing: true),
+      const IncomeSources({IncomeSource.salary}),
+    );
+    expect(safe.monthly?.leftTodayMinor, isNull);
+    expect(reported, isNotEmpty);
   });
 }
