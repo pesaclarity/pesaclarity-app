@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/data/repositories/borrowing_items.dart';
 import 'package:pesaclarity/src/data/repositories/debts_repository.dart';
 import 'package:pesaclarity/src/features/goals/application/goals_overview_provider.dart';
 
@@ -63,6 +64,25 @@ void main() {
         ),
       );
 
+  // Links the loan's money to the one debt, as answering "Is this one of
+  // your debts?" does, and reads again from a new container.
+  Future<void> answerItsTheLoan() async {
+    final debt = await db.select(db.debts).getSingle();
+    final money =
+        await (db.select(db.transactions)..where(
+              (t) => t.direction.equalsValue(TransactionDirection.inflow),
+            ))
+            .getSingle();
+    await linkBorrowing(db, money.id, debt.id);
+    container.dispose();
+    container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => DateTime.utc(2026, 11, 20, 9)),
+      ],
+    );
+  }
+
   test('net worth: a loan taken this month is not a gain', () async {
     // 10 November: a loan of KES 50,000 lands in M-Pesa, and goes on Debts.
     await add(DateTime.utc(2026, 11, 10, 9), 5000000, inflow: true);
@@ -74,6 +94,16 @@ void main() {
       ),
     );
 
+    // Phase 1, NW-1: the money and the debt typed for it are not linked,
+    // so both count until the person says they are the same; the month's
+    // change stays 0 either way.
+    final asked = (await container.read(goalsOverviewProvider.future)).netWorth;
+    expect(asked.debtsMinor, 10000000);
+    expect(asked.outsideDebtsMinor, 5000000);
+    expect(asked.changeThisMonthMinor, 0);
+
+    // "It's the Example Bank loan".
+    await answerItsTheLoan();
     final worth = (await container.read(goalsOverviewProvider.future)).netWorth;
     // KES 60,000 in M-Pesa and KES 50,000 owed: KES 10,000, as on the 1st.
     expect(worth.assetsMinor, 6000000);
@@ -102,6 +132,13 @@ void main() {
             .getSingle();
     await DriftDebtsRepository(db).linkRepayment(repayment.id, debt);
 
+    // Phase 1, NW-1: the loan's money, unlinked, counts beside the debt
+    // until answered; the repayment comes off the debt it is linked to.
+    final asked = (await container.read(goalsOverviewProvider.future)).netWorth;
+    expect(asked.debtsMinor, 4500000 + 5000000);
+    expect(asked.changeThisMonthMinor, 0);
+
+    await answerItsTheLoan();
     final worth = (await container.read(goalsOverviewProvider.future)).netWorth;
     // KES 55,000 and KES 45,000 owed now; KES 60,000 and KES 50,000 then.
     expect(worth.valueMinor, 1000000);

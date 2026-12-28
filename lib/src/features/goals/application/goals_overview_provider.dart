@@ -4,6 +4,7 @@ import '../../../core/money/money.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/accounts_repository.dart';
+import '../../../data/repositories/borrowing_items.dart';
 import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/goals_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
@@ -98,6 +99,7 @@ final goalsOverviewProvider = FutureProvider<GoalsOverview>((ref) async {
             0,
             (sum, l) => sum + l.outstandingAt(month.firstDay),
           ),
+          notBorrowed: await notBorrowedIds(ref.watch(appDatabaseProvider)),
         ),
       )
       .value;

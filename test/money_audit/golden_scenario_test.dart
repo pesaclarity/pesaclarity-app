@@ -6,6 +6,7 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/accounts_repository.dart';
+import 'package:pesaclarity/src/data/repositories/borrowing_items.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/home/home_period.dart';
 import 'package:pesaclarity/src/domain/insights/insights_summary.dart';
@@ -327,10 +328,38 @@ void main() {
     });
 
     test('net worth', () async {
+      // The loan's money came in unlinked to the debt typed for it. Until
+      // the person says they are the same (Phase 1, NW-1), both count and
+      // the money is asked about; nothing is matched by amount.
+      final asked = await settled(
+        () => container.read(goalsOverviewProvider.future),
+      );
+      expect(asked.netWorth.outsideDebtsMinor, kes(15000));
+      expect(asked.netWorth.valueMinor, kes(netWorthExpected - 15000));
+
+      // "It's the Example Bank loan".
+      final debt = await db.select(db.debts).getSingle();
+      final money =
+          await (db.select(db.transactions)..where(
+                (t) =>
+                    t.direction.equalsValue(TransactionDirection.inflow) &
+                    t.counterpartyName.equals('Example Bank'),
+              ))
+              .getSingle();
+      await linkBorrowing(db, money.id, debt.id);
+      container.dispose();
+      container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          clockProvider.overrideWithValue(() => now),
+        ],
+      );
       final goals = await settled(
         () => container.read(goalsOverviewProvider.future),
       );
+      expect(goals.netWorth.outsideDebtsMinor, 0);
       expect(goals.netWorth.valueMinor, kes(netWorthExpected));
+      expect(goals.debts.remainingMinor, kes(debtExpected));
     });
 
     test('net worth change this month is net income', () async {

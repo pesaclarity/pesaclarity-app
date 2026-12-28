@@ -101,6 +101,7 @@ class LoanRegisters {
     this.debtsRepaidThisMonthElsewhere = const {},
     this.lentOutstandingMinor = 0,
     this.lentOutstandingAtMonthStartMinor = 0,
+    this.notBorrowed = const {},
   });
 
   /// Debts in Debts in the figure's currency, and in others by currency.
@@ -113,6 +114,10 @@ class LoanRegisters {
   final Map<String, int> debtsRepaidThisMonthElsewhere;
   final int lentOutstandingMinor;
   final int lentOutstandingAtMonthStartMinor;
+
+  /// Transactions the person said were not borrowed money, answering "Is
+  /// this one of your debts?" (NW-1).
+  final Set<int> notBorrowed;
 }
 
 /// The books of [live] entries dated before [to]: the Books screen's,
@@ -404,6 +409,7 @@ class LedgerQueries {
       lentOutstandingMinor: registers.lentOutstandingMinor,
       lentOutstandingAtMonthStartMinor:
           registers.lentOutstandingAtMonthStartMinor,
+      notBorrowed: registers.notBorrowed,
     );
     return _figure(worth, {
       if (worth.leftOutAccountIds.isNotEmpty ||
@@ -416,8 +422,8 @@ class LedgerQueries {
 
   /// Debt at [FinancialScope.asOf] in the scope's currency: Fuliza owed
   /// whenever it is counted (D12, whatever Track Fuliza shows), and every
-  /// debt in Debts, or the borrowed money outside them if more (as net
-  /// worth counts debts).
+  /// debt in Debts, plus the borrowed money no debt holds (as net worth
+  /// counts debts, NW-1).
   LedgerFigure<int> debt(
     FinancialScope scope, {
     required LoanRegisters registers,

@@ -40,6 +40,10 @@ class NetWorth {
   /// those in other currencies, by currency, converted the same way or
   /// left out ([leftOutDebtCurrencies], E12).
   ///
+  /// Borrowed money no debt holds counts beside the debts, never instead
+  /// of them ([borrowingOutsideDebts]), less what the person said was not
+  /// borrowed ([notBorrowed], transaction ids).
+  ///
   /// [fulizaInDebtsMinor] is what debts registered as Fuliza make of
   /// [debtsOwedMinor]. Up to what M-Pesa's own Fuliza owed already takes
   /// off its balance, it is the same debt, counted once (D11); beyond
@@ -67,6 +71,7 @@ class NetWorth {
     Iterable<LedgerEntry>? entries,
     Map<String, int> debtsOwedElsewhere = const {},
     Map<String, int> debtsRepaidThisMonthElsewhere = const {},
+    Set<int> notBorrowed = const {},
   }) {
     final base = currency ?? BaseCurrency.code;
     final monthStart = YearMonth.local(now).startInstant;
@@ -149,19 +154,26 @@ class NetWorth {
     Map<String, int> outsideAt(DateTime at) => {
       if (list != null)
         for (final c in {for (final a in accounts) a.currency})
-          c: borrowedOutsideDebts(accounts, list, currency: c, at: at),
+          c: borrowedOutsideDebts(
+            accounts,
+            list,
+            currency: c,
+            at: at,
+            notBorrowed: notBorrowed,
+          ),
     };
-    // What is owed in each currency: the debts in Debts, or the borrowed
-    // money outside them if more. A loan entered in Debts by hand is not
-    // linked to the money it brought, so the two can be the same money:
-    // the larger stands for both, never their sum (PF-04).
+    // What is owed in each currency: the debts in Debts plus the borrowed
+    // money no debt holds, never the larger of the two (Phase 1, NW-1). A
+    // loan entered in Debts by hand for money that came in unlinked counts
+    // in both until the person says it is that debt ("Is this one of your
+    // debts?"); nothing is matched by amount.
     Map<String, int> owedBy(Map<String, int> debts, DateTime at) {
       final outside = outsideAt(at);
       return {
         for (final c in {...debts.keys, ...outside.keys})
-          if (max(debts[c] ?? 0, outside[c] ?? 0) case final owed
+          if ((debts[c] ?? 0) + (outside[c] ?? 0) case final owed
               when owed != 0 || debts.containsKey(c))
-            c: list == null ? debts[c]! : owed,
+            c: owed,
       };
     }
 
@@ -174,13 +186,26 @@ class NetWorth {
       ...debtsOwedElsewhere,
       base: debtsOwedMinor - countedTwice(now),
     };
+    // Of the borrowed money that came in this month, what no debt holds:
+    // the start of the month counts it as borrowed outside Debts (none
+    // then), so only the rest made a debt new since.
+    final takenOutside = list == null
+        ? 0
+        : borrowedInto(accounts, [
+            for (final e in list)
+              if (!e.occurredAt.isBefore(monthStart) &&
+                  !e.occurredAt.isAfter(now) &&
+                  !e.borrowedForDebt &&
+                  !notBorrowed.contains(e.id))
+                e,
+          ], currency: base);
     final registeredThen = {
       ...owedThen,
       base:
           debtsOwedMinor -
           countedTwice(monthStart) +
           debtsRepaidThisMonthMinor -
-          debtsTakenThisMonthMinor,
+          (debtsTakenThisMonthMinor - takenOutside),
     };
     final debtsNow = elsewhereAt(owedBy(registeredNow, now), now);
     return NetWorth(
@@ -247,19 +272,42 @@ int borrowedInto(
 }
 
 /// Borrowed money in [currency] still owed at [at] (every entry when null)
-/// that no debt in Debts holds: loans that came into [accounts], read as
-/// [borrowedInto] reads them, not filed as borrowed for a debt
-/// ([LedgerEntry.borrowedForDebt]), less the principal of every loan
-/// repayment, in date order and never below zero. A repayment linked to a
-/// debt comes off too, since that debt may have been entered by hand for
-/// this very money; so does one for a loan from before the records, which
-/// can then never make money owed to the person. Fuliza is left out: its
-/// owed comes off the M-Pesa balance.
+/// that no debt in Debts holds ([borrowingOutsideDebts]), added up.
 int borrowedOutsideDebts(
   Iterable<AccountOpening> accounts,
   Iterable<LedgerEntry> entries, {
   String? currency,
   DateTime? at,
+  Set<int> notBorrowed = const {},
+}) => borrowingOutsideDebts(
+  accounts,
+  entries,
+  currency: currency,
+  at: at,
+  notBorrowed: notBorrowed,
+).fold(0, (sum, b) => sum + b.leftMinor);
+
+/// Borrowed money in [currency] still owed at [at] (every entry when null)
+/// that no debt in Debts holds, oldest first, each with what of it is
+/// still owed: loans that came into [accounts], read as [borrowedInto]
+/// reads them, not filed as borrowed for a debt
+/// ([LedgerEntry.borrowedForDebt]) and not answered "Not borrowed"
+/// ([notBorrowed], transaction ids). Loan repayments linked to no debt
+/// come off the oldest first, principal only, never below zero; one for a
+/// loan from before the records can then never make money owed to the
+/// person. A repayment linked to a debt repays that debt, so it comes off
+/// Debts, not this (Phase 1, NW-1). Fuliza is left out: its owed comes off
+/// the M-Pesa balance.
+///
+/// Each one left is asked about ("Is this one of your debts?"): a debt
+/// entered by hand for the same money counts beside it until the person
+/// links the two, never matched by amount.
+List<({LedgerEntry entry, int leftMinor})> borrowingOutsideDebts(
+  Iterable<AccountOpening> accounts,
+  Iterable<LedgerEntry> entries, {
+  String? currency,
+  DateTime? at,
+  Set<int> notBorrowed = const {},
 }) {
   currency ??= BaseCurrency.code;
   final opened = {
@@ -273,18 +321,32 @@ int borrowedOutsideDebts(
               (at == null || !e.occurredAt.isAfter(at)))
         e,
   ]..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
-  var owed = 0;
+  final held = <({LedgerEntry entry, int leftMinor})>[];
   for (final e in counted) {
     if (e.kind == TransactionKind.fulizaDraw ||
         e.kind == TransactionKind.fulizaRepayment) {
       continue;
     }
     final role = roleOf(e);
-    if (e.isInflow && role == LedgerRole.borrowing && !e.borrowedForDebt) {
-      owed += e.amountMinor;
-    } else if (e.isOutflow && role == LedgerRole.debtRepayment) {
-      owed = max(0, owed - (e.amountMinor - interestOf(e)));
+    if (e.isInflow &&
+        role == LedgerRole.borrowing &&
+        !e.borrowedForDebt &&
+        !notBorrowed.contains(e.id)) {
+      held.add((entry: e, leftMinor: e.amountMinor));
+    } else if (e.isOutflow &&
+        role == LedgerRole.debtRepayment &&
+        !e.repaysDebt) {
+      var principal = e.amountMinor - interestOf(e);
+      for (var i = 0; i < held.length && principal > 0; i++) {
+        final take = min(principal, held[i].leftMinor);
+        if (take == 0) continue;
+        held[i] = (entry: held[i].entry, leftMinor: held[i].leftMinor - take);
+        principal -= take;
+      }
     }
   }
-  return owed;
+  return [
+    for (final b in held)
+      if (b.leftMinor > 0) b,
+  ];
 }
