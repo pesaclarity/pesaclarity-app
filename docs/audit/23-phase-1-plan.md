@@ -149,7 +149,7 @@ Each batch ends green: analyze, tests, `tool/check --fast`, accessibility.
 | A | FX-4 | Built: one rate's lines round together by largest remainder, not leftover to the largest line | `test/domain/money/convert_lines_test.dart` |
 | A | FX-5 | Built: income with a statutory rate counts at it, from its own currency; other lines as the books hold them | `test/features/tax/tax_test.dart` |
 | A | FX-6 | Rate built: the reference rate is the exact ratio of the two kept rates. The duplicate rate column is not touched | `test/features/invoices/reference_rate_exact_test.dart` |
-| A | FX-7 | Not started: needs the typed figure kept in millionths beside the text (`fx_snapshots` keeps the text but not its decimal style), one additive column | |
+| A | FX-7 | Built (v107, approved 28 Dec 2026): a rate typed the other way round is kept as typed (`fx_snapshots.inverse_rate_micros`) and amounts divide by it, only while it names the stored rate. Snapshots from before 107 convert at their millionths; nothing is parsed back from the text | `test/money_audit/consulting_books_journal_test.dart`, `test/data/fx_snapshot_inverse_schema_test.dart` |
 | A | An exchange with no rate | No change: nothing is invented. With no rate the whole amount stays in Currency exchange and no cost line posts; the cost people see reads not known (`exchangeCostOf` is null) | |
 | A | A card twin with no rate | Not started: with no rate and no shared reference the two messages stay apart. A "Same payment?" question needs a mockup first | |
 | B | SB-11 | Built: an unreadable part of On hand leaves it not known and says which part | `test/domain/ledger/on_hand_not_read_test.dart`, `test/features/home/safe_to_spend_shown_test.dart` |
