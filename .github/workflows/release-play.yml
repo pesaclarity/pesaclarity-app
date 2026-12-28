@@ -46,8 +46,9 @@ on:
         default: "0.05"
   push:
     tags: ["v*"]
-  # Called by release-please.yml when it tags a release (a tag pushed with the
-  # workflow token does not start workflows on its own).
+  # Called by release-please.yml when it tags a release with the workflow
+  # token, which does not start workflows on its own. A tag pushed with the
+  # release App's token starts this through `push` instead, never both.
   workflow_call:
     inputs:
       track:

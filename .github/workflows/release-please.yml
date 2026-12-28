@@ -9,9 +9,14 @@ name: Release
 # uploads to Google Play once that is set up and PLAY_UPLOADS_ENABLED is
 # true.
 #
-# release-please opens its pull request with the workflow token, so the
-# organisation and the repository must allow GitHub Actions to create pull
-# requests (Settings > Actions > General > Workflow permissions).
+# release-please opens its pull request with a GitHub App's token when the
+# RELEASE_APP_ID variable and RELEASE_APP_PRIVATE_KEY secret are set. A pull
+# request opened with the workflow token starts no other workflow, so the
+# release gate never ran on it. The App needs Contents and Pull requests
+# (read and write) on this repository. Without them it falls back to the
+# workflow token, and the organisation and the repository must allow GitHub
+# Actions to create pull requests (Settings > Actions > General > Workflow
+# permissions).
 on:
   push:
     branches: [main]
@@ -32,10 +37,20 @@ jobs:
       released: ${{ steps.release.outputs.release_created }}
       version: ${{ steps.release.outputs.version }}
       tag: ${{ steps.release.outputs.tag_name }}
+      # With the App, the tag it pushes starts release-play.yml on its own.
+      by_app: ${{ steps.app.outcome == 'success' }}
     steps:
+      - name: Get the release App's token
+        id: app
+        if: vars.RELEASE_APP_ID != ''
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       - uses: googleapis/release-please-action@v5
         id: release
         with:
+          token: ${{ steps.app.outputs.token || github.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
@@ -79,7 +94,11 @@ jobs:
   play:
     name: Upload to Google Play
     needs: release-please
-    if: needs.release-please.outputs.released == 'true'
+    # A tag pushed with the App's token starts release-play.yml itself; a
+    # second call here would upload the same version twice.
+    if: >-
+      needs.release-please.outputs.released == 'true' &&
+      needs.release-please.outputs.by_app != 'true'
     permissions:
       contents: read
       pull-requests: read
