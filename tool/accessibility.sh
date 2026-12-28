@@ -6,7 +6,7 @@
 # Activity or Money cut before its second line, a word drawn across two
 # lines in any text, a tap target under 48 x 48 (Android) or 44 x 44
 # (iPhone) and a button with no label. Text contrast is
-# reported in <out-dir>/contrast.jsonl and summarised, and fails on any
+# reported in <out-dir>/contrast-<pid>.jsonl and summarised, and fails on any
 # text under 4.5:1 (3:1 large) on any screen.
 #
 #   tool/accessibility.sh [--shots] [out-dir]   default: build/accessibility
@@ -30,10 +30,14 @@ flutter test test/screenshots \
   --dart-define=ACCESSIBILITY_SHOTS="$shots" \
   --dart-define=ACCESSIBILITY_OUT="$out"
 
-python3 - "$out/contrast.jsonl" <<'PY'
-import json, sys
+python3 - "$out" <<'PY'
+import glob, json, sys
 
-rows = [json.loads(line) for line in open(sys.argv[1])]
+rows = [
+    json.loads(line)
+    for path in sorted(glob.glob(f"{sys.argv[1]}/contrast-*.jsonl"))
+    for line in open(path)
+]
 failed = [r for r in rows if not r["passed"]]
 print(f"Text contrast: {len(rows) - len(failed)} of {len(rows)} screens pass")
 for r in failed:
