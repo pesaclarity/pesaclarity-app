@@ -62,12 +62,19 @@ class ExchangeRates {
   /// it was kept as ([ExactRate.of]), so no float on the way (Phase 1,
   /// FX-2). Null when either is missing or past 64 bits.
   ExactRate? exactRate(String from, String code) {
+    // Worked out once per pair of each set of rates: the books ask often.
+    final known = (_crossRates[this] ??= {})[from] ??= {};
+    if (known.containsKey(code)) return known[code];
+    return known[code] = _exactRate(from, code);
+  }
+
+  ExactRate? _exactRate(String from, String code) {
     final a = rates[from];
     final b = rates[code];
     if (a == null || b == null) return null;
     if (from == code) return const ExactRate(1, 1);
-    final x = ExactRate.of(a);
-    final y = ExactRate.of(b);
+    final x = exactOf(a);
+    final y = exactOf(b);
     if (x == null || y == null) return null;
     return ExactRate.ratio(
       BigInt.from(y.numerator) * BigInt.from(x.denominator),
@@ -172,6 +179,21 @@ int convertMinor(
   return value.round();
 }
 
+/// [ExactRate.of] [rate], remembered: the same few rates come up for
+/// every amount (Phase 1, FX-2).
+ExactRate? exactOf(double rate) {
+  if (_exactOf.length > 4096) _exactOf.clear();
+  if (_exactOf.containsKey(rate)) return _exactOf[rate];
+  return _exactOf[rate] = ExactRate.of(rate);
+}
+
+final _exactOf = <double, ExactRate?>{};
+final _crossRates = Expando<Map<String, Map<String, ExactRate?>>>();
+
+/// Powers of ten up to 10^3 (under 2^10): with an amount times a rate
+/// under 2^50 and a denominator under 2^50, every step stays under 2^62.
+const _tens = [1, 10, 100, 1000];
+
 /// [minor] units of [from] in minor units of [to], when one [from] buys
 /// exactly [rate] of [to]: integer arithmetic, rounded once, half away from
 /// zero (Phase 1, FX-1). No float on the way, so USD 1,000.00 at 130 is
@@ -182,6 +204,19 @@ int convertMinorExact(
   required String to,
   required ExactRate rate,
 }) {
+  final toDigits = minorUnitDigits(to);
+  final fromDigits = minorUnitDigits(from);
+  // Small enough for 64-bit integers, which the books' amounts almost
+  // always are: the same rounding, without BigInt.
+  if (toDigits < _tens.length &&
+      fromDigits < _tens.length &&
+      minor.abs().bitLength + rate.numerator.bitLength <= 50 &&
+      rate.denominator.bitLength <= 50) {
+    final n = minor * rate.numerator * _tens[toDigits];
+    final d = rate.denominator * _tens[fromDigits];
+    final v = (n.abs() * 2 + d) ~/ (d * 2);
+    return n < 0 ? -v : v;
+  }
   final ten = BigInt.from(10);
   return ExactRate.roundRatio(
     BigInt.from(minor) *
@@ -218,7 +253,7 @@ class CurrencyConverter {
   ExactRate? _exactFor(String code) {
     if (code == base) return const ExactRate(1, 1);
     final own = ownRates[code];
-    return own != null ? ExactRate.of(own) : rates?.exactRate(base, code);
+    return own != null ? exactOf(own) : rates?.exactRate(base, code);
   }
 
   /// [minor] of [from] in the base, where one base unit buys [rate] of
@@ -249,12 +284,7 @@ class CurrencyConverter {
     }
     final own = ownRates[code];
     if (own != null) {
-      return (
-        rate: own,
-        kind: RateKind.own,
-        day: null,
-        exact: ExactRate.of(own),
-      );
+      return (rate: own, kind: RateKind.own, day: null, exact: exactOf(own));
     }
     final day = CalendarDate.local(when);
     final kept = history?.on(day);

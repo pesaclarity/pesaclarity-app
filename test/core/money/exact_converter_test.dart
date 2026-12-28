@@ -1,5 +1,7 @@
 // Phase 1, FX-2: the converter works on the rates as the rate store keeps
 // them, exact ratios, never through a float division. Synthetic rates.
+import 'dart:math';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/money/exact_rate.dart';
 import 'package:pesaclarity/src/core/money/exchange_rates.dart';
@@ -40,5 +42,27 @@ void main() {
 
   test('back out of the base: KES 161,575.43 is EUR 1,000.08', () {
     expect(converter.fromBase(16157543, 'EUR'), 100008);
+  });
+
+  test('the 64-bit path rounds as BigInt does, either side of its limit', () {
+    final random = Random(7);
+    int reference(int minor, ExactRate r) => ExactRate.roundRatio(
+      BigInt.from(minor) * BigInt.from(r.numerator) * BigInt.from(100),
+      BigInt.from(r.denominator) * BigInt.from(100),
+    );
+    for (var i = 0; i < 5000; i++) {
+      final minor = (random.nextDouble() * pow(10, random.nextInt(15))).round();
+      final rate = ExactRate(
+        1 + random.nextInt(1 << 30) * (1 + random.nextInt(1 << 20)),
+        pow(10, random.nextInt(18)).toInt(),
+      );
+      for (final m in [minor, -minor]) {
+        expect(
+          convertMinorExact(m, from: 'USD', to: 'KES', rate: rate),
+          reference(m, rate),
+          reason: '$m at $rate',
+        );
+      }
+    }
   });
 }
