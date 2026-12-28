@@ -136,4 +136,4 @@ Each batch ends green: analyze, tests, `tool/check --fast`, accessibility.
 | D-10 | Approve schema changes S3 to S6 | Approved. Each is additive or a transactional rebuild, tested from every version. |
 | D-11 | Message rows (SMS, statements): allow "Not a transaction" and correcting the type, not only hiding | Allowed. The message stays as evidence, its tombstone stops reimport, and its balance is kept (S6). |
 | D-12 | What a purge after 30 days keeps | Hash, account and day only, enough to stop reimport. No text, name or amount. |
-| D-13 | A transaction linked to an invoice payment, client receipt or credit | Delete is refused, and say which record to change first. Nothing cascades. |
+| D-13 | A transaction linked to an invoice payment, client receipt or credit | Delete is refused, saying which record to change first. Nothing cascades. |
