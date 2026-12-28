@@ -74,7 +74,7 @@ Builds on 0.9.0 (PR #657) and doc 22. Every finding below was checked against `d
 
 ## 2. Schema changes
 
-Decision D-4 already approved FX-1, FX-3, NW-1 (with a transactional rebuild of `reconciliation_items`), NW-2/3, SB-9, DS-5, SS-3 and SS-4. S1 and S2 fall under it. **S3 to S6 are new and need approval.** Every step is transactional, idempotent and non-destructive, with a migration test that checks rows are identical, that a re-run changes nothing, and that a failure is rolled back.
+Decision D-4 already approved FX-1, FX-3, NW-1 (with a transactional rebuild of `reconciliation_items`), NW-2/3, SB-9, DS-5, SS-3 and SS-4. S1 and S2 fall under it. S3 to S6 were approved by the owner on 28 Dec 2026 (D-10). Every step is transactional, idempotent and non-destructive, with a migration test that checks rows are identical, that a re-run changes nothing, and that a failure is rolled back.
 
 | # | Change | Kind | For |
 |---|---|---|---|
@@ -129,11 +129,11 @@ Each batch ends green: analyze, tests, `tool/check --fast`, accessibility.
 | Mark a posted message row as information | E, F | Its money impact is removed; its balance is kept as evidence |
 | A critical read fails | B | No money total is shown |
 
-## 6. Decisions needed
+## 6. Decisions (owner, 28 Dec 2026: all four as recommended)
 
-| # | Question | Recommendation |
+| # | Question | Decision |
 |---|---|---|
-| D-10 | Approve schema changes S3 to S6 | Approve. Each is additive or a transactional rebuild, tested from every version. |
-| D-11 | Message rows (SMS, statements): allow "Not a transaction" and correcting the type, not only hiding | Allow. The message stays as evidence, its tombstone stops reimport, and its balance is kept (S6). |
+| D-10 | Approve schema changes S3 to S6 | Approved. Each is additive or a transactional rebuild, tested from every version. |
+| D-11 | Message rows (SMS, statements): allow "Not a transaction" and correcting the type, not only hiding | Allowed. The message stays as evidence, its tombstone stops reimport, and its balance is kept (S6). |
 | D-12 | What a purge after 30 days keeps | Hash, account and day only, enough to stop reimport. No text, name or amount. |
-| D-13 | A transaction linked to an invoice payment, client receipt or credit | Refuse to delete it, and say which record to change first. Nothing cascades. |
+| D-13 | A transaction linked to an invoice payment, client receipt or credit | Delete is refused, and say which record to change first. Nothing cascades. |
