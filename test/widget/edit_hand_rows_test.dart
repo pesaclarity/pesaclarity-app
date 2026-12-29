@@ -199,6 +199,102 @@ void main() {
     );
   });
 
+  testAppWidgets('screen 3: an own move says what changes on each side and '
+      'deletes both; Undo brings both back', (tester) async {
+    final db = openTestDatabase();
+    final (out, into) = (await tester.runAsync(() async {
+      final transactions = DriftTransactionsRepository(db);
+      final out = await _typedIn(db);
+      final into = await transactions.add(
+        TransactionsCompanion.insert(
+          accountId: await _account(db, 'KCB', AccountType.bank),
+          occurredAt: DateTime.utc(2026, 11, 19, 5, 20),
+          amountMinor: 500000,
+          direction: TransactionDirection.inflow,
+          source: TransactionSource.manual,
+        ),
+      );
+      await transactions.match(out, into);
+      return (out, into);
+    }))!;
+    await _pump(tester, db, out);
+
+    await tester.tap(find.byKey(const Key('transaction-delete')));
+    await _settle(tester);
+    expect(find.text('Delete this own move?'), findsOneWidget);
+    expect(find.text('+5,000 back'), findsOneWidget);
+    expect(find.text('−5,000 off'), findsOneWidget);
+    expect(find.textContaining('Both sides go together.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('delete-impact-go')));
+    await _settle(tester);
+    expect(await _row(tester, db, out), isNull);
+    expect(await _row(tester, db, into), isNull);
+
+    await tester.tap(find.text('Undo'));
+    await _settle(tester);
+    expect((await _row(tester, db, out))!.transferPairId, into);
+    expect((await _row(tester, db, into))!.transferPairId, out);
+  });
+
+  testAppWidgets('D-13: one an invoice payment holds is refused, naming the '
+      'invoice; nothing changes', (tester) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(() async {
+      final id = await _typedIn(db);
+      final at = DateTime.utc(2026, 11, 19);
+      final client = await db
+          .into(db.clients)
+          .insert(ClientsCompanion.insert(name: 'Acme Sample', createdAt: at));
+      final invoice = await db
+          .into(db.invoices)
+          .insert(
+            InvoicesCompanion.insert(
+              number: 'INV-014',
+              client: 'Acme Sample',
+              issuedOn: at,
+              billBy: 'hours',
+              hoursDetail: 'day',
+              withholding: 'none',
+              feesMinor: 500000,
+              feesShownMinor: 500000,
+              createdAt: at,
+              clientId: Value(client),
+            ),
+          );
+      await db
+          .into(db.invoicePayments)
+          .insert(
+            InvoicePaymentsCompanion.insert(
+              invoiceId: invoice,
+              transactionId: Value(id),
+              paidOn: at,
+              appliedMinor: 500000,
+              invoicedMinor: 500000,
+              arrivedMinor: 500000,
+              receivedMinor: 500000,
+              receivedCurrency: 'KES',
+              bankRateMicros: 1000000,
+              referenceRateMicros: 1000000,
+              createdAt: at,
+            ),
+          );
+      return id;
+    }))!;
+    await _pump(tester, db, id);
+
+    await tester.tap(find.byKey(const Key('transaction-delete')));
+    await _settle(tester);
+    expect(find.text('Can’t delete this'), findsOneWidget);
+    expect(
+      find.text('It pays invoice INV-014 for Acme Sample.'),
+      findsOneWidget,
+    );
+    expect(find.text('Open INV-014'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await _settle(tester);
+    expect(await _row(tester, db, id), isNotNull);
+  });
+
   testAppWidgets('read from a message: no Edit or Delete, and the sheet says '
       'why', (tester) async {
     final db = openTestDatabase();

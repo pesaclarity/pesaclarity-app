@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/repositories/transaction_edits.dart';
 import '../../../data/repositories/transactions_repository.dart';
+import '../../../domain/ledger/delete_impact.dart';
 import '../../../domain/ledger/row_origin.dart';
 import '../../../domain/ledger/transaction_changes.dart';
 import '../../../domain/sharing/share_rules.dart';
@@ -12,6 +13,7 @@ import '../../categoriser/application/auto_categoriser.dart';
 import '../../categoriser/application/categoriser_providers.dart';
 import '../../sharing/application/share_providers.dart';
 
+export '../../../domain/ledger/delete_impact.dart';
 export '../../../domain/ledger/row_origin.dart';
 export '../../../domain/ledger/transaction_changes.dart';
 
@@ -65,6 +67,14 @@ final rowOriginProvider = FutureProvider.autoDispose.family<RowChanges?, int>((
   );
 });
 
+/// What deleting transaction [id] changes beyond its own account, or the
+/// record that holds it (Phase 1, screen 3; D-13). Read when Delete is
+/// tapped.
+final deleteImpactProvider = FutureProvider.autoDispose
+    .family<DeleteImpact?, int>(
+      (ref, id) => ref.watch(transactionEditsProvider).impactOf(id),
+    );
+
 /// Edit, Delete and bringing a deleted transaction back, for the
 /// transaction sheet.
 class TransactionEditor {
@@ -102,10 +112,19 @@ class TransactionEditor {
   /// Deletes [id]. Returns what brings it back as it was (true when it
   /// did), or null when it was gone already.
   ///
-  /// [reason], when given, is kept with it (see [TransactionEdits.delete]).
-  Future<Future<bool> Function()?> delete(int id, {String? reason}) async {
+  /// [reason], when given, is kept with it; with [otherSide], the other
+  /// side of its own transfer goes too (see [TransactionEdits.delete]).
+  Future<Future<bool> Function()?> delete(
+    int id, {
+    String? reason,
+    bool otherSide = false,
+  }) async {
     final edits = _edits;
-    final deleted = await edits.delete(id, reason: reason);
+    final deleted = await edits.delete(
+      id,
+      reason: reason,
+      otherSide: otherSide,
+    );
     if (deleted == null) return null;
     return () => edits.restore(deleted);
   }

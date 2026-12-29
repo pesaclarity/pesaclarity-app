@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/time/clock.dart';
+import '../../domain/ledger/delete_impact.dart';
 import '../../domain/ledger/ledger_role.dart';
 import '../../domain/ledger/row_origin.dart';
 import '../../domain/ledger/transaction_changes.dart';
@@ -12,6 +13,7 @@ import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import 'correction_trail.dart';
+import 'debts_repository.dart';
 import 'hand_repayment_links.dart';
 import 'loan_links_repository.dart';
 import 'quiet_account_sides.dart';
@@ -425,6 +427,138 @@ class TransactionEdits {
     }
   }
 
+  /// What deleting [id] changes beyond its own account, or the record that
+  /// holds it (Phase 1, screen 3; D-13); null when it is gone.
+  Future<DeleteImpact?> impactOf(int id) async {
+    final row = await _row(id);
+    if (row == null) return null;
+    final hold = await _holdOf(id);
+    if (hold != null) return DeleteImpact(hold: hold);
+    OtherSide? otherSide;
+    if (row.transferPairId case final pair?) {
+      final other = await _row(pair);
+      if (other != null && !await _isMirror(pair)) {
+        final account = await (_db.select(
+          _db.accounts,
+        )..where((a) => a.id.equals(other.accountId))).getSingle();
+        otherSide = OtherSide(
+          id: other.id,
+          accountName: account.name,
+          amountMinor: other.amountMinor,
+          currency: other.currency,
+          outflow: other.direction == TransactionDirection.outflow,
+        );
+      }
+    }
+    return DeleteImpact(
+      otherSide: otherSide,
+      owed: await _owedChange(row),
+      taxPaid: await _any(
+        'SELECT 1 FROM tax_payment_allocations WHERE transaction_id = ?1',
+        id,
+      ),
+      billsPlaced: (await (_db.select(
+        _db.billAllocations,
+      )..where((a) => a.transactionId.equals(id))).get()).length,
+    );
+  }
+
+  /// The record that holds [id] (D-13): a live payment on an invoice, a
+  /// client's receipt or a client's credit.
+  Future<DeleteHold?> _holdOf(int id) async {
+    final paid = await _db
+        .customSelect(
+          'SELECT p.invoice_id, i.number, c.name FROM invoice_payments p '
+          'JOIN invoices i ON i.id = p.invoice_id '
+          'LEFT JOIN clients c ON c.id = i.client_id '
+          'WHERE p.transaction_id = ?1 AND p.reverses_id IS NULL AND NOT '
+          'EXISTS (SELECT 1 FROM invoice_payments r WHERE r.reverses_id = '
+          'p.id) LIMIT 1',
+          variables: [Variable.withInt(id)],
+        )
+        .getSingleOrNull();
+    if (paid != null) {
+      return DeleteHold(
+        HeldBy.invoicePayment,
+        recordId: paid.read<int>('invoice_id'),
+        label: paid.read<String>('number'),
+        party: paid.readNullable<String>('name'),
+      );
+    }
+    final receipt = await _db
+        .customSelect(
+          'SELECT r.id, c.name FROM client_receipts r JOIN clients c ON '
+          'c.id = r.client_id WHERE r.transaction_id = ?1 LIMIT 1',
+          variables: [Variable.withInt(id)],
+        )
+        .getSingleOrNull();
+    if (receipt != null) {
+      return DeleteHold(
+        HeldBy.clientReceipt,
+        recordId: receipt.read<int>('id'),
+        party: receipt.read<String>('name'),
+      );
+    }
+    final credit = await _db
+        .customSelect(
+          'SELECT k.id, c.name FROM client_credits k JOIN clients c ON '
+          'c.id = k.client_id WHERE k.transaction_id = ?1 AND k.reverses_id '
+          'IS NULL AND NOT EXISTS (SELECT 1 FROM client_credits r WHERE '
+          'r.reverses_id = k.id) LIMIT 1',
+          variables: [Variable.withInt(id)],
+        )
+        .getSingleOrNull();
+    if (credit != null) {
+      return DeleteHold(
+        HeldBy.clientCredit,
+        recordId: credit.read<int>('id'),
+        party: credit.read<String>('name'),
+      );
+    }
+    return null;
+  }
+
+  /// What is owed on the debt [row] repaid, now and once it is deleted:
+  /// read from Debts as it would be after the delete, which is then rolled
+  /// back, so the figure is the one Debts will show.
+  Future<OwedChange?> _owedChange(TransactionRecord row) async {
+    final debtId = row.debtId;
+    if (debtId == null || row.direction != TransactionDirection.outflow) {
+      return null;
+    }
+    final debts = DriftDebtsRepository(_db);
+    final today = CalendarDate.local(_clock());
+    Future<int?> owed() async {
+      for (final d in await debts.debts(today: today)) {
+        if (d.id == debtId) return d.balanceMinor;
+      }
+      return null;
+    }
+
+    final before = await owed();
+    if (before == null) return null;
+    int? after;
+    try {
+      await _db.transaction(() async {
+        await delete(row.id, by: 'preview');
+        after = await owed();
+        throw const _WhatIf();
+      });
+    } on _WhatIf {
+      // Rolled back: nothing was deleted.
+    }
+    final debt = await (_db.select(
+      _db.debts,
+    )..where((d) => d.id.equals(debtId))).getSingle();
+    if (after == null || after == before) return null;
+    return OwedChange(
+      lender: debt.lender,
+      beforeMinor: before,
+      afterMinor: after!,
+      currency: debt.currency,
+    );
+  }
+
   /// Deletes hand-added transaction [id]: its tags go with it, a loan made
   /// from it is taken back as Unlink does, and the other side of an own
   /// transfer is left on its own as "Remove the copy" leaves it. Returns
@@ -434,14 +568,41 @@ class TransactionEdits {
   /// so are who deleted it ([by]: `person`, or the app step) and from where
   /// ([from]). Its split, tax allocations, bill placements and leakage
   /// answers are kept with it and come back with it (Phase 1, S4).
+  ///
+  /// With [otherSide], the other side of its own transfer goes with it,
+  /// kept in Recently deleted beside it, and they come back together.
+  /// Throws [DeleteRefused], changing nothing, when an invoice payment, a
+  /// client's receipt or credit holds it (D-13).
   Future<DeletedTransaction?> delete(
     int id, {
     String? reason,
     String by = 'person',
     String from = 'transaction',
+    bool otherSide = false,
   }) => _db.transaction(() async {
     final row = await _row(id);
     if (row == null) return null;
+    if (await _holdOf(id) case final hold?) throw DeleteRefused(hold);
+    final pair = row.transferPairId;
+    if (otherSide && pair != null && !await _isMirror(pair)) {
+      if (await _holdOf(pair) case final hold?) throw DeleteRefused(hold);
+      final deleted = await _deleteOne(row, reason, by, from);
+      await _deleteOne((await _row(pair))!, reason, by, from, pairedWith: id);
+      return deleted;
+    }
+    return _deleteOne(row, reason, by, from);
+  });
+
+  /// [delete] for one row. [pairedWith], for the other side deleted with
+  /// it, is kept as its transfer so they come back paired.
+  Future<DeletedTransaction> _deleteOne(
+    TransactionRecord row,
+    String? reason,
+    String by,
+    String from, {
+    int? pairedWith,
+  }) async {
+    final id = row.id;
     final tags = [
       for (final t in await (_db.select(
         _db.transactionTags,
@@ -533,7 +694,9 @@ class TransactionEdits {
     await syncSavingsAccounts(_db);
     await syncSaccos(_db, transactionIds: [id]);
     final deleted = DeletedTransaction(
-      row: row,
+      row: pairedWith == null
+          ? row
+          : row.copyWith(transferPairId: Value(pairedWith)),
       tagIds: tags,
       etims: etims,
       loan: loan,
@@ -566,7 +729,7 @@ class TransactionEdits {
           ),
         );
     return deleted;
-  });
+  }
 
   /// What Recently deleted keeps, newest deletion first.
   /// Read from the one evidence record (D1), refreshed by each write to
@@ -743,7 +906,11 @@ class TransactionEdits {
         ? null
         : await _row(was.transferPairId!);
     final pairs = partner != null && partner.transferPairId == null;
-    if (was.transferPairId != null && !pairs) {
+    final keptToo =
+        was.transferPairId != null &&
+        partner == null &&
+        await _kept(was.transferPairId!) != null;
+    if (was.transferPairId != null && !pairs && !keptToo) {
       conflicts.add(RestoreConflict.transferTaken);
     }
     await _db
@@ -857,6 +1024,13 @@ class TransactionEdits {
     await linkSavingsPayments(_db, [was.id]);
     await syncSaccos(_db, transactionIds: [was.id]);
     await writeQuietSide(_db, was.id);
+    // The other side deleted with it comes back with it, paired.
+    if (keptToo) {
+      final side = await restoreWithConflicts(
+        (await _kept(was.transferPairId!))!,
+      );
+      conflicts.addAll(side.conflicts);
+    }
     return RestoreOutcome(restored: true, conflicts: conflicts);
   });
 }
@@ -868,3 +1042,8 @@ final transactionEditsProvider = Provider<TransactionEdits>(
     clock: ref.watch(clockProvider),
   ),
 );
+
+/// Ends a delete run only to read what it would change (rolled back).
+class _WhatIf implements Exception {
+  const _WhatIf();
+}

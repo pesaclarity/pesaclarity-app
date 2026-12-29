@@ -12,6 +12,7 @@ import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../lending/application/lending_providers.dart';
 import '../application/transaction_edit.dart';
+import 'delete_impact_sheet.dart';
 
 /// What the transaction sheet says about changing a transaction itself
 /// (decision 0036).
@@ -115,23 +116,42 @@ class TransactionActions extends ConsumerWidget {
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final money = shownMoney(context, amountMinor, currency: currency);
     final loan = ref.read(loanLinksProvider).value?[id];
-    final yes = await confirmDelete(
-      context,
-      title: TransactionEditText.deleteTitle(name),
-      body: TransactionEditText.deleteBody(
-        money: money,
-        account: accountName,
-        outflow: outflow,
-        day: shortDate(CalendarDate.local(occurredAt)),
-        loan: loan == null
-            ? null
-            : TransactionEditText.loanGoes(loan.link, loan.person, money),
-      ),
-    );
+    // A linked one says first what changes on each side, or is refused
+    // (Phase 1, screen 3; D-13); a plain one keeps the one-line confirm.
+    final impact = await ref.read(deleteImpactProvider(id).future);
+    if (!context.mounted) return;
+    final linked = impact != null && impact.linked;
+    final yes = linked
+        ? await confirmLinkedDelete(
+            context,
+            impact: impact,
+            thing: (
+              name: name,
+              accountName: accountName,
+              amountMinor: amountMinor,
+              currency: currency,
+              outflow: outflow,
+            ),
+          )
+        : await confirmDelete(
+            context,
+            title: TransactionEditText.deleteTitle(name),
+            body: TransactionEditText.deleteBody(
+              money: money,
+              account: accountName,
+              outflow: outflow,
+              day: shortDate(CalendarDate.local(occurredAt)),
+              loan: loan == null
+                  ? null
+                  : TransactionEditText.loanGoes(loan.link, loan.person, money),
+            ),
+          );
     if (!yes || !context.mounted) return;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final undo = await ref.read(transactionEditorProvider).delete(id);
+    final undo = await ref
+        .read(transactionEditorProvider)
+        .delete(id, otherSide: linked && impact.otherSide != null);
     // The sheet closes with it, so the note goes to the screen below.
     navigator.pop();
     if (undo == null) return;
