@@ -325,15 +325,14 @@ class FulizaBook {
     _clear(e.date);
   }
 
-  /// A balance the person set: below zero is what Fuliza is owed. Above
-  /// zero nothing is owed, as M-Pesa repays Fuliza before the wallet holds
-  /// money. At zero the wallet is empty, which says nothing about Fuliza:
-  /// what is owed stays, unless the person said Fuliza is paid
-  /// ([fulizaPaidNote]). So accepting a balance M-Pesa stated never
-  /// changes the Fuliza debt.
+  /// A balance the person set: below zero is what Fuliza is owed. At or
+  /// above zero it says how much the wallet holds, never that Fuliza was
+  /// repaid (Phase 1, FZ-2): what is owed stays until a repayment message,
+  /// or the person says Fuliza is paid ([fulizaPaidNote]). So accepting a
+  /// balance M-Pesa stated never changes the Fuliza debt.
   void correction(LedgerEntry e) {
     final stated = e.balanceAfterMinor!;
-    if (stated == 0 && e.note != fulizaPaidNote) return;
+    if (stated >= 0 && e.note != fulizaPaidNote) return;
     _owed = stated < 0 ? -stated : 0;
     _known = e.date;
     _lost = 0;
