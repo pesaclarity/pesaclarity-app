@@ -476,6 +476,60 @@ class TransactionEdits {
             ]))
           .get();
 
+  /// Clearing a date range (Profile › Spaces): each of [ids] goes to
+  /// Recently deleted with its full snapshot, as Delete keeps it, for 30
+  /// days (owner, 29 Dec 2026), never straight out. The person chose the
+  /// range, so nothing is refused; an own move with both sides cleared
+  /// comes back as a pair. Savings and SACCO mirrors follow once, at the
+  /// end.
+  Future<void> clearAll(
+    List<int> ids, {
+    String? reason,
+  }) => _db.transaction(() async {
+    final rows = <TransactionRecord>[];
+    for (var i = 0; i < ids.length; i += 500) {
+      final chunk = ids.sublist(i, i + 500 > ids.length ? ids.length : i + 500);
+      rows.addAll(
+        await (_db.select(
+          _db.transactions,
+        )..where((t) => t.id.isIn(chunk))).get(),
+      );
+    }
+    final cleared = {for (final r in rows) r.id};
+    // A side written for an account that gets no messages goes with
+    // its payment, as on Delete, and is written again on restore.
+    final derived = {
+      for (final r in rows)
+        if (isQuietSide(r.dedupeKey) &&
+            r.source == TransactionSource.manual &&
+            cleared.contains(r.transferPairId))
+          r.id,
+    };
+    final pairOf = {for (final r in rows) r.id: r.transferPairId};
+    for (final r in rows) {
+      if (derived.contains(r.id)) continue;
+      // Re-read: clearing its other side already let go of the pair.
+      final row = await _row(r.id);
+      if (row == null) continue;
+      final pair = pairOf[r.id];
+      await _deleteOne(
+        row,
+        reason,
+        'person',
+        'clear_range',
+        pairedWith:
+            pair != null && cleared.contains(pair) && !derived.contains(pair)
+            ? pair
+            : null,
+        sync: false,
+      );
+    }
+    if (cleared.isEmpty) return;
+    await removeQuietSides(_db, cleared);
+    await syncSavingsAccounts(_db);
+    await syncSaccos(_db, transactionIds: cleared);
+  });
+
   /// Undoes [id]'s latest edit not undone: its earlier amount, date,
   /// account, direction, name, category, type, rate and predicted category
   /// come back, and what follows an edit (transfers, loans, savings, the
@@ -751,6 +805,7 @@ class TransactionEdits {
     String by,
     String from, {
     int? pairedWith,
+    bool sync = true,
   }) async {
     final id = row.id;
     final tags = [
@@ -841,9 +896,11 @@ class TransactionEdits {
     await (_db.delete(_db.transactions)..where((t) => t.id.equals(id))).go();
     // A mirror on a savings app or a SACCO goes with its payment, and so
     // does the side written for it on an account that gets no messages.
-    await removeQuietSides(_db, [id]);
-    await syncSavingsAccounts(_db);
-    await syncSaccos(_db, transactionIds: [id]);
+    if (sync) {
+      await removeQuietSides(_db, [id]);
+      await syncSavingsAccounts(_db);
+      await syncSaccos(_db, transactionIds: [id]);
+    }
     final deleted = DeletedTransaction(
       row: pairedWith == null
           ? row
@@ -922,10 +979,24 @@ class TransactionEdits {
       });
 
   /// Puts back each of [ids] from Recently deleted, one at a time; what
-  /// cannot come back stays there. Returns each one's outcome.
-  Future<Map<int, RestoreOutcome>> restoreAll(Iterable<int> ids) async => {
-    for (final id in ids) id: await restoreDeletedWithConflicts(id),
-  };
+  /// cannot come back stays there. Returns each one's outcome. The other
+  /// side of an own move, brought back with the first, shares its outcome.
+  Future<Map<int, RestoreOutcome>> restoreAll(Iterable<int> ids) async {
+    final outcomes = <int, RestoreOutcome>{};
+    for (final id in ids) {
+      if (outcomes.containsKey(id)) continue;
+      final pair = (await _kept(id))?.row.transferPairId;
+      final pairWaits = pair != null && await _kept(pair) != null;
+      outcomes[id] = await restoreDeletedWithConflicts(id);
+      if (pairWaits &&
+          outcomes[id]!.restored &&
+          await _kept(pair) == null &&
+          await _row(pair) != null) {
+        outcomes.putIfAbsent(pair, () => outcomes[id]!);
+      }
+    }
+    return outcomes;
+  }
 
   Future<DeletedTransaction?> _kept(int id) async {
     final kept =

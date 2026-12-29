@@ -855,6 +855,11 @@ class _ClearSpaceScreenState extends ConsumerState<ClearSpaceScreen> {
                       body: _keep
                           ? 'You can restore it from Recently deleted for 30 '
                                 'days.'
+                          : range != null
+                          // Owner, 29 Dec 2026: a range's transactions
+                          // wait in Recently deleted transactions.
+                          ? 'Its transactions wait in Recently deleted for '
+                                '30 days. The rest of the range goes for good.'
                           : 'Its records go for good.',
                       action: 'Clear',
                     );
