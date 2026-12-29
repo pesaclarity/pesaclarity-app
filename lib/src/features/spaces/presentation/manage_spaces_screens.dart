@@ -910,7 +910,7 @@ class _DeletedTransactionsTile extends ConsumerWidget {
     return ListTile(
       key: const Key('spaces-recently-deleted-transactions'),
       leading: const Icon(Icons.restore_from_trash_outlined),
-      title: const Text(DeletedText.title),
+      title: const Text(DeletedText.tile),
       subtitle: const Text(DeletedText.kept),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,

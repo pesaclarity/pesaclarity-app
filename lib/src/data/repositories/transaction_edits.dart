@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/time/clock.dart';
 import '../../domain/ledger/delete_impact.dart';
 import '../../domain/ledger/ledger_role.dart';
+import '../../domain/ledger/restore_outcome.dart';
 import '../../domain/ledger/row_correction.dart';
 import '../../domain/ledger/row_origin.dart';
 import '../../domain/ledger/transaction_changes.dart';
@@ -22,6 +23,8 @@ import 'sacco_links.dart';
 import 'savings_links.dart';
 import 'tombstones.dart';
 import 'transactions_repository.dart';
+
+export '../../domain/ledger/restore_outcome.dart';
 
 /// A transaction as it was just before Delete, with what pointed at it,
 /// so that bringing it back puts back the same row, id, tags and links.
@@ -42,6 +45,7 @@ class DeletedTransaction {
     this.billAllocations = const [],
     this.leakage = const [],
     this.allocations = const [],
+    this.copiesAtDelete,
   });
 
   /// What [toJson] wrote.
@@ -91,6 +95,10 @@ class DeletedTransaction {
         for (final a in list(json['allocations']))
           MoneyAllocationRow.fromJson(map(a)),
       ],
+      copiesAtDelete: switch (json['copies']) {
+        final List<Object?> ids => [for (final id in ids) id! as int],
+        _ => null,
+      },
     );
   }
 
@@ -136,6 +144,13 @@ class DeletedTransaction {
   /// they came from allocate again when it comes back.
   final List<MoneyAllocationRow> allocations;
 
+  /// Live copies of it (the same message, or the same code and amount on
+  /// its account) when it was deleted, such as the row kept when a copy
+  /// was removed. A copy not among them was read in since, and putting
+  /// this back keeps that one instead (screen 4). Null in a snapshot from
+  /// before, which is put back as it always was.
+  final List<int>? copiesAtDelete;
+
   /// As Recently deleted keeps it.
   Map<String, Object?> toJson() => {
     'row': row.toJson(),
@@ -155,38 +170,8 @@ class DeletedTransaction {
     'bills': [for (final a in billAllocations) a.toJson()],
     'leakage': [for (final a in leakage) a.toJson()],
     'allocations': [for (final a in allocations) a.toJson()],
+    'copies': ?copiesAtDelete,
   };
-}
-
-/// What did not come back as it was when a deleted transaction was put
-/// back (Phase 1, S4): what it pointed at is gone, or taken.
-enum RestoreConflict {
-  /// Its account is gone, so it cannot come back at all.
-  accountGone,
-  categoryGone,
-  payeeGone,
-  tagGone,
-
-  /// The other side of its own transfer is paired with another now.
-  transferTaken,
-
-  /// A goal, debt or loan it was linked to is gone.
-  linkGone,
-
-  /// A tax it paid is gone.
-  taxGone,
-
-  /// A bill it was placed on is gone.
-  billGone,
-}
-
-/// Whether a deleted transaction came back, and what did not come back
-/// with it.
-class RestoreOutcome {
-  const RestoreOutcome({required this.restored, this.conflicts = const {}});
-
-  final bool restored;
-  final Set<RestoreConflict> conflicts;
 }
 
 /// How long Recently deleted keeps a deleted transaction.
@@ -848,6 +833,7 @@ class TransactionEdits {
       _db.moneyAllocations,
     )..where((a) => a.transactionId.equals(id))).get();
 
+    final copies = await _copiesOf(row);
     await unlinkLoan(_db, id);
     await (_db.update(_db.transactions)
           ..where((t) => t.transferPairId.equals(id)))
@@ -876,6 +862,7 @@ class TransactionEdits {
       billAllocations: bills,
       leakage: leakage,
       allocations: allocations,
+      copiesAtDelete: copies,
     );
     // Never read back in from its message or statement line (A13).
     await keepTombstone(_db, row, at: _clock());
@@ -987,6 +974,68 @@ class TransactionEdits {
     return old.length;
   }
 
+  /// Live rows that are copies of [was]: the same message, or the same
+  /// code, amount and direction on the same account.
+  Future<List<int>> _copiesOf(TransactionRecord was) async {
+    final hash = was.messageHash;
+    final code = was.receiptNo;
+    final byHash = hash != null && hash.isNotEmpty;
+    final byCode = code != null && code.isNotEmpty;
+    if (!byHash && !byCode) return const [];
+    return (_db.selectOnly(_db.transactions)
+          ..addColumns([_db.transactions.id])
+          ..where(
+            _db.transactions.id.equals(was.id).not() &
+                ((byHash
+                        ? _db.transactions.messageHash.equals(hash)
+                        : const Constant(false)) |
+                    (byCode
+                        ? _db.transactions.accountId.equals(was.accountId) &
+                              _db.transactions.receiptNo.equals(code) &
+                              _db.transactions.amountMinor.equals(
+                                was.amountMinor,
+                              ) &
+                              _db.transactions.direction.equalsValue(
+                                was.direction,
+                              )
+                        : const Constant(false))),
+          ))
+        .map((r) => r.read(_db.transactions.id)!)
+        .get();
+  }
+
+  /// A copy of [deleted] read in since it was deleted, or null.
+  Future<int?> _copySince(DeletedTransaction deleted) async {
+    final before = deleted.copiesAtDelete;
+    if (before == null) return null;
+    for (final id in await _copiesOf(deleted.row)) {
+      if (!before.contains(id)) return id;
+    }
+    return null;
+  }
+
+  /// What would not come back as it was if [deleted] were put back now,
+  /// for Recently deleted to flag before anything is guessed (screen 4).
+  Future<Set<RestoreConflict>> conflictsOf(DeletedTransaction deleted) async {
+    final was = deleted.row;
+    if (!await _any('SELECT 1 FROM accounts WHERE id = ?1', was.accountId)) {
+      return {RestoreConflict.accountGone};
+    }
+    if (await _copySince(deleted) != null) {
+      return {RestoreConflict.copyKept};
+    }
+    final pair = was.transferPairId;
+    if (pair != null) {
+      final partner = await _row(pair);
+      if (partner != null &&
+          partner.transferPairId != null &&
+          partner.transferPairId != was.id) {
+        return {RestoreConflict.transferTaken};
+      }
+    }
+    return const {};
+  }
+
   /// Puts back [deleted] as it was: the same id, tags and links, where
   /// what they point at is still there. Returns false when it cannot come
   /// back: it is back already, or its account is gone.
@@ -1015,6 +1064,18 @@ class TransactionEdits {
       return const RestoreOutcome(
         restored: false,
         conflicts: {RestoreConflict.accountGone},
+      );
+    }
+    // A copy read in since: it stays, and this one is not put back beside
+    // it (screen 4). The deletion is kept as history.
+    if (await _copySince(deleted) != null) {
+      await (_db.update(_db.deletedTransactions)
+            ..where((d) => d.transactionId.equals(was.id)))
+          .write(DeletedTransactionsCompanion(restoredAt: Value(_clock())));
+      await forgetTombstone(_db, was.id);
+      return const RestoreOutcome(
+        restored: true,
+        conflicts: {RestoreConflict.copyKept},
       );
     }
     // Kept as history: when it came back (S4).
