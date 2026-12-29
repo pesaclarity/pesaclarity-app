@@ -7,6 +7,7 @@ import '../../../data/repositories/borrowing_items.dart';
 import '../../../data/repositories/debts_repository.dart';
 import '../../../domain/debts/debt.dart';
 import '../../../domain/debts/what_you_owe.dart';
+import '../../../domain/enums.dart';
 import '../../../domain/goals/debt_progress.dart';
 import '../../../domain/goals/net_worth.dart';
 import '../../../domain/time/calendar.dart';
@@ -50,10 +51,28 @@ Future<OwedReading> readOwed(Ref ref, {required DateTime now}) async {
   final lending = await ref.watch(lendingOverviewProvider.future);
   final untracked = await ref.watch(untrackedAccountIdsProvider.future);
   final queries = await readLedgerQueries(ref, untracked: untracked);
+  // A debt linked to an account counts through it (NW-2, NW-3): the
+  // registers leave it out.
+  final linked = {
+    for (final d in debts)
+      if (d.accountId != null) d.id,
+  };
   final repaid = await debtsRepository.repaidBetweenByCurrency(
     month.startInstant,
     now,
+    excluding: linked,
   );
+  final owedElsewhere = <String, int>{};
+  var owedInBase = 0;
+  for (final d in debts) {
+    if (d.accountId != null || d.balanceMinor <= 0) continue;
+    if (d.currency == BaseCurrency.code) {
+      owedInBase += d.balanceMinor;
+    } else {
+      owedElsewhere[d.currency] =
+          (owedElsewhere[d.currency] ?? 0) + d.balanceMinor;
+    }
+  }
   final notBorrowed = await notBorrowedIds(ref.watch(appDatabaseProvider));
   final base = BaseCurrency.code;
   final scope = FinancialScope(
@@ -63,9 +82,12 @@ Future<OwedReading> readOwed(Ref ref, {required DateTime now}) async {
     asOf: now,
   );
   final registers = LoanRegisters(
-    debtsOwedMinor: progress.remainingMinor,
-    debtsOwedElsewhere: progress.remainingElsewhere,
-    fulizaInDebtsMinor: progress.fulizaMinor,
+    debtsOwedMinor: owedInBase,
+    debtsOwedElsewhere: owedElsewhere,
+    overdraftAccountIds: {
+      for (final d in debts)
+        if (d.type == DebtType.overdraft) ?d.accountId,
+    },
     debtsRepaidThisMonthMinor: repaid[base] ?? 0,
     debtsRepaidThisMonthElsewhere: {
       for (final MapEntry(:key, :value) in repaid.entries)
@@ -99,6 +121,7 @@ Future<OwedReading> readOwed(Ref ref, {required DateTime now}) async {
                 type: d.type,
                 balanceMinor: d.balanceMinor,
                 currency: d.currency,
+                accountId: d.accountId,
               ),
           ],
         )

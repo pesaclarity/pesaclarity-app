@@ -17,6 +17,7 @@ import '../../../domain/ledger/balances.dart';
 import '../../../domain/ledger/fuliza_debt.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/time/calendar.dart';
+import 'debt_accounts.dart';
 import 'owed_reading.dart';
 
 /// Where the chosen payoff strategy is kept.
@@ -92,7 +93,13 @@ class DebtsOverview {
     this.checkOffDays = const {},
     this.borrowing = const [],
     this.owed = const WhatYouOwe(lines: []),
+    this.accountQuestions = const [],
   });
+
+  /// Fuliza and overdraft debts that could be on more than one account:
+  /// "Which account is this on?" (NW-2, NW-3), with each account's name.
+  final List<({Debt debt, List<({int id, String name})> accounts})>
+  accountQuestions;
 
   /// What you owe: every debt, Fuliza on each line and borrowed money no
   /// debt holds, in the base currency; the figure Goals and Ask show too
@@ -154,6 +161,10 @@ final debtsOverviewProvider = FutureProvider<DebtsOverview>((ref) async {
   final db = ref.watch(appDatabaseProvider);
   final checkOffs = await checkOffDaysByDebt(db);
   final reading = await readOwed(ref, now: now);
+  final names = {
+    for (final a in await ref.watch(accountsRepositoryProvider).all())
+      a.id: a.name,
+  };
   final preference = await ref.watch(debtPreferenceProvider.future);
   final owed = [
     for (final d in await repository.debts(today: today))
@@ -216,6 +227,23 @@ final debtsOverviewProvider = FutureProvider<DebtsOverview>((ref) async {
     fulizaWalletMinor: fulizaWallet,
     checkOffDays: checkOffs,
     owed: reading.owed,
+    accountQuestions: [
+      for (final MapEntry(key: id, value: accounts) in debtAccountChoices(
+        reading.queries,
+        reading.debts,
+        at: now,
+        notListed: await debtsOnNoListedAccount(
+          ref.watch(appSettingsRepositoryProvider),
+        ),
+      ).entries)
+        if (accounts.length > 1)
+          (
+            debt: reading.debts.firstWhere((d) => d.id == id),
+            accounts: [
+              for (final a in accounts) (id: a, name: names[a] ?? 'Account'),
+            ],
+          ),
+    ],
     borrowing: reading.queries.borrowingQuestions(
       asOf: now,
       notBorrowed: reading.notBorrowed,

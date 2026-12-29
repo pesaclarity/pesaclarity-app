@@ -97,7 +97,7 @@ class LoanRegisters {
   const LoanRegisters({
     this.debtsOwedMinor = 0,
     this.debtsOwedElsewhere = const {},
-    this.fulizaInDebtsMinor = 0,
+    this.overdraftAccountIds = const {},
     this.debtsRepaidThisMonthMinor = 0,
     this.debtsRepaidThisMonthElsewhere = const {},
     this.lentOutstandingMinor = 0,
@@ -105,12 +105,14 @@ class LoanRegisters {
     this.notBorrowed = const {},
   });
 
-  /// Debts in Debts in the figure's currency, and in others by currency.
+  /// Debts in Debts in the figure's currency, and in others by currency,
+  /// less those linked to an account (NW-2, NW-3).
   final int debtsOwedMinor;
   final Map<String, int> debtsOwedElsewhere;
 
-  /// What debts registered as Fuliza make of [debtsOwedMinor].
-  final int fulizaInDebtsMinor;
+  /// The accounts an overdraft in Debts is linked to: what each is
+  /// overdrawn is owed, counted once (NW-3).
+  final Set<int> overdraftAccountIds;
   final int debtsRepaidThisMonthMinor;
   final Map<String, int> debtsRepaidThisMonthElsewhere;
   final int lentOutstandingMinor;
@@ -400,7 +402,6 @@ class LedgerQueries {
       currency: scope.currency,
       debtsOwedMinor: registers.debtsOwedMinor,
       debtsOwedElsewhere: registers.debtsOwedElsewhere,
-      fulizaInDebtsMinor: registers.fulizaInDebtsMinor,
       debtsRepaidThisMonthMinor: registers.debtsRepaidThisMonthMinor,
       debtsRepaidThisMonthElsewhere: registers.debtsRepaidThisMonthElsewhere,
       debtsTakenThisMonthMinor: borrowedInto(counted, [
@@ -462,9 +463,32 @@ class LedgerQueries {
           (sum, a) => sum + journal.fulizaOwedCountedAt(a, at: scope.asOf),
         );
     // Net worth's debts leave out the Fuliza owed M-Pesa's balance already
-    // takes off, registered as a debt or not: it counts here once.
-    return worth.map((w) => w.debtsMinor + fuliza);
+    // takes off and what a linked overdraft's account is overdrawn: each
+    // counts here once.
+    return worth.map(
+      (w) =>
+          w.debtsMinor +
+          fuliza +
+          _overdrawn(
+            registers.overdraftAccountIds,
+            scope,
+          ).fold(0, (sum, o) => sum + o.minor),
+    );
   }
+
+  /// What each tracked account in [ids], in [scope]'s currency, is
+  /// overdrawn at its [FinancialScope.asOf]; nothing for one in credit.
+  List<({int accountId, int minor})> _overdrawn(
+    Set<int> ids,
+    FinancialScope scope,
+  ) => [
+    for (final a in accounts)
+      if (ids.contains(a.id) &&
+          !untracked.contains(a.id) &&
+          a.currency == scope.currency)
+        if (journal.worthAt(a, at: scope.asOf) case final worth when worth < 0)
+          (accountId: a.id, minor: -worth),
+  ];
 
   /// "What you owe" at [FinancialScope.asOf] in the scope's currency, line
   /// by line: [debts] (the register [registers] sums), Fuliza owed on each
@@ -486,7 +510,6 @@ class LedgerQueries {
         base: base,
         convert: (minor, from) =>
             converter?.convertTo(minor, from, base, scope.asOf)?.minor,
-        fulizaCountedMinor: w.fulizaInDebtsCountedMinor,
         leftOut: leftOut,
       ),
     ];
@@ -506,6 +529,17 @@ class LedgerQueries {
               : 'Fuliza · ${names[a.id]}',
           minor: owed,
           accountId: a.id,
+        ),
+      );
+    }
+    final lenderOf = {for (final d in debts) ?d.accountId: d.lender};
+    for (final o in _overdrawn(registers.overdraftAccountIds, scope)) {
+      lines.add(
+        OwedLine(
+          kind: OwedKind.debt,
+          name: lenderOf[o.accountId] ?? names[o.accountId] ?? 'Overdraft',
+          minor: o.minor,
+          accountId: o.accountId,
         ),
       );
     }

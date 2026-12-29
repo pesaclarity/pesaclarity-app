@@ -23,6 +23,7 @@ class Debt {
     bool? isFormal,
     this.instalments = const [],
     this.payeeId,
+    this.accountId,
     this.identifiers = const [],
     this.nextDue,
     this.lastPayment,
@@ -95,6 +96,10 @@ class Debt {
 
   /// The payee repayments go to, for spotting repayments in the ledger.
   final int? payeeId;
+
+  /// The account a Fuliza or overdraft debt is owed on: what is owed is
+  /// that account's, counted once through it (Phase 1, NW-2, NW-3).
+  final int? accountId;
 
   /// Raw identifiers repayments go to, such as the lender's paybill.
   final List<PayeeIdentifier> identifiers;

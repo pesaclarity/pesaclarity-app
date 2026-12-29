@@ -47,36 +47,29 @@ typedef OwedDebt = ({
   DebtType type,
   int balanceMinor,
   String currency,
+  int? accountId,
 });
 
-/// The debt lines of [WhatYouOwe] in [base]: those in [base] as they are,
-/// less [fulizaCountedMinor] off the ones registered as Fuliza (M-Pesa's
-/// Fuliza owed already counts it); those in another currency at
-/// [convert]'s rate for their currency's total, shared out so they add up
-/// to it. A currency [convert] has no rate for goes in [leftOut].
+/// The debt lines of [WhatYouOwe] in [base]: those in [base] as they are;
+/// those in another currency at [convert]'s rate for their currency's
+/// total, shared out so they add up to it. A currency [convert] has no rate
+/// for goes in [leftOut]. A debt linked to an account is left out: the
+/// account counts it (NW-2, NW-3).
 List<OwedLine> owedDebtLines(
   Iterable<OwedDebt> debts, {
   required String base,
   required int? Function(int minor, String currency) convert,
-  int fulizaCountedMinor = 0,
   Set<String>? leftOut,
 }) {
-  var counted = fulizaCountedMinor;
   final out = <OwedLine>[];
   final byCurrency = <String, List<OwedDebt>>{};
   for (final d in debts) {
-    if (d.balanceMinor <= 0) continue;
+    if (d.balanceMinor <= 0 || d.accountId != null) continue;
     if (d.currency != base) {
       (byCurrency[d.currency] ??= []).add(d);
       continue;
     }
-    var minor = d.balanceMinor;
-    if (d.type == DebtType.fuliza && counted > 0) {
-      final off = minor < counted ? minor : counted;
-      minor -= off;
-      counted -= off;
-    }
-    if (minor > 0) out.add(_line(d, minor));
+    out.add(_line(d, d.balanceMinor));
   }
   for (final MapEntry(key: c, value: own) in byCurrency.entries) {
     final total = convert(own.fold(0, (s, d) => s + d.balanceMinor), c);

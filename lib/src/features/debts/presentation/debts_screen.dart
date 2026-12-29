@@ -28,6 +28,7 @@ import '../../balances/presentation/fuliza_paid.dart';
 import '../application/debt_actions.dart';
 import '../application/debts_overview_provider.dart';
 import 'borrowing_question_card.dart';
+import 'debt_account_card.dart';
 import 'debt_row.dart';
 import 'debt_sheet.dart';
 import 'due_line.dart';
@@ -112,6 +113,12 @@ class DebtsScreen extends ConsumerWidget {
                         if (d.currency == b.entry.currency) d,
                     ],
                   ),
+                ],
+                // A Fuliza or overdraft debt that could be on more than
+                // one account (NW-2, NW-3).
+                for (final q in overview.accountQuestions) ...[
+                  const SizedBox(height: Layout.cardGap),
+                  DebtAccountCard(debt: q.debt, accounts: q.accounts),
                 ],
                 if (overview.fulizaDebt case final owed?) ...[
                   const SizedBox(height: Layout.cardGap),

@@ -15,6 +15,7 @@ import '../../../domain/spaces/space.dart';
 import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
 import '../../books/application/books_providers.dart';
+import '../../debts/application/debt_accounts.dart';
 import '../../home/application/home_safe_provider.dart';
 import '../../insights/application/leakage_review_providers.dart';
 import '../../invoices/application/invoice_providers.dart';
@@ -104,6 +105,7 @@ class LedgerJobs {
   /// Run when the space opens and after each change.
   static final List<LedgerJob> changeJobs = [
     (name: 'matching bills marked paid', run: matchMarkedPaid),
+    (name: 'linking debts to their account', run: linkDebtAccounts),
     (name: 'closing finished months', run: keepMonthsClosed),
     (name: 'matching invoices', run: matchInvoicePayments),
     (name: 'matching sales', run: matchWaitingSales),

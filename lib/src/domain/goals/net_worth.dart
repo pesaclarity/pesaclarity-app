@@ -18,7 +18,6 @@ class NetWorth {
     required this.debtsMinor,
     required this.startOfMonthMinor,
     this.outsideDebtsMinor = 0,
-    this.fulizaInDebtsCountedMinor = 0,
     this.leftOutAccountIds = const {},
     this.leftOutDebtCurrencies = const {},
   });
@@ -45,10 +44,10 @@ class NetWorth {
   /// of them ([borrowingOutsideDebts]), less what the person said was not
   /// borrowed ([notBorrowed], transaction ids).
   ///
-  /// [fulizaInDebtsMinor] is what debts registered as Fuliza make of
-  /// [debtsOwedMinor]. Up to what M-Pesa's own Fuliza owed already takes
-  /// off its balance, it is the same debt, counted once (D11); beyond
-  /// that, as when no M-Pesa messages are read, it counts as a debt.
+  /// [debtsOwedMinor] leaves out the debts linked to an account (Fuliza on
+  /// an M-Pesa line, an overdraft): the account's own balance counts them,
+  /// once. Nothing is matched by amount (Phase 1, NW-2, NW-3; it replaced
+  /// D11's "up to what M-Pesa's Fuliza owed").
   ///
   /// The start of the month uses balances just before the month began (an
   /// account opened since counts its opening balance, which it held
@@ -66,7 +65,6 @@ class NetWorth {
     required int debtsTakenThisMonthMinor,
     required int lentOutstandingMinor,
     required int lentOutstandingAtMonthStartMinor,
-    int fulizaInDebtsMinor = 0,
     String? currency,
     CurrencyConverter? converter,
     Iterable<LedgerEntry>? entries,
@@ -94,17 +92,6 @@ class NetWorth {
         if (!leftOut.contains(a.id)) a,
     ];
     final currencies = {base, for (final a in counted) a.currency};
-
-    // Fuliza owed on M-Pesa that a debt registered as Fuliza also counts.
-    int countedTwice(DateTime at) {
-      final owed = counted
-          .where((a) => a.currency == base)
-          .fold<int>(
-            0,
-            (sum, a) => sum + balances.fulizaOwedCountedAt(a, at: at),
-          );
-      return min(max(fulizaInDebtsMinor, 0), owed);
-    }
 
     // What the counted accounts in each currency, with money in transit
     // and outside savings in it, are worth at [at], in [base]. At the
@@ -183,10 +170,7 @@ class NetWorth {
         in debtsRepaidThisMonthElsewhere.entries) {
       owedThen[c] = (owedThen[c] ?? 0) + minor;
     }
-    final registeredNow = {
-      ...debtsOwedElsewhere,
-      base: debtsOwedMinor - countedTwice(now),
-    };
+    final registeredNow = {...debtsOwedElsewhere, base: debtsOwedMinor};
     // Of the borrowed money that came in this month, what no debt holds:
     // the start of the month counts it as borrowed outside Debts (none
     // then), so only the rest made a debt new since.
@@ -203,8 +187,7 @@ class NetWorth {
     final registeredThen = {
       ...owedThen,
       base:
-          debtsOwedMinor -
-          countedTwice(monthStart) +
+          debtsOwedMinor +
           debtsRepaidThisMonthMinor -
           (debtsTakenThisMonthMinor - takenOutside),
     };
@@ -217,7 +200,6 @@ class NetWorth {
           lentOutstandingAtMonthStartMinor -
           elsewhereAt(owedBy(registeredThen, monthStart), monthStart),
       outsideDebtsMinor: debtsNow - elsewhereAt(registeredNow, now),
-      fulizaInDebtsCountedMinor: countedTwice(now),
       leftOutAccountIds: leftOut,
       leftOutDebtCurrencies: missingDebts,
     );
@@ -230,10 +212,6 @@ class NetWorth {
   /// What [debtsMinor] holds beyond the debts in Debts: borrowed money no
   /// debt holds ([borrowedOutsideDebts]), in base units.
   final int outsideDebtsMinor;
-
-  /// Of the debts registered as Fuliza, what M-Pesa's Fuliza owed already
-  /// counts, so [debtsMinor] leaves it out.
-  final int fulizaInDebtsCountedMinor;
 
   /// Accounts not counted: in a currency with no rate, or with a balance
   /// nothing anchors.
