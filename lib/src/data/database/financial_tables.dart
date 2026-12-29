@@ -189,6 +189,7 @@ abstract final class FinancialTables {
         'leakage_assessments',
     'set_aside_messages': 'message identities only',
     'review_items': 'messages no reader could read',
+    'message_rules': 'which unread messages are set aside (S5)',
     'reader_templates': 'how to read messages',
     'parser_packs': 'how to read messages; retiring (DB-40): never read',
     'selected_institutions': 'which senders to read',

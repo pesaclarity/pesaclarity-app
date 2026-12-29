@@ -179,13 +179,14 @@ part 'app_database.g.dart';
     Evidence,
     BillAllocations,
     TransactionVersions,
+    MessageRules,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 110;
+  static const latestSchemaVersion = 111;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1110,6 +1111,13 @@ class AppDatabase extends _$AppDatabase {
           if (from < 110 && _at(110)) {
             await transaction(() => _deletionLifecycle(m));
           }
+          // Phase 1, S5 and S6 (D-10): message rules, with the notice
+          // formats remembered so far copied in (the setting stays); and
+          // balance observations rebuilt to keep a balance enquiry's
+          // balance with no transaction, every row kept.
+          if (from < 111 && _at(111)) {
+            await transaction(() => _messageRules(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1171,6 +1179,44 @@ class AppDatabase extends _$AppDatabase {
     ).map((r) => r.read<String>('sql')).getSingleOrNull();
     if (sql == null || sql.contains("'borrowing'")) return;
     await m.alterTable(TableMigration(reconciliationItems));
+  }
+
+  /// Version 111 (Phase 1, S5, S6). Safe to run more than once:
+  /// [messageRules] created, each notice format in the
+  /// `review_notice_formats` setting copied in as a rule once (the setting
+  /// is left as it was), [reviewItems] gains its rule, and
+  /// [balanceObservations] is rebuilt to allow `enquiry` with a message
+  /// hash, every row and index kept. Skipped where already done.
+  Future<void> _messageRules(Migrator m) async {
+    await _createTablesIfMissing(m, [messageRules]);
+    await _createIndexIfMissing(m, messageRulesInstitution);
+    if (await _exists('table', reviewItems.actualTableName)) {
+      await _addColumnIfMissing(m, reviewItems, reviewItems.ruleId);
+    }
+    if (await _exists('table', appSettings.actualTableName)) {
+      await customStatement(
+        'INSERT INTO message_rules (institution_id, kind, fingerprint, '
+        'action, enabled, created_at, match_count) SELECT i.key, '
+        "'other', f.value, 'set_aside', 1, "
+        "CAST(strftime('%s', 'now') AS INTEGER), 0 FROM app_settings s, "
+        'json_each(s.value) i, json_each(i.value) f WHERE s.key = '
+        "'review_notice_formats' AND json_valid(s.value) AND "
+        "json_type(s.value) = 'object' AND i.type = 'array' AND f.type = "
+        "'text' AND NOT EXISTS (SELECT 1 FROM message_rules r WHERE "
+        'r.institution_id = i.key AND r.fingerprint = f.value)',
+      );
+    }
+    final sql = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = "
+      "'balance_observations'",
+    ).map((r) => r.read<String>('sql')).getSingleOrNull();
+    if (sql == null || sql.contains("'enquiry'")) return;
+    await m.alterTable(
+      TableMigration(
+        balanceObservations,
+        newColumns: [balanceObservations.messageHash],
+      ),
+    );
   }
 
   /// Version 110 (Phase 1, S4). Safe to run more than once; nothing

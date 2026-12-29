@@ -1297,6 +1297,66 @@ class ReviewItems extends Table {
   /// Why the parser produced no transaction, for debugging packs.
   TextColumn get reason => text()();
   DateTimeColumn get resolvedAt => dateTime().nullable()();
+
+  /// Version 111 (Phase 1, S5): the message rule that set it aside. Set
+  /// aside, it waits with its text, out of Messages to check; undoing the
+  /// rule clears this and it waits to be checked again.
+  IntColumn get ruleId => integer().nullable().references(
+    MessageRules,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+}
+
+/// Version 111 (Phase 1, S5; D-10, D-14): "Ignore all like this". Messages
+/// no reader read that fit [pattern] (or, for a format remembered before
+/// version 111, [fingerprint]) from [institutionId], and [sender] when
+/// set, are set aside: those waiting when it is made, and later ones.
+/// [action] `keep_balance` also keeps a balance enquiry's balance as
+/// evidence. Kept on the phone only.
+@DataClassName('MessageRuleRow')
+@TableIndex(name: 'message_rules_institution', columns: {#institutionId})
+class MessageRules extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get institutionId => text()();
+
+  /// Narrower scope, when set: one sender, or one account.
+  TextColumn get sender => text().nullable()();
+  IntColumn get accountId => integer().nullable().references(
+    Accounts,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+
+  /// `balance_enquiry`, `promotion`, `loan_offer`, `failure`, `otp`,
+  /// `reminder` or `other`.
+  TextColumn get kind => text()();
+
+  /// `MessagePattern.toJson`: the words of the message, with its amounts,
+  /// dates, times and codes as fields that take any value.
+  TextColumn get pattern => text().nullable()();
+
+  /// A notice format remembered before version 111 (`noticeFormat`): a
+  /// fingerprint only, never text.
+  TextColumn get fingerprint => text().nullable()();
+
+  /// `set_aside` or `keep_balance`.
+  TextColumn get action => text()();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get disabledAt => dateTime().nullable()();
+
+  /// How many messages it has set aside.
+  IntColumn get matchCount => integer().withDefault(const Constant(0))();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (kind IN ('balance_enquiry', 'promotion', 'loan_offer', "
+        "'failure', 'otp', 'reminder', 'other'))",
+    "CHECK (action IN ('set_aside', 'keep_balance'))",
+    'CHECK ((pattern IS NULL) != (fingerprint IS NULL))',
+    'CHECK (pattern IS NULL OR json_valid(pattern))',
+  ];
 }
 
 /// "Read messages like this the same way": the layout of a message the
@@ -3461,19 +3521,27 @@ class BalanceObservations extends Table {
   IntColumn get balanceMinor => integer()();
   TextColumn get currency => text().withLength(min: 3, max: 3)();
 
-  /// `message`, `statement`, `typed`, `lender` or `opening`.
+  /// `message`, `statement`, `typed`, `lender`, `opening` or (version
+  /// 111, S6) `enquiry`: a balance enquiry's balance, or one a message
+  /// marked not a transaction printed, kept by its [messageHash] with no
+  /// transaction.
   TextColumn get kind => text()();
   IntColumn get transactionId =>
       integer().nullable().references(Transactions, #id)();
   IntColumn get importId => integer().nullable().references(Imports, #id)();
   DateTimeColumn get recordedAt => dateTime()();
 
+  /// Version 111 (S6): the message an `enquiry` balance came from.
+  TextColumn get messageHash => text().nullable()();
+
   @override
   List<String> get customConstraints => [
     'CHECK ((account_id IS NULL) != (debt_id IS NULL))',
-    "CHECK (kind IN ('message', 'statement', 'typed', 'lender', 'opening'))",
+    "CHECK (kind IN ('message', 'statement', 'typed', 'lender', 'opening', "
+        "'enquiry'))",
     "CHECK (kind <> 'message' OR transaction_id IS NOT NULL)",
     "CHECK (kind <> 'statement' OR import_id IS NOT NULL)",
+    "CHECK (kind <> 'enquiry' OR message_hash IS NOT NULL)",
   ];
 }
 
