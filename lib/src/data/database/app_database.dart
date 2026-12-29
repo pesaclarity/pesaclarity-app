@@ -177,13 +177,14 @@ part 'app_database.g.dart';
     KeptAsideGoals,
     DismissedMatches,
     Evidence,
+    BillAllocations,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 108;
+  static const latestSchemaVersion = 109;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1086,6 +1087,20 @@ class AppDatabase extends _$AppDatabase {
           // new rule; every row is kept.
           if (from < 108 && _at(108)) {
             await transaction(() => _borrowingItems(m));
+          }
+          // Phase 1, S3 (D-10): payments placed on bills. A new table;
+          // nothing stored changes.
+          if (from < 109 && _at(109)) {
+            await transaction(() async {
+              await _createTablesIfMissing(m, [billAllocations]);
+              for (final index in [
+                billAllocationsTransaction,
+                billAllocationsRecurring,
+                billAllocationsItem,
+              ]) {
+                await _createIndexIfMissing(m, index);
+              }
+            });
           }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {

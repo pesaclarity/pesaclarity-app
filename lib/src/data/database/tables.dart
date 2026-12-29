@@ -3732,3 +3732,49 @@ class Evidence extends Table {
         "'declined_pair'))",
   ];
 }
+
+/// Version 109 (Phase 1, S3; audits SB-6b, SB-6c, SB-9): how much of a
+/// payment went to which bill. A bill is paid by what is placed on it, so
+/// two bills in one category no longer share one pot. One payment can
+/// cover several bills and a bill can take several payments; a payment
+/// can pay a bill due in another month. Undo keeps the row and sets
+/// [undoneAt]; nothing is deleted.
+///
+/// The bill is a recurring bill on one due date, or a budget item (a
+/// one-off or carried arrears) for its month. Marking a bill paid without
+/// a transaction stays in plan_payments.
+@DataClassName('BillAllocation')
+@TableIndex(name: 'bill_allocations_transaction', columns: {#transactionId})
+@TableIndex(name: 'bill_allocations_recurring', columns: {#recurringId, #dueOn})
+@TableIndex(name: 'bill_allocations_item', columns: {#budgetItemId})
+class BillAllocations extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get transactionId =>
+      integer().references(Transactions, #id, onDelete: KeyAction.cascade)();
+  IntColumn get recurringId => integer().nullable().references(
+    Recurring,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+
+  /// The recurring bill's due date this pays; null for a budget item.
+  DateTimeColumn get dueOn => dateTime().nullable()();
+  IntColumn get budgetItemId => integer().nullable().references(
+    BudgetItems,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+
+  /// Above zero, in [currency].
+  IntColumn get amountMinor => integer()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get undoneAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor > 0)',
+    'CHECK ((recurring_id IS NULL) <> (budget_item_id IS NULL))',
+    'CHECK (recurring_id IS NULL OR due_on IS NOT NULL)',
+  ];
+}

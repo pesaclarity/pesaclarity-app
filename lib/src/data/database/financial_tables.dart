@@ -80,6 +80,7 @@ abstract final class FinancialTables {
     'payee_identifiers': 'which payee a payment is from',
     'bill_parts': 'what a bill holds, in Plan',
     'budget_items': 'the plan',
+    'bill_allocations': 'which bills a payment paid, in Plan (S3)',
     'budget_moves': 'money moved between budgets (L1-15)',
     'budget_parts': 'what a budget holds (L1-15)',
     'budget_archives': 'a budget archived leaves the plan (L1-15)',
