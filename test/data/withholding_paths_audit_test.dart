@@ -3,6 +3,9 @@
 // certificate_base_minor) and in invoices.withheld_minor, and reaches the
 // Books by two engines with two different accounts. Each test asserts the
 // CORRECT behaviour; a failure confirms the defect. Synthetic data only.
+// Moved from test_audit (T-1). T3-W3 is set to decision D-7 (28 Dec
+// 2026): with no debt named, withholding relieves nothing, rather than
+// the invoice the reviewer expected.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/consulting_billing_repository.dart';
@@ -14,7 +17,7 @@ import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/tax/application/tax_providers.dart';
 
-import '../test/helpers/test_app.dart';
+import '../helpers/test_app.dart';
 
 void main() {
   late AppDatabase db;
@@ -129,8 +132,8 @@ void main() {
     expect(f.withheldMinor, 500000);
   });
 
-  test('T3-W3 withholding comes off the invoice it was withheld from, not '
-      'the oldest debt of anyone with the same name', () async {
+  test('T3-W3 withholding with no debt named relieves none, not the oldest '
+      'debt of anyone with the same name', () async {
     Future<int> loan(int minor, DateTime on) => db
         .into(db.lentLoans)
         .insert(
@@ -142,9 +145,9 @@ void main() {
         );
     final older = await loan(10000000, DateTime.utc(2026, 9, 2));
     final invoiceTwo = await loan(5000000, DateTime.utc(2026, 11, 2));
-    // KES 5,000 withheld from invoice two's payment. withhold() takes no
-    // invoice: takeOffOwed (quick_records_repository.dart:658) picks loans
-    // by lower(trim(person)) oldest first.
+    // KES 5,000 withheld from invoice two's payment. withhold() names no
+    // invoice, so it comes off neither debt: matching by name alone would
+    // take it off the older one (D-7).
     await DriftTaxRepository(db).withhold(
       person: 'Sample Client',
       amountMinor: 500000,
@@ -154,6 +157,7 @@ void main() {
       for (final p in await db.select(db.loanPayments).get())
         p.lentLoanId: p.amountMinor,
     };
-    expect(paid, {invoiceTwo: 500000}, reason: 'older loan is $older');
+    // Was {invoiceTwo: 500000}; changed by D-7.
+    expect(paid, isEmpty, reason: 'loans $older and $invoiceTwo');
   });
 }
