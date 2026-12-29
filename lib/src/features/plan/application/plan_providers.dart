@@ -451,6 +451,7 @@ final paydayProvider = FutureProvider<PaydayProposal?>((ref) async {
       journal: await readJournal(ref),
       markedPaidMinor: marked.byCategory,
       heldOut: marked.heldOut,
+      placements: marked.placements,
     ),
     incomeMinor: payday.amountMinor,
     debts: await debtsRepository.debts(today: today),

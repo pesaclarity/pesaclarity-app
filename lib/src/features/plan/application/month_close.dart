@@ -4,6 +4,7 @@ import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/journal_balances.dart';
 import '../../../domain/enums.dart';
+import '../../../domain/plan/bill_placements.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/plan/month_snapshot.dart';
 import '../../../domain/plan/plan_inputs.dart';
@@ -47,6 +48,7 @@ Future<List<YearMonth>> closeFinishedMonths({
       journal: journal,
       markedPaidMinor: marked?.byCategory ?? const {},
       heldOut: marked?.heldOut ?? const {},
+      placements: marked?.placements ?? BillPlacements.none,
     );
     await plan.saveSnapshot(MonthSnapshot.freeze(review, now: now));
   }
@@ -161,6 +163,7 @@ Future<bool> settleCarriedArrears({
       journal: journal,
       markedPaidMinor: marked?.byCategory ?? const {},
       heldOut: marked?.heldOut ?? const {},
+      placements: marked?.placements ?? BillPlacements.none,
     );
     for (final category in review.categories) {
       final id = category.categoryId;

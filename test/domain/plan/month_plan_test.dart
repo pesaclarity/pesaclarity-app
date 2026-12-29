@@ -316,10 +316,13 @@ void main() {
     test('pays arrears first and carries the unpaid part forward', () {
       final review = MonthReview.of(
         octoberPlan([
+          // Changed for Phase 1, SB-6b: arrears carry their bill's name
+          // (arrearsToCarry), so these are Bill 2's own arrears; another
+          // bill's arrears no longer take a payment by date alone.
           BudgetItem(
             id: 9,
             month: october,
-            name: 'Rent',
+            name: 'Bill 2',
             categoryId: rent,
             amountMinor: kes(5000),
             kind: BudgetItemKind.carriedArrears,

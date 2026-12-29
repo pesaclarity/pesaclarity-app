@@ -244,12 +244,14 @@ class ReminderSync {
         entries,
         markedPaidMinor: markedNow.byCategory,
         heldOut: markedNow.heldOut,
+        placements: markedNow.placements,
       ),
       MonthReview.of(
         nextMonth,
         const [],
         markedPaidMinor: markedNext.byCategory,
         heldOut: markedNext.heldOut,
+        placements: markedNext.placements,
       ),
     ];
     final bills = <DuePayment>[];

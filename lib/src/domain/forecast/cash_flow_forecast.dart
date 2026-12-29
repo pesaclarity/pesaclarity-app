@@ -2,6 +2,7 @@ import '../../core/money/money.dart';
 import '../../core/money/money_format.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_role.dart';
+import '../plan/bill_placements.dart';
 import '../plan/month_plan.dart';
 import '../time/calendar.dart';
 
@@ -179,6 +180,7 @@ class CashFlowForecast {
     SpendingPace? pace,
     Map<int?, int> markedPaidMinor = const {},
     Set<int> heldOut = const {},
+    BillPlacements placements = BillPlacements.none,
   }) {
     currency ??= BaseCurrency.code;
     if (!plan.month.contains(today)) {
@@ -203,6 +205,7 @@ class CashFlowForecast {
       currency: currency,
       markedPaidMinor: markedPaidMinor,
       heldOut: heldOut,
+      placements: placements,
     );
 
     final days = <ForecastDay>[];
@@ -342,6 +345,7 @@ List<ScheduledFlow> scheduledFlows(
   String? currency,
   Map<int?, int> markedPaidMinor = const {},
   Set<int> heldOut = const {},
+  BillPlacements placements = BillPlacements.none,
 }) {
   currency ??= BaseCurrency.code;
   final month = plan.month;
@@ -356,6 +360,7 @@ List<ScheduledFlow> scheduledFlows(
     currency: currency,
     markedPaidMinor: markedPaidMinor,
     heldOut: heldOut,
+    placements: placements,
   );
   for (final category in review.categories) {
     for (final progress in category.lines) {

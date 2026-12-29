@@ -5,6 +5,7 @@ import 'package:pesaclarity/src/domain/health/health_index.dart';
 import 'package:pesaclarity/src/domain/health/health_inputs.dart';
 import 'package:pesaclarity/src/domain/insights/leakage.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
+import 'package:pesaclarity/src/domain/plan/bill_placements.dart';
 import 'package:pesaclarity/src/domain/plan/month_plan.dart';
 import 'package:pesaclarity/src/domain/plan/plan_inputs.dart';
 import 'package:pesaclarity/src/domain/plan/plan_payment.dart';
@@ -194,6 +195,73 @@ void main() {
       );
       expect(inputs.billsDue, 1);
       expect(inputs.billsPaidOnTime, 1);
+    });
+
+    test('Phase 1, S3: a placed payment counts on time from its own date', () {
+      // Water (due 5 Oct) and Electricity (due 20 Oct) share one category.
+      // 3,000 paid on 18 Oct: placed in full on Electricity it is on time;
+      // Water, due 5 Oct, is paid late or not at all.
+      final shared = MonthPlan.build(
+        month: october,
+        recurring: [
+          RecurringBill(
+            id: 11,
+            name: 'Water',
+            categoryId: power,
+            amountMinor: kes(1000),
+            frequency: RecurrenceFrequency.monthly,
+            startDate: CalendarDate(2026, 1, 5),
+          ),
+          RecurringBill(
+            id: 12,
+            name: 'Electricity',
+            categoryId: power,
+            amountMinor: kes(3000),
+            frequency: RecurrenceFrequency.monthly,
+            startDate: CalendarDate(2026, 1, 20),
+          ),
+        ],
+        items: const [],
+        categories: categories,
+      );
+      final kplc = entry(
+        id: 40,
+        at: eat(2026, 10, 18),
+        amount: kes(3000),
+        categoryId: power,
+        categoryType: CategoryType.expense,
+      );
+      HealthInputs placedOn(BillRef bill) => HealthInputs.forMonth(
+        plan: shared,
+        history: [kplc],
+        asOf: CalendarDate(2026, 10, 25),
+        placed: BillPlacements(
+          byEntry: {
+            40: {bill: kes(1000)},
+          },
+        ),
+      );
+      final onPower = placedOn(
+        BillRef.recurring(12, CalendarDate(2026, 10, 20)),
+      );
+      expect(onPower.billsDue, 2);
+      expect(onPower.billsPaidOnTime, 0, reason: '1,000 of 3,000 placed');
+      // Placed on Water, the 18 Oct payment pays it after its 5 Oct due date.
+      final onWater = placedOn(
+        BillRef.recurring(11, CalendarDate(2026, 10, 5)),
+      );
+      expect(onWater.billsPaidOnTime, 0);
+      final full = HealthInputs.forMonth(
+        plan: shared,
+        history: [kplc],
+        asOf: CalendarDate(2026, 10, 25),
+        placed: BillPlacements(
+          byEntry: {
+            40: {BillRef.recurring(12, CalendarDate(2026, 10, 20)): kes(3000)},
+          },
+        ),
+      );
+      expect(full.billsPaidOnTime, 1);
     });
 
     test('a bill marked paid after its due date is late', () {

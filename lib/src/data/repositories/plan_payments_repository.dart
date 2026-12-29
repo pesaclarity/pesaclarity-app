@@ -4,11 +4,13 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/ledger/ledger_entry.dart';
+import '../../domain/plan/bill_placements.dart';
 import '../../domain/plan/month_plan.dart';
 import '../../domain/plan/plan_payment.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'bill_allocations_repository.dart';
 import 'ledger_answers.dart';
 
 /// Plan items marked paid without a transaction (mockup 17, schema 81).
@@ -388,7 +390,39 @@ class PlanPaymentsRepository {
           if (!moneyStillIn(p)) p,
       ], found),
       heldOut: {...guesses.values},
+      placed: await _placed(marked, found),
     );
+  }
+
+  /// Payments placed on bills, with each transaction matched (or found)
+  /// for a mark placed on the mark's bill, up to what either holds
+  /// (Phase 1, S3, SB-6c): "Same payment?" Yes pays that bill, not its
+  /// category.
+  Future<BillPlacements> _placed(
+    List<PlanPayment> marked,
+    Map<int, int> found,
+  ) async {
+    var placed = await BillAllocationsRepository(_db).placements();
+    final from = placed.fromEntries;
+    for (final p in marked) {
+      final tx = PlanPaymentStatus.of(p.status) == PlanPaymentStatus.matched
+          ? p.matchedTransactionId
+          : found[p.id];
+      if (tx == null) continue;
+      final row = await (_db.select(
+        _db.transactions,
+      )..where((t) => t.id.equals(tx))).getSingleOrNull();
+      if (row == null) continue;
+      final already = from[tx] ?? 0;
+      final room = row.amountMinor - already;
+      final amount = p.amountMinor < room ? p.amountMinor : room;
+      if (amount <= 0) continue;
+      placed = placed.withEntry(tx, {
+        BillRef.recurring(p.recurringId, CalendarDate.local(p.dueOn)): amount,
+      });
+      from[tx] = already + amount;
+    }
+    return placed;
   }
 
   /// What bills marked paid add to each category of [plan] now
@@ -589,6 +623,7 @@ List<MarkedPaidBill> markedPaidBillsOf(
         categoryId: line.categoryId,
         paidOn: CalendarDate.local(p.paidOn),
         amountMinor: p.amountMinor,
+        bill: BillRef.recurring(p.recurringId, CalendarDate.local(p.dueOn)),
       ),
     );
   }

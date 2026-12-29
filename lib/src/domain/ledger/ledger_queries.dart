@@ -578,6 +578,7 @@ class LedgerQueries {
       journal: journal,
       markedPaidMinor: markedPaid.byCategory,
       heldOut: markedPaid.heldOut,
+      placements: markedPaid.placements,
     ),
     {
       for (final e in entries)

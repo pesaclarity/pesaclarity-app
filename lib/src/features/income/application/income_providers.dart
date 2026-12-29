@@ -361,6 +361,7 @@ Future<List<ScheduledFlow>> _scheduledFlowsIn(
     today: today,
     markedPaidMinor: marked.byCategory,
     heldOut: marked.heldOut,
+    placements: marked.placements,
   );
 }
 
@@ -391,6 +392,7 @@ Future<List<BillDue>> _billsDueBefore(
       today: today,
       markedPaidMinor: marked.byCategory,
       heldOut: marked.heldOut,
+      placements: marked.placements,
     ))
       if (!f.isIncome && (f.anyDay || f.date.isBefore(horizon)))
         BillDue(
