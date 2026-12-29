@@ -31,6 +31,7 @@ import '../../invoices/presentation/invoice_payment_widgets.dart';
 import '../../lending/application/lending_actions.dart';
 import '../../lending/application/lending_providers.dart';
 import '../../lending/presentation/loan_from_transaction.dart';
+import '../../plan/presentation/which_bills_sheet.dart';
 import '../../savings/application/savings_providers.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../../split/application/split_providers.dart';
@@ -295,7 +296,10 @@ class _Body extends ConsumerWidget {
           outflow: !isIn,
           onEdit: () => showEditTransactionSheet(context, detail.manualEntry),
         ),
-        if (isIn) InvoiceSuggestionCard(transactionId: r.id),
+        if (isIn)
+          InvoiceSuggestionCard(transactionId: r.id)
+        else
+          WhichBillsButton(id: r.id, at: r.occurredAt),
         const SizedBox(height: 16),
         PaymentRateCard(r),
         Card(
