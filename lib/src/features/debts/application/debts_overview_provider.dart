@@ -5,6 +5,7 @@ import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/debts_repository.dart';
+import '../../../data/repositories/fuliza_tracking.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/sacco_links.dart';
 import '../../../data/repositories/transactions_repository.dart';
@@ -87,9 +88,7 @@ class DebtsOverview {
     required this.plan,
     required this.fuliza,
     this.fulizaShown = true,
-    this.fulizaDebt,
-    this.fulizaAccount,
-    this.fulizaWalletMinor = 0,
+    this.fulizaLines = const [],
     this.checkOffDays = const {},
     this.borrowing = const [],
     this.owed = const WhatYouOwe(lines: []),
@@ -135,14 +134,12 @@ class DebtsOverview {
   /// Fuliza is not named, not even as an example.
   final bool fulizaShown;
 
-  /// Fuliza owed now, its due date and this month's daily charges, as
-  /// Fuliza's own messages put them. Null when nothing is owed.
-  final FulizaDebt? fulizaDebt;
+  /// Fuliza owed now on each M-Pesa line that owes it, in account order
+  /// (Phase 1, FZ-3): each line's debt is its own.
+  final List<FulizaLine> fulizaLines;
 
-  /// The M-Pesa account [fulizaDebt] is on, and what its wallet holds, for
-  /// "Fuliza is paid".
-  final AccountOpening? fulizaAccount;
-  final int fulizaWalletMinor;
+  /// Fuliza owed on the first line owing it; null when none does.
+  FulizaDebt? get fulizaDebt => fulizaLines.firstOrNull?.debt;
 
   /// How much of [debt] is paid off, from 0 to 1.
   double paidFraction(Debt debt) {
@@ -187,19 +184,11 @@ final debtsOverviewProvider = FutureProvider<DebtsOverview>((ref) async {
 
   // Fuliza owed needs the whole M-Pesa history, back to the last message
   // that printed the total.
-  FulizaDebt? fulizaDebt;
-  AccountOpening? fulizaAccount;
-  var fulizaWallet = 0;
+  final fulizaLines = <FulizaLine>[];
   final journal = await readJournal(ref);
   for (final account
       in await ref.watch(accountsRepositoryProvider).openings()) {
     if (!account.canOweFuliza) continue;
-    final history = await ref
-        .watch(transactionsRepositoryProvider)
-        .ledgerEntries(
-          from: account.openingDate,
-          to: today.addDays(1).startInstant,
-        );
     final at = today.addDays(1).startInstant;
     // What is owed comes from the journal; when it is due and its daily
     // charges from Fuliza's messages. Active Fuliza (a draw or repayment
@@ -207,11 +196,20 @@ final debtsOverviewProvider = FutureProvider<DebtsOverview>((ref) async {
     // or not "Track Fuliza" is on, as net worth counts it; with none,
     // nothing is listed (owner, 22 Dec 2026).
     final owed = journal.fulizaOwedCountedAt(account, at: at);
-    if (owed > 0) {
-      fulizaDebt = WalletWalk.of(account, history).fuliza.withOwed(owed);
-      fulizaAccount = account;
-      fulizaWallet = journal.walletAt(account, at: at);
-    }
+    if (owed <= 0) continue;
+    final history = await ref
+        .watch(transactionsRepositoryProvider)
+        .ledgerEntries(from: account.openingDate, to: at);
+    final last = await lastFulizaAt(db, accountId: account.id);
+    fulizaLines.add(
+      FulizaLine(
+        account: account,
+        name: names[account.id] ?? 'M-Pesa',
+        debt: WalletWalk.of(account, history).fuliza.withOwed(owed),
+        walletMinor: journal.walletAt(account, at: at),
+        lastMessage: last == null ? null : CalendarDate.local(last),
+      ),
+    );
   }
 
   return DebtsOverview(
@@ -222,9 +220,7 @@ final debtsOverviewProvider = FutureProvider<DebtsOverview>((ref) async {
     plan: PayoffPlan.simulate(ordered, preference.options(month)),
     fuliza: !journal.fulizaShown || fuliza.usage.drawCount == 0 ? null : fuliza,
     fulizaShown: journal.fulizaShown,
-    fulizaDebt: fulizaDebt,
-    fulizaAccount: fulizaAccount,
-    fulizaWalletMinor: fulizaWallet,
+    fulizaLines: fulizaLines,
     checkOffDays: checkOffs,
     owed: reading.owed,
     accountQuestions: [
@@ -250,3 +246,28 @@ final debtsOverviewProvider = FutureProvider<DebtsOverview>((ref) async {
     ),
   );
 });
+
+/// Fuliza owed on one M-Pesa line (Phase 1, FZ-3).
+class FulizaLine {
+  const FulizaLine({
+    required this.account,
+    required this.name,
+    required this.debt,
+    required this.walletMinor,
+    required this.lastMessage,
+  });
+
+  final AccountOpening account;
+
+  /// The line's account name.
+  final String name;
+
+  /// What is owed, due and charged on this line.
+  final FulizaDebt debt;
+
+  /// What the line's wallet holds, for "Fuliza is paid".
+  final int walletMinor;
+
+  /// The day of the line's latest Fuliza message, or null with none.
+  final CalendarDate? lastMessage;
+}

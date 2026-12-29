@@ -127,6 +127,10 @@ class FulizaBook {
   final _charges = <FulizaDailyCharge>[];
   final _auto = <FulizaAuto>[];
 
+  /// Charges the evidence shows since the debt was last clear or set by
+  /// the person (Phase 1, FZ-3): what of [owedMinor] is not money drawn.
+  var _openCharges = 0;
+
   /// Money that left the wallet with nothing to pay it and no draw message
   /// for it since the debt was last known: a draw whose message never
   /// came. The next figure M-Pesa prints holds it, so it is not daily
@@ -142,6 +146,7 @@ class FulizaBook {
 
   void _clear(CalendarDate day) {
     _lost = 0;
+    _openCharges = 0;
     _owed = 0;
     _dueAt = null;
     _known = day;
@@ -173,6 +178,7 @@ class FulizaBook {
           : _rules.dailyAllowances(owedMinor, days, day: to, debtSince: _since),
     );
     _charges.addAll(spread);
+    _openCharges += minor;
     _on(_chargesOn, entryId, minor);
     final list = _dailyOn[entryId] ??= [];
     for (final c in spread) {
@@ -230,6 +236,7 @@ class FulizaBook {
     final since = _accruingFrom;
     _seen = true;
     _add(e.amountMinor + e.feeMinor, e.date);
+    if (e.feeMinor > 0) _openCharges += e.feeMinor;
     _on(_chargesOn, e.id, e.feeMinor);
     final total = e.owedAfterMinor;
     if (total != null) {
@@ -336,6 +343,7 @@ class FulizaBook {
     _owed = stated < 0 ? -stated : 0;
     _known = e.date;
     _lost = 0;
+    _openCharges = 0;
     _since = _owed > 0 ? e.date : null;
     if (_owed == 0) _dueAt = null;
   }
@@ -351,6 +359,9 @@ class FulizaBook {
       for (final MapEntry(:key, :value) in _dailyOn.entries)
         key: List.unmodifiable(value),
     },
+    _owed == 0 ? 0 : _openCharges,
+    _owed == 0 ? null : _since,
+    _owed == 0 ? null : _accruingFrom,
   );
 }
 
@@ -387,7 +398,47 @@ class FulizaDebt {
     this._chargesOn = const {},
     this._beforeOn = const {},
     this._dailyOn = const {},
+    this.chargesConfirmedMinor = 0,
+    this.since,
+    this._accruingFrom,
   ]);
+
+  /// The charges M-Pesa's messages show on the debt owed now: access fees
+  /// and daily charges since it was last clear (Phase 1, FZ-3). Confirmed:
+  /// each is in a figure M-Pesa printed.
+  final int chargesConfirmedMinor;
+
+  /// The day the debt owed now started, or null when nothing is owed.
+  final CalendarDate? since;
+
+  /// The day daily charges accrue from, as the last figure left them.
+  final CalendarDate? _accruingFrom;
+
+  /// What of [owedMinor] was drawn: what is owed less [chargesConfirmedMinor].
+  /// Null when the two do not fit (the person set what is owed, or it is
+  /// from before the records).
+  int? get drawnMinor {
+    final drawn = owedMinor - chargesConfirmedMinor;
+    return drawn >= 0 && chargesConfirmedMinor > 0 ? drawn : null;
+  }
+
+  /// Daily charges a verified price list ([rules], [fulizaRules] when not
+  /// given) says have built up on [owedMinor] after the last figure M-Pesa
+  /// printed, up to [today] (Phase 1, FZ-3). An estimate: never added to
+  /// what is owed, which changes only when a message shows it. Zero with
+  /// nothing owed or no verified price list.
+  int chargesEstimatedTo(CalendarDate today, {FulizaRules? rules}) {
+    final from = _accruingFrom;
+    if (owedMinor <= 0 || from == null) return 0;
+    final days = from.daysUntil(today);
+    if (days < 1) return 0;
+    return (rules ?? fulizaRules).chargeAllowance(
+      owedMinor,
+      days,
+      day: today,
+      debtSince: since,
+    );
+  }
 
   final Map<int, int> _chargesOn;
   final Map<int, int> _beforeOn;
@@ -416,6 +467,11 @@ class FulizaDebt {
     _chargesOn,
     _beforeOn,
     _dailyOn,
+    // Owed set otherwise than M-Pesa's figures (a correction, a
+    // statement): the charges no longer say what of it was drawn.
+    owedMinor == this.owedMinor ? chargesConfirmedMinor : 0,
+    owedMinor == 0 ? null : since,
+    owedMinor == 0 ? null : _accruingFrom,
   );
 
   /// When [owedMinor] is due, as the last message said.
