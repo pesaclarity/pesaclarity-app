@@ -54,9 +54,12 @@ final rowOriginProvider = FutureProvider.autoDispose.family<RowChanges?, int>((
   final origin = rowOrigin(
     facts.withKeptToOthers(keptFromMe(row, share, policy)),
   );
+  final edits = ref.read(transactionEditsProvider);
   return RowChanges(
     origin,
     hidden: row.hiddenFromTotals,
+    edited:
+        origin == RowOrigin.byHand && (await edits.historyOf(id)).isNotEmpty,
     canHide: canHideFromTotals(
       origin,
       role,
@@ -97,6 +100,10 @@ class TransactionEditor {
           .autoCategorise(suggester, transactionIds: [id]),
     );
   }
+
+  /// Undoes [id]'s latest edit (Phase 1, S4). Returns false when there is
+  /// nothing to undo.
+  Future<bool> undoEdit(int id) => _edits.undoEdit(id);
 
   /// Hides [id] from totals, or counts it again.
   Future<void> setHidden(int id, {required bool hidden}) =>

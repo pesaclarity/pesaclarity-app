@@ -295,12 +295,35 @@ class TransactionEdits {
   /// an own transfer and matches it again where it now fits; a loan made
   /// from it takes the new amount and date where they were copied from it.
   /// Returns false when it is gone.
+  ///
+  /// Its earlier values are kept in its edit history, with who changed it
+  /// ([by]) and from where ([from]), so the edit can be undone ([undoEdit];
+  /// Phase 1, S4).
   Future<bool> edit(
     int id,
-    TransactionChanges changes,
-  ) => _db.transaction(() async {
+    TransactionChanges changes, {
+    String by = 'person',
+    String from = 'transaction',
+  }) => _db.transaction(() async {
     final old = await _row(id);
     if (old == null) return false;
+    await _db
+        .into(_db.transactionVersions)
+        .insert(
+          TransactionVersionsCompanion.insert(
+            transactionId: id,
+            before: jsonEncode(old.toJson()),
+            changedBy: by,
+            source: from,
+            changedAt: _clock(),
+          ),
+        );
+    return _write(old, changes);
+  });
+
+  /// [edit] without keeping a version: the write and what follows it.
+  Future<bool> _write(TransactionRecord old, TransactionChanges changes) async {
+    final id = old.id;
     final turned = old.direction != changes.direction;
     final moved =
         turned ||
@@ -341,8 +364,13 @@ class TransactionEdits {
         counterpartyName: Value(changes.counterpartyName),
         categoryOverrideId: Value(changes.categoryId),
         // A kind says which way the money went, such as a Fuliza
-        // repayment: turned round, it is plain money in or out.
-        kind: turned ? const Value(null) : const Value.absent(),
+        // repayment: turned round, it is plain money in or out, unless
+        // the person chose one.
+        kind: changes.kindChosen
+            ? Value(changes.kind)
+            : turned
+            ? const Value(null)
+            : const Value.absent(),
         // The rate the person got was for the old currency.
         fxRateMicros: old.currency != changes.currency
             ? const Value(null)
@@ -379,6 +407,59 @@ class TransactionEdits {
         to: to.add(const Duration(seconds: 1)),
       );
     }
+    return true;
+  }
+
+  /// [id]'s edits not undone, newest first (Phase 1, S4).
+  Future<List<TransactionVersion>> historyOf(int id) =>
+      (_db.select(_db.transactionVersions)
+            ..where((v) => v.transactionId.equals(id) & v.undoneAt.isNull())
+            ..orderBy([
+              (v) => OrderingTerm.desc(v.changedAt),
+              (v) => OrderingTerm.desc(v.id),
+            ]))
+          .get();
+
+  /// Undoes [id]'s latest edit not undone: its earlier amount, date,
+  /// account, direction, name, category, type, rate and predicted category
+  /// come back, and what follows an edit (transfers, loans, savings, the
+  /// journal's reversal) follows again. The version is kept, marked undone.
+  /// Returns false when there is nothing to undo or it is gone.
+  Future<bool> undoEdit(int id) => _db.transaction(() async {
+    final latest = (await historyOf(id)).firstOrNull;
+    final now = await _row(id);
+    if (latest == null || now == null) return false;
+    final was = TransactionRecord.fromJson(
+      (jsonDecode(latest.before) as Map).cast<String, Object?>(),
+    );
+    await _write(
+      now,
+      TransactionChanges(
+        accountId: was.accountId,
+        occurredAt: was.occurredAt,
+        amountMinor: was.amountMinor,
+        currency: was.currency,
+        direction: was.direction,
+        counterpartyName: was.counterpartyName,
+        categoryId: was.categoryOverrideId,
+        kind: was.kind,
+        kindChosen: true,
+      ),
+    );
+    await (_db.update(_db.transactions)..where((t) => t.id.equals(id))).write(
+      TransactionsCompanion(
+        fxRateMicros: Value(was.fxRateMicros),
+        fxRateCurrency: Value(was.fxRateCurrency),
+        fxRateNum: Value(was.fxRateNum),
+        fxRateDen: Value(was.fxRateDen),
+        autoCategoryId: Value(was.autoCategoryId),
+        autoCategorySource: Value(was.autoCategorySource),
+        autoCategoryConfidence: Value(was.autoCategoryConfidence),
+      ),
+    );
+    await (_db.update(_db.transactionVersions)
+          ..where((v) => v.id.equals(latest.id)))
+        .write(TransactionVersionsCompanion(undoneAt: Value(_clock())));
     return true;
   });
 

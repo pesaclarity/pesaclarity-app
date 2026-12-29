@@ -128,6 +128,72 @@ void main() {
     expect(saved.source, TransactionSource.manual);
   });
 
+  testAppWidgets('after Save, Undo puts back what it was (Phase 1, S4)', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(() => _typedIn(db)))!;
+    await _pump(tester, db, id);
+    await tester.tap(find.byKey(const Key('transaction-edit')));
+    await _settle(tester);
+    final amount = find.descendant(
+      of: find.byKey(const Key('add-transaction-amount')),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(amount, '500');
+    await tester.tap(find.text('Save changes'));
+    await _settle(tester);
+    expect((await _row(tester, db, id))!.amountMinor, 50000);
+    expect(find.text('Saved.'), findsOneWidget);
+
+    // The transaction sheet stays open over the note, so its action is
+    // run directly; Undo goes through the edit path again, so the
+    // database gets real time between frames.
+    final note = tester.widget<SnackBar>(find.byType(SnackBar));
+    expect(note.action!.label, 'Undo');
+    note.action!.onPressed();
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if ((await _row(tester, db, id))!.amountMinor == 500000) break;
+    }
+    expect((await _row(tester, db, id))!.amountMinor, 500000);
+  });
+
+  testAppWidgets('the sheet offers Undo last edit once edited, and it '
+      'goes when there is nothing left to undo', (tester) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(() => _typedIn(db)))!;
+    await _pump(tester, db, id);
+    expect(find.byKey(const Key('transaction-undo-edit')), findsNothing);
+    await tester.tap(find.byKey(const Key('transaction-edit')));
+    await _settle(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const Key('add-transaction-amount')),
+        matching: find.byType(TextField),
+      ),
+      '500',
+    );
+    await tester.tap(find.text('Save changes'));
+    await _settle(tester);
+    expect(find.byKey(const Key('transaction-undo-edit')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('transaction-undo-edit')));
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if ((await _row(tester, db, id))!.amountMinor == 500000) break;
+    }
+    expect((await _row(tester, db, id))!.amountMinor, 500000);
+    await _settle(tester);
+    expect(find.byKey(const Key('transaction-undo-edit')), findsNothing);
+  });
+
   testAppWidgets('Delete asks first, then offers Undo for ten seconds; Undo '
       'puts it back with its tags', (tester) async {
     final db = openTestDatabase();

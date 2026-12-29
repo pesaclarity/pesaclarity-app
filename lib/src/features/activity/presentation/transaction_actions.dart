@@ -50,6 +50,9 @@ abstract final class TransactionEditText {
       };
 
   static String deleted(String name) => 'Deleted $name.';
+  static const saved = 'Saved.';
+  static const undoEdit = 'Undo last edit';
+  static const editUndone = 'Last edit undone.';
   static const undo = 'Undo';
   static const notBack = 'It could not come back: its account is gone.';
 
@@ -211,25 +214,30 @@ class TransactionActions extends ConsumerWidget {
     return switch (origin) {
       RowOrigin.byHand => Padding(
         padding: const EdgeInsets.only(top: 12),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const Key('transaction-edit'),
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text(TransactionEditText.edit),
-                onPressed: onEdit,
+            _handButtons(context, ref),
+            // Phase 1, S4: the earlier values are kept; the latest edit
+            // can be undone here, as the note after Save sits under the
+            // sheet.
+            if (changes!.edited)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  key: const Key('transaction-undo-edit'),
+                  icon: const Icon(Icons.undo),
+                  label: const Text(TransactionEditText.undoEdit),
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    if (await ref
+                        .read(transactionEditorProvider)
+                        .undoEdit(id)) {
+                      showNoteOn(messenger, TransactionEditText.editUndone);
+                    }
+                  },
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const Key('transaction-delete'),
-                icon: const Icon(Icons.delete_outline),
-                label: const Text(TransactionEditText.delete),
-                onPressed: () => _delete(context, ref),
-              ),
-            ),
           ],
         ),
       ),
@@ -244,6 +252,29 @@ class TransactionActions extends ConsumerWidget {
       _ => const SizedBox.shrink(),
     };
   }
+
+  /// Edit and Delete, side by side, for one typed in by hand.
+  Widget _handButtons(BuildContext context, WidgetRef ref) => Row(
+    children: [
+      Expanded(
+        child: OutlinedButton.icon(
+          key: const Key('transaction-edit'),
+          icon: const Icon(Icons.edit_outlined),
+          label: const Text(TransactionEditText.edit),
+          onPressed: onEdit,
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: OutlinedButton.icon(
+          key: const Key('transaction-delete'),
+          icon: const Icon(Icons.delete_outline),
+          label: const Text(TransactionEditText.delete),
+          onPressed: () => _delete(context, ref),
+        ),
+      ),
+    ],
+  );
 
   /// One a message or a statement says: why its amount and date stay, and
   /// Hide from totals, or Count in totals again once hidden.
