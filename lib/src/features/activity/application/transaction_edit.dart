@@ -163,6 +163,18 @@ class TransactionEditor {
   /// links. Returns false when it cannot: its account is gone.
   Future<bool> restoreDeleted(int id) => _edits.restoreDeleted(id);
 
+  /// "Not a transaction" on row [id], read from a message or a statement
+  /// (D-11): it waits in Recently deleted and its message's balance is kept
+  /// as evidence. Returns what brings it back, or null when it was gone.
+  /// Throws [DeleteRefused] when an invoice payment or a client's receipt
+  /// or credit holds it (D-13).
+  Future<Future<bool> Function()?> notATransaction(int id) async {
+    final edits = _edits;
+    final deleted = await edits.notATransaction(id);
+    if (deleted == null) return null;
+    return () => edits.restore(deleted);
+  }
+
   /// Lets go of [ids] in Recently deleted, for good.
   Future<void> forget(Iterable<int> ids) => _edits.forget(ids);
 

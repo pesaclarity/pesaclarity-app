@@ -10,6 +10,7 @@ import '../../accounts/application/my_accounts_providers.dart';
 import '../../insights/application/insights_providers.dart';
 import '../../payees/presentation/category_picker.dart';
 import '../application/transaction_edit.dart';
+import 'delete_impact_sheet.dart';
 
 /// What the sheet for correcting a row read from a message or a statement
 /// says (Phase 1, screen 5; mockup approved as D-14).
@@ -22,6 +23,11 @@ abstract final class CorrectRowText {
   static const moneyOut = 'Money out';
   static const ownMove = 'Own move';
   static const moneyIn = 'Money in';
+  static const notTransaction = notTransactionReason;
+  static const notTransactionNote =
+      'It leaves your totals and waits in Recently deleted for 30 days. '
+      'The message stays; its balance is kept as evidence.';
+  static const marked = 'Marked not a transaction.';
   static const category = 'Category';
   static const noCategory = 'Predicted';
   static const toAccount = 'To account';
@@ -41,13 +47,19 @@ abstract final class CorrectRowText {
   ].join(' · ');
 }
 
-/// Opens the correction sheet for row [id].
-Future<void> showCorrectRowSheet(
+/// What the sheet's "This is" offers: the row's type, or not a
+/// transaction at all (D-11).
+enum _ThisIs { moneyOut, ownMove, moneyIn, notTransaction }
+
+/// Opens the correction sheet for row [id]. Returns what brings the row
+/// back when it was marked not a transaction, so the caller can close
+/// over it and offer Undo; null otherwise.
+Future<Future<bool> Function()?> showCorrectRowSheet(
   BuildContext context, {
   required int id,
   required int accountId,
   required bool statement,
-}) => showAppSheet<void>(
+}) => showAppSheet<Future<bool> Function()>(
   context: context,
   builder: (_) =>
       CorrectRowSheet(id: id, accountId: accountId, statement: statement),
@@ -70,7 +82,8 @@ class CorrectRowSheet extends ConsumerStatefulWidget {
 }
 
 class _CorrectRowSheetState extends ConsumerState<CorrectRowSheet> {
-  RowType? _type;
+  _ThisIs? _type;
+  DeleteHold? _held;
   int? _categoryId;
   int? _otherAccountId;
   var _started = false;
@@ -80,18 +93,38 @@ class _CorrectRowSheetState extends ConsumerState<CorrectRowSheet> {
     if (_started) return;
     _started = true;
     _type = r.transferAccountId != null
-        ? RowType.ownMove
+        ? _ThisIs.ownMove
         : outflowNow
-        ? RowType.moneyOut
-        : RowType.moneyIn;
+        ? _ThisIs.moneyOut
+        : _ThisIs.moneyIn;
     _categoryId = r.categoryId;
     _otherAccountId = r.transferAccountId;
   }
 
   Future<void> _save() async {
-    final type = _type!;
     setState(() => _saving = true);
     final navigator = Navigator.of(context);
+    final editor = ref.read(transactionEditorProvider);
+    if (_type == _ThisIs.notTransaction) {
+      try {
+        final undo = await editor.notATransaction(widget.id);
+        if (!mounted) return;
+        navigator.pop(undo);
+      } on DeleteRefused catch (refused) {
+        if (mounted) {
+          setState(() {
+            _held = refused.hold;
+            _saving = false;
+          });
+        }
+      }
+      return;
+    }
+    final type = switch (_type!) {
+      _ThisIs.ownMove => RowType.ownMove,
+      _ThisIs.moneyIn => RowType.moneyIn,
+      _ => RowType.moneyOut,
+    };
     final ok = await ref
         .read(transactionEditorProvider)
         .correct(
@@ -121,7 +154,8 @@ class _CorrectRowSheetState extends ConsumerState<CorrectRowSheet> {
       for (final a in accounts.values)
         if (a.id != widget.accountId && !a.hidden) a,
     ];
-    final own = _type == RowType.ownMove;
+    final own = _type == _ThisIs.ownMove;
+    final notTransaction = _type == _ThisIs.notTransaction;
     final money = shownMoney(context, r.amountMinor, currency: r.currency);
     return SheetBody(
       title: CorrectRowText.title,
@@ -154,20 +188,40 @@ class _CorrectRowSheetState extends ConsumerState<CorrectRowSheet> {
         const SizedBox(height: 16),
         Text(CorrectRowText.thisIs, style: theme.textTheme.labelLarge),
         const SizedBox(height: 8),
-        ChoiceMenu<RowType>(
+        ChoiceMenu<_ThisIs>(
           key: const Key('correct-type'),
           name: CorrectRowText.thisIs,
           expand: true,
           options: const [
-            (RowType.moneyOut, CorrectRowText.moneyOut),
-            (RowType.ownMove, CorrectRowText.ownMove),
-            (RowType.moneyIn, CorrectRowText.moneyIn),
+            (_ThisIs.moneyOut, CorrectRowText.moneyOut),
+            (_ThisIs.ownMove, CorrectRowText.ownMove),
+            (_ThisIs.moneyIn, CorrectRowText.moneyIn),
+            (_ThisIs.notTransaction, CorrectRowText.notTransaction),
           ],
           value: _type!,
-          onChanged: (t) => setState(() => _type = t),
+          onChanged: (t) => setState(() {
+            _type = t;
+            _held = null;
+          }),
         ),
         const SizedBox(height: 16),
-        if (own)
+        if (notTransaction) ...[
+          if (_held case final hold?) ...[
+            Text(
+              DeleteImpactText.held(hold),
+              key: const Key('correct-held'),
+              style: theme.textTheme.bodyMedium!.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              DeleteImpactText.heldNote(hold.by),
+              style: theme.textTheme.bodySmall!.copyWith(color: muted),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ] else if (own)
           SelectorField(
             key: const Key('correct-account'),
             label: r.outflow
@@ -204,13 +258,20 @@ class _CorrectRowSheetState extends ConsumerState<CorrectRowSheet> {
           ),
         const SizedBox(height: 12),
         Text(
-          CorrectRowText.note,
+          notTransaction
+              ? CorrectRowText.notTransactionNote
+              : CorrectRowText.note,
           style: theme.textTheme.bodySmall!.copyWith(color: muted),
         ),
         const SizedBox(height: 16),
         FilledButton(
           key: const Key('correct-save'),
-          onPressed: _saving || (own && _otherAccountId == null) ? null : _save,
+          onPressed:
+              _saving ||
+                  (own && _otherAccountId == null) ||
+                  (notTransaction && _held != null)
+              ? null
+              : _save,
           child: const Text(CorrectRowText.save),
         ),
       ],

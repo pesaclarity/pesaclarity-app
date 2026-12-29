@@ -797,6 +797,54 @@ class TransactionEdits {
     return _deleteOne(row, reason, by, from);
   });
 
+  /// "Not a transaction" (D-11; screen 5): row [id], read from a message or
+  /// a statement, holds no money. It goes to Recently deleted for 30 days
+  /// ([notTransactionReason], from `not_a_transaction`), and its tombstone
+  /// stops a rescan reading it again. The message stays as evidence: the
+  /// balance it printed is kept as an `enquiry` observation by its message
+  /// hash, with no transaction (S6), and outlives the purge; restoring the
+  /// row takes it away again. Throws [DeleteRefused], changing nothing,
+  /// as [delete] does (D-13).
+  Future<DeletedTransaction?> notATransaction(int id) =>
+      _db.transaction(() async {
+        final row = await _row(id);
+        if (row == null) return null;
+        if (await _holdOf(id) case final hold?) throw DeleteRefused(hold);
+        final balance = row.balanceAfterMinor;
+        final hash = row.messageHash;
+        if (balance != null && hash != null && !await _keptEnquiry(hash)) {
+          final account = await (_db.select(
+            _db.accounts,
+          )..where((a) => a.id.equals(row.accountId))).getSingle();
+          await _db
+              .into(_db.balanceObservations)
+              .insert(
+                BalanceObservationsCompanion.insert(
+                  accountId: Value(row.accountId),
+                  at: row.occurredAt,
+                  balanceMinor: balance,
+                  currency: account.currency,
+                  kind: 'enquiry',
+                  recordedAt: _clock(),
+                  messageHash: Value(hash),
+                ),
+              );
+        }
+        return _deleteOne(
+          row,
+          notTransactionReason,
+          'person',
+          'not_a_transaction',
+        );
+      });
+
+  Future<bool> _keptEnquiry(String hash) async =>
+      (await (_db.select(_db.balanceObservations)..where(
+                (o) => o.kind.equals('enquiry') & o.messageHash.equals(hash),
+              ))
+              .get())
+          .isNotEmpty;
+
   /// [delete] for one row. [pairedWith], for the other side deleted with
   /// it, is kept as its transfer so they come back paired.
   Future<DeletedTransaction> _deleteOne(
@@ -1153,6 +1201,17 @@ class TransactionEdits {
     await (_db.update(_db.deletedTransactions)
           ..where((d) => d.transactionId.equals(was.id)))
         .write(DeletedTransactionsCompanion(restoredAt: Value(_clock())));
+    // Marked not a transaction, its message's balance was kept with no
+    // transaction: back as a transaction, its own columns hold it again.
+    if (was.messageHash case final hash?) {
+      await (_db.delete(_db.balanceObservations)..where(
+            (o) =>
+                o.kind.equals('enquiry') &
+                o.messageHash.equals(hash) &
+                o.transactionId.isNull(),
+          ))
+          .go();
+    }
 
     if (deleted.loan case final loan? when !await has('lent_loans', loan.id)) {
       await _db.into(_db.lentLoans).insert(loan);

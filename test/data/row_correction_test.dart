@@ -177,4 +177,87 @@ void main() {
       expect(await edits.historyOf(id), isEmpty);
     },
   );
+
+  group('Not a transaction (D-11, S6)', () {
+    Future<List<(String, int, String?, int?)>> observations() async => [
+      for (final o in await (db.select(
+        db.balanceObservations,
+      )..orderBy([(o) => OrderingTerm(expression: o.id)])).get())
+        (o.kind, o.balanceMinor, o.messageHash, o.transactionId),
+    ];
+
+    test('its money leaves, its balance is kept as evidence, and a rescan '
+        'does not read it again', () async {
+      final before = await held(mpesa);
+      final id = await message(mpesa, 1200, TransactionDirection.outflow);
+      await (db.update(db.transactions)..where((t) => t.id.equals(id))).write(
+        TransactionsCompanion(balanceAfterMinor: Value(kes(18800))),
+      );
+      expect(await held(mpesa), before - kes(1200));
+      final hash = (await row(id)).messageHash!;
+      expect(await observations(), [('message', kes(18800), null, id)]);
+
+      final deleted = await edits.notATransaction(id);
+      expect(deleted, isNotNull);
+      expect(
+        await (db.select(db.transactions)..where((t) => t.id.equals(id))).get(),
+        isEmpty,
+      );
+      // Its money impact is removed.
+      expect(await held(mpesa), before);
+      // The balance its message printed stays, with no transaction.
+      expect(await observations(), [('enquiry', kes(18800), hash, null)]);
+      // Waiting in Recently deleted, why and from where; its tombstone
+      // stops a rescan reading it again.
+      final kept = await db.select(db.deletedTransactions).getSingle();
+      expect((kept.transactionId, kept.source), (id, 'not_a_transaction'));
+      expect(kept.snapshot, contains(notTransactionReason));
+      expect((await db.select(db.tombstones).getSingle()).messageHash, hash);
+      await transactions.addNew([
+        TransactionsCompanion.insert(
+          accountId: mpesa,
+          occurredAt: eat(2026, 12, 14, 13, 5),
+          amountMinor: kes(1200),
+          direction: TransactionDirection.outflow,
+          source: TransactionSource.sms,
+          messageHash: Value(hash),
+        ),
+      ]);
+      expect(await db.select(db.transactions).get(), isEmpty);
+    });
+
+    test('restored, it counts again and its message holds the balance '
+        'again', () async {
+      final id = await message(mpesa, 1200, TransactionDirection.outflow);
+      await (db.update(db.transactions)..where((t) => t.id.equals(id))).write(
+        TransactionsCompanion(balanceAfterMinor: Value(kes(18800))),
+      );
+      final deleted = (await edits.notATransaction(id))!;
+      expect(await edits.restore(deleted), isTrue);
+      expect((await row(id)).amountMinor, kes(1200));
+      expect(await observations(), [('message', kes(18800), null, id)]);
+    });
+
+    test('purged after 30 days, the balance stays as evidence', () async {
+      final id = await message(mpesa, 1200, TransactionDirection.outflow);
+      await (db.update(db.transactions)..where((t) => t.id.equals(id))).write(
+        TransactionsCompanion(balanceAfterMinor: Value(kes(18800))),
+      );
+      await edits.notATransaction(id);
+      final later = TransactionEdits(
+        db,
+        transactions,
+        clock: () => now.add(const Duration(days: 31)),
+      );
+      expect(await later.forgetOld(), 1);
+      expect(await observations(), [
+        (
+          'enquiry',
+          kes(18800),
+          'hash-TLE${receipts.toString().padLeft(7, '0')}',
+          null,
+        ),
+      ]);
+    });
+  });
 }

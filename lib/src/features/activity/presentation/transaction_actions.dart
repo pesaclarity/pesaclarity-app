@@ -271,12 +271,27 @@ class TransactionActions extends ConsumerWidget {
         key: const Key('transaction-correct'),
         icon: const Icon(Icons.edit_note_outlined),
         label: const Text(CorrectRowText.open),
-        onPressed: () => showCorrectRowSheet(
-          context,
-          id: id,
-          accountId: account,
-          statement: statement,
-        ),
+        onPressed: () async {
+          final navigator = Navigator.of(context);
+          final messenger = ScaffoldMessenger.of(context);
+          final undo = await showCorrectRowSheet(
+            context,
+            id: id,
+            accountId: account,
+            statement: statement,
+          );
+          if (undo == null) return;
+          // Marked not a transaction: the row is gone, so its sheet closes
+          // and the note goes to the screen below.
+          navigator.pop();
+          showNoteOn(
+            messenger,
+            CorrectRowText.marked,
+            action: TransactionEditText.undo,
+            actionFor: undoNoteDuration,
+            onAction: () => unawaited(undo()),
+          );
+        },
       ),
   ];
 

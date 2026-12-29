@@ -18,3 +18,6 @@ class RowCorrection {
   /// own move, which is not spending or income.
   final int? categoryId;
 }
+
+/// Why a row marked "Not a transaction" waits in Recently deleted (D-11).
+const notTransactionReason = 'Not a transaction';
