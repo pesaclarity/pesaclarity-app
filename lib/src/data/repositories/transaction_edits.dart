@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/time/clock.dart';
 import '../../domain/ledger/delete_impact.dart';
 import '../../domain/ledger/ledger_role.dart';
+import '../../domain/ledger/row_correction.dart';
 import '../../domain/ledger/row_origin.dart';
 import '../../domain/ledger/transaction_changes.dart';
 import '../../domain/spaces/space_categories.dart';
@@ -410,6 +411,76 @@ class TransactionEdits {
     return true;
   }
 
+  /// Corrects what row [id], read from a message or a statement, really is
+  /// (Phase 1, screen 5; D-11): money out, money in, or an own move to or
+  /// from another account, and its category. The message's amount, date,
+  /// account and code stay. The row as it was is kept in its edit history,
+  /// so [undoEdit] takes the correction back. Returns false when it is
+  /// gone, or an own move names no other account.
+  Future<bool> correct(int id, RowCorrection correction) =>
+      _db.transaction(() async {
+        final old = await _row(id);
+        if (old == null) return false;
+        final own = correction.type == RowType.ownMove;
+        final other = correction.otherAccountId;
+        if (own && (other == null || other == old.accountId)) return false;
+        await _db
+            .into(_db.transactionVersions)
+            .insert(
+              TransactionVersionsCompanion.insert(
+                transactionId: id,
+                before: jsonEncode(old.toJson()),
+                changedBy: 'person',
+                source: 'correction',
+                changedAt: _clock(),
+              ),
+            );
+        // No longer an own move: its pair is declined, as Not the same
+        // move does, and the account it named is let go.
+        if (!own && old.transferPairId != null) {
+          await _transactions.unmatch(id);
+        }
+        if (!own && old.transferAccountId != null) {
+          await _transactions.setTransferAccount(id, null);
+        }
+        await _write(
+          (await _row(id))!,
+          TransactionChanges(
+            accountId: old.accountId,
+            occurredAt: old.occurredAt,
+            amountMinor: old.amountMinor,
+            currency: old.currency,
+            direction: switch (correction.type) {
+              RowType.moneyOut => TransactionDirection.outflow,
+              RowType.moneyIn => TransactionDirection.inflow,
+              RowType.ownMove => old.direction,
+            },
+            counterpartyName: old.counterpartyName,
+            categoryId: own ? null : correction.categoryId,
+          ),
+        );
+        if (own) await _transactions.setTransferAccount(id, other);
+        return true;
+      });
+
+  /// Row [id] as it was first read, before any edit or correction: the
+  /// earliest kept version, else the row as it is.
+  Future<TransactionRecord?> asRead(int id) async {
+    final first =
+        await (_db.select(_db.transactionVersions)
+              ..where((v) => v.transactionId.equals(id))
+              ..orderBy([
+                (v) => OrderingTerm.asc(v.changedAt),
+                (v) => OrderingTerm.asc(v.id),
+              ])
+              ..limit(1))
+            .getSingleOrNull();
+    if (first == null) return _row(id);
+    return TransactionRecord.fromJson(
+      (jsonDecode(first.before) as Map).cast<String, Object?>(),
+    );
+  }
+
   /// [id]'s edits not undone, newest first (Phase 1, S4).
   Future<List<TransactionVersion>> historyOf(int id) =>
       (_db.select(_db.transactionVersions)
@@ -457,6 +528,19 @@ class TransactionEdits {
         autoCategoryConfidence: Value(was.autoCategoryConfidence),
       ),
     );
+    // A correction's own move, or the pair it declined, comes back too.
+    final after = (await _row(id))!;
+    if (after.transferAccountId != was.transferAccountId) {
+      await _transactions.setTransferAccount(id, was.transferAccountId);
+    }
+    if (was.transferPairId case final pair?
+        when (await _row(id))!.transferPairId == null) {
+      final partner = await _row(pair);
+      if (partner != null && partner.transferPairId == null) {
+        final out = was.direction == TransactionDirection.outflow;
+        await _transactions.match(out ? id : pair, out ? pair : id);
+      }
+    }
     await (_db.update(_db.transactionVersions)
           ..where((v) => v.id.equals(latest.id)))
         .write(TransactionVersionsCompanion(undoneAt: Value(_clock())));

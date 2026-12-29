@@ -392,4 +392,55 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testAppWidgets('screen 5: a message row is corrected to money in; the '
+      'message stays as it was, and Undo last edit takes it back', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(
+      () async => DriftTransactionsRepository(db).add(
+        TransactionsCompanion.insert(
+          accountId: await _account(db, 'M-Pesa', AccountType.mpesa),
+          occurredAt: DateTime.utc(2026, 11, 18, 17, 15),
+          amountMinor: 120000,
+          direction: TransactionDirection.outflow,
+          kind: const Value(TransactionKind.till),
+          source: TransactionSource.sms,
+          counterpartyName: const Value('JAVA HOUSE'),
+          receiptNo: const Value('TLE8ABC34'),
+          messageHash: const Value('made-up-hash-2'),
+        ),
+      ),
+    ))!;
+    await _pump(tester, db, id);
+
+    await tester.tap(find.byKey(const Key('transaction-correct')));
+    await _settle(tester);
+    expect(find.text('From the message (kept as it was)'), findsOneWidget);
+    expect(
+      find.text('Paid 1,200 to JAVA HOUSE · Ref TLE8ABC34'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('correct-type')));
+    await _settle(tester);
+    await tester.tap(find.text('Money in').last);
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('correct-save')));
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if ((await _row(tester, db, id))!.direction ==
+          TransactionDirection.inflow) {
+        break;
+      }
+    }
+    final row = (await _row(tester, db, id))!;
+    expect(row.direction, TransactionDirection.inflow);
+    expect((row.amountMinor, row.receiptNo), (120000, 'TLE8ABC34'));
+    await _settle(tester);
+    expect(find.byKey(const Key('transaction-undo-edit')), findsOneWidget);
+  });
 }

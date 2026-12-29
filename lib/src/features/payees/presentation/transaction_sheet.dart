@@ -295,6 +295,7 @@ class _Body extends ConsumerWidget {
           occurredAt: r.occurredAt,
           outflow: !isIn,
           onEdit: () => showEditTransactionSheet(context, detail.manualEntry),
+          accountId: r.accountId,
         ),
         if (isIn)
           InvoiceSuggestionCard(transactionId: r.id)

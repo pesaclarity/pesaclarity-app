@@ -6,6 +6,7 @@ import '../../../data/database/app_database.dart';
 import '../../../data/repositories/transaction_edits.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/ledger/delete_impact.dart';
+import '../../../domain/ledger/row_correction.dart';
 import '../../../domain/ledger/row_origin.dart';
 import '../../../domain/ledger/transaction_changes.dart';
 import '../../../domain/sharing/share_rules.dart';
@@ -14,6 +15,7 @@ import '../../categoriser/application/categoriser_providers.dart';
 import '../../sharing/application/share_providers.dart';
 
 export '../../../domain/ledger/delete_impact.dart';
+export '../../../domain/ledger/row_correction.dart';
 export '../../../domain/ledger/row_origin.dart';
 export '../../../domain/ledger/transaction_changes.dart';
 
@@ -59,7 +61,10 @@ final rowOriginProvider = FutureProvider.autoDispose.family<RowChanges?, int>((
     origin,
     hidden: row.hiddenFromTotals,
     edited:
-        origin == RowOrigin.byHand && (await edits.historyOf(id)).isNotEmpty,
+        (origin == RowOrigin.byHand ||
+            origin == RowOrigin.message ||
+            origin == RowOrigin.statement) &&
+        (await edits.historyOf(id)).isNotEmpty,
     canHide: canHideFromTotals(
       origin,
       role,
@@ -67,6 +72,40 @@ final rowOriginProvider = FutureProvider.autoDispose.family<RowChanges?, int>((
       // so it links the row to nothing.
       linked: row.lentLoanId != null || row.debtId != null,
     ),
+  );
+});
+
+/// What a row read from a message or a statement said, as first read
+/// (Phase 1, screen 5): shown, kept as it was, beside a correction.
+typedef AsRead = ({
+  bool outflow,
+  int amountMinor,
+  String currency,
+  String? name,
+  String? receiptNo,
+  int? categoryId,
+  int? transferAccountId,
+  bool outflowNow,
+});
+
+final asReadProvider = FutureProvider.autoDispose.family<AsRead?, int>((
+  ref,
+  id,
+) async {
+  ref.watch(ledgerChangesProvider);
+  final edits = ref.watch(transactionEditsProvider);
+  final first = await edits.asRead(id);
+  final now = (await edits.factsOf(id))?.$1;
+  if (first == null || now == null) return null;
+  return (
+    outflow: first.direction == TransactionDirection.outflow,
+    amountMinor: first.amountMinor,
+    currency: first.currency,
+    name: first.counterpartyName,
+    receiptNo: first.receiptNo,
+    categoryId: now.categoryOverrideId,
+    transferAccountId: now.transferAccountId,
+    outflowNow: now.direction == TransactionDirection.outflow,
   );
 });
 
@@ -100,6 +139,11 @@ class TransactionEditor {
           .autoCategorise(suggester, transactionIds: [id]),
     );
   }
+
+  /// Corrects what row [id], read from a message or a statement, really
+  /// is (Phase 1, screen 5; D-11).
+  Future<bool> correct(int id, RowCorrection correction) =>
+      _edits.correct(id, correction);
 
   /// Undoes [id]'s latest edit (Phase 1, S4). Returns false when there is
   /// nothing to undo.
