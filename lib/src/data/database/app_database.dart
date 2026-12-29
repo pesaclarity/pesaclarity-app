@@ -178,13 +178,14 @@ part 'app_database.g.dart';
     DismissedMatches,
     Evidence,
     BillAllocations,
+    TransactionVersions,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 109;
+  static const latestSchemaVersion = 110;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1102,6 +1103,13 @@ class AppDatabase extends _$AppDatabase {
               }
             });
           }
+          // Phase 1, S4 (D-10, D-12): who deleted a transaction and from
+          // where, when it was put back, each edit's earlier values, and a
+          // tombstone that can be cut down to what stops reimport. Columns
+          // and a table added; tombstones rebuilt with every row kept.
+          if (from < 110 && _at(110)) {
+            await transaction(() => _deletionLifecycle(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1163,6 +1171,37 @@ class AppDatabase extends _$AppDatabase {
     ).map((r) => r.read<String>('sql')).getSingleOrNull();
     if (sql == null || sql.contains("'borrowing'")) return;
     await m.alterTable(TableMigration(reconciliationItems));
+  }
+
+  /// Version 110 (Phase 1, S4). Safe to run more than once; nothing
+  /// stored changes meaning: [deletedTransactions] gains who deleted, from
+  /// where and when put back; [transactionVersions] is created; and
+  /// [tombstones] is rebuilt so a purged one can drop its amount and way
+  /// (D-12), every row and index kept. Skipped where already done.
+  Future<void> _deletionLifecycle(Migrator m) async {
+    if (await _exists('table', deletedTransactions.actualTableName)) {
+      for (final column in [
+        deletedTransactions.deletedBy,
+        deletedTransactions.source,
+        deletedTransactions.restoredAt,
+      ]) {
+        await _addColumnIfMissing(m, deletedTransactions, column);
+      }
+    }
+    await _createTablesIfMissing(m, [transactionVersions]);
+    await _createIndexIfMissing(m, transactionVersionsTransaction);
+    final sql = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = "
+      "'tombstones'",
+    ).map((r) => r.read<String>('sql')).getSingleOrNull();
+    if (sql == null || sql.contains('purged_at')) return;
+    await m.alterTable(
+      TableMigration(tombstones, newColumns: [tombstones.purgedAt]),
+    );
+    // Its evidence triggers go with the old table.
+    if (await _exists('table', evidence.actualTableName)) {
+      await createEvidenceTriggers(this);
+    }
   }
 
   /// Version 100: [transferEvidence] filled with every pair stored so far

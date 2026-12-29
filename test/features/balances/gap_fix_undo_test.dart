@@ -150,8 +150,15 @@ void main() {
     },
   );
 
-  Future<List<DeletedTransactionRow>> deleted(WidgetTester tester) =>
-      read(tester, () => db.select(db.deletedTransactions).get());
+  // Changed for Phase 1, S4 (D-10): a deletion put back stays as history
+  // with its restored time, so what Recently deleted still keeps is the
+  // rows not put back (it was every row).
+  Future<List<DeletedTransactionRow>> deleted(WidgetTester tester) => read(
+    tester,
+    () => (db.select(
+      db.deletedTransactions,
+    )..where((d) => d.restoredAt.isNull())).get(),
+  );
 
   Future<int> gaps(WidgetTester tester, ProviderContainer c, int id) async =>
       (await read(

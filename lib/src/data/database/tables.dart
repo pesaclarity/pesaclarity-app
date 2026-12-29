@@ -868,6 +868,16 @@ class DeletedTransactions extends Table {
   /// What it was and what pointed at it, as JSON.
   TextColumn get snapshot => text()();
 
+  /// Version 110 (Phase 1, S4): who deleted it (`person`, or the app step
+  /// that did, such as `balance_check`) and from where (`transaction`,
+  /// `balance_check`, `space_clear`). Null for deletions before 110.
+  TextColumn get deletedBy => text().nullable()();
+  TextColumn get source => text().nullable()();
+
+  /// Version 110: when it was put back. The row stays as history; Recently
+  /// deleted lists only those not put back.
+  DateTimeColumn get restoredAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {transactionId};
 }
@@ -963,15 +973,24 @@ class Tombstones extends Table {
 
   /// The code it printed, its amount, way and kind: with the account, what
   /// a statement line of the same money also prints.
+  ///
+  /// Version 110 (Phase 1, D-12): once purged, 30 days after the deletion,
+  /// the code is kept only as `h:` and its SHA-256, and the amount, way and
+  /// kind are cleared: the message hashes, the account and the day are
+  /// enough to stop it coming back.
   TextColumn get receiptNo => text().nullable()();
-  IntColumn get amountMinor => integer()();
-  TextColumn get direction => textEnum<TransactionDirection>()();
+  IntColumn get amountMinor => integer().nullable()();
+  TextColumn get direction => textEnum<TransactionDirection>().nullable()();
   TextColumn get kind => textEnum<TransactionKind>().nullable()();
 
   /// When the money moved, as the transaction said: a message that prints
-  /// no code or time is told apart from the next like it by this.
+  /// no code or time is told apart from the next like it by this. Once
+  /// purged, the start of that day only.
   DateTimeColumn get occurredAt => dateTime()();
   DateTimeColumn get deletedAt => dateTime()();
+
+  /// Version 110: when it was cut down to what stops reimport (D-12).
+  DateTimeColumn get purgedAt => dateTime().nullable()();
 
   @override
   Set<Column> get primaryKey => {transactionId};
@@ -3777,4 +3796,26 @@ class BillAllocations extends Table {
     'CHECK ((recurring_id IS NULL) <> (budget_item_id IS NULL))',
     'CHECK (recurring_id IS NULL OR due_on IS NOT NULL)',
   ];
+}
+
+/// Version 110 (Phase 1, S4): a transaction's values just before each edit,
+/// for its history and for Undo. [before] holds the edited fields as JSON.
+/// Undo puts them back and sets [undoneAt]; nothing is deleted until the
+/// transaction itself is purged, 30 days after it is deleted. No reference
+/// to the transaction: its history outlives a delete and a restore.
+@DataClassName('TransactionVersion')
+@TableIndex(name: 'transaction_versions_transaction', columns: {#transactionId})
+class TransactionVersions extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get transactionId => integer()();
+  TextColumn get before => text()();
+
+  /// Who changed it (`person`, or the app step) and from where.
+  TextColumn get changedBy => text()();
+  TextColumn get source => text()();
+  DateTimeColumn get changedAt => dateTime()();
+  DateTimeColumn get undoneAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => ['CHECK (json_valid(before))'];
 }

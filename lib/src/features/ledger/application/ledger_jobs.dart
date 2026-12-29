@@ -11,6 +11,7 @@ import '../../../data/database/financial_tables.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/leakage_repository.dart';
 import '../../../data/repositories/ledger_change_gate.dart';
+import '../../../data/repositories/transaction_edits.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
@@ -92,6 +93,12 @@ class LedgerJobs {
   static final List<LedgerJob> openJobs = [
     (name: 'pairing own transfers', run: pairHistoryOnce),
     (name: 'noting the space kind', run: noteSpaceKind),
+    // Phase 1, S4: what Recently deleted kept for 30 days goes, down to a
+    // tombstone that stops reimport, whether or not the screen is opened.
+    (
+      name: 'letting go of old deletions',
+      run: (read) => read(transactionEditsProvider).forgetOld(),
+    ),
     (
       name: 'the tax upgrade',
       run: (read) => TaxSettingsController.upgradeOnce(

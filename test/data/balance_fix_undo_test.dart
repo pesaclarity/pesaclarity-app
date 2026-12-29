@@ -121,7 +121,15 @@ void main() {
     expect(await quickRecords(), recordsBefore);
     expect(await db.select(db.setAsideMessages).get(), isEmpty);
     // Out of Recently deleted; the trail keeps the removal and the restore.
-    expect(await db.select(db.deletedTransactions).get(), isEmpty);
+    // Changed for Phase 1, S4 (D-10): the deletion stays as history, marked
+    // put back (it was removed).
+    expect(
+      [
+        for (final d in await db.select(db.deletedTransactions).get())
+          d.restoredAt,
+      ],
+      [isNotNull],
+    );
     final trail = await trailOf(db, copy);
     expect(
       [for (final t in trail) t.action],

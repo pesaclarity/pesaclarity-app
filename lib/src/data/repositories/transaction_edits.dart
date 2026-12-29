@@ -34,6 +34,11 @@ class DeletedTransaction {
     this.paidLoan = const {},
     this.paidDebt = const [],
     this.reason,
+    this.parts = const [],
+    this.taxAllocations = const [],
+    this.billAllocations = const [],
+    this.leakage = const [],
+    this.allocations = const [],
   });
 
   /// What [toJson] wrote.
@@ -64,6 +69,25 @@ class DeletedTransaction {
       },
       paidDebt: [for (final t in list(json['paidDebt'])) t! as int],
       reason: json['reason'] as String?,
+      parts: [
+        for (final p in list(json['parts']))
+          TransactionPartRow.fromJson(map(p)),
+      ],
+      taxAllocations: [
+        for (final a in list(json['tax']))
+          TaxPaymentAllocation.fromJson(map(a)),
+      ],
+      billAllocations: [
+        for (final a in list(json['bills'])) BillAllocation.fromJson(map(a)),
+      ],
+      leakage: [
+        for (final a in list(json['leakage']))
+          LeakageAssessmentRow.fromJson(map(a)),
+      ],
+      allocations: [
+        for (final a in list(json['allocations']))
+          MoneyAllocationRow.fromJson(map(a)),
+      ],
     );
   }
 
@@ -96,6 +120,19 @@ class DeletedTransaction {
   /// check's Delete asks for one), so the removal stays attributable.
   final String? reason;
 
+  /// Version 110 (Phase 1, S4): what went with it and comes back with it:
+  /// its split into parts, what it paid of a tax, the bills it was placed
+  /// on, and leakage answers about it.
+  final List<TransactionPartRow> parts;
+  final List<TaxPaymentAllocation> taxAllocations;
+  final List<BillAllocation> billAllocations;
+  final List<LeakageAssessmentRow> leakage;
+
+  /// What it was allocated to when deleted, kept as a record. The database
+  /// keeps these, undone, without the key to the transaction; the records
+  /// they came from allocate again when it comes back.
+  final List<MoneyAllocationRow> allocations;
+
   /// As Recently deleted keeps it.
   Map<String, Object?> toJson() => {
     'row': row.toJson(),
@@ -110,7 +147,43 @@ class DeletedTransaction {
     ],
     'paidDebt': paidDebt,
     if (reason != null) 'reason': reason,
+    'parts': [for (final p in parts) p.toJson()],
+    'tax': [for (final a in taxAllocations) a.toJson()],
+    'bills': [for (final a in billAllocations) a.toJson()],
+    'leakage': [for (final a in leakage) a.toJson()],
+    'allocations': [for (final a in allocations) a.toJson()],
   };
+}
+
+/// What did not come back as it was when a deleted transaction was put
+/// back (Phase 1, S4): what it pointed at is gone, or taken.
+enum RestoreConflict {
+  /// Its account is gone, so it cannot come back at all.
+  accountGone,
+  categoryGone,
+  payeeGone,
+  tagGone,
+
+  /// The other side of its own transfer is paired with another now.
+  transferTaken,
+
+  /// A goal, debt or loan it was linked to is gone.
+  linkGone,
+
+  /// A tax it paid is gone.
+  taxGone,
+
+  /// A bill it was placed on is gone.
+  billGone,
+}
+
+/// Whether a deleted transaction came back, and what did not come back
+/// with it.
+class RestoreOutcome {
+  const RestoreOutcome({required this.restored, this.conflicts = const {}});
+
+  final bool restored;
+  final Set<RestoreConflict> conflicts;
 }
 
 /// How long Recently deleted keeps a deleted transaction.
@@ -357,10 +430,15 @@ class TransactionEdits {
   /// transfer is left on its own as "Remove the copy" leaves it. Returns
   /// what it was, for [restore]; null when it is gone already.
   ///
-  /// [reason], when given, is kept with it and shown in Recently deleted.
+  /// [reason], when given, is kept with it and shown in Recently deleted;
+  /// so are who deleted it ([by]: `person`, or the app step) and from where
+  /// ([from]). Its split, tax allocations, bill placements and leakage
+  /// answers are kept with it and come back with it (Phase 1, S4).
   Future<DeletedTransaction?> delete(
     int id, {
     String? reason,
+    String by = 'person',
+    String from = 'transaction',
   }) => _db.transaction(() async {
     final row = await _row(id);
     if (row == null) return null;
@@ -428,6 +506,22 @@ class TransactionEdits {
               t.id,
           ];
 
+    final parts = await (_db.select(
+      _db.transactionParts,
+    )..where((p) => p.transactionId.equals(id))).get();
+    final tax = await (_db.select(
+      _db.taxPaymentAllocations,
+    )..where((a) => a.transactionId.equals(id))).get();
+    final bills = await (_db.select(
+      _db.billAllocations,
+    )..where((a) => a.transactionId.equals(id))).get();
+    final leakage = await (_db.select(
+      _db.leakageAssessments,
+    )..where((a) => a.transactionId.equals(id))).get();
+    final allocations = await (_db.select(
+      _db.moneyAllocations,
+    )..where((a) => a.transactionId.equals(id))).get();
+
     await unlinkLoan(_db, id);
     await (_db.update(_db.transactions)
           ..where((t) => t.transferPairId.equals(id)))
@@ -449,6 +543,11 @@ class TransactionEdits {
       paidLoan: paidLoan,
       paidDebt: paidDebt,
       reason: reason,
+      parts: parts,
+      taxAllocations: tax,
+      billAllocations: bills,
+      leakage: leakage,
+      allocations: allocations,
     );
     // Never read back in from its message or statement line (A13).
     await keepTombstone(_db, row, at: _clock());
@@ -461,6 +560,9 @@ class TransactionEdits {
             occurredAt: row.occurredAt,
             deletedAt: _clock(),
             snapshot: jsonEncode(deleted.toJson()),
+            deletedBy: Value(by),
+            source: Value(from),
+            restoredAt: const Value(null),
           ),
         );
     return deleted;
@@ -471,8 +573,10 @@ class TransactionEdits {
   /// `deleted_transactions`, which is still written beside it.
   Stream<List<KeptDeletion>> watchDeleted() => _db
       .customSelect(
-        'SELECT snapshot_json, recorded_at FROM evidence WHERE kind = '
-        "'deleted' ORDER BY recorded_at DESC, transaction_id DESC",
+        'SELECT e.snapshot_json, e.recorded_at FROM evidence e JOIN '
+        'deleted_transactions d ON d.transaction_id = e.transaction_id '
+        "WHERE e.kind = 'deleted' AND d.restored_at IS NULL "
+        'ORDER BY e.recorded_at DESC, e.transaction_id DESC',
         readsFrom: {_db.deletedTransactions, _db.evidence},
       )
       .watch()
@@ -491,43 +595,104 @@ class TransactionEdits {
 
   /// Puts back what Recently deleted kept of transaction [id] (see
   /// [restore]). Returns false when it cannot.
-  Future<bool> restoreDeleted(int id) => _db.transaction(() async {
+  Future<bool> restoreDeleted(int id) async =>
+      (await restoreDeletedWithConflicts(id)).restored;
+
+  /// [restoreDeleted], saying what did not come back as it was.
+  Future<RestoreOutcome> restoreDeletedWithConflicts(int id) =>
+      _db.transaction(() async {
+        final kept = await _kept(id);
+        if (kept == null) return const RestoreOutcome(restored: false);
+        return restoreWithConflicts(kept);
+      });
+
+  /// Puts back each of [ids] from Recently deleted, one at a time; what
+  /// cannot come back stays there. Returns each one's outcome.
+  Future<Map<int, RestoreOutcome>> restoreAll(Iterable<int> ids) async => {
+    for (final id in ids) id: await restoreDeletedWithConflicts(id),
+  };
+
+  Future<DeletedTransaction?> _kept(int id) async {
     final kept =
-        await (_db.select(_db.evidence)..where(
-              (d) => d.kind.equals('deleted') & d.transactionId.equals(id),
-            ))
+        await (_db.select(
+              _db.deletedTransactions,
+            )..where((d) => d.transactionId.equals(id) & d.restoredAt.isNull()))
             .getSingleOrNull();
-    if (kept == null) return false;
-    return restore(
-      DeletedTransaction.fromJson(
-        (jsonDecode(kept.snapshotJson!) as Map).cast<String, Object?>(),
-      ),
+    if (kept == null) return null;
+    return DeletedTransaction.fromJson(
+      (jsonDecode(kept.snapshot) as Map).cast<String, Object?>(),
     );
+  }
+
+  /// Lets go of what Recently deleted keeps of [ids], for good: "Delete
+  /// now". As at the end of [keptDeleted], each keeps only a tombstone of
+  /// its message hashes, account, day and code hashed, so it is never read
+  /// back in (Phase 1, D-12), and its edit history goes.
+  Future<void> forget(Iterable<int> ids) => _db.transaction(() async {
+    final list = ids.toList();
+    if (list.isEmpty) return;
+    for (final id in list) {
+      await purgeTombstone(_db, id, at: _clock());
+    }
+    await (_db.delete(
+      _db.transactionVersions,
+    )..where((v) => v.transactionId.isIn(list))).go();
+    await (_db.delete(
+      _db.deletedTransactions,
+    )..where((d) => d.transactionId.isIn(list) & d.restoredAt.isNull())).go();
   });
 
-  /// Lets go of what Recently deleted keeps of [ids], for good.
-  Future<void> forget(Iterable<int> ids) => (_db.delete(
-    _db.deletedTransactions,
-  )..where((d) => d.transactionId.isIn(ids))).go();
-
-  /// Lets go of every deletion older than [keptDeleted]. Returns how many.
-  Future<int> forgetOld() =>
-      (_db.delete(_db.deletedTransactions)..where(
-            (d) =>
-                d.deletedAt.isSmallerThanValue(_clock().subtract(keptDeleted)),
-          ))
-          .go();
+  /// [forget]s every deletion older than [keptDeleted] (Phase 1, S4; run
+  /// by the ledger's jobs, not only when Recently deleted is read). Returns
+  /// how many.
+  Future<int> forgetOld() async {
+    final old =
+        await (_db.select(_db.deletedTransactions)..where(
+              (d) =>
+                  d.restoredAt.isNull() &
+                  d.deletedAt.isSmallerThanValue(
+                    _clock().subtract(keptDeleted),
+                  ),
+            ))
+            .get();
+    await forget([for (final d in old) d.transactionId]);
+    return old.length;
+  }
 
   /// Puts back [deleted] as it was: the same id, tags and links, where
   /// what they point at is still there. Returns false when it cannot come
   /// back: it is back already, or its account is gone.
-  Future<bool> restore(DeletedTransaction deleted) => _db.transaction(() async {
+  Future<bool> restore(DeletedTransaction deleted) async =>
+      (await restoreWithConflicts(deleted)).restored;
+
+  /// [restore], saying what did not come back as it was (Phase 1, S4).
+  Future<RestoreOutcome> restoreWithConflicts(
+    DeletedTransaction deleted,
+  ) => _db.transaction(() async {
     final was = deleted.row;
-    if (await _row(was.id) != null) return false;
-    await forget([was.id]);
+    if (await _row(was.id) != null) {
+      return const RestoreOutcome(restored: false);
+    }
+    final conflicts = <RestoreConflict>{};
     Future<bool> has(String table, int? id) async =>
         id != null && await _any('SELECT 1 FROM $table WHERE id = ?1', id);
-    if (!await has('accounts', was.accountId)) return false;
+    Future<int?> kept(String table, int? id, RestoreConflict lost) async {
+      if (id == null) return null;
+      if (await has(table, id)) return id;
+      conflicts.add(lost);
+      return null;
+    }
+
+    if (!await has('accounts', was.accountId)) {
+      return const RestoreOutcome(
+        restored: false,
+        conflicts: {RestoreConflict.accountGone},
+      );
+    }
+    // Kept as history: when it came back (S4).
+    await (_db.update(_db.deletedTransactions)
+          ..where((d) => d.transactionId.equals(was.id)))
+        .write(DeletedTransactionsCompanion(restoredAt: Value(_clock())));
 
     if (deleted.loan case final loan? when !await has('lent_loans', loan.id)) {
       await _db.into(_db.lentLoans).insert(loan);
@@ -578,27 +743,40 @@ class TransactionEdits {
         ? null
         : await _row(was.transferPairId!);
     final pairs = partner != null && partner.transferPairId == null;
+    if (was.transferPairId != null && !pairs) {
+      conflicts.add(RestoreConflict.transferTaken);
+    }
     await _db
         .into(_db.transactions)
         .insert(
           was.copyWith(
             payeeId: Value(
-              await has('payees', was.payeeId) ? was.payeeId : null,
+              await kept('payees', was.payeeId, RestoreConflict.payeeGone),
             ),
             categoryOverrideId: Value(
-              await has('categories', was.categoryOverrideId)
-                  ? was.categoryOverrideId
-                  : null,
+              await kept(
+                'categories',
+                was.categoryOverrideId,
+                RestoreConflict.categoryGone,
+              ),
             ),
             autoCategoryId: Value(
               await has('categories', was.autoCategoryId)
                   ? was.autoCategoryId
                   : null,
             ),
-            goalId: Value(await has('goals', was.goalId) ? was.goalId : null),
-            debtId: Value(await has('debts', was.debtId) ? was.debtId : null),
+            goalId: Value(
+              await kept('goals', was.goalId, RestoreConflict.linkGone),
+            ),
+            debtId: Value(
+              await kept('debts', was.debtId, RestoreConflict.linkGone),
+            ),
             lentLoanId: Value(
-              await has('lent_loans', was.lentLoanId) ? was.lentLoanId : null,
+              await kept(
+                'lent_loans',
+                was.lentLoanId,
+                RestoreConflict.linkGone,
+              ),
             ),
             transferAccountId: Value(
               await has('accounts', was.transferAccountId)
@@ -624,7 +802,10 @@ class TransactionEdits {
       );
     }
     for (final tag in deleted.tagIds) {
-      if (!await has('tags', tag)) continue;
+      if (!await has('tags', tag)) {
+        conflicts.add(RestoreConflict.tagGone);
+        continue;
+      }
       await _db
           .into(_db.transactionTags)
           .insertOnConflictUpdate(
@@ -638,10 +819,45 @@ class TransactionEdits {
             EtimsCostsCompanion.insert(transactionId: Value(was.id)),
           );
     }
+    for (final part in deleted.parts) {
+      await _db
+          .into(_db.transactionParts)
+          .insertOnConflictUpdate(
+            part.copyWith(
+              categoryId: Value(
+                await kept(
+                  'categories',
+                  part.categoryId,
+                  RestoreConflict.categoryGone,
+                ),
+              ),
+            ),
+          );
+    }
+    for (final a in deleted.taxAllocations) {
+      if (!await has('tax_obligations', a.obligationId)) {
+        conflicts.add(RestoreConflict.taxGone);
+        continue;
+      }
+      await _db.into(_db.taxPaymentAllocations).insertOnConflictUpdate(a);
+    }
+    for (final a in deleted.billAllocations) {
+      final there = a.recurringId != null
+          ? await has('recurring', a.recurringId)
+          : await has('budget_items', a.budgetItemId);
+      if (!there) {
+        conflicts.add(RestoreConflict.billGone);
+        continue;
+      }
+      await _db.into(_db.billAllocations).insertOnConflictUpdate(a);
+    }
+    for (final a in deleted.leakage) {
+      await _db.into(_db.leakageAssessments).insertOnConflictUpdate(a);
+    }
     await linkSavingsPayments(_db, [was.id]);
     await syncSaccos(_db, transactionIds: [was.id]);
     await writeQuietSide(_db, was.id);
-    return true;
+    return RestoreOutcome(restored: true, conflicts: conflicts);
   });
 }
 

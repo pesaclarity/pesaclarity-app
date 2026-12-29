@@ -82,6 +82,10 @@ Future<void> keepRemoved(
           occurredAt: copy.occurredAt,
           deletedAt: at,
           snapshot: snapshot,
+          // Phase 1, S4: the balance check removed it.
+          deletedBy: const Value('balance_check'),
+          source: const Value('balance_check'),
+          restoredAt: const Value(null),
         ),
       );
   await keepInTrail(
