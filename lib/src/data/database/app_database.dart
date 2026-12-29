@@ -4,12 +4,15 @@ import 'package:drift/drift.dart';
 
 import '../../core/money/exchange_rates.dart';
 import '../../core/perf/startup_timeline.dart';
+import '../../domain/accounts/mpesa_family.dart' show pochiAskReason;
+import '../../domain/accounts/mpesa_lines.dart' show whichLineReason;
 import '../../domain/books/books.dart';
 import '../../domain/categories/default_categories.dart';
 import '../../domain/categories/system_categories.dart';
 import '../../domain/enums.dart';
 import '../../domain/people/reminder_text.dart';
 import '../../domain/plan/month_snapshot.dart';
+import '../../domain/reader/notice_format.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
 import '../../domain/time/calendar.dart';
@@ -1206,6 +1209,7 @@ class AppDatabase extends _$AppDatabase {
         'r.institution_id = i.key AND r.fingerprint = f.value)',
       );
     }
+    await _setAsideByFormats();
     final sql = await customSelect(
       "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = "
       "'balance_observations'",
@@ -1217,6 +1221,52 @@ class AppDatabase extends _$AppDatabase {
         newColumns: [balanceObservations.messageHash],
       ),
     );
+  }
+
+  /// The messages waiting that a format copied in as a rule sets aside
+  /// (version 111) get that rule, as before they were set aside by it with
+  /// no record of which; each rule counts them. Messages a reader read,
+  /// waiting for their line or Pochi, never are.
+  Future<void> _setAsideByFormats() async {
+    final rules = await customSelect(
+      'SELECT id, institution_id, fingerprint FROM message_rules WHERE '
+      'fingerprint IS NOT NULL',
+    ).get();
+    if (rules.isEmpty) return;
+    final byInstitution = <String, Map<String, int>>{};
+    for (final r in rules) {
+      (byInstitution[r.read<String>('institution_id')] ??= {})[r.read<String>(
+        'fingerprint',
+      )] = r.read<int>(
+        'id',
+      );
+    }
+    final waiting = await customSelect(
+      'SELECT id, institution_id, body FROM review_items WHERE resolved_at '
+      'IS NULL AND rule_id IS NULL AND body IS NOT NULL AND reason NOT IN '
+      '(?, ?)',
+      variables: [
+        Variable.withString(whichLineReason),
+        Variable.withString(pochiAskReason),
+      ],
+    ).get();
+    final counts = <int, int>{};
+    for (final w in waiting) {
+      final format = noticeFormat(w.read<String>('body'));
+      final rule = byInstitution[w.read<String>('institution_id')]?[format];
+      if (rule == null) continue;
+      await customStatement(
+        'UPDATE review_items SET rule_id = ? WHERE id = ?',
+        [rule, w.read<int>('id')],
+      );
+      counts[rule] = (counts[rule] ?? 0) + 1;
+    }
+    for (final MapEntry(key: rule, value: n) in counts.entries) {
+      await customStatement(
+        'UPDATE message_rules SET match_count = match_count + ? WHERE id = ?',
+        [n, rule],
+      );
+    }
   }
 
   /// Version 110 (Phase 1, S4). Safe to run more than once; nothing

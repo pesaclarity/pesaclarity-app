@@ -287,6 +287,12 @@ void main() {
     await tester.tap(find.textContaining('verification code'));
     await tester.pumpAndSettle();
     await tapText(tester, "It's not money");
+    // D-14: it opens the Not money sheet; "Ignore this message" is chosen.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Set aside');
     expect(find.byKey(const Key('home-review')), findsNothing);
     expect(
       await tester.runAsync(() => db.select(db.transactions).get()),

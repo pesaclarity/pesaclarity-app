@@ -77,6 +77,10 @@ abstract final class AppRoutes {
   /// Profile › Sorting, and what was skipped.
   static const sorting = '/home/profile/sorting';
   static const skipped = '/home/profile/sorting/skipped';
+
+  /// Profile › Sorting › Message rules (Phase 1, screen 2), and one rule.
+  static const messageRules = '/home/profile/sorting/rules';
+  static String messageRule(int id) => '$messageRules/$id';
   static const myAccounts = '/home/profile/accounts';
 
   /// Every account's balance, and the balance check.

@@ -10,6 +10,7 @@ import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/domain/reader/notice_format.dart';
 import 'package:sqlite3/sqlite3.dart' as raw;
 
 /// What takes the current schema back to version 110 ([downgradesTo]).
@@ -60,6 +61,10 @@ const _shape =
     "('balance_observations', 'review_items', 'message_rules') ORDER BY "
     'type, name';
 
+/// A made-up offer, the same each time but for its short reference.
+String _offer(int ref) =>
+    'Enjoy double data this weekend. Dial *000#. Ref $ref';
+
 void main() {
   late Directory dir;
   late File file;
@@ -93,8 +98,13 @@ void main() {
         "1796000000, 'hash-1', 'Your one-time code is 4821', 'unmatched')",
       )
       ..execute(
+        'INSERT INTO review_items (institution_id, sender, received_at, '
+        "message_hash, body, reason) VALUES ('sample_bank', 'SAMPLEBANK', "
+        "1796000100, 'hash-offer', '${_offer(7)}', 'unmatched')",
+      )
+      ..execute(
         "INSERT INTO app_settings (key, value) VALUES ('review_notice_formats', "
-        "'{\"sample_bank\": [\"aaa\", \"bbb\"]}')",
+        "'{\"sample_bank\": [\"${noticeFormat(_offer(1))}\", \"bbb\"]}')",
       )
       ..execute('PRAGMA user_version = 110')
       ..close();
@@ -127,33 +137,49 @@ void main() {
     expect(all(s, _observations), observations);
     expect(all(s, _reviews), reviews);
     expect(all(s, _setting), setting);
-    expect(s.select('SELECT rule_id FROM review_items').single.values, [null]);
-    expect(all(s, _rules), [
+    // The offer waiting in the remembered format is set aside by its rule,
+    // as it was by the format; the code is not.
+    final offerRule = s
+        .select('SELECT id FROM message_rules WHERE fingerprint = ?', [
+          noticeFormat(_offer(1)),
+        ])
+        .single
+        .values
+        .single;
+    expect(
+      all(s, 'SELECT message_hash, rule_id FROM review_items ORDER BY id'),
       [
+        ['hash-1', null],
+        ['hash-offer', offerRule],
+      ],
+    );
+    final formats = {
+      for (final r in all(s, _rules)) r[5]: [...r.take(5), ...r.skip(6)],
+    };
+    expect(formats, {
+      noticeFormat(_offer(1)): [
         'sample_bank',
         null,
         null,
         'other',
         null,
-        'aaa',
         'set_aside',
         1,
         null,
-        0,
+        1,
       ],
-      [
+      'bbb': [
         'sample_bank',
         null,
         null,
         'other',
         null,
-        'bbb',
         'set_aside',
         1,
         null,
         0,
       ],
-    ]);
+    });
     // An enquiry's balance can now be kept with no transaction, by its
     // message; never without one.
     s.execute(

@@ -11,6 +11,7 @@ class ReviewItemInfo {
     required this.reason,
     this.body,
     this.resolvedAt,
+    this.ruleId,
   });
 
   final int id;
@@ -28,6 +29,9 @@ class ReviewItemInfo {
   final String reason;
   final DateTime? resolvedAt;
 
+  /// The message rule that set it aside (Phase 1, S5); null when none did.
+  final int? ruleId;
+
   @override
   bool operator ==(Object other) =>
       other is ReviewItemInfo &&
@@ -38,7 +42,8 @@ class ReviewItemInfo {
       other.messageHash == messageHash &&
       other.body == body &&
       other.reason == reason &&
-      other.resolvedAt == resolvedAt;
+      other.resolvedAt == resolvedAt &&
+      other.ruleId == ruleId;
 
   @override
   int get hashCode => Object.hash(
@@ -50,5 +55,6 @@ class ReviewItemInfo {
     body,
     reason,
     resolvedAt,
+    ruleId,
   );
 }
