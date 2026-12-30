@@ -27,11 +27,13 @@ Branch `claude/sweet-albattani-bs9rdz`, from dev at `d3310c3b` (Phase 1 merged).
 | D-16 | Deleting a reimbursable expense's payment | Refused, naming the expense to unlink first, as D-13 |
 | D-17 | Message rules for one line | Build: `review_items.account_id` (schema 112). Waiting messages from before keep no line and fit only rules for the whole institution |
 | D-18 | Differences of at most KES 1 | Keep B3 |
+| D-19 | L-4: answering a gap a kept enquiry raises | `reconciliation_exceptions.observation_id` (schema 112, additive), so an enquiry gap takes the same answers as any gap: Still waiting, Ignore, Add it, a correction |
+| D-20 | SB-16: how much of a ticked one-off counts | Only the unpaid rest: its amount less what transactions placed on it or in its category already paid in Plan, so Plan, Insights, Home and the books agree and nothing counts twice |
 
 ## 3. Order of work
 
 1. **H. No schema**: L-2 (refuse, D-16), L-3 (preview for every linked kind), L-4 (a kept enquiry is a check: a difference is a gap, figures do not move; the sheet says "Keep the balance as a check" as approved in D-14), L-6 (median of three and CPU time), L-7 (bounded settle).
-2. **I. Schema 112** (D-15, D-17): `budget_items.paid_on`, `review_items.account_id`, both additive in one transactional step. Then L-1 and L-8.
+2. **I. Schema 112** (D-15, D-17, D-19): `budget_items.paid_on`, `review_items.account_id`, `reconciliation_exceptions.observation_id`, all additive in one transactional step. Then L-1 (D-20), L-8 and L-4 (moved from H).
 3. **J. Screens, after mockups**: L-5 (What you owe on Health, shown and not scored), L-9 (card twin "Same payment?"), L-10 (edit history list).
 
 Not planned: L-11 (nothing better is known for old rates), L-12 (names stay word for word).
@@ -42,8 +44,8 @@ Not planned: L-11 (nothing better is known for old rates), L-12 (names stay word
 |---|---|---|---|
 | H1 | L-2, D-16: a reimbursable expense's payment is refused for delete and for Not a transaction, naming the supplier and client; "Unlink from the expense" keeps the expense | Done | `linked_delete_test.dart` D-16; `edit_hand_rows_test.dart` D-16 |
 | H2 | L-3: the linked delete sheet carries the loan sentence the plain confirm shows (lent, borrowed, repaid either way) when it also reaches a bill, tax or own move | Done | `edit_hand_rows_test.dart` "the loan still says it goes" |
-| H3 | L-4: kept enquiries as checks | Held: see below | — |
+| H3 | L-4: kept enquiries as checks | Moved to I (D-19) | — |
 | H4 | L-6: screen benchmarks take the median of three and check the smaller of wall and CPU time; ceilings unchanged | Done | `hot_paths_benchmark_test.dart` |
 | H5 | L-7: the sheets check pumps bounded frames, no bare `pumpAndSettle` | Done | 220 sheet checks under `ACCESSIBILITY=true` |
 
-**H3 held.** `checkAccount` already compares a claimed balance without moving figures, so a kept enquiry can raise a gap. But every answer to a gap is stored against the gap's closing transaction: "Still waiting" and "Ignore" in `reconciliation_exceptions.checkpoint_id`, and "Add it" through `linkAdded`, both with a foreign key to `transactions`. An enquiry has no transaction, so its gap could be shown but not answered. The two ways forward are a column naming the observation (a schema change beyond the two approved for 112) or answering such a gap only by adding what is missing, a correction, or forgetting the kept balance. That is the owner's choice.
+**H3 held.** `checkAccount` already compares a claimed balance without moving figures, so a kept enquiry can raise a gap. But every answer to a gap is stored against the gap's closing transaction: "Still waiting" and "Ignore" in `reconciliation_exceptions.checkpoint_id`, and "Add it" through `linkAdded`, both with a foreign key to `transactions`. An enquiry has no transaction, so its gap could be shown but not answered. The two ways forward are a column naming the observation (a schema change beyond the two approved for 112) or answering such a gap only by adding what is missing, a correction, or forgetting the kept balance. The owner chose the column (D-19, 30 Dec 2026), so L-4 moves to batch I.
