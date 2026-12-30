@@ -7,6 +7,7 @@ import '../../../data/repositories/savings_links.dart';
 import '../../../data/repositories/transaction_edits.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/accounts/mpesa_lines.dart';
+import '../../../domain/spaces/account_ownership.dart' show routeByUser;
 
 /// Payments in [db] since [since] on accounts of the [institutions], on the
 /// M-Pesa [lines] and, with [withPochi], on the owner's Pochi, that are not
@@ -31,7 +32,9 @@ Future<List<(TransactionRecord, Account)>> recentOnSharedLines(
             ..where(
               shared &
                   t.occurredAt.isBiggerOrEqualValue(since) &
-                  t.transferPairId.isNull(),
+                  t.transferPairId.isNull() &
+                  // Kept here by an answer or a rule: decided.
+                  t.routeSource.isNull(),
             )
             ..orderBy([
               OrderingTerm.desc(t.occurredAt),
@@ -41,6 +44,47 @@ Future<List<(TransactionRecord, Account)>> recentOnSharedLines(
             ]))
           .get();
   return [for (final row in rows) (row.readTable(t), row.readTable(a))];
+}
+
+/// Says on transaction [id] why it stays where it is (`route_source`):
+/// [why] is [routeByUser] for the person's answer, which nothing changes
+/// after, or a rule's. An answer the person gave is never overwritten by a
+/// rule.
+Future<void> keepWhere(AppDatabase db, int id, {required String why}) async {
+  final t = db.transactions;
+  await (db.update(t)..where(
+        (r) =>
+            r.id.equals(id) &
+            (Constant(why == routeByUser) |
+                r.routeSource.isNull() |
+                r.routeSource.equals(routeByUser).not()),
+      ))
+      .write(TransactionsCompanion(routeSource: Value(why)));
+}
+
+/// The transactions on [accountIds] in [db] that may follow their
+/// account's owner to another space (D-28): every one, however old, but a
+/// transfer between two accounts here and one the person placed
+/// (`route_source = user`).
+Future<List<int>> movableOnAccounts(
+  AppDatabase db,
+  Iterable<int> accountIds,
+) async {
+  final ids = accountIds.toList();
+  if (ids.isEmpty) return const [];
+  final t = db.transactions;
+  final rows =
+      await (db.selectOnly(t)
+            ..addColumns([t.id])
+            ..where(
+              t.accountId.isIn(ids) &
+                  t.transferPairId.isNull() &
+                  (t.routeSource.isNull() |
+                      t.routeSource.equals(routeByUser).not()),
+            )
+            ..orderBy([OrderingTerm.asc(t.occurredAt), OrderingTerm.asc(t.id)]))
+          .get();
+  return [for (final r in rows) r.read(t.id)!];
 }
 
 /// Payments out of [db] since [since] that nothing has sorted yet: no link,

@@ -295,10 +295,12 @@ final liveSmsCaptureProvider = StreamProvider<SmsIngestSummary>((ref) async* {
       if (kDebugMode) debugPrint('Rechecking messages failed: $error');
     }
     if (!ref.mounted) return;
-    // Who owned each account before ownership was kept, recorded once
-    // (D-24): nothing moves and nobody is asked.
+    // Who owned each account before ownership was kept, recorded once, and
+    // an owner for each account found since (D-24): one found in Personal
+    // is nobody's yet, and its money stays there until it is answered.
     try {
       await ref.read(recordExistingOwnersProvider)();
+      await ref.read(recordFoundOwnersProvider)();
     } on Object catch (error) {
       if (kDebugMode) debugPrint('Recording account owners failed: $error');
     }

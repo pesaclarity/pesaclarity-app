@@ -95,6 +95,59 @@ Future<int> recordExistingOwners({
   return kept;
 }
 
+/// Records an owner for each account in [spaceId]'s database [db] that has
+/// none (D-24): in a business, the business's; in Personal, nobody's yet
+/// unless a line, a shared institution, a till, a paybill or a Pochi names
+/// it. Runs only once the first pass has recorded that space. Returns how
+/// many it kept.
+Future<int> recordFoundOwners({
+  required AccountOwnersRepository owners,
+  required AppSettingsRepository settings,
+  required List<Space> spaces,
+  required String spaceId,
+  required AppDatabase db,
+  required MpesaLines lines,
+  required RoutingRules rules,
+  required DateTime now,
+}) async {
+  final raw = (await settings.readJson(existingOwnersKey))?['spaces'];
+  if (raw is! List || !raw.contains(spaceId)) return 0;
+  final known = await owners.all();
+  final found = <AccountFacts>[];
+  for (final a in await db.select(db.accounts).get()) {
+    final identity = identityOfAccount(
+      institutionId: a.institutionId,
+      reference: a.reference,
+      product: a.product,
+      type: a.type,
+    );
+    if (identity == null || known.containsKey(identity)) continue;
+    found.add((
+      institutionId: a.institutionId,
+      reference: a.reference,
+      product: a.product,
+      type: a.type,
+    ));
+  }
+  if (found.isEmpty) return 0;
+  var kept = 0;
+  for (final owner in existingOwners(
+    lines: [for (final l in lines.lines) (l.id, l.spaceId, l.sharedWith)],
+    shared: rules.sharedLines,
+    channels: {
+      for (final MapEntry(:key, :value) in rules.channels.entries)
+        key: (value.numbers, value.pochiSpaceId),
+    },
+    spaces: spaces,
+    accountsBySpace: {spaceId: found},
+    found: true,
+  )) {
+    if (known.containsKey(owner.identity)) continue;
+    if (await owners.keepIfNew(owner, at: now)) kept++;
+  }
+  return kept;
+}
+
 /// Runs [recordExistingOwners] for this phone's spaces.
 final recordExistingOwnersProvider = Provider<Future<int> Function()>(
   (ref) => () async {
@@ -109,4 +162,19 @@ final recordExistingOwnersProvider = Provider<Future<int> Function()>(
       now: ref.read(clockProvider)(),
     );
   },
+);
+
+/// Runs [recordFoundOwners] for the open space.
+final recordFoundOwnersProvider = Provider<Future<int> Function()>(
+  (ref) =>
+      () async => recordFoundOwners(
+        owners: ref.read(accountOwnersRepositoryProvider),
+        settings: ref.read(mainSettingsRepositoryProvider),
+        spaces: await ref.read(spaceDatabasesProvider).listed(),
+        spaceId: ref.read(activeSpaceIdProvider),
+        db: ref.read(appDatabaseProvider),
+        lines: await ref.read(mpesaLinesProvider.future),
+        rules: await ref.read(routingRulesProvider.future),
+        now: ref.read(clockProvider)(),
+      ),
 );
