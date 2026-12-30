@@ -189,7 +189,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 111;
+  static const latestSchemaVersion = 112;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1121,6 +1121,12 @@ class AppDatabase extends _$AppDatabase {
           if (from < 111 && _at(111)) {
             await transaction(() => _messageRules(m));
           }
+          // Phase 2 (D-15, D-17, D-19): the day a one-off was ticked paid,
+          // the account a waiting message came in on, and the kept enquiry
+          // a gap's answer is for. Columns added; nothing else changes.
+          if (from < 112 && _at(112)) {
+            await transaction(() => _phase2Columns(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1182,6 +1188,24 @@ class AppDatabase extends _$AppDatabase {
     ).map((r) => r.read<String>('sql')).getSingleOrNull();
     if (sql == null || sql.contains("'borrowing'")) return;
     await m.alterTable(TableMigration(reconciliationItems));
+  }
+
+  /// Version 112 (Phase 2; D-15, D-17, D-19). Safe to run more than once:
+  /// [budgetItems] gains `paid_on`, [reviewItems] `account_id` and
+  /// [reconciliationExceptions] `observation_id`, each null on every row,
+  /// so a one-off ticked before counts on its month's last day and a
+  /// waiting message fits only a rule for its whole institution.
+  Future<void> _phase2Columns(Migrator m) async {
+    for (final (table, column)
+        in <(TableInfo<Table, Object?>, GeneratedColumn<Object>)>[
+          (budgetItems, budgetItems.paidOn),
+          (reviewItems, reviewItems.accountId),
+          (reconciliationExceptions, reconciliationExceptions.observationId),
+        ]) {
+      if (await _exists('table', table.actualTableName)) {
+        await _addColumnIfMissing(m, table, column);
+      }
+    }
   }
 
   /// Version 111 (Phase 1, S5, S6). Safe to run more than once:

@@ -1136,6 +1136,11 @@ class BudgetItems extends Table {
   TextColumn get kind => textEnum<BudgetItemKind>()();
   BoolColumn get isPaid => boolean().withDefault(const Constant(false))();
 
+  /// Version 112 (Phase 2, SB-16, D-15): the day it was ticked paid, kept
+  /// inside its month. Null while not paid, and for one ticked before
+  /// version 112, which counts on its month's last day.
+  DateTimeColumn get paidOn => dateTime().nullable()();
+
   /// Its stable id in a shared space (decision 0031): a UUID, the same on
   /// every member's phone. Given to every row, shared or not.
   TextColumn get shareUid => text().nullable()();
@@ -1303,6 +1308,15 @@ class ReviewItems extends Table {
   /// rule clears this and it waits to be checked again.
   IntColumn get ruleId => integer().nullable().references(
     MessageRules,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+
+  /// Version 112 (Phase 2, L-8, D-17): the account the message came in on,
+  /// when its line is known. Null for one waiting from before, which only
+  /// a rule for the whole institution fits.
+  IntColumn get accountId => integer().nullable().references(
+    Accounts,
     #id,
     onDelete: KeyAction.setNull,
   )();
@@ -3188,6 +3202,15 @@ class ReconciliationExceptions extends Table {
   /// checkpoint is gone.
   IntColumn get checkpointId => integer().nullable().references(
     Transactions,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+
+  /// Version 112 (Phase 2, L-4, D-19): the kept balance enquiry the gap
+  /// closes on, for a gap whose later balance is an enquiry, not a
+  /// transaction ([checkpointId] is then null).
+  IntColumn get observationId => integer().nullable().references(
+    BalanceObservations,
     #id,
     onDelete: KeyAction.setNull,
   )();
