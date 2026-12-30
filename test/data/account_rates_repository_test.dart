@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
@@ -38,6 +39,38 @@ void main() {
 
     await rates.setYield(account, null, DateTime.utc(2026, 12, 6));
     expect(await rates.watch().first, isEmpty);
+  });
+
+  Future<List<(int, DateTime, String)>> history() async => [
+    for (final h in await (db.select(
+      db.accountRateHistory,
+    )..orderBy([(h) => OrderingTerm.asc(h.effectiveFrom)])).get())
+      (h.rateBasisPoints, h.effectiveFrom.toUtc(), h.source),
+  ];
+
+  test('each yield set is kept in its history from when it was set; '
+      'removing the yield keeps the history', () async {
+    await rates.setYield(account, 1120, DateTime.utc(2026, 12, 2));
+    await rates.setYield(account, 1100, DateTime.utc(2026, 12, 5));
+    // Set again for the same moment: that row is corrected, not doubled.
+    await rates.setYield(account, 1105, DateTime.utc(2026, 12, 5));
+    await rates.setYield(account, null, DateTime.utc(2026, 12, 6));
+    expect(await history(), [
+      (1120, DateTime.utc(2026, 12, 2), 'user'),
+      (1105, DateTime.utc(2026, 12, 5), 'user'),
+    ]);
+  });
+
+  test("a fixed deposit's rate is kept in its history", () async {
+    await rates.setFixedDeposit(
+      account,
+      basisPoints: 1050,
+      start: CalendarDate(2026, 12, 1),
+      termMonths: 6,
+      paidMonthly: true,
+      at: DateTime.utc(2026, 12, 1, 9),
+    );
+    expect(await history(), [(1050, DateTime.utc(2026, 12, 1, 9), 'user')]);
   });
 
   test("a fixed deposit's terms are kept", () async {

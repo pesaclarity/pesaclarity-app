@@ -21,7 +21,8 @@ class AccountRatesRepository {
       .map((rows) => {for (final r in rows) r.accountId: _toRate(r)});
 
   /// Sets a money market fund's current yield, as set on [at]; null
-  /// removes it.
+  /// removes it. A yield set is added to its history (version 113, D-25)
+  /// as in force from [at]; removing it leaves the history as it was.
   Future<void> setYield(int accountId, int? basisPoints, DateTime at) =>
       _db.transaction(() async {
         if (basisPoints == null) {
@@ -42,6 +43,7 @@ class AccountRatesRepository {
                 paidMonthly: const Value(null),
               ),
             );
+        await _addToHistory(accountId, basisPoints, at);
       });
 
   /// Sets a fixed deposit's rate and term, as set on [at].
@@ -52,16 +54,44 @@ class AccountRatesRepository {
     required int termMonths,
     required bool paidMonthly,
     required DateTime at,
-  }) => _db
-      .into(_db.accountRates)
-      .insertOnConflictUpdate(
-        AccountRatesCompanion.insert(
-          accountId: Value(accountId),
+  }) => _db.transaction(() async {
+    await _db
+        .into(_db.accountRates)
+        .insertOnConflictUpdate(
+          AccountRatesCompanion.insert(
+            accountId: Value(accountId),
+            rateBasisPoints: basisPoints,
+            rateSetAt: at,
+            startDay: Value(dayKey(start)),
+            termMonths: Value(termMonths),
+            paidMonthly: Value(paidMonthly),
+          ),
+        );
+    await _addToHistory(accountId, basisPoints, at);
+  });
+
+  /// [basisPoints] as the rate the person set for [accountId] from [at]:
+  /// one row per account and day it took effect, so setting it again for
+  /// the same moment corrects that row.
+  Future<void> _addToHistory(int accountId, int basisPoints, DateTime at) => _db
+      .into(_db.accountRateHistory)
+      .insert(
+        AccountRateHistoryCompanion.insert(
+          accountId: accountId,
           rateBasisPoints: basisPoints,
-          rateSetAt: at,
-          startDay: Value(dayKey(start)),
-          termMonths: Value(termMonths),
-          paidMonthly: Value(paidMonthly),
+          effectiveFrom: at,
+          source: 'user',
+          recordedAt: DateTime.now(),
+        ),
+        onConflict: DoUpdate(
+          (_) => AccountRateHistoryCompanion(
+            rateBasisPoints: Value(basisPoints),
+            source: const Value('user'),
+          ),
+          target: [
+            _db.accountRateHistory.accountId,
+            _db.accountRateHistory.effectiveFrom,
+          ],
         ),
       );
 }
