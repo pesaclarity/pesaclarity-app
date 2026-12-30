@@ -14,11 +14,13 @@ import 'ledger_entry.dart';
 /// Fuliza owed, whether a repayment message says so or only the wallet's
 /// balances show it. Nothing here works charges out by its own rule, so
 /// Debts, Insights and Your year show what the journal charges. What a
-/// repayment paid beyond the draws and the charges the evidence shows is
-/// unexplained, never a fee (audit D1, D2, D7).
+/// repayment paid beyond the draws, the charges the evidence shows and
+/// what was owed from before the records is unexplained, never a fee
+/// (audit D1, D2, D7).
 class FulizaLedger {
   FulizaLedger._(
     this._principalByRepaymentId,
+    this._splits,
     this._chargedWith,
     this._daily,
     this.outstandingMinor,
@@ -40,6 +42,7 @@ class FulizaLedger {
     final all = entries.toList();
     final chargedWith = <int, (CalendarDate, int)>{};
     final dailyOn = <int, int>{};
+    final beforeOn = <int, int>{};
     final daily = <FulizaDailyCharge>[];
     final walked = <int, int>{};
     for (final walk in fulizaWalks(all, rules: rules)) {
@@ -54,6 +57,8 @@ class FulizaLedger {
         if (accrued != 0) dailyOn[e.id] = accrued;
         final own = debt.chargesOn(e.id) - accrued;
         if (own != 0) chargedWith[e.id] = (e.date, own);
+        final before = debt.beforeRecordsOn(e.id);
+        if (before != 0) beforeOn[e.id] = before;
         final owedAfter = walk.owedAfter(e);
         final paid = owedBefore - owedAfter + accrued;
         if (paid > 0) walked[e.id] = paid;
@@ -68,43 +73,87 @@ class FulizaLedger {
               (e) =>
                   e.kind == TransactionKind.fulizaDraw ||
                   e.kind == TransactionKind.fulizaRepayment ||
-                  paidBy.containsKey(e.id),
+                  paidBy.containsKey(e.id) ||
+                  beforeOn.containsKey(e.id),
             )
             .toList()
           ..sort(compareFulizaEntries);
 
-    // What was drawn comes off first, then the charges owed with it.
+    // What was drawn comes off first, oldest draw first, then the access
+    // fees and the daily charges owed with it, then what was owed from
+    // before the records (owner decision D-23). That last is never split
+    // into what was drawn and what was charged: nothing shows which.
     final principals = <int, int>{};
-    var outstanding = 0;
+    final splits = <int, FulizaRepaymentSplit>{};
+    final open = <(LedgerEntry, int)>[];
+    var fees = 0;
     var charges = 0;
+    var before = 0;
+    int take(int left, int owed) => left < owed ? left : owed;
     for (final entry in fuliza) {
-      charges += (chargedWith[entry.id]?.$2 ?? 0) + (dailyOn[entry.id] ?? 0);
+      fees += chargedWith[entry.id]?.$2 ?? 0;
+      charges += dailyOn[entry.id] ?? 0;
+      before += beforeOn[entry.id] ?? 0;
       if (entry.kind == TransactionKind.fulizaDraw) {
-        outstanding += entry.amountMinor;
+        open.add((entry, entry.amountMinor));
         continue;
       }
-      var left = paidBy[entry.id] ?? 0;
-      final principal = left < outstanding ? left : outstanding;
-      outstanding -= principal;
-      left -= principal;
-      charges -= left < charges ? left : charges;
-      principals[entry.id] = principal;
+      final paid = paidBy[entry.id] ?? 0;
+      var left = paid;
+      final draws = <(LedgerEntry, int)>[];
+      while (left > 0 && open.isNotEmpty) {
+        final (draw, owed) = open.first;
+        final part = take(left, owed);
+        draws.add((draw, part));
+        left -= part;
+        if (part == owed) {
+          open.removeAt(0);
+        } else {
+          open[0] = (draw, owed - part);
+        }
+      }
+      final feesPaid = take(left, fees);
+      fees -= feesPaid;
+      left -= feesPaid;
+      final chargesPaid = take(left, charges);
+      charges -= chargesPaid;
+      left -= chargesPaid;
+      final beforePaid = take(left, before);
+      before -= beforePaid;
+      left -= beforePaid;
+      final drawn = draws.fold(0, (sum, d) => sum + d.$2);
+      principals[entry.id] = drawn + beforePaid;
+      if (paid > 0) {
+        splits[entry.id] = FulizaRepaymentSplit(
+          draws: List.unmodifiable(draws),
+          accessFeesMinor: feesPaid,
+          dailyChargesMinor: chargesPaid,
+          beforeRecordsMinor: beforePaid,
+          unexplainedMinor: left,
+        );
+      }
     }
     daily.sort((a, b) => a.date.compareTo(b.date));
     return FulizaLedger._(
       principals,
+      splits,
       chargedWith,
       List.unmodifiable(daily),
-      outstanding + charges,
+      open.fold(0, (sum, d) => sum + d.$2) + fees + charges + before,
     );
   }
 
   final Map<int, int> _principalByRepaymentId;
+  final Map<int, FulizaRepaymentSplit> _splits;
+
+  /// What repayment [entry] paid, by what the records show it paid off
+  /// (owner decision D-23); null when it repaid nothing of Fuliza.
+  FulizaRepaymentSplit? splitOf(LedgerEntry entry) => _splits[entry.id];
   final Map<int, (CalendarDate, int)> _chargedWith;
   final List<FulizaDailyCharge> _daily;
 
-  /// Draws and the charges owed with them not yet repaid at the end of the
-  /// entries.
+  /// Draws, the charges owed with them and what was owed from before the
+  /// records, not yet repaid at the end of the entries.
   final int outstandingMinor;
 
   /// The Fuliza charges posted with [entry] itself, on its day: a booked
@@ -143,8 +192,10 @@ class FulizaLedger {
     return sum;
   }
 
-  /// What a repayment paid off the amounts drawn, leaving out the charges;
-  /// the whole amount, less [feeOf], for anything else.
+  /// What a repayment paid off the amounts drawn and off what was owed from
+  /// before the records, leaving out the charges the records show (counted
+  /// as costs when charged); the whole amount, less [feeOf], for anything
+  /// else.
   int principalOf(LedgerEntry entry) =>
       _principalByRepaymentId[entry.id] ?? entry.amountMinor - feeOf(entry);
 
@@ -178,6 +229,39 @@ class FulizaLedger {
       feesMinor: chargesInMonth(month),
     );
   }
+}
+
+/// What one Fuliza repayment paid off, by what the records show (owner
+/// decision D-23): the draws, oldest first, then their access fees, the
+/// daily charges, what was owed from before the records, and any rest no
+/// record explains. The parts add up to what it repaid.
+class FulizaRepaymentSplit {
+  const FulizaRepaymentSplit({
+    required this.draws,
+    required this.accessFeesMinor,
+    required this.dailyChargesMinor,
+    required this.beforeRecordsMinor,
+    required this.unexplainedMinor,
+  });
+
+  /// Each draw it paid off, with how much of it.
+  final List<(LedgerEntry, int)> draws;
+  final int accessFeesMinor;
+  final int dailyChargesMinor;
+
+  /// Owed before the first Fuliza message on record; never split into
+  /// drawn and charged.
+  final int beforeRecordsMinor;
+  final int unexplainedMinor;
+
+  int get drawsMinor => draws.fold(0, (sum, d) => sum + d.$2);
+
+  int get totalMinor =>
+      drawsMinor +
+      accessFeesMinor +
+      dailyChargesMinor +
+      beforeRecordsMinor +
+      unexplainedMinor;
 }
 
 /// One month of Fuliza use.
