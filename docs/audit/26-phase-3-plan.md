@@ -105,3 +105,9 @@ Needs samples before it can be built (no formats are invented): partial repaymen
 | L | R-4: Debt repaid counts what was owed from before the records; each repayment split by D-23 (`FulizaRepaymentSplit`) | Done | `fuliza_sequence_test.dart` |
 | L | R-3: a repayment read before the money in it came from is counted just after it, when the money in prints the balance before it and nothing between prints a balance | Done | `fuliza_sequence_test.dart` (repayment first); random-month journal property test unchanged |
 | L | R-1: S2 read | Done by K | `fuliza_sequence_test.dart` (no review items) |
+| L | R-7: a repayment or draw arriving again later, or spaced differently, is stored once | Already held: the app dedupes by receipt; now tested | `fuliza_sequence_test.dart` (repeated draw, repeated repayment) |
+| L | R-2: an unread message naming Fuliza since the line's last Fuliza message asks Still owed? at once, and reopens a kept answer | Done | `fuliza_still_owed_per_line_test.dart` (unread Fuliza message group) |
+| L | R-9: the sender's paybill or till on money received is never the owner's channel | Already held (`receivedThrough`); now tested | `line_routing_test.dart` |
+| L | Partial repayments, consecutive draws, either reference, before and after balances, a lost repayment | Done (synthetic entries; no partial-repayment wording is assumed) | `fuliza_repayment_split_test.dart`, `fuliza_sequence_test.dart` |
+| L | Screen Fuliza: owed, repayments split by D-23, draws with fee and total, the line's latest difference as the balance check's card; opened from a line's Fuliza on Debts | Done. Whole amounts show without cents, as across the app | `fuliza_screen_test.dart` |
+
