@@ -801,6 +801,16 @@ class Transactions extends Table {
   /// total. Only a row read from a message or a statement is hidden.
   BoolColumn get hiddenFromTotals =>
       boolean().withDefault(const Constant(false))();
+
+  /// Version 113 (Phase 3, D-22): why this row is in its space. `user`
+  /// when the person moved or kept it, `rule` for a rule they made,
+  /// `account` for the owner of its account, `line` for its line's space.
+  /// A bulk reroute moves only rows not set by the person. Null for rows
+  /// from before, whose choices stay in the setting that kept them.
+  TextColumn get routeSource => text().nullable().check(
+    // ignore: recursive_getters
+    routeSource.isIn(const ['rule', 'user', 'account', 'line']),
+  )();
 }
 
 /// What a payment switched to another space leaves on its account where
@@ -2629,6 +2639,107 @@ class AccountRates extends Table {
   Set<Column<Object>> get primaryKey => {accountId};
 }
 
+/// Version 113 (Phase 3, D-22, D-25): each yearly rate an account earned and
+/// the day it took effect, so an estimate uses the rate in force on each
+/// day. Rows from before are one per [AccountRates] row, as of when it was
+/// set (`existing`). Estimates only: never income.
+@DataClassName('AccountRateHistoryRow')
+@TableIndex(
+  name: 'account_rate_history_account',
+  columns: {#accountId, #effectiveFrom},
+  unique: true,
+)
+class AccountRateHistory extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get accountId =>
+      integer().references(Accounts, #id, onDelete: KeyAction.cascade)();
+
+  /// Yearly rate in basis points (1,120 = 11.2%), before tax.
+  IntColumn get rateBasisPoints => integer()();
+
+  /// When this rate took effect.
+  DateTimeColumn get effectiveFrom => dateTime()();
+
+  /// `simple` or `compound`; null until a source says (D-25).
+  TextColumn get interestKind => text().nullable().check(
+    // ignore: recursive_getters
+    interestKind.isIn(const ['simple', 'compound']),
+  )();
+
+  /// How often compound interest is added: `daily`, `monthly`,
+  /// `quarterly` or `yearly`; null for simple interest or until known.
+  TextColumn get compounding => text().nullable().check(
+    // ignore: recursive_getters
+    compounding.isIn(const ['daily', 'monthly', 'quarterly', 'yearly']),
+  )();
+
+  /// Where the rate came from: `user` (typed), `existing` (copied from the
+  /// rate kept before version 113), `message` or `statement`.
+  TextColumn get source => text().check(
+    // ignore: recursive_getters
+    source.isIn(const ['user', 'existing', 'message', 'statement']),
+  )();
+
+  DateTimeColumn get recordedAt => dateTime()();
+}
+
+/// Version 113 (Phase 3, D-22, D-24, D-27): who each account identity
+/// belongs to, kept in Personal's database only: a line, wallet, Pochi,
+/// till, paybill, product or bank account, by its value (a line's
+/// reference, `pochi:<lineId>`, a till number). `exclusive` to one space,
+/// `shared` between spaces, or `unassigned` until the person answers, when
+/// its money goes to Personal marked "Owner not confirmed" (D-24).
+@DataClassName('AccountOwnerRow')
+@TableIndex(
+  name: 'account_owners_identity',
+  columns: {#identityKind, #identityValue},
+  unique: true,
+)
+class AccountOwners extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  TextColumn get identityKind => text().check(
+    // ignore: recursive_getters
+    identityKind.isIn(const [
+      'line',
+      'wallet',
+      'pochi',
+      'till',
+      'paybill',
+      'product',
+      'bank_account',
+    ]),
+  )();
+  TextColumn get identityValue => text().withLength(min: 1)();
+
+  TextColumn get state => text().check(
+    // ignore: recursive_getters
+    state.isIn(const ['exclusive', 'shared', 'unassigned']),
+  )();
+
+  /// The space an `exclusive` identity belongs to; for a `shared` one, the
+  /// space it is shared with besides Personal. Null when `unassigned`.
+  TextColumn get spaceId => text().nullable()();
+
+  /// `user` (the person said), `existing` (an account that was in its
+  /// space before version 113, D-24) or `inferred`.
+  TextColumn get source => text().check(
+    // ignore: recursive_getters
+    source.isIn(const ['user', 'existing', 'inferred']),
+  )();
+
+  /// When the person confirmed it; null until they do.
+  DateTimeColumn get confirmedAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (state <> 'exclusive' OR space_id IS NOT NULL)",
+    "CHECK (state <> 'unassigned' OR space_id IS NULL)",
+    "CHECK (source <> 'user' OR confirmed_at IS NOT NULL)",
+  ];
+}
+
 // ---------------------------------------------------------------------------
 // Consulting billing (doc 15 §B, §C, §F; approved 2026-12-14). Calendar days
 // in these tables are integers `yyyymmdd`, free of time zones.
@@ -3556,6 +3667,15 @@ class BalanceObservations extends Table {
 
   /// Version 111 (S6): the message an `enquiry` balance came from.
   TextColumn get messageHash => text().nullable()();
+
+  /// Version 113 (Phase 3, D-22): what [balanceMinor] measures: `balance`,
+  /// what the account holds or the debt owes (every row from before), or
+  /// `owed`, a total owed on the account read from an enquiry, such as
+  /// Fuliza's. A balance check reads only `balance` rows.
+  TextColumn get measure => text()
+      .withDefault(const Constant('balance'))
+      // ignore: recursive_getters
+      .check(measure.isIn(const ['balance', 'owed']))();
 
   @override
   List<String> get customConstraints => [
