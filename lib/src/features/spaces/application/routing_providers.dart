@@ -10,6 +10,7 @@ import '../../../data/repositories/account_owners_repository.dart'
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/between_own_spaces.dart';
 import '../../../data/repositories/institutions_repository.dart';
+import '../../../data/repositories/route_memory.dart';
 import '../../../data/repositories/space_move_repository.dart';
 import '../../../domain/accounts/mpesa_family.dart';
 import '../../../domain/accounts/mpesa_lines.dart';
@@ -361,6 +362,7 @@ class SharedLineRouter {
     // worked out.
     await between?.undoStale(countsIn);
     var moved = await between?.infer(countsIn) ?? 0;
+    moved += await between?.keepTogether(countsIn) ?? 0;
     final byTarget = <String, List<int>>{};
     for (final a in await _personal.select(_personal.accounts).get()) {
       if (_betweenSpaces.contains(a.type)) continue;
@@ -372,6 +374,8 @@ class SharedLineRouter {
     }
     for (final MapEntry(key: to, value: accounts) in byTarget.entries) {
       final ids = await movableOnAccounts(_personal, accounts);
+      // A rule's or a line's answer comes back with the payment.
+      await RouteMemory(_personal).remember(ids);
       await _moveAll(ids, to, routeByAccount);
       moved += ids.length;
     }

@@ -99,7 +99,12 @@ void main() {
           );
 
   var receipt = 0;
-  Future<int> row(int accountId, {required bool inflow, int shillings = 2000}) {
+  Future<int> row(
+    int accountId, {
+    required bool inflow,
+    int shillings = 2000,
+    String? routeSource,
+  }) {
     receipt++;
     return personal
         .into(personal.transactions)
@@ -116,6 +121,7 @@ void main() {
             ),
             dedupeKey: Value('TST000000$receipt'),
             source: TransactionSource.sms,
+            routeSource: Value(routeSource),
           ),
         );
   }
@@ -416,6 +422,141 @@ void main() {
       (await rows(personal)).where((r) => r.accountId == pochiId),
       isEmpty,
       reason: 'nothing is made up in its place',
+    );
+  });
+
+  group('one business owns both accounts', () {
+    test('the transfer moves there whole and stays one transfer', () async {
+      await seed();
+      await own(pochi, 'duka');
+      await own(line2, 'duka');
+      final (out, into) = await send(wallet2, pochiId, shillings: 900);
+
+      await router.applyOwners();
+
+      expect(await byId(personal, out), isNull);
+      expect(await byId(personal, into), isNull);
+      final moved = await rows(duka);
+      expect(moved, hasLength(2));
+      final o = moved.singleWhere(
+        (r) => r.direction == TransactionDirection.outflow,
+      );
+      final i = moved.singleWhere(
+        (r) => r.direction == TransactionDirection.inflow,
+      );
+      expect(o.transferPairId, i.id);
+      expect(i.transferPairId, o.id);
+      expect(i.categoryOverrideId, isNull, reason: 'not a sale');
+      expect(
+        (await readPairEvidence(duka))[TransferPair(o.id, i.id)],
+        PairEvidence.code,
+      );
+      // Run again: nothing more.
+      expect(await router.applyOwners(), 0);
+      expect(await rows(duka), hasLength(2));
+    });
+
+    test('the Pochi going back to Personal makes it Pay yourself', () async {
+      await seed();
+      await own(pochi, 'duka');
+      await own(line2, 'duka');
+      final (_, _) = await send(wallet2, pochiId, shillings: 900);
+      await router.applyOwners();
+
+      final preview = await spaceAccounts.preview(
+        await listed(pochi),
+        const OwnerChoice.space(personalSpaceId),
+      );
+      expect(preview.paidYourself.count, 1);
+      expect(preview.paidYourself.inMinor, kes(900));
+      expect(preview.moving.count, 0);
+      expect(preview.total, 1);
+
+      await spaceAccounts.apply(
+        await listed(pochi),
+        const OwnerChoice.space(personalSpaceId),
+      );
+
+      final inDuka = (await rows(duka)).single;
+      expect(inDuka.direction, TransactionDirection.outflow);
+      expect(inDuka.transferPairId, isNull);
+      expect(
+        inDuka.categoryOverrideId,
+        await ensureCategory(duka, ownerPaySeed),
+      );
+      final back = (await rows(personal))
+          .singleWhere((r) => r.accountId == pochiId);
+      expect(
+        back.categoryOverrideId,
+        await ensureCategory(personal, payFromBusinessSeed),
+      );
+    });
+
+    test('Undo puts it back whole in the business', () async {
+      await seed();
+      await own(pochi, 'duka');
+      await own(line2, 'duka');
+      await send(wallet2, pochiId, shillings: 900);
+      await router.applyOwners();
+      final account = await listed(pochi);
+      const toPersonal = OwnerChoice.space(personalSpaceId);
+      final previous = await spaceAccounts.apply(account, toPersonal);
+
+      await spaceAccounts.undo(await listed(pochi), toPersonal, previous);
+
+      final moved = await rows(duka);
+      expect(moved, hasLength(2));
+      expect(moved.every((r) => r.transferPairId != null), isTrue);
+      expect(
+        (await rows(personal))
+            .where((r) => r.accountId == pochiId || r.accountId == wallet2),
+        isEmpty,
+      );
+    });
+  });
+
+  test('from one business to another, Put money in is previewed as Put '
+      'money in, not as moving', () async {
+    await seed();
+    await own(pochi, 'duka');
+    await send(wallet1, pochiId);
+    await router.applyOwners();
+
+    final preview = await spaceAccounts.preview(
+      await listed(pochi),
+      const OwnerChoice.space('consulting'),
+    );
+
+    expect(preview.putIn.count, 1);
+    expect(preview.putIn.inMinor, kes(2000));
+    expect(preview.moving.count, 0);
+    expect(preview.total, 1);
+  });
+
+  test('a rule\'s answer comes back with the payment on Undo, and on a '
+      'later owner change', () async {
+    await seed();
+    final ruled = await row(pochiId, inflow: true, routeSource: routeByRule);
+    final key = (await byId(personal, ruled))!.dedupeKey;
+    const toDuka = OwnerChoice.space('duka');
+    final previous = await spaceAccounts.apply(await listed(pochi), toDuka);
+    expect((await rows(duka)).single.routeSource, routeByAccount);
+
+    await spaceAccounts.undo(await listed(pochi), toDuka, previous);
+    final back = (await rows(personal)).singleWhere((r) => r.dedupeKey == key);
+    expect(back.routeSource, routeByRule);
+
+    // Moved by the background pass, then back by the person's change.
+    await own(pochi, 'duka');
+    await router.applyOwners();
+    expect(await rows(duka), hasLength(1));
+    await spaceAccounts.apply(
+      await listed(pochi),
+      const OwnerChoice.space(personalSpaceId),
+    );
+    expect(
+      (await rows(personal)).singleWhere((r) => r.dedupeKey == key).routeSource,
+      routeByRule,
     );
   });
 }

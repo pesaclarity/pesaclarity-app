@@ -6,6 +6,7 @@ import '../../../data/database/app_database.dart';
 import '../../../data/database/space_databases.dart';
 import '../../../data/repositories/account_owners_repository.dart';
 import '../../../data/repositories/between_own_spaces.dart';
+import '../../../data/repositories/route_memory.dart';
 import '../../../data/repositories/space_move_repository.dart';
 import '../../../domain/accounts/mpesa_lines.dart';
 import '../../../domain/spaces/account_ownership.dart';
@@ -279,18 +280,6 @@ class SpaceAccounts {
       return MovePreview(moving: MoneyTotals.none, kept: 0, staying: staying);
     }
     final to = choice.countsIn;
-    var moving = MoneyTotals.none;
-    for (final space in await _businesses()) {
-      if (space == to) continue;
-      moving += await _with(space, (db) async {
-        final ids = await routedByOwnerFrom(
-          db,
-          fromSpaceId: personalSpaceId,
-          accountId: id,
-        );
-        return totalsOf(db, ids);
-      });
-    }
     final owned = {
       ...await owners.all(),
       account.identity: AccountOwner(
@@ -301,32 +290,40 @@ class SpaceAccounts {
       ),
     };
     final countsIn = await _countsIn(owned);
+    // Own transfers first: they are counted as what they become (R-17),
+    // and left out of the ordinary counts below.
+    final outcome = await _with(
+      personalSpaceId,
+      (db) => _between(db).outcomeOf(id, countsIn),
+    );
+    var moving = MoneyTotals.of(outcome.moving);
+    for (final space in await _businesses()) {
+      if (space == to) continue;
+      final skip = outcome.skipElsewhere[space] ?? const {};
+      moving += await _with(space, (db) async {
+        final ids = await routedByOwnerFrom(
+          db,
+          fromSpaceId: personalSpaceId,
+          accountId: id,
+        );
+        return totalsOf(db, await withoutKeys(db, ids, skip));
+      });
+    }
     return _with(personalSpaceId, (db) async {
       if (to != personalSpaceId) {
-        moving += await totalsOf(db, await movableOnAccounts(db, [id]));
-      }
-      var putIn = MoneyTotals.none;
-      var paid = MoneyTotals.none;
-      for (final p in await _between(db).crossing(countsIn)) {
-        if (p.business.accountId != id && p.personal.accountId != id) continue;
-        final one = MoneyTotals(
-          count: 1,
-          inMinor: p.business.amountMinor,
-          outMinor: 0,
-        );
-        if (p.kind == BetweenKind.putIn) {
-          putIn += one;
-        } else {
-          paid += one;
-        }
+        final ids = await movableOnAccounts(db, [id]);
+        moving += await totalsOf(db, [
+          for (final i in ids)
+            if (!outcome.skipPersonal.contains(i)) i,
+        ]);
       }
       return MovePreview(
         moving: moving,
         kept: await placedOn(db, id),
         staying: 0,
         balanceMinor: await lastBalanceOn(db, id),
-        putIn: putIn,
-        paidYourself: paid,
+        putIn: MoneyTotals.of(outcome.putIn),
+        paidYourself: MoneyTotals.of(outcome.paidYourself),
       );
     });
   }
@@ -431,12 +428,15 @@ class SpaceAccounts {
     }
     final countsIn = await _countsIn();
     await _with(personalSpaceId, (db) async {
-      // Money between spaces worked out before goes back to the own
-      // transfer it was, so it is never moved as an ordinary payment.
-      await _between(db).undoStale(countsIn);
+      final between = _between(db);
+      final memory = RouteMemory(db);
+      // Own transfers moved before go back to the transfer they were, so
+      // none is moved as an ordinary payment.
+      await between.undoStale(countsIn);
       if (to != personalSpaceId) {
         final ids = await movableOnAccounts(db, [id]);
         if (ids.isNotEmpty) {
+          await memory.remember(ids);
           await DriftSpaceMoveRepository(
             db,
             open,
@@ -444,8 +444,12 @@ class SpaceAccounts {
           ).moveMany(ids, to, routeSource: routeByAccount);
         }
       }
-      // Then every own transfer that now crosses owners (R-17).
-      await _between(db).infer(countsIn);
+      // Then every own transfer that now crosses owners (R-17), or lies
+      // within one business.
+      await between.infer(countsIn);
+      await between.keepTogether(countsIn);
+      // What came back gets the answer it had before it moved.
+      await memory.restore();
     });
   }
 }

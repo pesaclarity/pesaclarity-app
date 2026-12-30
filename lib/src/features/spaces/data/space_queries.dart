@@ -278,6 +278,9 @@ class MoneyTotals {
     required this.outMinor,
   });
 
+  factory MoneyTotals.of(({int count, int inMinor, int outMinor}) t) =>
+      MoneyTotals(count: t.count, inMinor: t.inMinor, outMinor: t.outMinor);
+
   static const none = MoneyTotals(count: 0, inMinor: 0, outMinor: 0);
 
   final int count;
@@ -289,4 +292,24 @@ class MoneyTotals {
     inMinor: inMinor + other.inMinor,
     outMinor: outMinor + other.outMinor,
   );
+}
+
+/// [ids] in [db] but those whose message key (dedupe key, else message
+/// hash) is one of [keys].
+Future<List<int>> withoutKeys(
+  AppDatabase db,
+  List<int> ids,
+  Set<String> keys,
+) async {
+  if (keys.isEmpty || ids.isEmpty) return ids;
+  final out = <int>[];
+  for (var i = 0; i < ids.length; i += 500) {
+    final chunk = ids.sublist(i, (i + 500).clamp(0, ids.length));
+    for (final r in await (db.select(
+      db.transactions,
+    )..where((t) => t.id.isIn(chunk))).get()) {
+      if (!keys.contains(r.dedupeKey ?? r.messageHash)) out.add(r.id);
+    }
+  }
+  return out;
 }

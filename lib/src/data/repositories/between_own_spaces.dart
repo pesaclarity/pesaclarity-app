@@ -10,10 +10,11 @@ import 'app_settings_repository.dart';
 import 'category_seeds.dart';
 import 'manual_records.dart';
 import 'own_moves.dart';
+import 'route_memory.dart';
 import 'space_move_repository.dart';
 import 'transactions_repository.dart';
 
-/// Which way money went between the person's own spaces (R-17, D-28).
+/// Which way money went between Personal and a business (R-17, D-28).
 enum BetweenKind {
   /// From an account Personal owns to one a business owns.
   putIn,
@@ -88,6 +89,119 @@ class BetweenEntry {
   };
 }
 
+/// Both sides of one own transfer between two accounts one business owns
+/// outright, moved there together and paired again there (D-28), kept in
+/// Personal so they come back as one transfer when an owner changes.
+class TogetherEntry {
+  const TogetherEntry({
+    required this.spaceId,
+    required this.outAccountId,
+    required this.outKey,
+    required this.inAccountId,
+    required this.inKey,
+    required this.evidence,
+  });
+
+  factory TogetherEntry.fromJson(Map<String, Object?> json) => TogetherEntry(
+    spaceId: json['spaceId']! as String,
+    outAccountId: json['outAccountId']! as int,
+    outKey: json['outKey']! as String,
+    inAccountId: json['inAccountId']! as int,
+    inKey: json['inKey']! as String,
+    evidence: PairEvidence.values.byName(json['evidence']! as String),
+  );
+
+  /// The business both accounts count in.
+  final String spaceId;
+
+  /// Each side's account, in Personal, and its message key.
+  final int outAccountId;
+  final String outKey;
+  final int inAccountId;
+  final String inKey;
+  final PairEvidence evidence;
+
+  Map<String, Object?> toJson() => {
+    'spaceId': spaceId,
+    'outAccountId': outAccountId,
+    'outKey': outKey,
+    'inAccountId': inAccountId,
+    'inKey': inKey,
+    'evidence': evidence.name,
+  };
+}
+
+/// How many payments, and their money in and out, as a preview counts
+/// them.
+typedef SideTotals = ({int count, int inMinor, int outMinor});
+
+const SideTotals noSideTotals = (count: 0, inMinor: 0, outMinor: 0);
+
+SideTotals addTotals(SideTotals a, SideTotals b) => (
+  count: a.count + b.count,
+  inMinor: a.inMinor + b.inMinor,
+  outMinor: a.outMinor + b.outMinor,
+);
+
+SideTotals _totalsOf(TransactionRecord r) =>
+    r.direction == TransactionDirection.inflow
+    ? (count: 1, inMinor: r.amountMinor, outMinor: 0)
+    : (count: 1, inMinor: 0, outMinor: r.amountMinor + r.feeMinor);
+
+/// What changing one account's owner does to own transfers (R-17, D-28),
+/// for Move preview: money between spaces, payments that move as one
+/// transfer, and the payments an ordinary count must leave out so none is
+/// counted twice.
+class BetweenOutcome {
+  const BetweenOutcome({
+    this.putIn = noSideTotals,
+    this.paidYourself = noSideTotals,
+    this.moving = noSideTotals,
+    this.skipPersonal = const {},
+    this.skipElsewhere = const {},
+  });
+
+  /// Put money in and Pay yourself, each by the amount moved.
+  final SideTotals putIn;
+  final SideTotals paidYourself;
+
+  /// Sides of own transfers that change space.
+  final SideTotals moving;
+
+  /// Payments in Personal, by id, and in each business, by message key,
+  /// already counted here.
+  final Set<int> skipPersonal;
+  final Map<String, Set<String>> skipElsewhere;
+}
+
+/// Where both sides of an own transfer end up, by where each account
+/// counts.
+enum _Lands {
+  /// Put money in, in the business.
+  putIn,
+
+  /// Pay yourself, from the business.
+  payYourself,
+
+  /// Both in one business, as one transfer.
+  together,
+
+  /// Both in Personal, as one transfer: within Personal, or between two
+  /// businesses.
+  personal,
+}
+
+({_Lands lands, String space}) _land(String from, String to) {
+  if (from == personalSpaceId && to != personalSpaceId) {
+    return (lands: _Lands.putIn, space: to);
+  }
+  if (from != personalSpaceId && to == personalSpaceId) {
+    return (lands: _Lands.payYourself, space: from);
+  }
+  if (from == to) return (lands: _Lands.together, space: from);
+  return (lands: _Lands.personal, space: personalSpaceId);
+}
+
 /// Where Personal keeps the moves between own spaces it worked out.
 const betweenOwnSpacesKey = 'ownership.betweenSpaces';
 
@@ -116,23 +230,43 @@ typedef BetweenPair = ({
   PairEvidence evidence,
 });
 
+/// A transfer pair in Personal between two accounts one business owns,
+/// before it moves there.
+typedef TogetherPair = ({
+  String spaceId,
+  TransactionRecord out,
+  TransactionRecord into,
+  PairEvidence evidence,
+});
+
+typedef _Proven = ({
+  TransactionRecord out,
+  TransactionRecord into,
+  PairEvidence evidence,
+  Account outAccount,
+  Account inAccount,
+});
+
 /// Money between the person's own spaces, worked out from who owns each
 /// side of an own transfer in Personal (R-17, D-28): a send from an
 /// account Personal owns to one a business owns is Put money in there; the
-/// reverse is Pay yourself. Only a transfer a code, a number or the person
-/// proved counts; a guess kept from before is left as it is. The
-/// business's side moves to the business on its owner's account; Personal's
-/// stays, filed as money moved into or paid from the business, never as
-/// spending or new income.
+/// reverse is Pay yourself; a send between two accounts one business owns
+/// moves there whole, still one transfer. Only a transfer a code, a number
+/// or the person proved counts; a guess kept from before is left as it is.
+/// The business's side moves to the business on its owner's account;
+/// Personal's stays, filed as money moved into or paid from the business,
+/// never as spending or new income.
 class BetweenOwnSpaces {
   BetweenOwnSpaces(this._db, {required this.open, required this.nameOf})
-    : _settings = DriftAppSettingsRepository(_db);
+    : _settings = DriftAppSettingsRepository(_db),
+      _memory = RouteMemory(_db);
 
   /// Personal's database.
   final AppDatabase _db;
   final Future<(AppDatabase, bool)> Function(String spaceId) open;
   final Future<String> Function(String spaceId) nameOf;
   final AppSettingsRepository _settings;
+  final RouteMemory _memory;
 
   Future<T> _with<T>(
     String spaceId,
@@ -146,34 +280,43 @@ class BetweenOwnSpaces {
     }
   }
 
-  /// The moves worked out so far.
-  Future<List<BetweenEntry>> entries() async {
+  Future<({List<BetweenEntry> entries, List<TogetherEntry> together})>
+  _read() async {
     final json = await _settings.readJson(betweenOwnSpacesKey);
-    final list = json?['entries'];
-    if (list is! List) return const [];
-    return [
-      for (final e in list)
-        if (e is Map<String, Object?>) BetweenEntry.fromJson(e),
+    List<Map<String, Object?>> listOf(String key) => [
+      if (json?[key] case final List<Object?> list)
+        for (final e in list)
+          if (e is Map<String, Object?>) e,
     ];
+    return (
+      entries: [for (final e in listOf('entries')) BetweenEntry.fromJson(e)],
+      together: [for (final e in listOf('together')) TogetherEntry.fromJson(e)],
+    );
   }
 
-  Future<void> _save(List<BetweenEntry> entries) =>
-      _settings.writeJson(betweenOwnSpacesKey, {
-        'entries': [for (final e in entries) e.toJson()],
-      });
+  /// The moves between Personal and a business worked out so far.
+  Future<List<BetweenEntry>> entries() async => (await _read()).entries;
+
+  /// The transfers moved whole into a business so far.
+  Future<List<TogetherEntry>> together() async => (await _read()).together;
+
+  Future<void> _save(
+    List<BetweenEntry> entries,
+    List<TogetherEntry> together,
+  ) => _settings.writeJson(betweenOwnSpacesKey, {
+    'entries': [for (final e in entries) e.toJson()],
+    'together': [for (final e in together) e.toJson()],
+  });
 
   static String? _keyOf(TransactionRecord tx) => tx.dedupeKey ?? tx.messageHash;
 
-  /// The own transfers in Personal that cross its owners, by [countsIn].
-  Future<List<BetweenPair>> crossing(
-    String Function(Account account) countsIn,
-  ) async {
-    final accounts = {
-      for (final a in await _db.select(_db.accounts).get()) a.id: a,
-    };
-    if (!accounts.values.any((a) => countsIn(a) != personalSpaceId)) {
-      return const [];
-    }
+  Future<Map<int, Account>> _accounts() async => {
+    for (final a in await _db.select(_db.accounts).get()) a.id: a,
+  };
+
+  /// Every own transfer in Personal that a code, a number or the person
+  /// proved, between two of its own accounts.
+  Future<List<_Proven>> _proven(Map<int, Account> accounts) async {
     final evidence = await readPairEvidence(_db);
     final paired = {
       for (final r in await (_db.select(
@@ -181,7 +324,7 @@ class BetweenOwnSpaces {
       )..where((t) => t.transferPairId.isNotNull())).get())
         r.id: r,
     };
-    final out = <BetweenPair>[];
+    final out = <_Proven>[];
     for (final o in paired.values) {
       if (o.direction != TransactionDirection.outflow) continue;
       final i = paired[o.transferPairId];
@@ -192,37 +335,77 @@ class BetweenOwnSpaces {
       final ai = accounts[i.accountId];
       if (ao == null || ai == null) continue;
       if (ao.type.isBetweenSpaces || ai.type.isBetweenSpaces) continue;
-      final from = countsIn(ao);
-      final to = countsIn(ai);
-      final BetweenPair pair;
-      if (from == personalSpaceId && to != personalSpaceId) {
-        pair = (
-          kind: BetweenKind.putIn,
-          spaceId: to,
-          business: i,
-          personal: o,
-          evidence: proof,
-        );
-      } else if (from != personalSpaceId && to == personalSpaceId) {
-        pair = (
-          kind: BetweenKind.payYourself,
-          spaceId: from,
-          business: o,
-          personal: i,
-          evidence: proof,
-        );
-      } else {
-        // Within Personal, or between businesses: not money between
-        // Personal and a business.
-        continue;
-      }
-      // What the person placed stays, and a side with no message key
-      // could not be found again to put the transfer back.
-      if (pair.business.routeSource == routeByUser) continue;
-      if (_keyOf(pair.business) == null) continue;
-      out.add(pair);
+      out.add((
+        out: o,
+        into: i,
+        evidence: proof,
+        outAccount: ao,
+        inAccount: ai,
+      ));
     }
     return out;
+  }
+
+  /// Whether [r] may move by its account's owner and be found again: not
+  /// placed by the person, and with a message key.
+  static bool _movable(TransactionRecord r) =>
+      r.routeSource != routeByUser && _keyOf(r) != null;
+
+  /// The own transfers in Personal that cross its owners, by [countsIn].
+  Future<List<BetweenPair>> crossing(
+    String Function(Account account) countsIn,
+  ) async {
+    final accounts = await _accounts();
+    if (!accounts.values.any((a) => countsIn(a) != personalSpaceId)) {
+      return const [];
+    }
+    final out = <BetweenPair>[];
+    for (final p in await _proven(accounts)) {
+      final land = _land(countsIn(p.outAccount), countsIn(p.inAccount));
+      final BetweenPair pair;
+      switch (land.lands) {
+        case _Lands.putIn:
+          pair = (
+            kind: BetweenKind.putIn,
+            spaceId: land.space,
+            business: p.into,
+            personal: p.out,
+            evidence: p.evidence,
+          );
+        case _Lands.payYourself:
+          pair = (
+            kind: BetweenKind.payYourself,
+            spaceId: land.space,
+            business: p.out,
+            personal: p.into,
+            evidence: p.evidence,
+          );
+        case _Lands.together || _Lands.personal:
+          continue;
+      }
+      if (_movable(pair.business)) out.add(pair);
+    }
+    return out;
+  }
+
+  /// The own transfers in Personal between two accounts one business owns,
+  /// by [countsIn].
+  Future<List<TogetherPair>> sameBusiness(
+    String Function(Account account) countsIn,
+  ) async {
+    final accounts = await _accounts();
+    if (!accounts.values.any((a) => countsIn(a) != personalSpaceId)) {
+      return const [];
+    }
+    return [
+      for (final p in await _proven(accounts))
+        if (_land(countsIn(p.outAccount), countsIn(p.inAccount)) case (
+          lands: _Lands.together,
+          :final space,
+        ))
+          if (_movable(p.out) && _movable(p.into))
+            (spaceId: space, out: p.out, into: p.into, evidence: p.evidence),
+    ];
   }
 
   /// Makes every own transfer that crosses its owners, by [countsIn], a
@@ -230,7 +413,8 @@ class BetweenOwnSpaces {
   Future<int> infer(String Function(Account account) countsIn) async {
     final pairs = await crossing(countsIn);
     if (pairs.isEmpty) return 0;
-    final kept = [...await entries()];
+    final kept = await _read();
+    final entries = [...kept.entries];
     final mover = DriftSpaceMoveRepository(_db, open, nameOf: nameOf);
     var made = 0;
     for (final p in pairs) {
@@ -239,6 +423,7 @@ class BetweenOwnSpaces {
         p.spaceId,
         (db) => ensureCategory(db, putIn ? ownerCapitalSeed : ownerPaySeed),
       );
+      await _memory.remember([p.business.id]);
       await mover.move(
         p.business.id,
         p.spaceId,
@@ -247,17 +432,14 @@ class BetweenOwnSpaces {
       );
       // A side the move could not take (kept by a savings app) stays a
       // transfer.
-      final left = await (_db.select(
-        _db.transactions,
-      )..where((t) => t.id.equals(p.business.id))).getSingleOrNull();
-      if (left != null) continue;
+      if (await _byId(p.business.id) != null) continue;
       final ours = await ensureCategory(
         _db,
         putIn ? putIntoBusinessSeed : payFromBusinessSeed,
       );
       await setCategoryOverride(_db, p.personal.id, ours);
       await _setRouteSource(p.personal.id, routeByAccount);
-      kept.add(
+      entries.add(
         BetweenEntry(
           kind: p.kind,
           spaceId: p.spaceId,
@@ -271,37 +453,91 @@ class BetweenOwnSpaces {
           priorRouteSource: p.personal.routeSource,
         ),
       );
-      await _save(kept);
+      await _save(entries, kept.together);
       made++;
     }
     return made;
   }
 
-  /// Puts back as an own transfer each move whose sides, by [countsIn], no
-  /// longer count in Personal and its business: the business's side comes
-  /// back to Personal, Personal's side gets back the category it had, and
-  /// the pair is proven as before. Returns how many.
+  /// Moves every own transfer between two accounts one business owns, by
+  /// [countsIn], to that business, both sides, and pairs them again there.
+  /// Returns how many.
+  Future<int> keepTogether(String Function(Account account) countsIn) async {
+    final pairs = await sameBusiness(countsIn);
+    if (pairs.isEmpty) return 0;
+    final kept = await _read();
+    final together = [...kept.together];
+    final mover = DriftSpaceMoveRepository(_db, open, nameOf: nameOf);
+    var made = 0;
+    for (final p in pairs) {
+      final outKey = _keyOf(p.out)!;
+      final inKey = _keyOf(p.into)!;
+      await _memory.remember([p.out.id, p.into.id]);
+      await mover.move(p.out.id, p.spaceId, routeSource: routeByAccount);
+      if (await _byId(p.out.id) != null) continue;
+      await mover.move(p.into.id, p.spaceId, routeSource: routeByAccount);
+      if (await _byId(p.into.id) != null) {
+        // The other side could not move: both stay, one transfer.
+        final back = await _bringBack(p.spaceId, p.out.accountId, outKey);
+        if (back != null && back.transferPairId == null) {
+          await DriftTransactionsRepository(_db).saveTransferPairs([
+            TransferPair(back.id, p.into.id),
+          ], evidence: p.evidence);
+        }
+        continue;
+      }
+      await _with(p.spaceId, (db) async {
+        final o = await _rowIn(db, p.out.accountId, outKey);
+        final i = await _rowIn(db, p.into.accountId, inKey);
+        if (o == null || i == null) return;
+        await DriftTransactionsRepository(
+          db,
+        ).saveTransferPairs([TransferPair(o.id, i.id)], evidence: p.evidence);
+        // A transfer is not a sale: the move filed its money in as one.
+        if (p.into.categoryOverrideId == null) {
+          await setCategoryOverride(db, i.id, null);
+        }
+      });
+      together.add(
+        TogetherEntry(
+          spaceId: p.spaceId,
+          outAccountId: p.out.accountId,
+          outKey: outKey,
+          inAccountId: p.into.accountId,
+          inKey: inKey,
+          evidence: p.evidence,
+        ),
+      );
+      await _save(kept.entries, together);
+      made++;
+    }
+    return made;
+  }
+
+  /// Puts back as an own transfer in Personal each move whose accounts, by
+  /// [countsIn], no longer count where it went: the business's sides come
+  /// back to Personal, Personal's side gets back the category and answer it
+  /// had (unless the person changed them since), and the pair is proven as
+  /// before. Returns how many.
   Future<int> undoStale(String Function(Account account) countsIn) async {
-    final all = await entries();
-    if (all.isEmpty) return 0;
-    final accounts = {
-      for (final a in await _db.select(_db.accounts).get()) a.id: a,
-    };
-    final kept = <BetweenEntry>[];
+    final kept = await _read();
+    if (kept.entries.isEmpty && kept.together.isEmpty) return 0;
+    final accounts = await _accounts();
+    final entries = <BetweenEntry>[];
+    final together = <TogetherEntry>[];
     var undone = 0;
-    for (final e in all) {
+    for (final e in kept.entries) {
       final theirs = accounts[e.accountId];
       final ours = accounts[e.personalAccountId];
       if (theirs == null || ours == null) continue;
       if (countsIn(theirs) == e.spaceId && countsIn(ours) == personalSpaceId) {
-        kept.add(e);
+        entries.add(e);
         continue;
       }
-      final mine = await (_db.select(
-        _db.transactions,
-      )..where((t) => t.id.equals(e.personalId))).getSingleOrNull();
-      var back = await _businessSideHere(e);
-      back ??= await _bringBack(e);
+      final mine = await _byId(e.personalId);
+      final back =
+          await _here(e.accountId, e.key) ??
+          await _bringBack(e.spaceId, e.accountId, e.key);
       if (back == null) {
         // Deleted in the business, or not there to bring back: the move
         // is over, and Personal's side stays as the person sees it.
@@ -325,52 +561,208 @@ class BetweenOwnSpaces {
       }
       undone++;
     }
-    if (undone > 0 || kept.length != all.length) await _save(kept);
+    for (final t in kept.together) {
+      final ao = accounts[t.outAccountId];
+      final ai = accounts[t.inAccountId];
+      if (ao == null || ai == null) continue;
+      if (countsIn(ao) == t.spaceId && countsIn(ai) == t.spaceId) {
+        together.add(t);
+        continue;
+      }
+      final out =
+          await _here(t.outAccountId, t.outKey) ??
+          await _bringBack(t.spaceId, t.outAccountId, t.outKey);
+      final into =
+          await _here(t.inAccountId, t.inKey) ??
+          await _bringBack(t.spaceId, t.inAccountId, t.inKey);
+      if (out != null &&
+          into != null &&
+          out.transferPairId == null &&
+          into.transferPairId == null) {
+        await DriftTransactionsRepository(_db).saveTransferPairs([
+          TransferPair(out.id, into.id),
+        ], evidence: t.evidence);
+      }
+      undone++;
+    }
+    final dropped =
+        entries.length != kept.entries.length ||
+        together.length != kept.together.length;
+    if (dropped) await _save(entries, together);
+    if (undone > 0) await _memory.restore();
     return undone;
   }
 
-  Future<TransactionRecord?> _businessSideHere(BetweenEntry e) =>
+  /// What changing [accountId]'s owner, so that accounts count as
+  /// [countsIn] says, does to own transfers, before anything moves.
+  Future<BetweenOutcome> outcomeOf(
+    int accountId,
+    String Function(Account account) countsIn,
+  ) async {
+    final accounts = await _accounts();
+    final kept = await _read();
+    var putIn = noSideTotals;
+    var paid = noSideTotals;
+    var moving = noSideTotals;
+    final skipPersonal = <int>{};
+    final skipElsewhere = <String, Set<String>>{};
+
+    // Where each side is now, from here or the business it went to.
+    Future<(TransactionRecord, String)?> find(
+      String space,
+      int account,
+      String key,
+    ) async {
+      if (await _here(account, key) case final row?) {
+        return (row, personalSpaceId);
+      }
+      final row = await _with(space, (db) => _rowIn(db, account, key));
+      if (row == null) return null;
+      (skipElsewhere[space] ??= {}).add(key);
+      return (row, space);
+    }
+
+    void land(
+      Account outAccount,
+      Account inAccount,
+      List<(TransactionRecord, String)?> sides,
+    ) {
+      final where = _land(countsIn(outAccount), countsIn(inAccount));
+      final present = sides.nonNulls.toList();
+      if (present.isEmpty) return;
+      final amount = present.first.$1.amountMinor;
+      switch (where.lands) {
+        case _Lands.putIn:
+          putIn = addTotals(putIn, (count: 1, inMinor: amount, outMinor: 0));
+        case _Lands.payYourself:
+          paid = addTotals(paid, (count: 1, inMinor: amount, outMinor: 0));
+        case _Lands.together || _Lands.personal:
+          for (final (row, space) in present) {
+            if (space != where.space) {
+              moving = addTotals(moving, _totalsOf(row));
+            }
+          }
+      }
+    }
+
+    for (final e in kept.entries) {
+      if (e.accountId != accountId && e.personalAccountId != accountId) {
+        continue;
+      }
+      final theirs = accounts[e.accountId];
+      final ours = accounts[e.personalAccountId];
+      if (theirs == null || ours == null) continue;
+      if (countsIn(theirs) == e.spaceId && countsIn(ours) == personalSpaceId) {
+        continue;
+      }
+      final mine = await _byId(e.personalId);
+      if (mine != null) skipPersonal.add(mine.id);
+      final business = await find(e.spaceId, e.accountId, e.key);
+      final personal = mine == null ? null : (mine, personalSpaceId);
+      final wasPutIn = e.kind == BetweenKind.putIn;
+      land(wasPutIn ? ours : theirs, wasPutIn ? theirs : ours, [
+        business,
+        personal,
+      ]);
+    }
+    for (final t in kept.together) {
+      if (t.outAccountId != accountId && t.inAccountId != accountId) continue;
+      final ao = accounts[t.outAccountId];
+      final ai = accounts[t.inAccountId];
+      if (ao == null || ai == null) continue;
+      if (countsIn(ao) == t.spaceId && countsIn(ai) == t.spaceId) continue;
+      land(ao, ai, [
+        await find(t.spaceId, t.outAccountId, t.outKey),
+        await find(t.spaceId, t.inAccountId, t.inKey),
+      ]);
+    }
+    bool involves(TransactionRecord a, TransactionRecord b) =>
+        a.accountId == accountId || b.accountId == accountId;
+    for (final p in await crossing(countsIn)) {
+      if (!involves(p.business, p.personal)) continue;
+      final one = (count: 1, inMinor: p.business.amountMinor, outMinor: 0);
+      if (p.kind == BetweenKind.putIn) {
+        putIn = addTotals(putIn, one);
+      } else {
+        paid = addTotals(paid, one);
+      }
+    }
+    for (final p in await sameBusiness(countsIn)) {
+      if (!involves(p.out, p.into)) continue;
+      moving = addTotals(
+        moving,
+        addTotals(_totalsOf(p.out), _totalsOf(p.into)),
+      );
+    }
+    return BetweenOutcome(
+      putIn: putIn,
+      paidYourself: paid,
+      moving: moving,
+      skipPersonal: skipPersonal,
+      skipElsewhere: skipElsewhere,
+    );
+  }
+
+  Future<TransactionRecord?> _byId(int id) => (_db.select(
+    _db.transactions,
+  )..where((t) => t.id.equals(id))).getSingleOrNull();
+
+  /// The payment on [accountId] in Personal with message key [key].
+  Future<TransactionRecord?> _here(int accountId, String key) =>
       (_db.select(_db.transactions)
             ..where(
               (t) =>
-                  t.accountId.equals(e.accountId) &
-                  (t.dedupeKey.equals(e.key) | t.messageHash.equals(e.key)),
+                  t.accountId.equals(accountId) &
+                  (t.dedupeKey.equals(key) | t.messageHash.equals(key)),
             )
             ..limit(1))
           .getSingleOrNull();
 
-  /// Brings the business's side of [e] back to Personal from the business
-  /// it was moved to, if it is still there.
-  Future<TransactionRecord?> _bringBack(BetweenEntry e) async {
+  /// The payment in a business [db] moved there from [accountId] in
+  /// Personal, with message key [key].
+  static Future<TransactionRecord?> _rowIn(
+    AppDatabase db,
+    int accountId,
+    String key,
+  ) async {
+    final a = db.accounts;
+    final t = db.transactions;
+    final row =
+        await (db.select(t).join([innerJoin(a, a.id.equalsExp(t.accountId))])
+              ..where(
+                a.type.equalsValue(AccountType.ownersAccount) &
+                    a.linkedSpaceId.equals(personalSpaceId) &
+                    a.linkedAccountId.equals(accountId) &
+                    (t.dedupeKey.equals(key) | t.messageHash.equals(key)),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    return row?.readTable(t);
+  }
+
+  /// Brings the payment on [accountId] with message key [key] back to
+  /// Personal from [spaceId], if it is still there.
+  Future<TransactionRecord?> _bringBack(
+    String spaceId,
+    int accountId,
+    String key,
+  ) async {
     try {
-      await _with(e.spaceId, (db) async {
-        final a = db.accounts;
-        final t = db.transactions;
-        final row =
-            await (db.select(t).join([
-                    innerJoin(a, a.id.equalsExp(t.accountId)),
-                  ])
-                  ..where(
-                    a.type.equalsValue(AccountType.ownersAccount) &
-                        a.linkedSpaceId.equals(personalSpaceId) &
-                        a.linkedAccountId.equals(e.accountId) &
-                        t.dedupeKey.equals(e.key),
-                  )
-                  ..limit(1))
-                .getSingleOrNull();
+      await _with(spaceId, (db) async {
+        final row = await _rowIn(db, accountId, key);
         if (row == null) return;
         await DriftSpaceMoveRepository(
           db,
           open,
-          sourceSpaceId: e.spaceId,
+          sourceSpaceId: spaceId,
           nameOf: nameOf,
-        ).move(row.readTable(t).id, personalSpaceId, routeSource: null);
+        ).move(row.id, personalSpaceId, routeSource: null);
       });
     } on Object {
       // The business cannot be opened (deleted): nothing to bring back.
       return null;
     }
-    return _businessSideHere(e);
+    return _here(accountId, key);
   }
 
   Future<void> _setRouteSource(int id, String? routeSource) =>
