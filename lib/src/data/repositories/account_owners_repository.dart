@@ -3,6 +3,22 @@ import 'package:drift/drift.dart';
 import '../../domain/spaces/account_ownership.dart';
 import '../database/app_database.dart';
 
+/// [account]'s identity ([identityOfAccount]).
+AccountIdentity? identityOfRow(Account account) => identityOfAccount(
+  institutionId: account.institutionId,
+  reference: account.reference,
+  product: account.product,
+  type: account.type,
+);
+
+/// What [account] says of itself, for [existingOwners].
+AccountFacts factsOfRow(Account account) => (
+  institutionId: account.institutionId,
+  reference: account.reference,
+  product: account.product,
+  type: account.type,
+);
+
 /// Which space owns each account (D-22, D-24), kept in Personal's database
 /// only: one row per identity, the same for every space.
 class AccountOwnersRepository {

@@ -5,6 +5,8 @@ import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/database/space_databases.dart';
+import '../../../data/repositories/account_owners_repository.dart'
+    show identityOfRow;
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/institutions_repository.dart';
 import '../../../data/repositories/space_move_repository.dart';
@@ -350,13 +352,7 @@ class SharedLineRouter {
     final byTarget = <String, List<int>>{};
     for (final a in await _personal.select(_personal.accounts).get()) {
       if (_betweenSpaces.contains(a.type)) continue;
-      final identity = identityOfAccount(
-        institutionId: a.institutionId,
-        reference: a.reference,
-        product: a.product,
-        type: a.type,
-      );
-      final owner = identity == null ? null : owned[identity];
+      final owner = owned[identityOfRow(a)];
       if (owner == null || owner.state != OwnerState.exclusive) continue;
       final to = owner.spaceId!;
       if (to == personalSpaceId || !listed.contains(to)) continue;
@@ -620,13 +616,7 @@ class OwnAccountAsker {
   final Future<Map<AccountIdentity, AccountOwner>> Function()? owners;
 
   bool _ownedHere(Account a, Map<AccountIdentity, AccountOwner> owned) {
-    final identity = identityOfAccount(
-      institutionId: a.institutionId,
-      reference: a.reference,
-      product: a.product,
-      type: a.type,
-    );
-    final owner = identity == null ? null : owned[identity];
+    final owner = owned[identityOfRow(a)];
     return owner?.state == OwnerState.exclusive && owner?.spaceId == businessId;
   }
 

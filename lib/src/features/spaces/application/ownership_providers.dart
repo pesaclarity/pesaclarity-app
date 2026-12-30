@@ -61,13 +61,7 @@ Future<int> recordExistingOwners({
       final (db, close) = await open(space.id);
       try {
         accountsBySpace[space.id] = [
-          for (final a in await db.select(db.accounts).get())
-            (
-              institutionId: a.institutionId,
-              reference: a.reference,
-              product: a.product,
-              type: a.type,
-            ),
+          for (final a in await db.select(db.accounts).get()) factsOfRow(a),
         ];
       } finally {
         if (close) await db.close();
@@ -77,16 +71,7 @@ Future<int> recordExistingOwners({
     }
   }
   var kept = 0;
-  for (final owner in existingOwners(
-    lines: [for (final l in lines.lines) (l.id, l.spaceId, l.sharedWith)],
-    shared: rules.sharedLines,
-    channels: {
-      for (final MapEntry(:key, :value) in rules.channels.entries)
-        key: (value.numbers, value.pochiSpaceId),
-    },
-    spaces: spaces,
-    accountsBySpace: accountsBySpace,
-  )) {
+  for (final owner in _owners(lines, rules, spaces, accountsBySpace)) {
     if (await owners.keepIfNew(owner, at: now)) kept++;
   }
   await settings.writeJson(existingOwnersKey, {
@@ -113,40 +98,41 @@ Future<int> recordFoundOwners({
   final raw = (await settings.readJson(existingOwnersKey))?['spaces'];
   if (raw is! List || !raw.contains(spaceId)) return 0;
   final known = await owners.all();
-  final found = <AccountFacts>[];
-  for (final a in await db.select(db.accounts).get()) {
-    final identity = identityOfAccount(
-      institutionId: a.institutionId,
-      reference: a.reference,
-      product: a.product,
-      type: a.type,
-    );
-    if (identity == null || known.containsKey(identity)) continue;
-    found.add((
-      institutionId: a.institutionId,
-      reference: a.reference,
-      product: a.product,
-      type: a.type,
-    ));
-  }
+  final found = [
+    for (final a in await db.select(db.accounts).get())
+      if (identityOfRow(a) case final identity?
+          when !known.containsKey(identity))
+        factsOfRow(a),
+  ];
   if (found.isEmpty) return 0;
   var kept = 0;
-  for (final owner in existingOwners(
-    lines: [for (final l in lines.lines) (l.id, l.spaceId, l.sharedWith)],
-    shared: rules.sharedLines,
-    channels: {
-      for (final MapEntry(:key, :value) in rules.channels.entries)
-        key: (value.numbers, value.pochiSpaceId),
-    },
-    spaces: spaces,
-    accountsBySpace: {spaceId: found},
-    found: true,
-  )) {
+  for (final owner in _owners(lines, rules, spaces, {
+    spaceId: found,
+  }, found: true)) {
     if (known.containsKey(owner.identity)) continue;
     if (await owners.keepIfNew(owner, at: now)) kept++;
   }
   return kept;
 }
+
+/// [existingOwners] from the lines and rules as Personal keeps them.
+List<AccountOwner> _owners(
+  MpesaLines lines,
+  RoutingRules rules,
+  List<Space> spaces,
+  Map<String, List<AccountFacts>> accountsBySpace, {
+  bool found = false,
+}) => existingOwners(
+  lines: [for (final l in lines.lines) (l.id, l.spaceId, l.sharedWith)],
+  shared: rules.sharedLines,
+  channels: {
+    for (final MapEntry(:key, :value) in rules.channels.entries)
+      key: (value.numbers, value.pochiSpaceId),
+  },
+  spaces: spaces,
+  accountsBySpace: accountsBySpace,
+  found: found,
+);
 
 /// Runs [recordExistingOwners] for this phone's spaces.
 final recordExistingOwnersProvider = Provider<Future<int> Function()>(
