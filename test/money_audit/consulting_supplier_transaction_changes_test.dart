@@ -8,6 +8,7 @@ import 'package:pesaclarity/src/data/repositories/transaction_edits.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/consulting/billing/books_posting.dart';
+import 'package:pesaclarity/src/domain/ledger/delete_impact.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
@@ -162,9 +163,14 @@ void main() {
     expect(await journal.unbalanced(), isEmpty);
   });
 
-  test('a deleted payment is a gap and its entry is reversed', () async {
+  // Changed for decision D-16 (Phase 2): the app now refuses to delete a
+  // payment an expense is linked to, so the payment is taken away as an
+  // older app or a restore could leave it; the books still name the gap.
+  test('a linked payment is refused for delete; gone anyway, it is a gap '
+      'and its entry is reversed', () async {
     final edits = TransactionEdits(db, DriftTransactionsRepository(db));
-    await edits.delete(paid);
+    await expectLater(edits.delete(paid), throwsA(isA<DeleteRefused>()));
+    await (db.delete(db.transactions)..where((t) => t.id.equals(paid))).go();
     await journal.sync();
     final books = await ConsultingJournal(db).supplierBooks();
     expect(books.postings, isEmpty);
