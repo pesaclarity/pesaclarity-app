@@ -361,6 +361,57 @@ void main() {
     expect(await _row(tester, db, id), isNotNull);
   });
 
+  testAppWidgets('D-16: a reimbursable expense holds its payment; Unlink '
+      'from the expense, then it deletes', (tester) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(() => _typedIn(db)))!;
+    final expense = (await tester.runAsync(() async {
+      final client = await db
+          .into(db.clients)
+          .insert(
+            ClientsCompanion.insert(
+              name: 'Acme Sample',
+              createdAt: DateTime.utc(2026, 11, 2),
+            ),
+          );
+      return db
+          .into(db.reimbursableExpenses)
+          .insert(
+            ReimbursableExpensesCompanion.insert(
+              clientId: Value(client),
+              supplier: 'Sample Hotel',
+              spentOn: 20261118,
+              amountMinor: 120000,
+              currency: 'KES',
+              createdAt: DateTime.utc(2026, 11, 18),
+              transactionId: Value(id),
+            ),
+          );
+    }))!;
+    await _pump(tester, db, id);
+
+    await tester.tap(find.byKey(const Key('transaction-delete')));
+    await _settle(tester);
+    expect(find.text('Can\u2019t delete this'), findsOneWidget);
+    expect(
+      find.text("It pays Sample Hotel for a client's expense (Acme Sample)."),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('delete-held-unlink')));
+    await _settle(tester);
+    expect(
+      find.text('Unlinked. Delete it again to remove it.'),
+      findsOneWidget,
+    );
+    final kept = (await tester.runAsync(
+      () => (db.select(
+        db.reimbursableExpenses,
+      )..where((x) => x.id.equals(expense))).getSingle(),
+    ))!;
+    expect(kept.transactionId, isNull);
+    expect(await _row(tester, db, id), isNotNull);
+  });
+
   testAppWidgets('read from a message: no Edit or Delete, and the sheet says '
       'why', (tester) async {
     final db = openTestDatabase();

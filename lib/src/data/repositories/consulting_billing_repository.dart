@@ -379,6 +379,15 @@ class ConsultingBillingRepository {
         );
       });
 
+  /// Takes the supplier payment off reimbursable expense [id], so the
+  /// payment can be deleted (D-16). The expense itself is kept.
+  Future<void> unlinkExpensePayment(int id) =>
+      (_db.update(
+        _db.reimbursableExpenses,
+      )..where((x) => x.id.equals(id))).write(
+        const ReimbursableExpensesCompanion(transactionId: Value(null)),
+      );
+
   /// Keeps [choice] as a rate snapshot for [purpose]; [confirmed] when
   /// the person approved it.
   Future<int> _snapshot(

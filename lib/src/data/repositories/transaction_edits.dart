@@ -668,7 +668,8 @@ class TransactionEdits {
   }
 
   /// The record that holds [id] (D-13): a live payment on an invoice, a
-  /// client's receipt or a client's credit.
+  /// client's receipt or a client's credit; or a reimbursable expense it
+  /// paid the supplier for (D-16).
   Future<DeleteHold?> _holdOf(int id) async {
     final paid = await _db
         .customSelect(
@@ -717,6 +718,22 @@ class TransactionEdits {
         HeldBy.clientCredit,
         recordId: credit.read<int>('id'),
         party: credit.read<String>('name'),
+      );
+    }
+    final expense = await _db
+        .customSelect(
+          'SELECT x.id, x.supplier, c.name FROM reimbursable_expenses x '
+          'LEFT JOIN clients c ON c.id = x.client_id '
+          'WHERE x.transaction_id = ?1 ORDER BY x.id LIMIT 1',
+          variables: [Variable.withInt(id)],
+        )
+        .getSingleOrNull();
+    if (expense != null) {
+      return DeleteHold(
+        HeldBy.reimbursableExpense,
+        recordId: expense.read<int>('id'),
+        label: expense.read<String>('supplier'),
+        party: expense.readNullable<String>('name'),
       );
     }
     return null;

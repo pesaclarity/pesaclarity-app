@@ -3,6 +3,7 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/data/repositories/consulting_billing_repository.dart';
 import 'package:pesaclarity/src/data/repositories/debts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transaction_edits.dart';
@@ -215,5 +216,46 @@ void main() {
     expect(await db.select(db.transactions).get(), hasLength(1));
     expect(await db.select(db.deletedTransactions).get(), isEmpty);
     expect(await db.select(db.tombstones).get(), isEmpty);
+  });
+
+  test('D-16: the payment a reimbursable expense is linked to is refused, '
+      'naming the expense; once unlinked it deletes and the expense '
+      'stays', () async {
+    final bank = await account('KCB', AccountType.bank, 20000);
+    final id = await byHand(bank, 4500);
+    final client = await db
+        .into(db.clients)
+        .insert(ClientsCompanion.insert(name: 'Acme Sample', createdAt: now));
+    final expense = await db
+        .into(db.reimbursableExpenses)
+        .insert(
+          ReimbursableExpensesCompanion.insert(
+            clientId: Value(client),
+            supplier: 'Sample Hotel',
+            spentOn: 20261214,
+            amountMinor: kes(4500),
+            currency: 'KES',
+            createdAt: now,
+            transactionId: Value(id),
+          ),
+        );
+
+    final impact = (await edits.impactOf(id))!;
+    expect(impact.refused, isTrue);
+    expect(impact.hold!.by, HeldBy.reimbursableExpense);
+    expect(
+      (impact.hold!.recordId, impact.hold!.label, impact.hold!.party),
+      (expense, 'Sample Hotel', 'Acme Sample'),
+    );
+    await expectLater(edits.delete(id), throwsA(isA<DeleteRefused>()));
+    await expectLater(edits.notATransaction(id), throwsA(isA<DeleteRefused>()));
+    expect(await db.select(db.transactions).get(), hasLength(1));
+
+    await ConsultingBillingRepository(db).unlinkExpensePayment(expense);
+    expect((await edits.impactOf(id))!.refused, isFalse);
+    await edits.delete(id);
+    expect(await db.select(db.transactions).get(), isEmpty);
+    final kept = await db.select(db.reimbursableExpenses).getSingle();
+    expect((kept.id, kept.transactionId), (expense, null));
   });
 }

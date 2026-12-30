@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/database/app_database.dart';
+import '../../../data/repositories/consulting_billing_repository.dart';
 import '../../../data/repositories/transaction_edits.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/ledger/delete_impact.dart';
@@ -126,6 +127,12 @@ class TransactionEditor {
   final Ref _ref;
 
   TransactionEdits get _edits => _ref.read(transactionEditsProvider);
+
+  /// Takes its supplier payment off reimbursable expense [expenseId], so
+  /// that payment can then be deleted (D-16).
+  Future<void> unlinkExpense(int expenseId) => _ref
+      .read(consultingBillingRepositoryProvider)
+      .unlinkExpensePayment(expenseId);
 
   /// Saves [changes] over [id]. A new name gets its category predicted
   /// again, unless the person chose one.

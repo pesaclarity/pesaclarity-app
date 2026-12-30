@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/transaction_edit.dart';
 
@@ -46,6 +47,9 @@ abstract final class DeleteImpactText {
           '${hold.party == null ? '' : ' for ${hold.party}'}.',
     HeldBy.clientReceipt => 'It is a receipt from ${hold.party}.',
     HeldBy.clientCredit => 'It is a credit for ${hold.party}.',
+    HeldBy.reimbursableExpense =>
+      "It pays ${hold.label} for a client's expense"
+          '${hold.party == null ? '' : ' (${hold.party})'}.',
   };
 
   static String heldNote(HeldBy by) => switch (by) {
@@ -57,7 +61,13 @@ abstract final class DeleteImpactText {
           'here. Nothing is changed.',
     HeldBy.clientCredit =>
       'Reverse the credit first, then delete it here. Nothing is changed.',
+    HeldBy.reimbursableExpense =>
+      'Unlink it from the expense first, then delete it here. The expense '
+          'is kept.',
   };
+
+  static const unlink = 'Unlink from the expense';
+  static const unlinked = 'Unlinked. Delete it again to remove it.';
 
   static String open(String label) => 'Open $label';
 }
@@ -124,6 +134,21 @@ class DeleteImpactSheet extends ConsumerWidget {
               child: Text(DeleteImpactText.open(hold.label ?? '')),
             ),
           if (invoice) const SizedBox(height: 8),
+          if (hold.by == HeldBy.reimbursableExpense) ...[
+            FilledButton(
+              key: const Key('delete-held-unlink'),
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                await ref
+                    .read(transactionEditorProvider)
+                    .unlinkExpense(hold.recordId);
+                navigator.pop(false);
+                showNoteOn(messenger, DeleteImpactText.unlinked);
+              },
+              child: const Text(DeleteImpactText.unlink),
+            ),
+            const SizedBox(height: 8),
+          ],
           OutlinedButton(
             onPressed: () => navigator.pop(false),
             child: const Text(DeleteImpactText.close),

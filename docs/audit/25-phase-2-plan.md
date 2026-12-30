@@ -1,0 +1,42 @@
+# 25. Phase 2 plan: Phase 1 leftovers
+
+Branch `claude/sweet-albattani-bs9rdz`, from dev at `d3310c3b` (Phase 1 merged). Each item was checked against that code on 30 Dec 2026. The rules of Phase 1 stand (doc 23): extend what exists, approval before schema or significant UI changes, mockups in chat first, no merge or release without approval.
+
+## 1. Findings on dev
+
+| # | Leftover | What the code does | Evidence |
+|---|---|---|---|
+| L-1 | SB-16 | A one-off ticked paid is held out of what is owing, but it is no spending anywhere: outside payments come only from `plan_payments`, which need a repeating bill. `budget_items.is_paid` keeps no date | `plan_payments_repository.dart:494-556`; `tables.dart:1137` |
+| L-2 | Reimbursable expenses | `reimbursable_expenses.transaction_id` has no foreign key. Deleting its payment is not refused or explained; the supplier books then show "the linked payment is not in your records", and a restore relinks only because the id comes back | `tables.dart:2827`; `transaction_edits.dart:672-723`; `consulting_journal.dart:146-160` |
+| L-3 | Delete preview | Owed before and after is shown only for money out on a debt. Money in from someone who owes you, a lent loan, an informal debt removed with its row, and Fuliza repayments say nothing | `transaction_edits.dart:728-764` |
+| L-4 | Enquiry balances | Kept as evidence (S6) but the balance check reads only transaction checkpoints, so a kept enquiry never compares | `balances_providers.dart:351`; `balance_check.dart:238-340` |
+| L-5 | Health | Scores debt payments against income and Fuliza days; shows no stock of debt. "What you owe" is one reading (`readOwed`) used by Debts, Goals and Ask | `health_inputs.dart:140-200`; `owed_reading.dart:18-41` |
+| L-6 | Home benchmark | One sample of wall time against 5,000 ms; a busy host can pass it | `test/perf/hot_paths_benchmark_test.dart:39-97,170-194` |
+| L-7 | `sheets_screen_test` | Registers nothing without `ACCESSIBILITY=true`; under it, a bare `pumpAndSettle` can spin on a sheet that never settles | `test/screenshots/sheets_screen_test.dart:56,89` |
+| L-8 | Line rules | Review items keep the institution only, so a rule cannot be limited to one M-Pesa line | `tables.dart` `ReviewItems` |
+| L-9 | Card twin with no rate | The two messages stay apart; no question is asked | doc 23 §7 |
+| L-10 | Edit history screen | Undo last edit only; no list of versions | `transaction_versions` |
+| L-11 | FX-6 | The reference rate is exact when both rates are; a rate from before v105 falls back to its decimal, which is all that is known | `invoice_payments.dart:26-45` |
+| L-12 | Names as rule fields | Not built: a field for names would let one rule cover different people and shops | `message_pattern.dart` |
+
+## 2. Decisions (owner, 30 Dec 2026)
+
+| # | Question | Decision |
+|---|---|---|
+| D-15 | SB-16: date for a one-off ticked paid | A new `budget_items.paid_on` (schema 112) is stamped when it is ticked, kept inside its month. One ticked before the upgrade counts on its month's last day |
+| D-16 | Deleting a reimbursable expense's payment | Refused, naming the expense to unlink first, as D-13 |
+| D-17 | Message rules for one line | Build: `review_items.account_id` (schema 112). Waiting messages from before keep no line and fit only rules for the whole institution |
+| D-18 | Differences of at most KES 1 | Keep B3 |
+
+## 3. Order of work
+
+1. **H. No schema**: L-2 (refuse, D-16), L-3 (preview for every linked kind), L-4 (a kept enquiry is a check: a difference is a gap, figures do not move; the sheet says "Keep the balance as a check" as approved in D-14), L-6 (median of three and CPU time), L-7 (bounded settle).
+2. **I. Schema 112** (D-15, D-17): `budget_items.paid_on`, `review_items.account_id`, both additive in one transactional step. Then L-1 and L-8.
+3. **J. Screens, after mockups**: L-5 (What you owe on Health, shown and not scored), L-9 (card twin "Same payment?"), L-10 (edit history list).
+
+Not planned: L-11 (nothing better is known for old rates), L-12 (names stay word for word).
+
+## 4. Progress
+
+| Batch | Item | State | Tests |
+|---|---|---|---|
