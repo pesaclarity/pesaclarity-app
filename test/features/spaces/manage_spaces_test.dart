@@ -532,7 +532,7 @@ class _Moves implements SpaceMoveRepository {
     int transactionId,
     String spaceId, {
     int? toCategoryId,
-    String routeSource = 'user',
+    String? routeSource = 'user',
   }) async => moved.add((transactionId, spaceId, toCategoryId));
 
   @override

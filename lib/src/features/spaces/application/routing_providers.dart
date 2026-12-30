@@ -331,7 +331,7 @@ class SharedLineRouter {
   Future<void> _keep(int transactionId, String why) =>
       keepWhere(_personal, transactionId, why: why);
 
-  Future<void> _moveAll(List<int> ids, String to, String why) async {
+  Future<void> _moveAll(List<int> ids, String to, String? why) async {
     if (ids.isEmpty) return;
     if (_move case final DriftSpaceMoveRepository many) {
       await many.moveMany(ids, to, routeSource: why);

@@ -49,12 +49,13 @@ abstract interface class SpaceMoveRepository {
   /// [routeSource] says why it moved (`transactions.route_source`): the
   /// person's own choice, `user`, unless the router moved it by a rule
   /// (`rule`) or by who owns its account (`account`). A row the person
-  /// placed is never moved by the router again.
+  /// placed is never moved by the router again. Null puts one back as
+  /// nothing decided, as an Undo does.
   Future<void> move(
     int transactionId,
     String spaceId, {
     int? toCategoryId,
-    String routeSource = routeByUser,
+    String? routeSource = routeByUser,
   });
 
   /// "This was for me" on [transactionId], a payment out of a business's
@@ -122,7 +123,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
   Future<void> moveMany(
     Iterable<int> transactionIds,
     String spaceId, {
-    String routeSource = routeByUser,
+    String? routeSource = routeByUser,
   }) async {
     final (target, close) = await _openTarget(spaceId);
     try {
@@ -297,7 +298,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     int transactionId,
     String spaceId, {
     int? toCategoryId,
-    String routeSource = routeByUser,
+    String? routeSource = routeByUser,
   }) async {
     if (spaceId == sourceSpaceId) return;
     if (await isSavingsLinked(_source, transactionId)) return;
@@ -425,7 +426,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     Account account,
     String spaceId, {
     int? toCategoryId,
-    required String routeSource,
+    required String? routeSource,
   }) async {
     final link = _linkOf(tx);
     await _with(spaceId, (target) async {
@@ -583,7 +584,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     TransactionRecord tx,
     Account account, {
     int? toCategoryId,
-    required String routeSource,
+    required String? routeSource,
   }) async {
     final home = account.linkedSpaceId!;
     final link = tx.linkId;
@@ -694,7 +695,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     Account account,
     String spaceId, {
     int? toCategoryId,
-    required String routeSource,
+    required String? routeSource,
   }) async {
     final sent = await _sentToFirefly(tx.id);
     var keptInFirefly = false;

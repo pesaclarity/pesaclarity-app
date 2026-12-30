@@ -74,6 +74,15 @@ class AccountOwnersRepository {
         ),
       );
 
+  /// Forgets the owner of [identity], as an Undo of the first one kept.
+  Future<void> forget(AccountIdentity identity) =>
+      (_db.delete(_db.accountOwners)..where(
+            (o) =>
+                o.identityKind.equals(identity.kindName) &
+                o.identityValue.equals(identity.value),
+          ))
+          .go();
+
   AccountOwnersCompanion _companion(AccountOwner owner, DateTime at) =>
       AccountOwnersCompanion.insert(
         identityKind: owner.identity.kindName,
@@ -103,6 +112,7 @@ class AccountOwnersRepository {
       spaceId: r.spaceId,
       source: source,
       confirmedAt: r.confirmedAt,
+      foundAt: r.createdAt,
     );
   }
 }

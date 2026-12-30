@@ -104,6 +104,7 @@ class AccountOwner {
     required this.source,
     this.spaceId,
     this.confirmedAt,
+    this.foundAt,
   });
 
   final AccountIdentity identity;
@@ -114,6 +115,9 @@ class AccountOwner {
   final String? spaceId;
   final OwnerSource source;
   final DateTime? confirmedAt;
+
+  /// When its owner was first kept: for one found later, when it was found.
+  final DateTime? foundAt;
 
   /// The space whose money it is now: its own when exclusive, Personal
   /// otherwise (a shared line is read there and sorted by the rules; an
