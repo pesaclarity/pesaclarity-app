@@ -4,9 +4,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/data/repositories/account_rates_repository.dart';
 import 'package:pesaclarity/src/data/repositories/goals_repository.dart';
 import 'package:pesaclarity/src/data/repositories/savings_repository.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
+import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/accounts/presentation/choose_accounts_screen.dart';
 import 'package:pesaclarity/src/features/accounts/presentation/my_accounts_settings_screen.dart';
 import 'package:pesaclarity/src/features/activity/presentation/activity_screen.dart';
@@ -366,5 +368,46 @@ void main() {
     await _pump(tester, db, const ActivityScreen(), space: 'shop1');
     expect(find.text('Is this your Chumz savings?'), findsNothing);
     expect(find.text('NABO CAPITAL LTD C2B'), findsWidgets);
+  });
+
+  testAppWidgets('Add rate keeps a rate from a day; Earnings show the '
+      'estimate apart from what is confirmed', (tester) async {
+    final db = openTestDatabase();
+    // No balance read: estimated from the first payment.
+    final id = await _added(tester, db, balances: false);
+    await _pump(tester, db, SavingsAccountScreen(accountId: id));
+    // No rate yet: no estimate, only the way to add one.
+    expect(find.byKey(const Key('savings-earnings')), findsNothing);
+    expect(find.text('RATE HISTORY'), findsOneWidget);
+
+    await scrollTo(tester, find.byKey(const Key('savings-add-rate')));
+    await tester.tap(find.byKey(const Key('savings-add-rate')));
+    await _settle(tester);
+    await tester.enterText(find.byKey(const Key('add-rate-percent')), '7.35');
+    await tester.tap(find.byKey(const Key('add-rate-save')));
+    await _settle(tester);
+    // From today (21 Nov 2026): nothing is estimated yet.
+    expect(find.text('7.35%'), findsOneWidget);
+    expect(find.text('From 21 Nov 2026'), findsOneWidget);
+    expect(find.text('Simple, daily · not confirmed'), findsOneWidget);
+    expect(find.byKey(const Key('savings-earnings')), findsNothing);
+
+    // An earlier rate: the days since are estimated at each day's rate.
+    await tester.runAsync(
+      () =>
+          AccountRatesRepository(db).addRate(id, 630, CalendarDate(2026, 6, 1)),
+    );
+    await _settle(tester);
+    expect(find.text('6.3%'), findsOneWidget);
+    expect(find.text('1 Jun to 20 Nov 2026'), findsOneWidget);
+    expect(find.byKey(const Key('savings-earnings')), findsOneWidget);
+    expect(find.text('Confirmed'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('savings-estimated')),
+        matching: find.textContaining("at each day's rate"),
+      ),
+      findsOneWidget,
+    );
   });
 }
