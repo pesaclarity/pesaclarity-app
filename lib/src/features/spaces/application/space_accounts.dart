@@ -417,6 +417,11 @@ final unsortedAccountsProvider = FutureProvider<List<SpaceAccount>>((
   ref,
 ) async {
   if (ref.watch(activeSpaceProvider).id != personalSpaceId) return const [];
+  // Every space is opened only when an account waits for a space.
+  final owners = await ref.watch(accountOwnersProvider.future);
+  if (!owners.values.any((o) => o.state == OwnerState.unassigned)) {
+    return const [];
+  }
   final all = await ref.watch(spaceAccountsProvider.future);
   return [
     for (final a in all)
