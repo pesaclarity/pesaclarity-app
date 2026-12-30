@@ -111,3 +111,7 @@ Needs samples before it can be built (no formats are invented): partial repaymen
 | L | Partial repayments, consecutive draws, either reference, before and after balances, a lost repayment | Done (synthetic entries; no partial-repayment wording is assumed) | `fuliza_repayment_split_test.dart`, `fuliza_sequence_test.dart` |
 | L | Screen Fuliza: owed, repayments split by D-23, draws with fee and total, the line's latest difference as the balance check's card; opened from a line's Fuliza on Debts | Done. Whole amounts show without cents, as across the app | `fuliza_screen_test.dart` |
 
+| M | R-5: engine 0.7.0 reads a `limit` group, kept apart from what is owed; no rule captures one until a real message prints it | Done in the engine (ujumbe `43feb8c`) | `observations_test.dart` (ujumbe) |
+| M | R-6: engine 0.7.0 `observations:` give a `BalanceObservation` with no transaction; a figure that does not read goes to review | Done in the engine; no pack rules until the owner supplies the Fuliza, Ziidi and M-Pesa balance enquiry messages | `observations_test.dart` (ujumbe) |
+| M | App: an observation's balance is kept on its line or account as an enquiry balance the balance check uses, once per message; one it cannot place, or that reads only owed and limit, waits to be checked | Done. Storing what is owed waits for schema 113 (`balance_observations.measure`) | `balance_observation_test.dart` |
+| M | R-8: partial repayment wording | Waits for a real sample | |
