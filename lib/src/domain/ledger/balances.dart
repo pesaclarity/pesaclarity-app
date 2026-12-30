@@ -176,7 +176,7 @@ class WalletWalk {
     Iterable<LedgerEntry> all, {
     FulizaRules? rules,
   }) {
-    final own = _ownEntries(account, all);
+    var own = _ownEntries(account, all);
     final fuliza = account.canOweFuliza;
     final funded = <int>{};
     final fundedBy = <int, int>{};
@@ -202,6 +202,27 @@ class WalletWalk {
     final repaidBy = <int, LedgerEntry>{};
     final repaying = <int, LedgerEntry>{};
     final suggested = <int, LedgerEntry>{};
+    // A repayment that came off money in printing the balance before it
+    // (balance before + money in, less the repayment, is the repayment's
+    // balance): counted just after that money in, whichever message came
+    // first (Phase 3, R-3). By the repayment's id.
+    final follows = <int, LedgerEntry>{};
+    bool printsBefore(LedgerEntry i, LedgerEntry r) =>
+        i.balanceAfterMinor != null &&
+        r.balanceAfterMinor != null &&
+        i.balanceAfterMinor == r.balanceAfterMinor! + r.amountMinor;
+    // Read first, the repayment moves only past messages that print no
+    // balance: one printed between the two would contradict the order.
+    bool readFirst(LedgerEntry i, LedgerEntry r) {
+      final from = own.indexOf(r);
+      final to = own.indexOf(i);
+      if (from > to) return false;
+      for (var k = from + 1; k < to; k++) {
+        if (own[k].balanceAfterMinor != null) return false;
+      }
+      return true;
+    }
+
     if (fuliza) {
       final repayments = [
         for (final r in own)
@@ -217,14 +238,19 @@ class WalletWalk {
               !repaidBy.containsKey(i.id) &&
               _codeOf(i) == code &&
               apartOf(i, r) <= fulizaWindows.repaidWithin) {
-            repaidBy[i.id] = r;
-            repaying[r.id] = i;
+            if (printsBefore(i, r)) {
+              // Counted on its own, just after the money in.
+              if (readFirst(i, r)) follows[r.id] = i;
+            } else {
+              repaidBy[i.id] = r;
+              repaying[r.id] = i;
+            }
             break;
           }
         }
       }
       for (final r in repayments) {
-        if (repaying.containsKey(r.id)) continue;
+        if (repaying.containsKey(r.id) || follows.containsKey(r.id)) continue;
         final balance = r.balanceAfterMinor ?? r.claimedBalanceMinor;
         if (balance == null) continue;
         LedgerEntry? best;
@@ -249,9 +275,41 @@ class WalletWalk {
         if (best != null) {
           repaidBy[best.id] = r;
           repaying[r.id] = best;
+          continue;
+        }
+        // The money in printed the balance before the repayment: proven
+        // when that balance is exactly the one before it plus its amount.
+        LedgerEntry? before;
+        for (final i in own) {
+          if (!_mayRepayFuliza(i) ||
+              repaidBy.containsKey(i.id) ||
+              follows.values.contains(i) ||
+              !printsBefore(i, r) ||
+              !readFirst(i, r)) {
+            continue;
+          }
+          final apart = apartOf(i, r);
+          if (apart > fulizaWindows.repaidWithin) continue;
+          if (_shortfall(account, own, i, r, funded, fundedBy, repaying) != 0) {
+            continue;
+          }
+          if (before == null || apart < apartOf(before, r)) before = i;
+        }
+        if (before != null) {
+          follows[r.id] = before;
         } else if (hint != null) {
           suggested[r.id] = hint;
         }
+      }
+      if (follows.isNotEmpty) {
+        final after = <int, List<LedgerEntry>>{};
+        for (final r in own) {
+          if (follows[r.id] case final i?) (after[i.id] ??= []).add(r);
+        }
+        own = [
+          for (final e in own)
+            if (!follows.containsKey(e.id)) ...[e, ...?after[e.id]],
+        ];
       }
     }
 
@@ -371,7 +429,10 @@ class WalletWalk {
 
   final AccountOpening account;
 
-  /// The account's own entries from its opening date, oldest first.
+  /// The account's own entries from its opening date, oldest first, except
+  /// that a Fuliza repayment taken from money in that printed the balance
+  /// before it comes just after that money in, though its message came
+  /// first (Phase 3, R-3).
   final List<LedgerEntry> entries;
   final Set<int> _funded;
   final Map<int, int> _fundedBy;
