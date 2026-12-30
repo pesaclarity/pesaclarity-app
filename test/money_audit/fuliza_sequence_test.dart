@@ -210,6 +210,37 @@ void main() {
       await ingestor.ingest([..._sequence(), _draw(_eat(16, 17, 10))], mpesa);
       await expectTheSequence();
     });
+
+    test('the repayment arriving again later, spaced differently, is one '
+        'repayment (R-7)', () async {
+      final again = _mpesa(
+        _repaid(_eat(16, 16, 40)).body.replaceFirst('\n ', ' '),
+        _eat(16, 19, 5),
+      );
+      await ingestor.ingest([..._sequence(), again], mpesa);
+      await expectTheSequence();
+    });
+
+    test('a message never read leaves the rest as they are', () async {
+      // S2 lost: Fuliza still owed after the money in, as the messages
+      // say, and nothing is made up to cover it.
+      await ingestor.ingest([
+        for (final m in _sequence())
+          if (!m.body.contains('TJA0000102')) m,
+      ], mpesa);
+      final all = await entries();
+      final account = await wallet();
+      final own = all.where((e) => e.accountId == account.id).toList();
+      expect(own, hasLength(5));
+      expect(FulizaDebt.of(own).owedMinor, _kes(871, 12));
+      expect(
+        checkAccount(account, all).gaps.map((g) => g.gapMinor),
+        [-_kes(871, 12) + _kes(362, 17)],
+        reason:
+            'the lost repayment and the money in no message shows, '
+            'together, before S5',
+      );
+    });
   });
 
   group('with the earlier draws on the phone', () {
