@@ -1326,8 +1326,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "785e8e75b56ffd3cd372ab9fb72d8677ebcadd6f"
-      resolved-ref: "785e8e75b56ffd3cd372ab9fb72d8677ebcadd6f"
+      ref: "4cb6752aa0b975dadcdf77a2fef30626bd1f0747"
+      resolved-ref: "4cb6752aa0b975dadcdf77a2fef30626bd1f0747"
       url: "https://github.com/pesaclarity/ujumbe-parsers.git"
     source: git
     version: "0.6.1"
