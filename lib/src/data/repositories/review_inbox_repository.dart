@@ -37,6 +37,7 @@ abstract interface class ReviewInboxRepository {
     required String messageHash,
     required String body,
     required String reason,
+    String? lineReference,
   });
 
   /// Marks item [id] as dealt with and deletes its message text.
@@ -45,7 +46,12 @@ abstract interface class ReviewInboxRepository {
   /// How many messages waiting to be checked "Ignore all like this" on
   /// [item] would set aside, [item] among them. None for a message a rule
   /// cannot be made from ([ruleOffered]).
-  Future<int> countLike(ReviewItem item);
+  Future<int> countLike(ReviewItem item, {bool onLine = false});
+
+  /// The name of the line [item] came on, when its institution has more
+  /// than one account and the line is known (L-8, D-17): "Ignore all like
+  /// this" can then be kept to that line. Null otherwise.
+  Future<String?> lineName(ReviewItem item);
 
   /// Whether "Keep the balance" is offered for [item]: a balance enquiry
   /// that shows a balance, from an institution with exactly one account.
@@ -60,7 +66,14 @@ abstract interface class ReviewInboxRepository {
   /// [item] among them, and later ones. With [keepBalance] the rule keeps
   /// each one's balance as evidence. Says how many others it set aside,
   /// and how to undo the rule. Refused for a message that moves money.
-  Future<NotMoney> ignoreAll(ReviewItem item, {bool keepBalance = false});
+  ///
+  /// With [onLine], the rule is for the line [item] came on only
+  /// ([lineName]), and fits only messages known to be from it.
+  Future<NotMoney> ignoreAll(
+    ReviewItem item, {
+    bool keepBalance = false,
+    bool onLine = false,
+  });
 
   /// Every message rule, newest first.
   Stream<List<MessageRule>> watchRules();
@@ -143,7 +156,18 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
     required String messageHash,
     required String body,
     required String reason,
+    String? lineReference,
   }) => _db.transaction(() async {
+    final account = lineReference == null
+        ? null
+        : await (_db.select(_db.accounts)
+                ..where(
+                  (a) =>
+                      a.institutionId.equals(institutionId) &
+                      a.reference.equals(lineReference),
+                )
+                ..limit(1))
+              .getSingleOrNull();
     final row = await _db
         .into(_db.reviewItems)
         .insertReturningOrNull(
@@ -154,6 +178,7 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
             messageHash: messageHash,
             body: Value(body),
             reason: reason,
+            accountId: Value(account?.id),
           ),
           onConflict: DoNothing(target: [_db.reviewItems.messageHash]),
         );
@@ -178,22 +203,39 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
       );
 
   @override
-  Future<int> countLike(ReviewItem item) async {
+  Future<int> countLike(ReviewItem item, {bool onLine = false}) async {
     final body = item.body;
     if (!_unread(item.reason) || !ruleOffered(body)) return 0;
-    return (await _like(item, MessagePattern.of(body!))).length;
+    if (onLine && item.accountId == null) return 0;
+    return (await _like(
+      item,
+      MessagePattern.of(body!),
+      accountId: onLine ? item.accountId : null,
+    )).length;
+  }
+
+  @override
+  Future<String?> lineName(ReviewItem item) async {
+    final id = item.accountId;
+    if (id == null) return null;
+    final accounts = await _ownAccounts(item.institutionId);
+    if (accounts.length < 2) return null;
+    return accounts.where((a) => a.id == id).firstOrNull?.name;
   }
 
   /// Those waiting to be checked from [item]'s institution that fit
-  /// [pattern], [item] among them.
+  /// [pattern], [item] among them; with [accountId], only those known to
+  /// be from that account's line.
   Future<List<ReviewItem>> _like(
     ReviewItem item,
-    MessagePattern pattern,
-  ) async {
+    MessagePattern pattern, {
+    int? accountId,
+  }) async {
     final waiting = await pending();
     return [
       for (final other in waiting)
         if (other.institutionId == item.institutionId &&
+            (accountId == null || other.accountId == accountId) &&
             _unread(other.reason) &&
             other.body != null &&
             pattern.fits(other.body!))
@@ -207,7 +249,7 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
     return body != null &&
         RuleKind.guess(body) == RuleKind.balanceEnquiry &&
         enquiryBalanceMinor(body) != null &&
-        await _soleAccount(item.institutionId) != null;
+        await _balanceAccount(item) != null;
   }
 
   @override
@@ -229,44 +271,53 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
       });
 
   @override
-  Future<NotMoney> ignoreAll(ReviewItem item, {bool keepBalance = false}) =>
-      _db.transaction(() async {
-        final body = item.body;
-        if (!_unread(item.reason) || !ruleOffered(body)) {
-          throw StateError('No rule is made from a message that moves money');
-        }
-        final pattern = MessagePattern.of(body!);
-        final like = await _like(item, pattern);
-        final rule = await _db
-            .into(_db.messageRules)
-            .insertReturning(
-              MessageRulesCompanion.insert(
-                institutionId: item.institutionId,
-                kind: RuleKind.guess(body).key,
-                pattern: Value(pattern.toJson()),
-                action: keepBalance ? _keepBalanceAction : _setAsideAction,
-                createdAt: _clock(),
-              ),
-            );
-        await _setAsideBy(rule, [
-          if (!like.any((i) => i.id == item.id)) item,
-          ...like,
-        ]);
-        return NotMoney(
-          more: like.where((i) => i.id != item.id).length,
-          undo: () async {
-            await undoRule(rule.id);
-          },
+  Future<NotMoney> ignoreAll(
+    ReviewItem item, {
+    bool keepBalance = false,
+    bool onLine = false,
+  }) => _db.transaction(() async {
+    final body = item.body;
+    if (!_unread(item.reason) || !ruleOffered(body)) {
+      throw StateError('No rule is made from a message that moves money');
+    }
+    if (onLine && item.accountId == null) {
+      throw StateError('The line of this message is not known');
+    }
+    final line = onLine ? item.accountId : null;
+    final pattern = MessagePattern.of(body!);
+    final like = await _like(item, pattern, accountId: line);
+    final rule = await _db
+        .into(_db.messageRules)
+        .insertReturning(
+          MessageRulesCompanion.insert(
+            institutionId: item.institutionId,
+            kind: RuleKind.guess(body).key,
+            pattern: Value(pattern.toJson()),
+            action: keepBalance ? _keepBalanceAction : _setAsideAction,
+            createdAt: _clock(),
+            accountId: Value(line),
+          ),
         );
-      });
+    await _setAsideBy(rule, [
+      if (!like.any((i) => i.id == item.id)) item,
+      ...like,
+    ]);
+    return NotMoney(
+      more: like.where((i) => i.id != item.id).length,
+      undo: () async {
+        await undoRule(rule.id);
+      },
+    );
+  });
 
   @override
   Stream<List<MessageRule>> watchRules() => _db
       .customSelect(
         'SELECT r.*, (SELECT COUNT(*) FROM review_items i WHERE i.rule_id = '
-        'r.id AND i.resolved_at IS NULL) AS set_aside_now FROM message_rules '
-        'r ORDER BY r.created_at DESC, r.id DESC',
-        readsFrom: {_db.messageRules, _db.reviewItems},
+        'r.id AND i.resolved_at IS NULL) AS set_aside_now, (SELECT a.name '
+        'FROM accounts a WHERE a.id = r.account_id) AS line_name FROM '
+        'message_rules r ORDER BY r.created_at DESC, r.id DESC',
+        readsFrom: {_db.messageRules, _db.reviewItems, _db.accounts},
       )
       .watch()
       .map(
@@ -283,6 +334,7 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
                 matchCount: r.matchCount,
                 createdAt: r.createdAt,
                 setAsideNow: row.read<int>('set_aside_now'),
+                line: row.readNullable<String>('line_name'),
               ),
         ],
       );
@@ -358,7 +410,7 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
       return null;
     }
     final balance = enquiryBalanceMinor(body);
-    final account = await _soleAccount(item.institutionId);
+    final account = await _balanceAccount(item);
     if (balance == null || account == null) return null;
     final before =
         await (_db.select(_db.balanceObservations)..where(
@@ -387,18 +439,25 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
         );
   }
 
-  /// The one account of [institutionId], not a family account (Fuliza,
-  /// M-Shwari); null when there is none or more than one, as with two
-  /// M-Pesa lines, since an enquiry does not say which.
-  Future<Account?> _soleAccount(String institutionId) async {
-    final accounts =
-        await (_db.select(_db.accounts)..where(
-              (a) =>
-                  a.institutionId.equals(institutionId) & a.familyOf.isNull(),
-            ))
-            .get();
+  /// The account an enquiry in [item] is about: the line it came on, when
+  /// known (L-8), else the institution's one account, not a family account;
+  /// null when there is none or more than one, as with two M-Pesa lines
+  /// and an enquiry from before version 112, which does not say which.
+  Future<Account?> _balanceAccount(ReviewItem item) async {
+    final accounts = await _ownAccounts(item.institutionId);
+    if (item.accountId case final id?) {
+      final line = accounts.where((a) => a.id == id).firstOrNull;
+      if (line != null) return line;
+    }
     return accounts.length == 1 ? accounts.single : null;
   }
+
+  /// [institutionId]'s accounts, not family accounts (Fuliza, M-Shwari).
+  Future<List<Account>> _ownAccounts(String institutionId) =>
+      (_db.select(_db.accounts)..where(
+            (a) => a.institutionId.equals(institutionId) & a.familyOf.isNull(),
+          ))
+          .get();
 
   Future<List<MessageRuleRow>> _rulesFor(String institutionId) =>
       (_db.select(_db.messageRules)
@@ -408,11 +467,14 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
 
   /// Whether [item] fits [rule]: its pattern, or the fingerprint of a
   /// format remembered before version 111 ([noticeFormat]). A rule for one
-  /// sender fits only its messages; one for an account fits none here, as
-  /// a waiting message does not record its account.
+  /// sender fits only its messages; one for a line (L-8, D-17) only those
+  /// known to be from it, so none that waited from before version 112.
   bool _fits(MessageRuleRow rule, ReviewItem item) {
     final body = item.body;
-    if (body == null || rule.accountId != null) return false;
+    if (body == null) return false;
+    if (rule.accountId != null && rule.accountId != item.accountId) {
+      return false;
+    }
     if (rule.sender != null && rule.sender != item.sender) return false;
     if (rule.fingerprint case final fingerprint?) {
       return noticeFormat(body) == fingerprint;

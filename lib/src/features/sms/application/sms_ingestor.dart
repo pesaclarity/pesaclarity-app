@@ -53,6 +53,11 @@ final class AskLine extends LineRead {
 abstract interface class MessageLines {
   /// One answer for each of [facts], in order; they come oldest first.
   Future<List<LineRead>> place(List<LineFacts> facts);
+
+  /// The reference of the line SIM [sim] is on, when M-Pesa is split by
+  /// line and that line is read here; null otherwise. Reads only: a
+  /// message it is asked for is placed nowhere (L-8, D-17).
+  Future<String?> referenceOfSim(String? sim);
 }
 
 /// What [parsed], from [message], says about its line.
@@ -497,6 +502,10 @@ class SmsIngestor {
             messageHash: rawHash,
             body: message.body,
             reason: result.reason,
+            // The line it came on, for rules kept to one line (L-8).
+            lineReference: result.packId == mpesaInstitutionId
+                ? await _lines?.referenceOfSim(lineOf(message))
+                : null,
           );
           if (added) forReview++;
         case KnownNotice(:final rawHash):

@@ -166,6 +166,18 @@ class SpaceMessageLines implements MessageLines {
         },
     ];
   }
+
+  @override
+  Future<String?> referenceOfSim(String? sim) async {
+    if (sim == null) return null;
+    final lines = await controller().saved();
+    if (!lines.split) return null;
+    final line = lines.lines.where((l) => l.sims.contains(sim)).firstOrNull;
+    if (line == null) return null;
+    return lines.readerOf(line, await listed()) == spaceId
+        ? lineReference(line.id)
+        : null;
+  }
 }
 
 /// [db]'s space reads M-Pesa itself, not only a line of it.

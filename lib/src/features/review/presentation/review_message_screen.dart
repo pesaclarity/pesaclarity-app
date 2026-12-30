@@ -343,6 +343,7 @@ class _ReviewMessageScreenState extends ConsumerState<ReviewMessageScreen> {
                               ? review.ignoreAll(
                                   item,
                                   keepBalance: choice.keepBalance,
+                                  onLine: choice.onLine,
                                 )
                               : review.ignore(
                                   item,

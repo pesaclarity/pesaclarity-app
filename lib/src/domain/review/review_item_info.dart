@@ -12,6 +12,7 @@ class ReviewItemInfo {
     this.body,
     this.resolvedAt,
     this.ruleId,
+    this.accountId,
   });
 
   final int id;
@@ -32,6 +33,10 @@ class ReviewItemInfo {
   /// The message rule that set it aside (Phase 1, S5); null when none did.
   final int? ruleId;
 
+  /// The account of the line it came on (L-8, D-17); null when the line
+  /// was not known, or it came before version 112.
+  final int? accountId;
+
   @override
   bool operator ==(Object other) =>
       other is ReviewItemInfo &&
@@ -43,7 +48,8 @@ class ReviewItemInfo {
       other.body == body &&
       other.reason == reason &&
       other.resolvedAt == resolvedAt &&
-      other.ruleId == ruleId;
+      other.ruleId == ruleId &&
+      other.accountId == accountId;
 
   @override
   int get hashCode => Object.hash(
@@ -56,5 +62,6 @@ class ReviewItemInfo {
     reason,
     resolvedAt,
     ruleId,
+    accountId,
   );
 }

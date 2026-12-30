@@ -20,6 +20,7 @@ extension ReviewItemToInfo on ReviewItem {
     reason: reason,
     resolvedAt: resolvedAt,
     ruleId: ruleId,
+    accountId: accountId,
   );
 }
 
@@ -35,6 +36,7 @@ extension ReviewItemInfoToRow on ReviewItemInfo {
     reason: reason,
     resolvedAt: resolvedAt,
     ruleId: ruleId,
+    accountId: accountId,
   );
 }
 
