@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/accounts/mpesa_lines.dart';
 import '../../domain/ledger/fuliza_tracking.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
@@ -50,6 +51,26 @@ Future<DateTime?> lastFulizaAt(AppDatabase db, {int? accountId}) async {
         ..addColumns([newest])
         ..where(fuliza))
       .map((r) => r.read(newest))
+      .getSingleOrNull();
+}
+
+/// When the newest M-Pesa message naming Fuliza that no reader read came,
+/// still waiting to be checked: on [accountId]'s line, or on no known line
+/// (Phase 3, R-2). Null with none. Its text is kept until it is checked,
+/// so it is read here and never stored anywhere else.
+Future<DateTime?> lastUnreadFulizaAt(AppDatabase db, int accountId) async {
+  final r = db.reviewItems;
+  final newest = r.receivedAt.max();
+  return (db.selectOnly(r)
+        ..addColumns([newest])
+        ..where(
+          r.institutionId.equals(mpesaInstitutionId) &
+              r.resolvedAt.isNull() &
+              r.ruleId.isNull() &
+              (r.accountId.isNull() | r.accountId.equals(accountId)) &
+              r.body.lower().like('%fuliza%'),
+        ))
+      .map((row) => row.read(newest))
       .getSingleOrNull();
 }
 

@@ -24,6 +24,11 @@ abstract final class StillOwedText {
       : '$amount · no Fuliza message since $since';
   static String rowDetailTyped(String amount) =>
       '$amount · a balance you set doesn’t show it paid';
+  static String rowDetailUnread(String amount) =>
+      '$amount · a Fuliza message wasn’t read';
+  static const whyUnread =
+      'A Fuliza message came that couldn’t be read. It may show this paid: '
+      'see Messages to check.';
   static const whyTyped =
       'You set the M-Pesa balance above zero. Money in the wallet doesn’t '
       'show Fuliza paid.';
@@ -73,7 +78,11 @@ class FulizaStillOwedCard extends ConsumerWidget {
                   : Key('sort-fuliza-still-owed-${q.accountId}'),
               title: Text(StillOwedText.rowOn(q.accountName)),
               subtitle: Text(
-                q.afterTypedBalance
+                q.afterUnread
+                    ? StillOwedText.rowDetailUnread(
+                        shownMoney(context, q.owedMinor),
+                      )
+                    : q.afterTypedBalance
                     ? StillOwedText.rowDetailTyped(
                         shownMoney(context, q.owedMinor),
                       )
@@ -143,7 +152,9 @@ class _FulizaStillOwedSheetState extends ConsumerState<FulizaStillOwedSheet> {
     );
     return SheetBody(
       title: StillOwedText.title(owed),
-      subtitle: q.afterTypedBalance
+      subtitle: q.afterUnread
+          ? StillOwedText.whyUnread
+          : q.afterTypedBalance
           ? StillOwedText.whyTyped
           : StillOwedText.why(since),
       children: [

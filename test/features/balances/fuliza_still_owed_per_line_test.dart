@@ -152,4 +152,61 @@ void main() {
     expect(asked.single.owedMinor, kes(1010));
     expect(asked.single.afterTypedBalance, isTrue);
   });
+
+  // Phase 3, R-2 (doc 26): a message naming Fuliza that no reader read,
+  // since the line's last Fuliza message, may have repaid it, so the line
+  // is asked about at once, not after three months. A set-aside or
+  // checked message, or one on the other line, asks nothing.
+  group('an unread Fuliza message', () {
+    Future<int> unread(DateTime at, {int? on, String body = _repaid}) => db
+        .into(db.reviewItems)
+        .insert(
+          ReviewItemsCompanion.insert(
+            institutionId: 'mpesa',
+            sender: 'MPESA',
+            receivedAt: at,
+            messageHash: 'h${at.microsecondsSinceEpoch}',
+            body: Value(body),
+            reason: 'no rule matched',
+            accountId: Value(on),
+          ),
+        );
+
+    test('asks about its line at once', () async {
+      await drawOn(line1, 11, 10, 1010);
+      await drawOn(line2, 11, 10, 505);
+      await unread(eat(2026, 11, 12, 8), on: line1);
+      final asked = await at(eat(2026, 11, 20, 9))
+          .read(fulizaStillOwedAllProvider.future);
+      expect(
+        [for (final q in asked) (q.accountId, q.afterUnread)],
+        [(line1, true)],
+      );
+    });
+
+    test('on no known line, it asks about each line owing', () async {
+      await drawOn(line1, 11, 10, 1010);
+      await unread(eat(2026, 11, 12, 8));
+      final asked = await at(eat(2026, 11, 20, 9))
+          .read(fulizaStillOwedAllProvider.future);
+      expect([for (final q in asked) q.accountId], [line1]);
+    });
+
+    test('older than the last Fuliza message, checked, or not about '
+        'Fuliza, it asks nothing', () async {
+      await unread(eat(2026, 11, 9, 8), on: line1);
+      final checked = await unread(eat(2026, 11, 12, 8), on: line1);
+      await (db.update(db.reviewItems)..where((r) => r.id.equals(checked)))
+          .write(ReviewItemsCompanion(resolvedAt: Value(eat(2026, 11, 13))));
+      await unread(eat(2026, 11, 14, 8), on: line1, body: 'Your bundle');
+      await drawOn(line1, 11, 10, 1010);
+      final asked = await at(eat(2026, 11, 20, 9))
+          .read(fulizaStillOwedAllProvider.future);
+      expect(asked, isEmpty);
+    });
+  });
 }
+
+const _repaid =
+    'TJA0000999\n Confirmed. Ksh 1010.00 from your M-PESA has been used to '
+    'fully pay your outstanding Fuliza M-PESA. Your M-PESA balance is 0.00.';

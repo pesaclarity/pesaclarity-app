@@ -24,6 +24,7 @@ class FulizaStillOwed {
     required this.lastSeen,
     this.accountName,
     this.afterTypedBalance = false,
+    this.afterUnread = false,
   });
 
   /// The M-Pesa account it is owed on.
@@ -39,6 +40,11 @@ class FulizaStillOwed {
   /// Asked because a balance was typed above zero since the last message
   /// (FZ-2), not because its messages stopped.
   final bool afterTypedBalance;
+
+  /// Asked because a message naming Fuliza came since the last one read
+  /// and no reader read it (Phase 3, R-2): it may have repaid or changed
+  /// what is owed, so the question comes at once.
+  final bool afterUnread;
 }
 
 /// Where each line's last "Yes, still owed" is kept: the amount and when,
@@ -82,8 +88,9 @@ Future<void> keepStillOwedAnswer(
 
 /// Every open "Still owed?" question, one per M-Pesa line: none for a line
 /// with a Fuliza message in the last three months (one that printed what
-/// is owed counts) and no balance typed above zero since, for a line
-/// owing nothing, or after the person said the same amount is still owed.
+/// is owed counts), no balance typed above zero since and no unread
+/// message naming Fuliza since, for a line owing nothing, or after the
+/// person said the same amount is still owed.
 final fulizaStillOwedAllProvider = FutureProvider<List<FulizaStillOwed>>((
   ref,
 ) async {
@@ -103,14 +110,24 @@ final fulizaStillOwedAllProvider = FutureProvider<List<FulizaStillOwed>>((
   // Which lines may be asked about, before the journal is read: never a
   // Fuliza message, or a recent one and no balance typed since, and there
   // is nothing to ask.
-  final maybe = <({AccountOpening account, DateTime last, bool typed})>[];
+  final maybe =
+      <
+        ({AccountOpening account, DateTime last, bool typed, DateTime? unread})
+      >[];
   for (final a in accounts) {
     final last = await lastFulizaAt(db, accountId: a.id);
     if (last == null) continue;
     final typed = await lastTypedBalanceAt(db, a.id);
     final afterTyped = typed != null && typed.isAfter(last);
-    if (!last.isBefore(recent) && !afterTyped) continue;
-    maybe.add((account: a, last: last, typed: afterTyped));
+    final unread = await lastUnreadFulizaAt(db, a.id);
+    final afterUnread = unread != null && unread.isAfter(last);
+    if (!last.isBefore(recent) && !afterTyped && !afterUnread) continue;
+    maybe.add((
+      account: a,
+      last: last,
+      typed: afterTyped,
+      unread: afterUnread ? unread : null,
+    ));
   }
   if (maybe.isEmpty) return const [];
   final at = CalendarDate.local(now).addDays(1).startInstant;
@@ -132,7 +149,9 @@ final fulizaStillOwedAllProvider = FutureProvider<List<FulizaStillOwed>>((
     final answeredAt = DateTime.tryParse('${answer['at']}');
     if (answer['owedMinor'] == owed &&
         answeredAt != null &&
-        now.difference(answeredAt).inDays < fulizaStillOwedAgainDays) {
+        now.difference(answeredAt).inDays < fulizaStillOwedAgainDays &&
+        // An unread message since the answer asks again.
+        !(m.unread?.isAfter(answeredAt) ?? false)) {
       continue;
     }
     asked.add(
@@ -142,6 +161,7 @@ final fulizaStillOwedAllProvider = FutureProvider<List<FulizaStillOwed>>((
         lastSeen: CalendarDate.local(m.last),
         accountName: names[m.account.id],
         afterTypedBalance: m.typed,
+        afterUnread: m.unread != null,
       ),
     );
   }
@@ -154,6 +174,7 @@ final fulizaStillOwedAllProvider = FutureProvider<List<FulizaStillOwed>>((
               owedMinor: q.owedMinor,
               lastSeen: q.lastSeen,
               afterTypedBalance: q.afterTypedBalance,
+              afterUnread: q.afterUnread,
             ),
         ]
       : asked;
