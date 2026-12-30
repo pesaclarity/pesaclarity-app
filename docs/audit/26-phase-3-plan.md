@@ -1,0 +1,101 @@
+# 26. Phase 3 plan: Fuliza reconciliation, savings and account ownership
+
+Branches: `claude/sweet-albattani-bs9rdz` in `pesaclarity-app` (continues after #663 merges) and in `ujumbe-parsers` (from `main` at `785e8e7`, v0.6.1, mpesa pack 0.5.0). Checked against that code on 30 Dec 2026. The rules of docs 23 and 25 stand: extend what exists, approval before schema or significant UI changes, mockups in chat first, no merge or release without approval.
+
+## 1. The owner's sequence, worked out independently
+
+Six real messages of 29 Dec 2026. Figures in KES. The fixtures will keep the wording, spacing, line break and the shared reference, with references, names, numbers and links replaced (D-26).
+
+| Step | Message | Wallet | Fuliza owed |
+|---|---|---:|---:|
+| Before | earlier draws, fees and charges, not in the set | 0.00 | 460.05 |
+| 4:15 PM | S3 sent 400.00, cost 7.00, ref A | 0.00 | |
+| | S4 Fuliza 407.00, access fee 4.07, total 871.12, ref A | 0.00 | 871.12 |
+| 4:16 PM | S1 received 2,900.00 from Old Mutual, ref B, balance printed **before** the repayment | 2,900.00 | 871.12 |
+| | S2 871.12 used to fully pay Fuliza, ref C, balance printed **after** | 2,028.88 | 0.00 |
+| 9:39 PM | S5 sent 800.00, cost 13.00 | 1,578.05 printed | 0.00 |
+| 9:40 PM | S6 80.00 to Ziidi (own investment), cost 0.00 | 1,498.05 | 0.00 |
+
+- 400.00 + 7.00 = 407.00 drawn, so the wallet was 0.00 before S3.
+- 871.12 − 407.00 − 4.07 = 460.05 owed before S4. It comes from earlier Fuliza draws, their access fees and the daily charges since, whose messages are not in this set. On the phone those earlier draw messages are read first: their amounts and fees explain their share, the daily charges are what a verified price list allows between the last known total and this one, and only a rest no message or price list explains is shown as unexplained. Only when no earlier Fuliza message exists at all is the 460.05 "owed from before your records". It is never split into principal and interest without that evidence (`fuliza_debt.dart:228-262`, which already works this way).
+- S2: 2,900.00 − 871.12 = 2,028.88. Unexplained difference at 4:16 PM: 0.00.
+- S5: 2,028.88 − 813.00 = 1,215.88, but 1,578.05 is printed. 362.17 came in that no message shows. This is an explicit gap, and nothing is invented to close it.
+- S6: 1,578.05 − 80.00 = 1,498.05. Consistent.
+- Income 2,900.00 (once its payer is named), not 407.00. Spending 400.00 + 800.00. Fees 7.00 + 4.07 + 13.00 = 24.07. Transfer to Ziidi 80.00, which is neither spending nor income.
+
+## 2. Findings
+
+| # | Finding | Evidence |
+|---|---|---|
+| R-1 | **S2 is not read.** Both repayment rules need a single space before "Confirmed." (S2 has a line break) and "Ksh" before the balance (S2 has none). Fixing either alone is not enough; both together read it as a full repayment, owed 0. The `fuliza` draw rule has the same single-space start | ujumbe `packs/mpesa/pack.yaml:105-122`, `:100`; `parser.dart:258` runs on the raw text |
+| R-2 | Because S2 is unread, the app keeps **871.12 owed after it was paid**. Debts, Net worth and Health carry it, and "Still owed?" asks only after 90 days without a Fuliza message | throwaway ingest test; `fuliza_still_owed.dart` |
+| R-3 | With S2 read, the sequence comes out right **only if S2 sorts after S1**. S2 prints no time, so it takes the arrival time. If it sorts first, the check shows +2,900.00 and −2,028.88 gaps, because pairing needs the money in to print the after balance | `balances.dart:226-240` (`i.balanceAfterMinor != balance`) |
+| R-4 | "Debt repaid" shows 407.00. The 4.07 fee and the 460.05 carried forward are not counted as repaid | throwaway test; D-23 |
+| R-5 | The Fuliza limit is captured nowhere, so it cannot be mistaken for money owed. There is no `limit` field to keep it apart if it is ever read | `pack.dart:11-26` |
+| R-6 | **The parser has no balance enquiries.** Every rule must capture an amount and gives a transaction; a `notice` keeps no data. An enquiry can only be dropped or made a transaction | `pack.dart:~578`; engine 0.4.0 notices |
+| R-7 | Fuliza messages print no time, so their dedupe key uses the arrival minute. The same message arriving twice in different minutes, or with different spacing, could be stored twice | ujumbe `parser.dart:203-217` |
+| R-8 | No partial-repayment wording with an outstanding balance exists; the one partial fixture is made up | `fixtures.yaml:171-183` |
+| R-9 | The `received` rule's 5–7 digit group is the **sender's** number (Old Mutual's 600502), and it is stored as the account. It must never be read as a till or paybill the user owns | `pack.yaml:63`; `routing_providers.dart:384-393` |
+| R-10 | Interest rates: one row per account. A new rate overwrites the old, so a rate cannot apply from a date, and an old period would be estimated at today's rate | `tables.dart:2607-2631` |
+| R-11 | Ziidi and M-Shwari are products (`SavingsProduct`); a send to ZIIDI is an own transfer. **KCB M-Pesa is not modelled.** Only M-Shwari's balance is read, by an app regex | `savings_product.dart:104-154`, `:270`; `mshwariBalanceIn` |
+| R-12 | **Ownership is per institution or per M-Pesa line, with no Unassigned state.** Anything unclaimed falls back to Personal, so unknown ownership is hidden | `every_space_catch_up.dart:~30-45`; `mpesa_lines.dart:580` |
+| R-13 | **One Pochi per space** (`reference = 'pochi'`). A Personal wallet with a Business Pochi is impossible, and two lines' Pochis collide | `accounts_repository.dart:214` |
+| R-14 | Shared lines post to Personal first and move afterwards, looking back only 30 days. "Kept in Personal" answers are a capped JSON list, not stored on the transaction | `routing_providers.dart:22, 25, 290-305, 405-435` |
+| R-15 | The only bulk reroute moves every transaction on a line. It has no preview, skips Pochi and family accounts, and ignores earlier answers | `mpesa_lines_providers.dart:291-334` |
+| R-16 | Outflows from accounts a business owns outright are still asked "Business cost / This was for me" | `routing_providers.dart:560-640` |
+| R-17 | A Personal wallet sending to the user's own Business Pochi is not taken as an owner contribution. The pieces exist (Put money in, Pay yourself, Held for), but nothing infers them from ownership | `put_money_in.dart:178`; `pay_yourself.dart` |
+| R-18 | The parser repository runs no tests in CI; `tool/check` runs only on the developer's machine | ujumbe `.github/workflows/release.yml:29` |
+
+Not changed, because it works:
+- Draw and its payment share a reference and stay two rows (`message_identity.dart`).
+- A draw's total is explained from the Fuliza messages before it: earlier draws and fees, then daily charges up to a verified price list, then unexplained. Only on the first Fuliza message ever seen does the excess post against Opening balances as owed from before the records. No principal or interest is invented (`fuliza_debt.dart:228-262`).
+- Borrowing is never income, and a repayment is never spending (`ledger_role.dart:171-174`).
+- A higher balance never clears Fuliza on its own (FZ-2).
+- An unexplained rise becomes interest only on "Yes, it's interest" (E1/E2).
+
+## 3. Decisions needed
+
+| # | Question | Recommendation |
+|---|---|---|
+| D-21 | Parser engine 0.7.0: a `limit` group (never owed) and an `observations:` section giving a new `BalanceObservation` result, with no transaction | Yes. Rules go into it only from messages the owner supplies (Fuliza enquiry, Ziidi enquiry, M-Pesa balance). Pack schema stays 1; packs that use it set `min_engine: 0.7.0` |
+| D-22 | App schema 113, all additive, in one transactional step | `account_owners` (Personal database): identity kind (line, wallet, pochi, till, paybill, product, bank account), identity value, state (exclusive, shared, unassigned), space id, source (user, existing, inferred), confirmed at. `transactions.route_source` (rule, user, account, line) so explicit choices survive a bulk reroute; this replaces the capped list going forward, and the list is kept. `account_rate_history` (account, yearly rate, effective from, simple or compound, compounding period, source), with one row backfilled from each `account_rates` row as of its `rate_set_at`. `balance_observations.measure` (balance, owed), default balance, for a Fuliza total read from an enquiry |
+| D-23 | What "Debt repaid" shows for S2 | 871.12, split by what the records show: this draw 407.00, its access fee 4.07, earlier draws and fees, daily charges, and only then any rest owed from before the records or unexplained. With just the six messages the rest is 460.05 from before the records. Fees and charges stay costs on the days they arose, so they are not counted twice |
+| D-24 | Where an Unassigned account's money goes until it is answered | Into Personal, marked "Owner not confirmed", with **one question per account, not per transaction**. Accounts that exist today become Exclusive to the space they are in (source `existing`), so nothing moves and nobody is asked again |
+| D-25 | Interest terms | No institution's terms are verified, so an estimate stays labelled "Estimate", worked at the rate in force on each day. A confirmed balance or earning comes only from a message or statement. Simple or compound per product once the owner supplies a source |
+| D-26 | Real messages in the public parser repository | Keep the wording, spacing, line breaks, amounts and dates. Replace references (keeping the S3/S4 match and the S1/S2 difference), names, phone, till and paybill numbers, and links. Its CONTRIBUTING asks for synthetic data only, so this needs the owner's word |
+| D-27 | Pochi per line | New Pochi accounts get `pochi:<lineId>`. The existing `pochi` stays as the first line's, and nothing is rewritten |
+| D-28 | What a business space shows | Only the money of accounts that business owns (for example its Pochi, till or paybill), and nothing from accounts owned by Personal or another business. The only exception is money between the user's own spaces: a send from the Personal wallet to the business's Pochi shows in the business as Put money in, and money the business pays the user shows as Pay yourself. A Pochi no longer needs its whole line set to "both" to belong to a business |
+
+## 4. Order of work
+
+1. **K. Parser, no engine change** (ujumbe). Tolerant whitespace (`\s+`) after the reference and between words, and an optional "Ksh" before balances, in `fuliza`, `fuliza_repayment_full`, `fuliza_repayment` and the send and receive rules. The six samples become fixtures (D-26). A CI workflow runs `tool/check` on pull requests. Pack 0.5.1, then the app pin. R-1, R-18.
+2. **L. Fuliza in the app, no schema.**
+   - The sequence of §1 as a mandatory test from message to totals, asserting the figures of §1, not what two screens agree on. Twice: with the six messages alone (460.05 from before the records), and with synthetic earlier draws before them that account for the 460.05 (nothing from before the records, the earlier draws repaid by S2).
+   - An automatic repayment pairs with the money in it came from by arithmetic (balance before + money in − repayment = printed balance), whichever arrives first and whether the references match or not (R-3).
+   - Messages with no time of their own are deduped by reference, kind and amount, not the arrival minute (R-7).
+   - An unread message naming Fuliza raises the line's Fuliza item at once instead of after 90 days (R-2).
+   - The 5–7 digit sender number is never a channel (R-9). D-23.
+   - Tests for full and partial repayments, before and after balances, matching and different references, missing, delayed, out-of-order and duplicate messages, and reprocessing.
+3. **M. Engine 0.7.0** (after D-21): `limit` and observations; rules only from supplied samples. In the app, an observation updates the provider's balance as a dated check, adding no transaction. R-5, R-6, R-8 when samples arrive.
+4. **N. Schema 113** (after D-22): the additive step and its migration tests.
+5. **O. Savings.** Effective-dated rates (R-10), estimated and confirmed kept apart (D-25), enquiries as observations. KCB M-Pesa once samples are supplied (R-11).
+6. **P. Ownership screens, after mockups.** Every account and product with its owner (R-12, R-13 with D-27). Routing by account before posting, and shared lines with no 30-day limit (R-14). History moved with a preview (R-15). No questions for exclusive accounts (R-16). Owner contributions and drawings inferred when both sides are owned (R-17). Tests with two lines and two businesses, rerouting, an owner change, edit, delete and restore.
+7. **Q. Gates.** Both repositories' full checks, this doc's progress table with evidence, and PRs to dev only on request.
+
+Needs samples before it can be built (no formats are invented): partial repayment with an outstanding balance, Fuliza enquiry, Ziidi balance enquiry, KCB M-Pesa, and a receipt through the user's own till or paybill.
+
+## 5. Screens (mockups, Phase 3 canvas)
+
+| Screen | What it shows |
+|---|---|
+| Space accounts | Every account and product grouped by space: No space first, then Personal, each business, Shared. Each row names its line or bank and opens Space. Name chosen by the owner, 30 Dec 2026 |
+| Space (sheet) | One account's space: Personal, a business, Shared (by your rules) or No space yet (counts in Personal); Preview opens Move preview |
+| Move preview | Before history moves: transactions, money in and out, earlier choices kept, money between spaces (Put money in), the balance against the last message; Move or Cancel; Undo moves them back |
+| New account (Not yet sorted) | One question per account with no space, never one per payment |
+| Fuliza | Owed now; a repayment split into this draw, earlier draws, access fees, daily charges and any rest; earlier draws listed; an unexplained difference as the existing gap card |
+| M-Shwari (any savings product) | Confirmed balance and earnings, estimated earnings at each day's rate, rate history by date |
+
+## 6. Progress
+
+| Batch | Item | State | Tests |
+|---|---|---|---|
