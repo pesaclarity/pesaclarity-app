@@ -1072,28 +1072,33 @@ class _Choice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final right = state ?? false;
-    return Opacity(
-      opacity: state == false ? 0.6 : 1,
-      child: Material(
-        color: right ? Colors.white : Colors.white.withValues(alpha: 0.12),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: Colors.white70, width: 2),
+    // A wrong answer fades its frame, never its words: faded text on the
+    // lighter story colours fell short of the contrast check.
+    final wrong = state == false;
+    return Material(
+      color: right
+          ? Colors.white
+          : Colors.white.withValues(alpha: wrong ? 0.0 : 0.12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: wrong ? Colors.white38 : Colors.white70,
+          width: 2,
         ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onTap,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 52),
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            alignment: AlignmentDirectional.centerStart,
-            child: WrapText(
-              label,
-              size: 18,
-              weight: FontWeight.w700,
-              color: right ? BrandTokens.text : Colors.white,
-            ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 52),
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          alignment: AlignmentDirectional.centerStart,
+          child: WrapText(
+            label,
+            size: 18,
+            weight: wrong ? FontWeight.w500 : FontWeight.w700,
+            color: right ? BrandTokens.text : Colors.white,
           ),
         ),
       ),
