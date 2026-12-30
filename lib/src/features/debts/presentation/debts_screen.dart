@@ -34,6 +34,7 @@ import 'debt_account_card.dart';
 import 'debt_row.dart';
 import 'debt_sheet.dart';
 import 'due_line.dart';
+import 'fuliza_screen.dart';
 import 'loan_detail_screen.dart';
 
 export '../../../domain/time/date_labels.dart' show monthLabel;
@@ -466,6 +467,7 @@ class _FulizaOwedCard extends ConsumerWidget {
             amount: money(debt.owedMinor),
             paidFraction: 0,
             caption: details,
+            onTap: () => showFulizaScreen(context, line.account.id),
           ),
           if (debt.drawnMinor case final drawn?) ...[
             row(FulizaLineText.drawn, money(drawn)),
