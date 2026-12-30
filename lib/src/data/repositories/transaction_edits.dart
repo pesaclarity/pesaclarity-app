@@ -16,6 +16,7 @@ import '../../domain/spaces/space_categories.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'balance_records_repository.dart' show balanceMeasure;
 import 'correction_trail.dart';
 import 'debts_repository.dart';
 import 'hand_repayment_links.dart';
@@ -1036,7 +1037,10 @@ class TransactionEdits {
 
   Future<bool> _keptEnquiry(String hash) async =>
       (await (_db.select(_db.balanceObservations)..where(
-                (o) => o.kind.equals('enquiry') & o.messageHash.equals(hash),
+                (o) =>
+                    o.kind.equals('enquiry') &
+                    o.measure.equals(balanceMeasure) &
+                    o.messageHash.equals(hash),
               ))
               .get())
           .isNotEmpty;

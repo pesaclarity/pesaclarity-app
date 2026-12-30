@@ -8,6 +8,7 @@ import '../../domain/reader/message_pattern.dart';
 import '../../domain/reader/notice_format.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'balance_records_repository.dart' show balanceMeasure;
 
 /// Messages from selected senders that no parser rule understood, and the
 /// message rules that set some of them aside (Phase 1, S5).
@@ -220,6 +221,7 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
         await (_db.select(_db.balanceObservations)..where(
               (o) =>
                   o.kind.equals(_enquiryKind) &
+                  o.measure.equals(balanceMeasure) &
                   o.messageHash.equals(messageHash),
             ))
             .get();
@@ -477,6 +479,7 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
         await (_db.select(_db.balanceObservations)..where(
               (o) =>
                   o.kind.equals(_enquiryKind) &
+                  o.measure.equals(balanceMeasure) &
                   o.messageHash.equals(item.messageHash),
             ))
             .get();
