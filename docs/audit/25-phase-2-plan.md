@@ -36,7 +36,7 @@ Branch `claude/sweet-albattani-bs9rdz`, from dev at `d3310c3b` (Phase 1 merged).
 2. **I. Schema 112** (D-15, D-17, D-19): `budget_items.paid_on`, `review_items.account_id`, `reconciliation_exceptions.observation_id`, all additive in one transactional step. Then L-1 (D-20), L-8 and L-4 (moved from H).
 3. **J. Screens, after mockups**: L-5 (What you owe on Health, shown and not scored), L-9 (card twin "Same payment?"), L-10 (edit history list). Mockups approved by the owner, 30 Dec 2026.
 
-Not planned: L-11 (nothing better is known for old rates), L-12 (names stay word for word).
+Not planned: L-11 (nothing better is known for old rates), L-12 (names stay word for word). The owner kept both closed, 30 Dec 2026.
 
 ## 4. Progress
 
