@@ -287,6 +287,7 @@ class SmsIngestor {
       for (final result in results)
         if (result
             case ParsedTransaction(:final rawHash) ||
+                BalanceObservation(:final rawHash) ||
                 Unmatched(:final rawHash) ||
                 KnownNotice(:final rawHash))
           rawHash,
@@ -415,6 +416,7 @@ class SmsIngestor {
     var settledCount = 0;
     var updated = 0;
     final changes = <ReadChange>[];
+    final observed = <(BalanceObservation, SmsMessage)>[];
     for (final (i, result) in results.indexed) {
       switch (result) {
         case ParsedTransaction(:final rawHash):
@@ -508,6 +510,10 @@ class SmsIngestor {
                 : null,
           );
           if (added) forReview++;
+        case BalanceObservation():
+          // Kept once the transactions are stored, so an account the same
+          // read makes is there for it.
+          observed.add((result, messages[i]));
         case KnownNotice(:final rawHash):
           // Known not to be a transaction, such as a declined card payment.
           // An older pack may have queued it for review: take it out.
@@ -647,6 +653,51 @@ class SmsIngestor {
         await move(row.id, accountId);
         updated++;
         changes.add(ReadChange(institution.id, accountId, row.occurredAt));
+      }
+    }
+    // What each account showed, with no money moving (D-21): kept as a
+    // dated balance check, never a transaction. One the app cannot place,
+    // or that reads only what is owed or the limit, waits to be checked
+    // instead, so nothing it printed is lost.
+    for (final (result, message) in observed) {
+      final rawHash = result.rawHash;
+      final line = result.accountInstitution == mpesaInstitutionId
+          ? await _lines?.referenceOfSim(lineOf(message))
+          : null;
+      final kept = switch (result.balanceMinor) {
+        final balance? => await _reviewInbox.keepObservedBalance(
+          institutionId: institutions.containsKey(result.accountInstitution)
+              ? result.accountInstitution
+              : result.packId,
+          messageHash: rawHash,
+          at: result.time,
+          balanceMinor: balance,
+          currency: result.currency,
+          lineReference: line,
+        ),
+        null => ObservedBalance.noAccount,
+      };
+      if (kept != ObservedBalance.noAccount) {
+        leaveReview(rawHash);
+        settledCount++;
+        continue;
+      }
+      if (setAside.contains(rawHash) || elsewhere.contains(rawHash)) {
+        settledCount++;
+        continue;
+      }
+      if (await _reviewInbox.addIfNew(
+        institutionId: result.packId,
+        sender: message.sender,
+        receivedAt: message.receivedAt,
+        messageHash: rawHash,
+        body: message.body,
+        reason:
+            '${result.packId}/${result.observationId}: read, but not kept on '
+            'an account',
+        lineReference: line,
+      )) {
+        forReview++;
       }
     }
     for (final id in leavingReview) {
