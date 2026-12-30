@@ -1,5 +1,7 @@
-/// The money types "Your year" gives a year, each picked by a rule over the
-/// year's shares of money (see [pickMoneyType]).
+/// The spending personalities "Your year" gives a year, just for fun: each
+/// is picked by a plain rule over the year's shares of money (see
+/// [pickMoneyType]) and says nothing about how well the year went. Shown as
+/// "Spending personality".
 enum MoneyType {
   provider('The Provider'),
   planner('The Planner'),
@@ -24,16 +26,16 @@ typedef MoneyPattern = ({
   /// Paybills, of everything spent.
   double billShare,
 
-  /// What was kept or put into savings, of money in.
+  /// The savings rate: what was put into savings, of income.
   double savedShare,
 
   /// Spending on Saturdays and Sundays, of everything spent.
   double weekendShare,
 
-  /// Cash taken out, of all money out.
+  /// Cash taken out at agents and ATMs, of money out and cash together.
   double cashShare,
 
-  /// Business money in, of all money in.
+  /// What business spaces earned on their books, of all income.
   double businessShare,
 
   /// How far a month's spending strays from the average month: the
@@ -62,7 +64,7 @@ Map<MoneyType, double> moneyTypeScores(MoneyPattern pattern) => {
 };
 
 /// The type whose measure is furthest past its line, or [MoneyType.balancer]
-/// when none reaches it. The near miss is the next one, when it came within
+/// (no one pattern stood out) when none reaches it. The near miss is the next one, when it came within
 /// 60% of its line. Ties go to the earlier type in [MoneyType.values].
 MoneyTypePick pickMoneyType(MoneyPattern pattern) {
   final ranked = moneyTypeScores(pattern).entries.toList()

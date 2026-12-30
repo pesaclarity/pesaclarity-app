@@ -13,9 +13,11 @@ import 'package:pesaclarity/src/domain/insights/insights_summary.dart';
 import 'package:pesaclarity/src/domain/insights/leakage.dart';
 import 'package:pesaclarity/src/domain/ledger/balances.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
+import 'package:pesaclarity/src/domain/ledger/ledger_queries.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/domain/wrapped/year_figures.dart';
+import 'package:pesaclarity/src/domain/wrapped/year_ledger.dart';
 
 import '../../helpers/fuliza_audit.dart';
 
@@ -127,13 +129,35 @@ void main() {
       });
 
       test('Your year', () {
+        // Through the shared query layer, as the story reads it.
+        final queries = LedgerQueries(
+          LedgerSnapshot(generation: 0, journal: balances, books: j),
+          history: entries,
+          accounts: [mpesa],
+        );
+        final from = CalendarDate(2026, 1, 1);
+        final to = CalendarDate(2027, 1, 1);
         final year = YearFigures.of(
           entries,
-          from: CalendarDate(2026, 1, 1),
-          to: CalendarDate(2027, 1, 1),
+          ledger: YearLedger.read(
+            queries,
+            entries,
+            spaceId: 'personal',
+            from: from,
+            to: to,
+          ),
+          coverage: YearCoverage.of(
+            [for (final e in entries) e.date],
+            from: from,
+            to: to,
+          ),
+          journal: balances,
         );
-        expect(year.fulizaFeesMinor, charged);
+        expect(year.ledger.fulizaChargesMinor, charged);
+        expect(year.totals.feesMinor, charged);
         expect(year.fulizaDraws, 2);
+        // Borrowing is never money received.
+        expect(year.borrowedMinor, kes(1500));
       });
 
       test('month totals, with and without the journal', () {

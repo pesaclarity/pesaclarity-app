@@ -1,52 +1,79 @@
 import 'money_type.dart';
 import 'year_figures.dart';
 
-/// What "Compare with a friend" swaps by QR code: the money type and a few
-/// whole percents and a count, never an amount or a name.
+/// What "Compare with a friend" swaps by QR code: the spending personality,
+/// the year and how many days its records cover, and a few whole percents
+/// and a count, never an amount or a name. Two years are compared only
+/// when they cover about the same days ([comparableWith]).
 class YearCompareCard {
   const YearCompareCard({
     required this.type,
-    required this.keptPercent,
+    required this.year,
+    required this.days,
+    required this.savingsPercent,
     required this.familyPercent,
     required this.billPercent,
     required this.weekendPercent,
     required this.cashPercent,
-    required this.noSpendDays,
+    required this.quietDays,
   });
 
-  /// The card for a year's [figures].
-  factory YearCompareCard.of(YearFigures figures) {
+  /// The card for [year]'s [figures].
+  factory YearCompareCard.of(int year, YearFigures figures) {
     int percent(double share) => (share * 100).round().clamp(0, 100);
     final p = figures.pattern;
+    final days = figures.coverage.coveredDays.clamp(0, 366);
     return YearCompareCard(
       type: figures.moneyType.type,
-      keptPercent: figures.keptPercent,
+      year: year,
+      days: days,
+      // Only a rate that reads as one: savings that went down, or beyond
+      // the income recorded, are not compared.
+      savingsPercent: switch (figures.savingsRatePercent) {
+        final s? when s >= 0 && s <= 100 => s,
+        _ => null,
+      },
       familyPercent: percent(p.familyShare),
       billPercent: percent(p.billShare),
       weekendPercent: percent(p.weekendShare),
       cashPercent: percent(p.cashShare),
-      noSpendDays: figures.noSpendDays.clamp(0, 366),
+      quietDays: figures.noRecordedSpendDays.clamp(0, days),
     );
   }
 
   /// The start of every code, with its version: a later version gets a
   /// new prefix, and this one reads only its own.
-  static const prefix = 'pcyear1:';
+  static const prefix = 'pcyear2:';
+
+  /// The first version's prefix: its codes hold no period, so they are
+  /// never compared.
+  static const olderPrefix = 'pcyear1:';
 
   final MoneyType type;
+  final int year;
 
-  /// Of money in, what was kept; null with nothing in.
-  final int? keptPercent;
+  /// Days of the year its records cover.
+  final int days;
+
+  /// Of income, the part put into savings; null with no income.
+  final int? savingsPercent;
   final int familyPercent;
   final int billPercent;
   final int weekendPercent;
   final int cashPercent;
-  final int noSpendDays;
 
-  /// The QR code's text, e.g. `pcyear1:provider.12.30.18.41.9.44`. A year
-  /// with nothing in has `-` for kept.
+  /// Days with no recorded spending.
+  final int quietDays;
+
+  /// Whether the two years cover the same stretch, give or take a week:
+  /// the same year, and covered days no more than 7 apart.
+  bool comparableWith(YearCompareCard other) =>
+      other.year == year && (other.days - days).abs() <= 7;
+
+  /// The QR code's text, e.g. `pcyear2:provider.2026.339.12.30.18.41.9.44`.
+  /// A year with no income has `-` for savings.
   String encode() =>
-      '$prefix${[type.name, keptPercent?.toString() ?? '-', familyPercent, billPercent, weekendPercent, cashPercent, noSpendDays].join('.')}';
+      '$prefix${[type.name, year, days, savingsPercent?.toString() ?? '-', familyPercent, billPercent, weekendPercent, cashPercent, quietDays].join('.')}';
 
   /// The card in [text], or null when it is not one this version reads:
   /// another prefix, the wrong number of parts, an unknown type or a
@@ -56,30 +83,46 @@ class YearCompareCard {
     final t = text.trim();
     if (t.length > 64 || !t.startsWith(prefix)) return null;
     final parts = t.substring(prefix.length).split('.');
-    if (parts.length != 7) return null;
+    if (parts.length != 9) return null;
     final type = MoneyType.values.where((m) => m.name == parts[0]).firstOrNull;
-    int? number(String s, int max) {
-      if (!RegExp(r'^\d{1,3}$').hasMatch(s)) return null;
+    int? number(String s, int max, {int digits = 3}) {
+      if (!RegExp('^\\d{1,$digits}\$').hasMatch(s)) return null;
       final n = int.parse(s);
       return n <= max ? n : null;
     }
 
-    final kept = parts[1] == '-' ? -1 : number(parts[1], 100);
-    final shares = [for (final s in parts.sublist(2, 6)) number(s, 100)];
-    final days = number(parts[6], 366);
-    if (type == null || kept == null || days == null || shares.contains(null)) {
+    final year = number(parts[1], 9999, digits: 4);
+    final days = number(parts[2], 366);
+    final saved = parts[3] == '-' ? -1 : number(parts[3], 100);
+    final shares = [for (final s in parts.sublist(4, 8)) number(s, 100)];
+    final quiet = number(parts[8], 366);
+    if (type == null ||
+        year == null ||
+        year < 2000 ||
+        days == null ||
+        saved == null ||
+        quiet == null ||
+        quiet > days ||
+        shares.contains(null)) {
       return null;
     }
     return YearCompareCard(
       type: type,
-      keptPercent: kept < 0 ? null : kept,
+      year: year,
+      days: days,
+      savingsPercent: saved < 0 ? null : saved,
       familyPercent: shares[0]!,
       billPercent: shares[1]!,
       weekendPercent: shares[2]!,
       cashPercent: shares[3]!,
-      noSpendDays: days,
+      quietDays: quiet,
     );
   }
+
+  /// Whether [text] is a code from the first version, which holds no
+  /// period and so is never compared.
+  static bool isOlder(String? text) =>
+      text?.trim().startsWith(olderPrefix) ?? false;
 
   @override
   bool operator ==(Object other) =>
@@ -90,19 +133,30 @@ class YearCompareCard {
 }
 
 /// Two to three lines on what [mine] and [theirs] have in common and where
-/// they differ, in words and whole percents only.
+/// they differ, in words and whole percents only. Years that cover
+/// different stretches compare only their spending personalities.
 List<String> compareLines(YearCompareCard mine, YearCompareCard theirs) {
   final lines = <String>[];
   if (mine.type == theirs.type) {
     lines.add('You are both ${mine.type.label}.');
   }
-  if ((mine.keptPercent, theirs.keptPercent) case (final a?, final b?)) {
+  if (!mine.comparableWith(theirs)) {
+    lines.add(
+      mine.year != theirs.year
+          ? 'Your friend\'s code is for ${theirs.year}, yours for '
+                '${mine.year}, so nothing else is compared.'
+          : 'Your records cover ${mine.days} days and your friend\'s '
+                '${theirs.days}, so nothing else is compared.',
+    );
+    return lines;
+  }
+  if ((mine.savingsPercent, theirs.savingsPercent) case (final a?, final b?)) {
     lines.add(
       (a - b).abs() <= 5
-          ? 'You both kept about ${((a + b) / 2).round()}% of money in.'
+          ? 'You both saved about ${((a + b) / 2).round()}% of income.'
           : a > b
-          ? 'You kept $a% of money in, your friend $b%.'
-          : 'Your friend kept $b% of money in, you $a%.',
+          ? 'You saved $a% of income, your friend $b%.'
+          : 'Your friend saved $b% of income, you $a%.',
     );
   }
   final shares = [
@@ -122,11 +176,12 @@ List<String> compareLines(YearCompareCard mine, YearCompareCard theirs) {
     lines.add('You spend alike on $what: $a% and $b%.');
   }
   if (lines.length < 3) {
-    final (x, y) = (mine.noSpendDays, theirs.noSpendDays);
+    final (x, y) = (mine.quietDays, theirs.quietDays);
     lines.add(
       (x - y).abs() <= 7
-          ? 'You both had about ${((x + y) / 2).round()} days with nothing spent.'
-          : 'No-spend days: you $x, your friend $y.',
+          ? 'You both had about ${((x + y) / 2).round()} days with no '
+                'recorded spending.'
+          : 'Days with no recorded spending: you $x, your friend $y.',
     );
   }
   return lines.take(3).toList();
