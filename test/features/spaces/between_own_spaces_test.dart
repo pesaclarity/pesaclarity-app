@@ -227,6 +227,19 @@ void main() {
     expect(await rows(consulting), hasLength(1));
   });
 
+  test('pairing own transfers again leaves Put money in alone', () async {
+    await seed();
+    await own(pochi, 'duka');
+    final (out, _) = await send(wallet1, pochiId);
+    await router.applyOwners();
+
+    await DriftTransactionsRepository(personal).pairOwnTransfers();
+    await router.applyOwners();
+
+    expect((await byId(personal, out))!.transferPairId, isNull);
+    expect(await rows(duka), hasLength(1));
+  });
+
   test('a guess kept from before is never made money between spaces', () async {
     await seed();
     await own(pochi, 'duka');
