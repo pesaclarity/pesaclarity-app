@@ -42,6 +42,10 @@ const _report = bool.fromEnvironment('PERF_REPORT');
 /// ledger 0.3 s, one month 8 ms, Home 1.1 s), so a busy machine does not
 /// fail them. Only a large regression, such as Home reading the ledger
 /// once per card again or a loop turning quadratic, should cross one.
+/// Each is checked against the smaller of wall and CPU time: other test
+/// processes stretch wall time but barely move this process's CPU time,
+/// while a real regression stretches both (Home took 5,243 ms of wall
+/// time under eight test workers, L-6).
 const _ceilings = {
   'journal first sync': 8000,
   'journal sync after one new': 2500,
@@ -88,10 +92,12 @@ void main() {
     results[name] = timing;
     final ceiling = _ceilings[name];
     if (ceiling != null) {
+      final wall = timing.wall.inMilliseconds;
+      final cpu = timing.cpu?.inMilliseconds;
       expect(
-        timing.wall.inMilliseconds,
+        cpu == null || cpu > wall ? wall : cpu,
         lessThan(ceiling),
-        reason: '$name took ${timing.wall.inMilliseconds} ms on this host',
+        reason: '$name took $wall ms wall, ${cpu ?? '-'} ms CPU on this host',
       );
     }
   }
@@ -180,7 +186,7 @@ void main() {
         }
         await Future.wait([for (final p in providers) c.read(p.future)]);
         c.dispose();
-      }, runs: _report ? 3 : 1);
+      }, runs: 3);
 
   test('screens', timeout: Timeout.none, () async {
     check(
