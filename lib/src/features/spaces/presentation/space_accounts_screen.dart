@@ -486,3 +486,30 @@ class NewAccountsAsk extends ConsumerWidget {
     );
   }
 }
+
+/// On a payment whose account has no space yet (D-24): its money counts in
+/// Personal until the person chooses, once for the whole account, never
+/// one payment at a time.
+class OwnerNotConfirmed extends ConsumerWidget {
+  const OwnerNotConfirmed({required this.accountId, super.key});
+
+  final int accountId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = (ref.watch(unsortedAccountsProvider).value ?? const [])
+        .where((a) => a.accountId == accountId)
+        .firstOrNull;
+    if (account == null) return const SizedBox.shrink();
+    final spaces = ref.watch(spacesProvider).value ?? const <Space>[];
+    return Card(
+      child: ListTile(
+        key: const Key('owner-not-confirmed'),
+        title: const Text('Owner not confirmed'),
+        subtitle: Text('${account.name} counts in Personal for now'),
+        trailing: const TrailingLink('Choose'),
+        onTap: () => changeOwner(context, account, spaces),
+      ),
+    );
+  }
+}

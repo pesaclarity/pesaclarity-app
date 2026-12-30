@@ -272,6 +272,50 @@ void main() {
     // Three payments plus the send: never counted twice.
     expect(find.text('Move 4'), findsOneWidget);
   });
+
+  testAppWidgets('a payment on an account with no space says Owner not '
+      'confirmed, and Choose opens the Space sheet', (tester) async {
+    final s = _Spaces();
+    addTearDown(s.close);
+    late int pochi;
+    await tester.runAsync(() async {
+      pochi = await s.seed();
+      await s.owners.set(
+        const AccountOwner(
+          identity: _pochi,
+          state: OwnerState.unassigned,
+          source: OwnerSource.inferred,
+        ),
+        at: eat(2026, 12, 2),
+      );
+    });
+    await _show(tester, s, Scaffold(body: OwnerNotConfirmed(accountId: pochi)));
+    await _until(
+      tester,
+      () => find.text('Owner not confirmed').evaluate().isNotEmpty,
+    );
+
+    expect(find.text('Owner not confirmed'), findsOneWidget);
+    expect(
+      find.text('Pochi la Biashara counts in Personal for now'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Choose'));
+    await settleFrames(tester);
+    expect(find.text('No space yet'), findsOneWidget);
+    expect(find.text('Duka'), findsOneWidget);
+  });
+
+  testAppWidgets('an account with its space says nothing', (tester) async {
+    final s = _Spaces();
+    addTearDown(s.close);
+    late int pochi;
+    await tester.runAsync(() async => pochi = await s.seed());
+    await _show(tester, s, Scaffold(body: OwnerNotConfirmed(accountId: pochi)));
+    await _until(tester, () => false);
+
+    expect(find.text('Owner not confirmed'), findsNothing);
+  });
 }
 
 const _pochi = AccountIdentity(IdentityKind.pochi, '1');
