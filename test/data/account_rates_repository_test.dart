@@ -61,6 +61,46 @@ void main() {
     ]);
   });
 
+  test('a rate added from a date joins the history; the latest is the '
+      'current yield', () async {
+    await rates.setYield(account, 735, DateTime.utc(2026, 6, 1, 12));
+    await rates.addRate(account, 630, CalendarDate(2026, 12, 1));
+    var schedule = (await rates.watchHistory().first)[account]!;
+    expect(
+      [for (final p in schedule.periods) (p.from, p.basisPoints, p.source)],
+      [
+        (CalendarDate(2026, 6, 1), 735, 'user'),
+        (CalendarDate(2026, 12, 1), 630, 'user'),
+      ],
+    );
+    expect((await rates.watch().first)[account]!.basisPoints, 630);
+
+    // An earlier rate added later leaves the current yield alone.
+    await rates.addRate(account, 700, CalendarDate(2026, 9, 1));
+    schedule = (await rates.watchHistory().first)[account]!;
+    expect(schedule.periods.map((p) => p.basisPoints), [735, 700, 630]);
+    expect((await rates.watch().first)[account]!.basisPoints, 630);
+
+    // The same day again corrects it.
+    await rates.addRate(account, 640, CalendarDate(2026, 12, 1));
+    schedule = (await rates.watchHistory().first)[account]!;
+    expect(schedule.periods.map((p) => p.basisPoints), [735, 700, 640]);
+  });
+
+  test('a rate added to a fixed deposit leaves its terms', () async {
+    await rates.setFixedDeposit(
+      account,
+      basisPoints: 1050,
+      start: CalendarDate(2026, 12, 1),
+      termMonths: 6,
+      paidMonthly: true,
+      at: DateTime.utc(2026, 12, 1, 9),
+    );
+    await rates.addRate(account, 1100, CalendarDate(2026, 12, 20));
+    final rate = (await rates.watch().first)[account]!;
+    expect((rate.basisPoints, rate.termMonths), (1050, 6));
+  });
+
   test("a fixed deposit's rate is kept in its history", () async {
     await rates.setFixedDeposit(
       account,

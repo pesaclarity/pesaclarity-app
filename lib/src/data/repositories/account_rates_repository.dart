@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/debts/next_due.dart' show dayKey, fromDayKey;
 import '../../domain/savings/account_rate.dart';
+import '../../domain/savings/rate_history.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
@@ -19,6 +20,77 @@ class AccountRatesRepository {
       .select(_db.accountRates)
       .watch()
       .map((rows) => {for (final r in rows) r.accountId: _toRate(r)});
+
+  /// Every account's rates by the day each applied from (R-10), by
+  /// account id: what estimates are worked at, each day at its own rate.
+  Stream<Map<int, RateSchedule>> watchHistory() =>
+      (_db.select(_db.accountRateHistory)..orderBy([
+            (h) => OrderingTerm.asc(h.effectiveFrom),
+            (h) => OrderingTerm.asc(h.id),
+          ]))
+          .watch()
+          .map((rows) {
+            final byAccount = <int, List<RatePeriod>>{};
+            for (final r in rows) {
+              (byAccount[r.accountId] ??= []).add(
+                RatePeriod(
+                  from: CalendarDate.local(r.effectiveFrom),
+                  basisPoints: r.rateBasisPoints,
+                  kind: switch (r.interestKind) {
+                    'simple' => InterestKind.simple,
+                    'compound' => InterestKind.compound,
+                    _ => null,
+                  },
+                  compounding: Compounding.values
+                      .where((c) => c.name == r.compounding)
+                      .firstOrNull,
+                  source: r.source,
+                ),
+              );
+            }
+            return {
+              for (final MapEntry(:key, :value) in byAccount.entries)
+                key: RateSchedule(value),
+            };
+          });
+
+  /// [basisPoints] as the rate the person says [accountId] earned from
+  /// [from] (R-10): added to its history, or correcting the rate already
+  /// kept for that day. The latest by day is also its current yield, unless
+  /// the account is a fixed deposit, whose terms are left as they are.
+  Future<void> addRate(int accountId, int basisPoints, CalendarDate from) =>
+      _db.transaction(() async {
+        final at = from.startInstant;
+        await _addToHistory(accountId, basisPoints, at);
+        final later =
+            await (_db.select(_db.accountRateHistory)
+                  ..where(
+                    (h) =>
+                        h.accountId.equals(accountId) &
+                        h.effectiveFrom.isBiggerOrEqualValue(
+                          from.addDays(1).startInstant,
+                        ),
+                  )
+                  ..limit(1))
+                .get();
+        if (later.isNotEmpty) return;
+        final current = await (_db.select(
+          _db.accountRates,
+        )..where((r) => r.accountId.equals(accountId))).getSingleOrNull();
+        if (current?.startDay != null) return;
+        await _db
+            .into(_db.accountRates)
+            .insertOnConflictUpdate(
+              AccountRatesCompanion.insert(
+                accountId: Value(accountId),
+                rateBasisPoints: basisPoints,
+                rateSetAt: at,
+                startDay: const Value(null),
+                termMonths: const Value(null),
+                paidMonthly: const Value(null),
+              ),
+            );
+      });
 
   /// Sets a money market fund's current yield, as set on [at]; null
   /// removes it. A yield set is added to its history (version 113, D-25)
