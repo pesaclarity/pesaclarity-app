@@ -162,6 +162,52 @@ void main() {
     expect((await _row(tester, db, id))!.amountMinor, 500000);
   });
 
+  testAppWidgets('Edit history shows what an edit changed, and Restore '
+      'earlier value adds an edit (Phase 2, L-10)', (tester) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(() => _typedIn(db)))!;
+    await _pump(tester, db, id);
+    expect(find.byKey(const Key('transaction-edit-history')), findsNothing);
+    await tester.tap(find.byKey(const Key('transaction-edit')));
+    await _settle(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const Key('add-transaction-amount')),
+        matching: find.byType(TextField),
+      ),
+      '500',
+    );
+    await tester.tap(find.text('Save changes'));
+    await _settle(tester);
+
+    await tester.tap(find.byKey(const Key('transaction-edit-history')));
+    await _settle(tester);
+    expect(find.text('Edit history'), findsWidgets);
+    expect(find.text('Mama Mboga · KES 500'), findsOneWidget);
+    expect(find.text('Amount: KES 5,000 → KES 500'), findsOneWidget);
+    expect(find.text('Added'), findsOneWidget);
+    expect(find.text('Typed in'), findsOneWidget);
+    expect(
+      find.text('Restoring adds an edit. Nothing in this list is removed.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Restore earlier value'));
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if ((await _row(tester, db, id))!.amountMinor == 500000) break;
+    }
+    expect((await _row(tester, db, id))!.amountMinor, 500000);
+    await _settle(tester);
+    // Both edits stay listed; the restore is the newest.
+    expect(find.text('Amount: KES 500 → KES 5,000'), findsOneWidget);
+    expect(find.text('Amount: KES 5,000 → KES 500'), findsOneWidget);
+    expect(find.textContaining('You · Restore'), findsOneWidget);
+  });
+
   testAppWidgets('the sheet offers Undo last edit once edited, and it '
       'goes when there is nothing left to undo', (tester) async {
     final db = openTestDatabase();

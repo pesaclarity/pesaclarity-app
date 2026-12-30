@@ -145,12 +145,17 @@ class RowChanges {
     this.hidden = false,
     this.canHide = false,
     this.edited = false,
+    this.hasHistory = false,
   });
 
   final RowOrigin origin;
 
   /// Whether it has an edit that can be undone (Phase 1, S4).
   final bool edited;
+
+  /// Whether it has any edit kept, undone ones too, for its edit history
+  /// (Phase 2, L-10).
+  final bool hasHistory;
 
   /// Whether it is hidden from totals now.
   final bool hidden;
