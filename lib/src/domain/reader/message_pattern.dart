@@ -279,6 +279,7 @@ class MessageRule {
     required this.matchCount,
     required this.createdAt,
     this.setAsideNow = 0,
+    this.line,
   });
 
   final int id;
@@ -300,6 +301,10 @@ class MessageRule {
   /// Of those, how many are still set aside: what undoing it brings back.
   final int setAsideNow;
 
+  /// The name of the line it is kept to (L-8, D-17); null for a rule for
+  /// the whole institution.
+  final String? line;
+
   @override
   bool operator ==(Object other) =>
       other is MessageRule &&
@@ -311,7 +316,8 @@ class MessageRule {
       other.enabled == enabled &&
       other.matchCount == matchCount &&
       other.createdAt == createdAt &&
-      other.setAsideNow == setAsideNow;
+      other.setAsideNow == setAsideNow &&
+      other.line == line;
 
   @override
   int get hashCode =>

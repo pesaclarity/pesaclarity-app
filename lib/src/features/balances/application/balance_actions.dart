@@ -84,7 +84,7 @@ Future<int> recordGapCorrection(
       differenceMinor: gap.gapMinor,
       at: gap.to.occurredAt,
       currency: currency,
-      checkpointId: gap.to.id,
+      checkpointId: gap.to.isEnquiry ? null : gap.to.id,
     );
   }
   return repository.addGapCorrection(
@@ -94,7 +94,7 @@ Future<int> recordGapCorrection(
         ? at
         : gap.from.occurredAt,
     currency: currency,
-    checkpointId: gap.to.id,
+    checkpointId: gap.to.isEnquiry ? null : gap.to.id,
   );
 }
 

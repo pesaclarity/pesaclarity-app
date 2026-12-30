@@ -44,7 +44,8 @@ class LedgerControlsRepository {
       }),
       reason: Value(clean),
       resolvedAt: Value(choice == ExceptionChoice.ignored ? at : null),
-      checkpointId: Value(gap.to.id),
+      checkpointId: Value(_checkpointOf(gap)),
+      observationId: Value(gap.to.enquiryObservationId),
     );
     final t = _db.reconciliationExceptions;
     await _db.transaction(() async {
@@ -84,7 +85,8 @@ class LedgerControlsRepository {
         await (_db.update(t)..where((e) => e.id.equals(kept.id))).write(
           ReconciliationExceptionsCompanion(
             resolutionTransactionId: Value(transactionId),
-            checkpointId: Value(gap.to.id),
+            checkpointId: Value(_checkpointOf(gap)),
+            observationId: Value(gap.to.enquiryObservationId),
           ),
         );
         return;
@@ -104,7 +106,8 @@ class LedgerControlsRepository {
               status: const Value('explained'),
               resolutionTransactionId: Value(transactionId),
               resolvedAt: Value(at),
-              checkpointId: Value(gap.to.id),
+              checkpointId: Value(_checkpointOf(gap)),
+              observationId: Value(gap.to.enquiryObservationId),
             ),
           );
     });
@@ -121,9 +124,15 @@ class LedgerControlsRepository {
   /// item, or one kept for its window before answers had an item.
   Future<ReconciliationException?> _keptFor(BalanceGap gap) async {
     final t = _db.reconciliationExceptions;
+    // A gap closing on a kept enquiry is kept by the enquiry (L-4, D-19).
+    final enquiry = gap.to.enquiryObservationId;
     final byItem =
         await (_db.select(t)
-              ..where((e) => e.checkpointId.equals(gap.to.id))
+              ..where(
+                (e) => enquiry == null
+                    ? e.checkpointId.equals(gap.to.id)
+                    : e.observationId.equals(enquiry),
+              )
               ..orderBy([(e) => OrderingTerm.desc(e.id)])
               ..limit(1))
             .getSingleOrNull();
@@ -131,6 +140,7 @@ class LedgerControlsRepository {
     return (_db.select(t)..where(
           (e) =>
               e.checkpointId.isNull() &
+              e.observationId.isNull() &
               e.accountId.equals(gap.accountId) &
               e.periodStart.equals(gap.from.occurredAt) &
               e.periodEnd.equals(gap.to.occurredAt),
@@ -190,3 +200,7 @@ class LedgerControlsRepository {
 final ledgerControlsRepositoryProvider = Provider<LedgerControlsRepository>(
   (ref) => LedgerControlsRepository(ref.watch(appDatabaseProvider)),
 );
+
+/// The transaction [gap] closes on, or null for a gap closing on a kept
+/// balance enquiry, which has none (L-4, D-19).
+int? _checkpointOf(BalanceGap gap) => gap.to.isEnquiry ? null : gap.to.id;

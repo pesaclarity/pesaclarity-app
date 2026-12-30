@@ -162,6 +162,52 @@ void main() {
     expect((await _row(tester, db, id))!.amountMinor, 500000);
   });
 
+  testAppWidgets('Edit history shows what an edit changed, and Restore '
+      'earlier value adds an edit (Phase 2, L-10)', (tester) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(() => _typedIn(db)))!;
+    await _pump(tester, db, id);
+    expect(find.byKey(const Key('transaction-edit-history')), findsNothing);
+    await tester.tap(find.byKey(const Key('transaction-edit')));
+    await _settle(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const Key('add-transaction-amount')),
+        matching: find.byType(TextField),
+      ),
+      '500',
+    );
+    await tester.tap(find.text('Save changes'));
+    await _settle(tester);
+
+    await tester.tap(find.byKey(const Key('transaction-edit-history')));
+    await _settle(tester);
+    expect(find.text('Edit history'), findsWidgets);
+    expect(find.text('Mama Mboga · KES 500'), findsOneWidget);
+    expect(find.text('Amount: KES 5,000 → KES 500'), findsOneWidget);
+    expect(find.text('Added'), findsOneWidget);
+    expect(find.text('Typed in'), findsOneWidget);
+    expect(
+      find.text('Restoring adds an edit. Nothing in this list is removed.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('Restore earlier value'));
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if ((await _row(tester, db, id))!.amountMinor == 500000) break;
+    }
+    expect((await _row(tester, db, id))!.amountMinor, 500000);
+    await _settle(tester);
+    // Both edits stay listed; the restore is the newest.
+    expect(find.text('Amount: KES 500 → KES 5,000'), findsOneWidget);
+    expect(find.text('Amount: KES 5,000 → KES 500'), findsOneWidget);
+    expect(find.textContaining('You · Restore'), findsOneWidget);
+  });
+
   testAppWidgets('the sheet offers Undo last edit once edited, and it '
       'goes when there is nothing left to undo', (tester) async {
     final db = openTestDatabase();
@@ -265,6 +311,48 @@ void main() {
     );
   });
 
+  testAppWidgets('the loan still says it goes when the delete also reaches '
+      'a bill (L-3)', (tester) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(() async {
+      final id = await _typedIn(db);
+      await DriftLoanLinksRepository(db).lend(
+        id,
+        person: 'Test Grace',
+        amountMinor: 500000,
+        lentOn: CalendarDate(2026, 11, 19),
+      );
+      final item = await db
+          .into(db.budgetItems)
+          .insert(
+            BudgetItemsCompanion.insert(
+              month: 202611,
+              name: 'School trip',
+              amountMinor: 500000,
+              kind: BudgetItemKind.oneOff,
+            ),
+          );
+      await db
+          .into(db.billAllocations)
+          .insert(
+            BillAllocationsCompanion.insert(
+              transactionId: id,
+              budgetItemId: Value(item),
+              amountMinor: 500000,
+              currency: 'KES',
+              createdAt: DateTime.utc(2026, 11, 19),
+            ),
+          );
+      return id;
+    }))!;
+    await _pump(tester, db, id);
+
+    await tester.tap(find.byKey(const Key('transaction-delete')));
+    await _settle(tester);
+    expect(find.byKey(const Key('delete-impact-go')), findsOneWidget);
+    expect(find.text('The loan to Test Grace goes with it.'), findsOneWidget);
+  });
+
   testAppWidgets('screen 3: an own move says what changes on each side and '
       'deletes both; Undo brings both back', (tester) async {
     final db = openTestDatabase();
@@ -358,6 +446,57 @@ void main() {
     expect(find.text('Open INV-014'), findsOneWidget);
     await tester.tap(find.text('Close'));
     await _settle(tester);
+    expect(await _row(tester, db, id), isNotNull);
+  });
+
+  testAppWidgets('D-16: a reimbursable expense holds its payment; Unlink '
+      'from the expense, then it deletes', (tester) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(() => _typedIn(db)))!;
+    final expense = (await tester.runAsync(() async {
+      final client = await db
+          .into(db.clients)
+          .insert(
+            ClientsCompanion.insert(
+              name: 'Acme Sample',
+              createdAt: DateTime.utc(2026, 11, 2),
+            ),
+          );
+      return db
+          .into(db.reimbursableExpenses)
+          .insert(
+            ReimbursableExpensesCompanion.insert(
+              clientId: Value(client),
+              supplier: 'Sample Hotel',
+              spentOn: 20261118,
+              amountMinor: 120000,
+              currency: 'KES',
+              createdAt: DateTime.utc(2026, 11, 18),
+              transactionId: Value(id),
+            ),
+          );
+    }))!;
+    await _pump(tester, db, id);
+
+    await tester.tap(find.byKey(const Key('transaction-delete')));
+    await _settle(tester);
+    expect(find.text('Can\u2019t delete this'), findsOneWidget);
+    expect(
+      find.text("It pays Sample Hotel for a client's expense (Acme Sample)."),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('delete-held-unlink')));
+    await _settle(tester);
+    expect(
+      find.text('Unlinked. Delete it again to remove it.'),
+      findsOneWidget,
+    );
+    final kept = (await tester.runAsync(
+      () => (db.select(
+        db.reimbursableExpenses,
+      )..where((x) => x.id.equals(expense))).getSingle(),
+    ))!;
+    expect(kept.transactionId, isNull);
     expect(await _row(tester, db, id), isNotNull);
   });
 

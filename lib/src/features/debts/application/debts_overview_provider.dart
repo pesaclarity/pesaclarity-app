@@ -271,3 +271,9 @@ class FulizaLine {
   /// The day of the line's latest Fuliza message, or null with none.
   final CalendarDate? lastMessage;
 }
+
+/// What you owe, the figure Debts and Goals show, for the Health card in
+/// Insights (Phase 2, L-5): shown beside the score, never scored.
+final whatYouOweProvider = FutureProvider<WhatYouOwe>(
+  (ref) async => (await ref.watch(debtsOverviewProvider.future)).owed,
+);

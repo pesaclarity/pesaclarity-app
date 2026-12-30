@@ -343,12 +343,15 @@ final balancesOverviewProvider = FutureProvider<BalancesOverview>((ref) async {
     (unread[item.institutionId] ??= []).add(item.receivedAt);
   }
 
+  // Balances kept from balance enquiries (S6): checks only (L-4, D-19).
+  final enquiries = await keptEnquiries(db);
+
   final list = <AccountBalance>[];
   for (final row in rows) {
     final baseOpening = openings[row.id];
     if (baseOpening == null) continue;
     final opening = own[row.id] ?? baseOpening;
-    final check = checkAccount(opening, walked);
+    final check = checkAccount(opening, walked, enquiries: enquiries);
     // Any gap still open is worth a look, however old, not only the
     // newest balance's: a payment counted twice skews spending too, and
     // the journal holds the gap in Not yet sorted until it is sorted (B4).

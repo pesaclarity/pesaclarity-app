@@ -568,4 +568,34 @@ void main() {
       });
     }
   });
+
+  testAppWidgets('"Ignore all like this" can be kept to the line the '
+      'message came on (L-8, D-17)', (tester) async {
+    await tester.runAsync(() async {
+      await mpesaAccounts(2);
+      await seed([for (var i = 0; i < 3; i++) _offer(100 + i)]);
+      // The first two came on line 1; the third waited from before.
+      await (db.update(db.reviewItems)
+            ..where((r) => r.id.isIn(ids.take(2).toList())))
+          .write(const ReviewItemsCompanion(accountId: Value(1)));
+    });
+
+    await openSheet(tester, ids.first);
+    expect(find.byKey(const Key('not-money-line')), findsNothing);
+    await tester.tap(find.byKey(const Key('not-money-all')));
+    await tester.pump();
+    expect(find.text(NotMoneyText.onlyOn('M-Pesa 1')), findsOneWidget);
+    expect(find.text(NotMoneyText.setAsideN(3)), findsOneWidget);
+    await tester.tap(find.byKey(const Key('not-money-line')));
+    await tester.pump();
+    expect(find.text(NotMoneyText.setAsideN(2)), findsOneWidget);
+    await tester.tap(find.byKey(const Key('not-money-set-aside')));
+    await settle(tester);
+
+    expect(await waiting(tester), [_offer(102)]);
+    final rule = await tester.runAsync(
+      () => db.select(db.messageRules).getSingle(),
+    );
+    expect(rule!.accountId, 1);
+  });
 }

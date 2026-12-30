@@ -300,3 +300,111 @@ bool mayBeCardTwins(LedgerEntry a, LedgerEntry b) {
     accountInBase: debit.amountMinor,
   );
 }
+
+/// Whether [card] and [debit] may be one card payment when no rate was kept
+/// for their day (Phase 2, L-9): on one account in [accountCurrency], both
+/// money out and in no pair, [card] left in another currency with no rate
+/// to show it in the account's, nor one the person got, and [debit] in the
+/// account's own, within [twinWindow] of each other (the same day when
+/// either came from a statement), and no two references that differ. Their
+/// amounts cannot be checked against each other: asked about, never merged
+/// on this.
+bool mayBeUnratedCardTwins(
+  LedgerEntry card,
+  LedgerEntry debit, {
+  required String accountCurrency,
+}) {
+  if (card.id == debit.id ||
+      card.accountId != debit.accountId ||
+      card.direction != TransactionDirection.outflow ||
+      debit.direction != TransactionDirection.outflow ||
+      card.transferPairId != null ||
+      debit.transferPairId != null) {
+    return false;
+  }
+  final unrated =
+      card.currency != accountCurrency &&
+      card.originalCurrency == null &&
+      card.gotRateMicros == null;
+  final plain =
+      debit.currency == accountCurrency && debit.originalCurrency == null;
+  if (!unrated || !plain) return false;
+  final rc = _reference(card.receiptNo);
+  final rd = _reference(debit.receiptNo);
+  if (rc != null && rd != null && rc != rd) return false;
+  return card.source == TransactionSource.statement ||
+          debit.source == TransactionSource.statement
+      ? card.date == debit.date
+      : card.occurredAt.difference(debit.occurredAt).abs() <= twinWindow;
+}
+
+/// The pairs of [entries] that [mayBeUnratedCardTwins] (L-9), each card
+/// payment with the nearest debit not already paired, leaving out pairs
+/// [answered] says the person kept as two. [accountCurrency] gives each
+/// account's currency; an account it does not know is skipped.
+List<({LedgerEntry card, LedgerEntry debit})> unratedCardPairs(
+  Iterable<LedgerEntry> entries, {
+  required Map<int, String> accountCurrency,
+  required bool Function(int a, int b) answered,
+}) {
+  final cards = <LedgerEntry>[];
+  final debits = <int, List<LedgerEntry>>{};
+  for (final e in entries) {
+    final currency = accountCurrency[e.accountId];
+    if (currency == null || e.direction != TransactionDirection.outflow) {
+      continue;
+    }
+    if (e.currency != currency) {
+      if (e.originalCurrency == null && e.gotRateMicros == null) cards.add(e);
+    } else if (e.originalCurrency == null) {
+      (debits[e.accountId] ??= []).add(e);
+    }
+  }
+  if (cards.isEmpty) return const [];
+  for (final list in debits.values) {
+    list.sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+  }
+  cards.sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+  final used = <int>{};
+  final pairs = <({LedgerEntry card, LedgerEntry debit})>[];
+  for (final card in cards) {
+    final list = debits[card.accountId];
+    if (list == null) continue;
+    // A statement row may be a day away by the clock: look a day each way.
+    final from = card.occurredAt.subtract(const Duration(days: 1));
+    final to = card.occurredAt.add(const Duration(days: 1));
+    var lo = 0;
+    var hi = list.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      if (list[mid].occurredAt.isBefore(from)) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    LedgerEntry? best;
+    for (var i = lo; i < list.length && !list[i].occurredAt.isAfter(to); i++) {
+      final debit = list[i];
+      if (used.contains(debit.id) ||
+          answered(card.id, debit.id) ||
+          !mayBeUnratedCardTwins(
+            card,
+            debit,
+            accountCurrency: accountCurrency[card.accountId]!,
+          )) {
+        continue;
+      }
+      if (best == null ||
+          debit.occurredAt.difference(card.occurredAt).abs() <
+              best.occurredAt.difference(card.occurredAt).abs()) {
+        best = debit;
+      }
+    }
+    if (best != null) {
+      used.add(best.id);
+      pairs.add((card: card, debit: best));
+    }
+  }
+  return pairs;
+}

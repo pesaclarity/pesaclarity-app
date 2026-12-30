@@ -8,6 +8,7 @@ import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transaction_edits.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
+import 'package:pesaclarity/src/domain/ledger/edit_history.dart';
 import 'package:pesaclarity/src/domain/ledger/transaction_changes.dart';
 
 import '../domain/fixtures.dart';
@@ -96,8 +97,15 @@ void main() {
     expect(await held(), kes(8000));
     expect(await journal.unbalanced(), isEmpty);
     expect(await edits.historyOf(id), isEmpty);
-    final kept = (await db.select(db.transactionVersions).get()).single;
+    // Changed for Phase 2, L-10 (edit history, mockup approved 30 Dec
+    // 2026): Undo also keeps what the edit made, as a record of the undo,
+    // so the edit kept is found by its source, not as the only version.
+    final versions = await db.select(db.transactionVersions).get();
+    final kept = versions.singleWhere((v) => v.source == 'transaction');
     expect(kept.undoneAt, isNotNull, reason: 'kept as history, undone');
+    final record = versions.singleWhere((v) => v.source != 'transaction');
+    expect(record.source, 'undo:${kept.id}');
+    expect(record.undoneAt, isNotNull, reason: 'never undone itself');
     expect(await edits.undoEdit(id), isFalse, reason: 'nothing left');
   });
 
@@ -138,5 +146,38 @@ void main() {
     await edits.delete(id);
     await edits.forget([id]);
     expect(await db.select(db.transactionVersions).get(), isEmpty);
+  });
+
+  test('Restore earlier value puts back what an edit changed as a new edit, '
+      'kept in the history and undone like any other (L-10)', () async {
+    final id = await byHand(2000);
+    await edits.edit(id, changes(await row(id), amount: kes(3000)));
+    now = now.add(const Duration(minutes: 1));
+    final first = (await edits.historyOf(id)).single;
+
+    expect(
+      await edits.restoreEarlier(id, first.id, {EditField.amount}),
+      isTrue,
+    );
+    expect((await row(id)).amountMinor, kes(2000));
+    expect(await held(), kes(8000));
+    final history = await edits.historyOf(id);
+    expect([for (final v in history) v.source], ['history', 'transaction']);
+
+    // Restoring adds an edit; nothing is removed, and Undo takes it back.
+    expect(await edits.undoEdit(id), isTrue);
+    expect((await row(id)).amountMinor, kes(3000));
+    final (_, kept) = (await edits.editHistory(id))!;
+    expect(kept, hasLength(3));
+    final steps = editSteps(kept, editSnapshotOf(await row(id)));
+    expect(
+      [for (final s in steps) (s.source, s.undone)],
+      [('history', true), ('transaction', false)],
+    );
+    expect(
+      (steps.first.before.amountMinor, steps.first.after!.amountMinor),
+      (kes(3000), kes(2000)),
+      reason: 'what the undone restore made is kept',
+    );
   });
 }

@@ -312,10 +312,14 @@ class ReviewController {
   /// "Ignore all like this" (screen 1, D-14): makes a message rule from
   /// [item] at once and sets aside every message waiting that fits it, and
   /// later ones. Says how many others it set aside, and how to undo it.
-  Future<NotMoney> ignoreAll(ReviewItemInfo item, {bool keepBalance = false}) =>
-      _ref
-          .read(reviewInboxRepositoryProvider)
-          .ignoreAll(item.toRow(), keepBalance: keepBalance);
+  /// With [onLine], the rule is for the line [item] came on only (L-8).
+  Future<NotMoney> ignoreAll(
+    ReviewItemInfo item, {
+    bool keepBalance = false,
+    bool onLine = false,
+  }) => _ref
+      .read(reviewInboxRepositoryProvider)
+      .ignoreAll(item.toRow(), keepBalance: keepBalance, onLine: onLine);
 
   /// Turns message rule [id] off, or on again with [on].
   Future<void> turnOff(int id, {bool on = false}) =>
@@ -328,17 +332,27 @@ class ReviewController {
 
 /// What the "Not money" sheet offers for a message: how many waiting
 /// "Ignore all like this" would set aside (0: not offered), and whether
-/// its balance can be kept.
-typedef NotMoneyOffer = ({int like, bool keepBalance});
+/// its balance can be kept. [line] names the line it came on when the rule
+/// can be kept to it (L-8, D-17), and [likeOnLine] counts those it would
+/// set aside then.
+typedef NotMoneyOffer = ({
+  int like,
+  bool keepBalance,
+  String? line,
+  int likeOnLine,
+});
 
 /// [NotMoneyOffer] for review item [item].
 final notMoneyOfferProvider = FutureProvider.autoDispose
     .family<NotMoneyOffer, ReviewItemInfo>((ref, item) async {
       final inbox = ref.watch(reviewInboxRepositoryProvider);
       final row = item.toRow();
+      final line = await inbox.lineName(row);
       return (
         like: await inbox.countLike(row),
         keepBalance: await inbox.canKeepBalance(row),
+        line: line,
+        likeOnLine: line == null ? 0 : await inbox.countLike(row, onLine: true),
       );
     });
 

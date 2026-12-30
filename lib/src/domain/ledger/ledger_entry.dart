@@ -18,6 +18,15 @@ const outsidePaymentIdBase = 1 << 39;
 /// The id of the entry for bill [paymentId] marked paid outside the app.
 int outsidePaymentEntryId(int paymentId) => -(outsidePaymentIdBase + paymentId);
 
+/// Where, among bills paid outside the app, one-offs and arrears ticked
+/// paid start (SB-16), so their ids never meet a plan payment's.
+const tickedItemIdBase = 1 << 38;
+
+/// The id of the entry for budget item [itemId] ticked paid outside the
+/// app: its [LedgerEntry.outsidePaymentId] is `tickedItemIdBase + itemId`.
+int tickedItemEntryId(int itemId) =>
+    outsidePaymentEntryId(tickedItemIdBase + itemId);
+
 /// Where the ids of loan interest adjustment entries start, below the hand
 /// payment interest ones.
 const interestAdjustmentIdBase = 1 << 41;
@@ -25,6 +34,14 @@ const interestAdjustmentIdBase = 1 << 41;
 /// The id of the entry for loan interest adjustment [adjustmentId].
 int interestAdjustmentEntryId(int adjustmentId) =>
     -(interestAdjustmentIdBase + adjustmentId);
+
+/// Where the ids of kept balance enquiries start (L-4), below loan
+/// interest adjustments'. Such an entry moves nothing: it only closes a
+/// balance check's gap.
+const enquiryIdBase = 1 << 42;
+
+/// The id of the entry for kept balance enquiry [observationId].
+int enquiryEntryId(int observationId) => -(enquiryIdBase + observationId);
 
 /// One transaction as the ledger rules see it: immutable, amounts in integer
 /// minor units, with its payee's category already resolved.
@@ -347,7 +364,14 @@ class LedgerEntry {
   /// Whether this is a loan's dated interest adjustment (see
   /// [interestAdjustmentEntryId]): interest the lender added that raised
   /// what is owed, spending under Loan interest on no account.
-  bool get isInterestAdjustment => id <= -interestAdjustmentIdBase;
+  bool get isInterestAdjustment =>
+      id <= -interestAdjustmentIdBase && id > -enquiryIdBase;
+
+  /// Whether it stands for a kept balance enquiry (L-4).
+  bool get isEnquiry => id <= -enquiryIdBase;
+
+  /// The kept balance enquiry's own id, for [isEnquiry].
+  int? get enquiryObservationId => isEnquiry ? -id - enquiryIdBase : null;
 
   /// The adjustment's own id, for a loan interest adjustment.
   int? get interestAdjustmentId =>

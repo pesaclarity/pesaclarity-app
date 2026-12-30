@@ -245,6 +245,10 @@ void main() {
                     const Scaffold(body: Text('Import a statement page')),
               ),
               GoRoute(
+                path: '/goals/debts',
+                builder: (_, _) => const Scaffold(body: Text('Debts page')),
+              ),
+              GoRoute(
                 path: '/home/profile/accounts/choose',
                 builder: (_, _) =>
                     const Scaffold(body: Text('Add or remove accounts')),
@@ -390,6 +394,66 @@ void main() {
     await tester.tap(find.byKey(const Key('pillar-transactions')));
     await tester.pumpAndSettle();
     expect(find.text('Activity from=2026-09-01&to=2026-09-30'), findsOneWidget);
+  });
+
+  testAppWidgets(
+    'What you owe shows on the Health card, line by line, not in the score '
+    '(L-5)',
+    (tester) async {
+      await tester.runAsync(() async {
+        await _seed(db);
+        await db
+            .into(db.debts)
+            .insert(
+              DebtsCompanion.insert(
+                lender: 'Test lender',
+                type: DebtType.mobileLoan,
+                startingBalanceMinor: 5000000,
+              ),
+            );
+      });
+      await pumpInsights(tester);
+
+      final row = find.byKey(const Key('health-owed'));
+      await tester.scrollUntilVisible(row, 200, scrollable: _list);
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: row, matching: find.text('Not in the score')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row, matching: find.text('KES 50,000')),
+        findsOneWidget,
+      );
+
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text('Test lender'), findsOneWidget);
+      expect(find.text('In Debts'), findsOneWidget);
+      expect(
+        find.textContaining('The same figure shows in Debts and Goals'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('health-owed-debts')));
+      await tester.pumpAndSettle();
+      expect(find.text('Debts page'), findsOneWidget);
+    },
+  );
+
+  testAppWidgets('with nothing owed the Health card has no owed row (L-5)', (
+    tester,
+  ) async {
+    await tester.runAsync(() => _seed(db));
+    await pumpInsights(tester);
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('pillar-plan')),
+      200,
+      scrollable: _list,
+    );
+    expect(find.byKey(const Key('health-owed')), findsNothing);
   });
 
   testAppWidgets('Report builds the PDF and opens the share sheet', (

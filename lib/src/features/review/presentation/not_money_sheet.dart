@@ -15,8 +15,11 @@ abstract final class NotMoneyText {
   static const one = 'Ignore this message';
   static const all = 'Ignore all like this';
   static const notOffered = 'Not offered: this message moves money.';
-  static const keep = 'Keep the balance';
-  static const keepNote = 'Kept as evidence. Changes no money.';
+  // D-14, L-4: a kept balance is checked against the records.
+  static const keep = 'Keep the balance as a check';
+  static const keepNote =
+      'A difference shows on the balance check. Changes '
+      'no money.';
   static const setAside = 'Set aside';
 
   /// Under "Ignore all like this": how many waiting it sets aside, this
@@ -24,10 +27,14 @@ abstract final class NotMoneyText {
   static String like(int n) => '$n waiting and later ones, any amount or date';
 
   static String setAsideN(int n) => 'Set aside $n';
+
+  /// Under "Ignore all like this", when the message's line is known (L-8).
+  static String onlyOn(String line) => 'Only on $line';
 }
 
 /// What the person chose on the "Not money" sheet.
-typedef NotMoneyChoice = ({bool all, bool keepBalance});
+/// [onLine]: "Ignore all like this" kept to the message's line (L-8).
+typedef NotMoneyChoice = ({bool all, bool keepBalance, bool onLine});
 
 /// Opens the "Not money" sheet for [item]; null when it is closed without
 /// a choice.
@@ -51,13 +58,16 @@ class NotMoneySheet extends ConsumerStatefulWidget {
 class _NotMoneySheetState extends ConsumerState<NotMoneySheet> {
   var _all = false;
   var _keep = false;
+  var _onLine = false;
 
   @override
   Widget build(BuildContext context) {
     final offer = ref.watch(notMoneyOfferProvider(widget.item)).value;
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
-    final like = offer?.like ?? 0;
+    final line = offer?.line;
+    final onLine = _onLine && line != null && (offer?.likeOnLine ?? 0) > 0;
+    final like = onLine ? offer!.likeOnLine : offer?.like ?? 0;
     final all = _all && like > 0;
     final keep = _keep && (offer?.keepBalance ?? false);
     return SheetBody(
@@ -124,6 +134,15 @@ class _NotMoneySheetState extends ConsumerState<NotMoneySheet> {
             ],
           ),
         ),
+        if (line != null && all)
+          CheckboxListTile(
+            key: const Key('not-money-line'),
+            value: onLine,
+            contentPadding: const EdgeInsets.only(left: 32),
+            controlAffinity: ListTileControlAffinity.leading,
+            title: Text(NotMoneyText.onlyOn(line)),
+            onChanged: (on) => setState(() => _onLine = on ?? false),
+          ),
         if (offer?.keepBalance ?? false)
           CheckboxListTile(
             key: const Key('not-money-keep'),
@@ -139,9 +158,11 @@ class _NotMoneySheetState extends ConsumerState<NotMoneySheet> {
           key: const Key('not-money-set-aside'),
           onPressed: offer == null
               ? null
-              : () =>
-                    Navigator.of(context)
-                        .pop<NotMoneyChoice>((all: all, keepBalance: keep)),
+              : () => Navigator.of(context).pop<NotMoneyChoice>((
+                  all: all,
+                  keepBalance: keep,
+                  onLine: all && onLine,
+                )),
           child: Text(
             all ? NotMoneyText.setAsideN(like) : NotMoneyText.setAside,
           ),

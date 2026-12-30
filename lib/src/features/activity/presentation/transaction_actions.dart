@@ -14,6 +14,7 @@ import '../../lending/application/lending_providers.dart';
 import '../application/transaction_edit.dart';
 import 'correct_row_sheet.dart';
 import 'delete_impact_sheet.dart';
+import 'edit_history_screen.dart';
 
 /// What the transaction sheet says about changing a transaction itself
 /// (decision 0036).
@@ -129,6 +130,9 @@ class TransactionActions extends ConsumerWidget {
     final impact = await ref.read(deleteImpactProvider(id).future);
     if (!context.mounted) return;
     final linked = impact != null && impact.linked;
+    final loanText = loan == null
+        ? null
+        : TransactionEditText.loanGoes(loan.link, loan.person, money);
     final yes = linked
         ? await confirmLinkedDelete(
             context,
@@ -140,6 +144,7 @@ class TransactionActions extends ConsumerWidget {
               currency: currency,
               outflow: outflow,
             ),
+            loan: loanText,
           )
         : await confirmDelete(
             context,
@@ -149,9 +154,7 @@ class TransactionActions extends ConsumerWidget {
               account: accountName,
               outflow: outflow,
               day: shortDate(CalendarDate.local(occurredAt)),
-              loan: loan == null
-                  ? null
-                  : TransactionEditText.loanGoes(loan.link, loan.person, money),
+              loan: loanText,
             ),
           );
     if (!yes || !context.mounted) return;
@@ -226,7 +229,7 @@ class TransactionActions extends ConsumerWidget {
             // Phase 1, S4: the earlier values are kept; the latest edit
             // can be undone here, as the note after Save sits under the
             // sheet.
-            if (changes!.edited) _undoEdit(context, ref),
+            if (changes!.hasHistory) _history(context, ref, changes),
           ],
         ),
       ),
@@ -296,21 +299,35 @@ class TransactionActions extends ConsumerWidget {
   ];
 
   /// Undo last edit: the earlier values are kept (Phase 1, S4), and the
-  /// note after Save sits under the open sheet.
-  Widget _undoEdit(BuildContext context, WidgetRef ref) => Align(
-    alignment: AlignmentDirectional.centerStart,
-    child: TextButton.icon(
-      key: const Key('transaction-undo-edit'),
-      icon: const Icon(Icons.undo),
-      label: const Text(TransactionEditText.undoEdit),
-      onPressed: () async {
-        final messenger = ScaffoldMessenger.of(context);
-        if (await ref.read(transactionEditorProvider).undoEdit(id)) {
-          showNoteOn(messenger, TransactionEditText.editUndone);
-        }
-      },
-    ),
-  );
+  /// note after Save sits under the open sheet. Beside it, Edit history,
+  /// undone edits too (Phase 2, L-10).
+  Widget _history(BuildContext context, WidgetRef ref, RowChanges changes) =>
+      Wrap(
+        children: [
+          if (changes.edited)
+            TextButton.icon(
+              key: const Key('transaction-undo-edit'),
+              icon: const Icon(Icons.undo),
+              label: const Text(TransactionEditText.undoEdit),
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                if (await ref.read(transactionEditorProvider).undoEdit(id)) {
+                  showNoteOn(messenger, TransactionEditText.editUndone);
+                }
+              },
+            ),
+          TextButton.icon(
+            key: const Key('transaction-edit-history'),
+            icon: const Icon(Icons.history),
+            label: const Text(EditHistoryText.open),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => EditHistoryScreen(id: id),
+              ),
+            ),
+          ),
+        ],
+      );
 
   /// Edit and Delete, side by side, for one typed in by hand.
   Widget _handButtons(BuildContext context, WidgetRef ref) => Row(
@@ -372,7 +389,7 @@ class TransactionActions extends ConsumerWidget {
               ],
             ),
           ),
-        if (changes.edited) _undoEdit(context, ref),
+        if (changes.hasHistory) _history(context, ref, changes),
       ],
     );
   }

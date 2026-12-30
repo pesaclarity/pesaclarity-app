@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/database/app_database.dart';
+import '../../../data/repositories/consulting_billing_repository.dart';
 import '../../../data/repositories/transaction_edits.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/ledger/delete_impact.dart';
+import '../../../domain/ledger/edit_history.dart';
 import '../../../domain/ledger/row_correction.dart';
 import '../../../domain/ledger/row_origin.dart';
 import '../../../domain/ledger/transaction_changes.dart';
@@ -13,6 +15,7 @@ import '../../../domain/sharing/share_rules.dart';
 import '../../categoriser/application/auto_categoriser.dart';
 import '../../categoriser/application/categoriser_providers.dart';
 import '../../sharing/application/share_providers.dart';
+import 'activity_providers.dart';
 
 export '../../../domain/ledger/delete_impact.dart';
 export '../../../domain/ledger/restore_outcome.dart';
@@ -66,6 +69,8 @@ final rowOriginProvider = FutureProvider.autoDispose.family<RowChanges?, int>((
             origin == RowOrigin.message ||
             origin == RowOrigin.statement) &&
         (await edits.historyOf(id)).isNotEmpty,
+    // Undone edits too: the history keeps them (L-10).
+    hasHistory: (await edits.editHistory(id))?.$2.isNotEmpty ?? false,
     canHide: canHideFromTotals(
       origin,
       role,
@@ -75,6 +80,51 @@ final rowOriginProvider = FutureProvider.autoDispose.family<RowChanges?, int>((
     ),
   );
 });
+
+/// A transaction's edit history, as its screen shows it (Phase 2, L-10):
+/// its edits newest first with what each changed, how it was added, and
+/// the names its accounts and categories show by.
+class EditHistoryView {
+  const EditHistoryView({
+    required this.now,
+    required this.added,
+    required this.source,
+    required this.steps,
+    required this.accountNames,
+    required this.categoryNames,
+  });
+
+  final EditSnapshot now;
+
+  /// Its values as first kept: before its first edit, else as now.
+  final EditSnapshot added;
+  final TransactionSource source;
+  final List<EditStep> steps;
+  final Map<int, String> accountNames;
+  final Map<int, String> categoryNames;
+}
+
+/// [EditHistoryView] of transaction [id]; null once it is gone. Follows
+/// every change to the ledger.
+final editHistoryProvider = FutureProvider.autoDispose
+    .family<EditHistoryView?, int>((ref, id) async {
+      ref.watch(ledgerChangesProvider);
+      final found = await ref.watch(transactionEditsProvider).editHistory(id);
+      if (found == null) return null;
+      final (row, versions) = found;
+      final accounts = await ref.watch(activityAccountsProvider.future);
+      final categories = await ref.watch(activityCategoriesProvider.future);
+      final now = editSnapshotOf(row);
+      final first = [...versions]..sort((a, b) => a.id.compareTo(b.id));
+      return EditHistoryView(
+        now: now,
+        added: first.firstOrNull?.before ?? now,
+        source: row.source,
+        steps: editSteps(versions, now),
+        accountNames: {for (final a in accounts.values) a.id: a.name},
+        categoryNames: {for (final c in categories.values) c.id: c.name},
+      );
+    });
 
 /// What a row read from a message or a statement said, as first read
 /// (Phase 1, screen 5): shown, kept as it was, beside a correction.
@@ -127,6 +177,12 @@ class TransactionEditor {
 
   TransactionEdits get _edits => _ref.read(transactionEditsProvider);
 
+  /// Takes its supplier payment off reimbursable expense [expenseId], so
+  /// that payment can then be deleted (D-16).
+  Future<void> unlinkExpense(int expenseId) => _ref
+      .read(consultingBillingRepositoryProvider)
+      .unlinkExpensePayment(expenseId);
+
   /// Saves [changes] over [id]. A new name gets its category predicted
   /// again, unless the person chose one.
   Future<void> edit(int id, TransactionChanges changes) async {
@@ -174,6 +230,30 @@ class TransactionEditor {
     if (deleted == null) return null;
     return () => edits.restore(deleted);
   }
+
+  /// "Same payment" on a card payment in another currency and its
+  /// account's debit when no rate was kept for their day (Phase 2, L-9):
+  /// see [TransactionEdits.sameCardPayment]. Returns what brings both back
+  /// as they were, or null when nothing changed.
+  Future<Future<bool> Function()?> sameCardPayment(
+    int cardId,
+    int debitId,
+  ) async {
+    final edits = _edits;
+    final deleted = await edits.sameCardPayment(cardId, debitId);
+    if (deleted == null) return null;
+    return () async {
+      final back = await edits.restore(deleted);
+      return await edits.undoEdit(cardId) && back;
+    };
+  }
+
+  /// "Restore earlier value" on [step] of [id]'s history (Phase 2, L-10):
+  /// what it changed goes back, as a new edit. Returns false when nothing
+  /// changed.
+  Future<bool> restoreEarlier(int id, EditStep step) => step.canRestore
+      ? _edits.restoreEarlier(id, step.versionId, step.fields.toSet())
+      : Future.value(false);
 
   /// Lets go of [ids] in Recently deleted, for good.
   Future<void> forget(Iterable<int> ids) => _edits.forget(ids);

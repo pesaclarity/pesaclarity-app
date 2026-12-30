@@ -3,8 +3,10 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/money/exact_rate.dart';
 import '../../core/time/clock.dart';
 import '../../domain/ledger/delete_impact.dart';
+import '../../domain/ledger/edit_history.dart';
 import '../../domain/ledger/ledger_role.dart';
 import '../../domain/ledger/restore_outcome.dart';
 import '../../domain/ledger/row_correction.dart';
@@ -187,6 +189,24 @@ class KeptDeletion {
   /// When it goes for good.
   DateTime get goesAt => deletedAt.add(keptDeleted);
 }
+
+/// How the record of an undo names the edit it undid, in its source
+/// (Phase 2, L-10).
+const undoSourcePrefix = 'undo:';
+
+/// [r]'s values an edit can change (L-10).
+EditSnapshot editSnapshotOf(TransactionRecord r) => EditSnapshot(
+  accountId: r.accountId,
+  occurredAt: r.occurredAt,
+  amountMinor: r.amountMinor,
+  currency: r.currency,
+  direction: r.direction,
+  name: r.counterpartyName,
+  categoryId: r.categoryOverrideId,
+  kind: r.kind,
+  rateMicros: r.fxRateMicros,
+  rateCurrency: r.fxRateCurrency,
+);
 
 /// Edit, Delete and Undo for transactions typed in by hand (decision
 /// 0036). Each runs in one database transaction with everything that
@@ -580,11 +600,170 @@ class TransactionEdits {
         await _transactions.match(out ? id : pair, out ? pair : id);
       }
     }
+    // What the edit made is kept, so its history can show it (Phase 2,
+    // L-10): a record of the undo, itself never undone and never in
+    // [historyOf].
+    final at = _clock();
+    await _db
+        .into(_db.transactionVersions)
+        .insert(
+          TransactionVersionsCompanion.insert(
+            transactionId: id,
+            before: jsonEncode(now.toJson()),
+            changedBy: 'person',
+            source: '$undoSourcePrefix${latest.id}',
+            changedAt: at,
+            undoneAt: Value(at),
+          ),
+        );
     await (_db.update(_db.transactionVersions)
           ..where((v) => v.id.equals(latest.id)))
-        .write(TransactionVersionsCompanion(undoneAt: Value(_clock())));
+        .write(TransactionVersionsCompanion(undoneAt: Value(at)));
     return true;
   });
+
+  /// Row [id] as it is and every version kept of it, undone ones and the
+  /// records of undos too, for its edit history (Phase 2, L-10); null once
+  /// it is gone.
+  Future<(TransactionRecord, List<KeptVersion>)?> editHistory(int id) async {
+    final now = await _row(id);
+    if (now == null) return null;
+    final versions = await (_db.select(
+      _db.transactionVersions,
+    )..where((v) => v.transactionId.equals(id))).get();
+    return (
+      now,
+      [
+        for (final v in versions)
+          (
+            id: v.id,
+            at: v.changedAt,
+            by: v.changedBy,
+            source: v.source,
+            before: editSnapshotOf(
+              TransactionRecord.fromJson(
+                (jsonDecode(v.before) as Map).cast<String, Object?>(),
+              ),
+            ),
+            undone: v.undoneAt != null,
+            undoes: v.source.startsWith(undoSourcePrefix)
+                ? int.tryParse(v.source.substring(undoSourcePrefix.length))
+                : null,
+          ),
+      ],
+    );
+  }
+
+  /// "Restore earlier value" (Phase 2, L-10): [fields] of row [id] go back
+  /// to what they were before version [versionId], the rest as they are
+  /// now, through Edit, so the restore is an edit of its own, kept in the
+  /// history and undone like any other. Returns false when either is gone.
+  Future<bool> restoreEarlier(
+    int id,
+    int versionId,
+    Set<EditField> fields,
+  ) async {
+    final version = await (_db.select(
+      _db.transactionVersions,
+    )..where((v) => v.id.equals(versionId))).getSingleOrNull();
+    final now = await _row(id);
+    if (version == null || now == null || version.transactionId != id) {
+      return false;
+    }
+    final was = TransactionRecord.fromJson(
+      (jsonDecode(version.before) as Map).cast<String, Object?>(),
+    );
+    T pick<T>(EditField field, T before, T current) =>
+        fields.contains(field) ? before : current;
+    final amount = fields.contains(EditField.amount);
+    final type = fields.contains(EditField.type);
+    return edit(
+      id,
+      TransactionChanges(
+        accountId: pick(EditField.account, was.accountId, now.accountId),
+        occurredAt: pick(EditField.date, was.occurredAt, now.occurredAt),
+        amountMinor: amount ? was.amountMinor : now.amountMinor,
+        currency: amount ? was.currency : now.currency,
+        direction: pick(EditField.direction, was.direction, now.direction),
+        counterpartyName: pick(
+          EditField.name,
+          was.counterpartyName,
+          now.counterpartyName,
+        ),
+        categoryId: pick(
+          EditField.category,
+          was.categoryOverrideId,
+          now.categoryOverrideId,
+        ),
+        kind: type ? was.kind : now.kind,
+        kindChosen: type,
+      ),
+      from: 'history',
+    );
+  }
+
+  /// "Same payment" on a card payment [cardId] in another currency and its
+  /// account's debit [debitId], when no rate was kept for their day so their
+  /// amounts could not be checked (Phase 2, L-9). The card payment stays,
+  /// with the rate the person got kept on it exactly: the debit's amount
+  /// over the card's, as a merge of card twins keeps it, so it counts as
+  /// the debit's amount to the cent. The debit goes to Recently deleted.
+  /// The card payment as it was is kept in its edit history, so [undoEdit]
+  /// takes the rate back. Returns the deleted debit, or null when either is
+  /// gone or they are not such a pair.
+  Future<DeletedTransaction?> sameCardPayment(int cardId, int debitId) =>
+      _db.transaction(() async {
+        final card = await _row(cardId);
+        final debit = await _row(debitId);
+        if (card == null ||
+            debit == null ||
+            card.accountId != debit.accountId ||
+            card.direction != TransactionDirection.outflow ||
+            debit.direction != TransactionDirection.outflow ||
+            card.fxRateMicros != null) {
+          return null;
+        }
+        final account = await (_db.select(
+          _db.accounts,
+        )..where((a) => a.id.equals(card.accountId))).getSingle();
+        if (card.currency == account.currency ||
+            debit.currency != account.currency) {
+          return null;
+        }
+        final rate = ExactRate.fromAmounts(
+          fromMinor: debit.amountMinor,
+          fromCurrency: account.currency,
+          toMinor: card.amountMinor,
+          toCurrency: card.currency,
+        );
+        if (rate == null) return null;
+        await _db
+            .into(_db.transactionVersions)
+            .insert(
+              TransactionVersionsCompanion.insert(
+                transactionId: cardId,
+                before: jsonEncode(card.toJson()),
+                changedBy: 'person',
+                source: 'same_payment',
+                changedAt: _clock(),
+              ),
+            );
+        await (_db.update(
+          _db.transactions,
+        )..where((t) => t.id.equals(cardId))).write(
+          TransactionsCompanion(
+            fxRateCurrency: Value(account.currency),
+            fxRateMicros: Value(rate.micros),
+            fxRateNum: Value(rate.numerator),
+            fxRateDen: Value(rate.denominator),
+          ),
+        );
+        return delete(
+          debitId,
+          reason: 'The same payment as a card payment',
+          from: 'same_payment',
+        );
+      });
 
   /// A loan lent in [old] ("I lent this"), or a family debt borrowed in it
   /// ("A loan to me"), copied its amount and date: what still matches
@@ -668,7 +847,8 @@ class TransactionEdits {
   }
 
   /// The record that holds [id] (D-13): a live payment on an invoice, a
-  /// client's receipt or a client's credit.
+  /// client's receipt or a client's credit; or a reimbursable expense it
+  /// paid the supplier for (D-16).
   Future<DeleteHold?> _holdOf(int id) async {
     final paid = await _db
         .customSelect(
@@ -717,6 +897,22 @@ class TransactionEdits {
         HeldBy.clientCredit,
         recordId: credit.read<int>('id'),
         party: credit.read<String>('name'),
+      );
+    }
+    final expense = await _db
+        .customSelect(
+          'SELECT x.id, x.supplier, c.name FROM reimbursable_expenses x '
+          'LEFT JOIN clients c ON c.id = x.client_id '
+          'WHERE x.transaction_id = ?1 ORDER BY x.id LIMIT 1',
+          variables: [Variable.withInt(id)],
+        )
+        .getSingleOrNull();
+    if (expense != null) {
+      return DeleteHold(
+        HeldBy.reimbursableExpense,
+        recordId: expense.read<int>('id'),
+        label: expense.read<String>('supplier'),
+        party: expense.readNullable<String>('name'),
       );
     }
     return null;

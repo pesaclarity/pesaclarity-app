@@ -5,19 +5,20 @@
 library;
 
 /// A record that holds a transaction, so it cannot be deleted until that
-/// record changes first (D-13). Nothing cascades.
-enum HeldBy { invoicePayment, clientReceipt, clientCredit }
+/// record changes first (D-13; a reimbursable expense's payment, D-16).
+/// Nothing cascades.
+enum HeldBy { invoicePayment, clientReceipt, clientCredit, reimbursableExpense }
 
 class DeleteHold {
   const DeleteHold(this.by, {required this.recordId, this.label, this.party});
 
   final HeldBy by;
 
-  /// The holding record's id: the invoice for a payment, else the receipt
-  /// or credit itself.
+  /// The holding record's id: the invoice for a payment, else the receipt,
+  /// credit or expense itself.
   final int recordId;
 
-  /// The invoice's number, when it is one.
+  /// The invoice's number, or the expense's supplier.
   final String? label;
 
   /// The client's name.

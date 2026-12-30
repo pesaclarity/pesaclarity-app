@@ -12,6 +12,8 @@ import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import 'bill_allocations_repository.dart';
 import 'ledger_answers.dart';
+import 'plan_repository.dart';
+import 'transactions_repository.dart';
 
 /// Plan items marked paid without a transaction (mockup 17, schema 81).
 ///
@@ -500,7 +502,8 @@ class PlanPaymentsRepository {
         _db.planPayments,
       )..where((p) => p.undoneAt.isNull())).get(),
     );
-    if (live.isEmpty) return const [];
+    final ticked = await _tickedItems(from: from, to: to);
+    if (live.isEmpty) return ticked;
     final bills = {
       for (final r in await _db.select(_db.recurring).get()) r.id: r,
     };
@@ -548,7 +551,86 @@ class PlanPaymentsRepository {
         ),
       );
     }
+    out.addAll(ticked);
     return out..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+  }
+
+  /// One-offs and arrears ticked paid (SB-16, D-20): what their
+  /// transactions did not pay, as [MonthReview] reads it for Plan, dated
+  /// the day each was ticked (its month's last day for one ticked before
+  /// version 112), in `[from, to)`.
+  Future<List<LedgerEntry>> _tickedItems({
+    required DateTime from,
+    required DateTime to,
+  }) async {
+    final ticked = await (_db.select(
+      _db.budgetItems,
+    )..where((b) => b.isPaid.equals(true))).get();
+    if (ticked.isEmpty) return const [];
+    CalendarDate dayOf(BudgetItem b) {
+      final month = YearMonth.fromKey(b.month);
+      final paid = b.paidOn;
+      if (paid == null) return month.lastDay;
+      final day = CalendarDate.local(paid);
+      return day.isBefore(month.firstDay)
+          ? month.firstDay
+          : day.isAfter(month.lastDay)
+          ? month.lastDay
+          : day;
+    }
+
+    final inRange = [
+      for (final b in ticked)
+        if (!dayOf(b).startInstant.isBefore(from) &&
+            dayOf(b).startInstant.isBefore(to))
+          b,
+    ];
+    if (inRange.isEmpty) return const [];
+    final categories = {
+      for (final c in await _db.select(_db.categories).get()) c.id: c,
+    };
+    final plans = DriftPlanRepository(_db);
+    final transactions = DriftTransactionsRepository(_db);
+    final out = <LedgerEntry>[];
+    for (final key in {for (final b in inRange) b.month}) {
+      final month = YearMonth.fromKey(key);
+      final plan = await plans.monthPlan(month);
+      final marked = await markedPaid(plan);
+      final review = MonthReview.of(
+        plan,
+        await transactions.categoryEntries(
+          from: month.startInstant,
+          to: month.next.startInstant,
+        ),
+        markedPaidMinor: marked.byCategory,
+        heldOut: marked.heldOut,
+        placements: marked.placements,
+      );
+      for (final b in inRange) {
+        if (b.month != key) continue;
+        final rest = review.paidOutsideMinor[b.id] ?? 0;
+        if (rest <= 0) continue;
+        final category = categories[b.categoryId];
+        final parent = category?.parentId;
+        out.add(
+          LedgerEntry(
+            id: tickedItemEntryId(b.id),
+            accountId: 0,
+            occurredAt: dayOf(b).startInstant,
+            amountMinor: rest,
+            direction: TransactionDirection.outflow,
+            kind: TransactionKind.paybill,
+            categoryId: parent ?? category?.id,
+            subcategoryId: parent == null ? null : category?.id,
+            categoryType: category?.type,
+            source: TransactionSource.manual,
+            payeeName: b.name,
+            note: b.name,
+          ),
+        );
+      }
+    }
+    return out;
   }
 
   /// What [matchWaiting] finds now, without changing anything: each

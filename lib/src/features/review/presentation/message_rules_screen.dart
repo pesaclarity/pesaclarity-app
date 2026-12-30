@@ -45,6 +45,10 @@ abstract final class RuleText {
 
   static String allOf(String institution) => 'All $institution messages';
 
+  /// A rule kept to one line (L-8): "M-Pesa messages on Line 0712".
+  static String onLine(String institution, String line) =>
+      '$institution messages on $line';
+
   static String offNote(int n) =>
       'Off: new messages like this go to Messages to check. '
       'The ${messages(n)} already set aside stay set aside.';
@@ -139,7 +143,9 @@ class _MessageRuleScreenState extends ConsumerState<MessageRuleScreen> {
           ...ledgerGroup(title: RuleText.appliesTo, [
             LedgerRow(
               key: const Key('rule-applies'),
-              title: RuleText.allOf(institution),
+              title: rule.line == null
+                  ? RuleText.allOf(institution)
+                  : RuleText.onLine(institution, rule.line!),
             ),
           ]),
           ...ledgerGroup(title: RuleText.pattern, [
