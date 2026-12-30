@@ -21,7 +21,9 @@ abstract final class AppRoutes {
   static const home = '/home';
 
   /// "Your year" for [year], played as a story.
-  static String yourYear(int year) => '/your-year/$year';
+  static String yourYear(int year, {String? spaceId}) => spaceId == null
+      ? '/your-year/$year'
+      : '/your-year/$year?space=${Uri.encodeQueryComponent(spaceId)}';
 
   /// Every year with transactions, each with its story.
   static const yourYears = '/your-years';

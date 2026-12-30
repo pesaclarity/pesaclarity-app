@@ -1,21 +1,27 @@
 import '../hours/hours.dart';
 import '../ledger/ledger_entry.dart';
-import '../ledger/ledger_role.dart';
+import '../ledger/ledger_queries.dart';
+import '../spaces/space.dart';
 import '../time/calendar.dart';
 import 'year_figures.dart';
+import 'year_ledger.dart';
 
 /// The cards of "Your year", in the order they play.
 enum WrapCard {
   intro,
   quiz,
   moneyIn,
+  cashFlow,
   moneyType,
   places,
   person,
   rhythm,
-  leaks,
-  glowUp,
-  business,
+  profit,
+  work,
+  invoices,
+  costs,
+  habits,
+  businesses,
   share,
 }
 
@@ -35,120 +41,258 @@ bool wrapOpensItself(
   required bool hasTransactions,
 }) => today.month == 12 && hasTransactions && !seenYears.contains(today.year);
 
-/// An invoice as the business card counts it.
+/// A space a story can be about: Personal, or one that earns to make a
+/// profit (a business, a rental, a farm).
+typedef WrapSpace = ({String id, String name, SpaceKind kind});
+
+/// Whether [kind] gets a story: Personal and the kinds that make a profit.
+bool hasWrap(SpaceKind kind) => kind == SpaceKind.personal || kind.makesProfit;
+
+/// An invoice as the invoices card counts it.
 typedef WrapInvoice = ({
   CalendarDate issuedOn,
   CalendarDate? dueOn,
   int amountMinor,
   String currency,
 
+  /// Who it was for, as typed on it.
+  String client,
+
   /// The day it was paid in full; null while it is not.
   CalendarDate? paidOn,
 });
 
-/// A business space's year: the days and hours worked, what was invoiced,
-/// and profit against the year before.
+/// When the invoices issued in a stretch were paid, as known at its end
+/// ([asOf]): paid by the due date, paid after it, still unpaid after it,
+/// not yet due, and those with no due date. An invoice with no due date is
+/// never read as on time or late. Amounts stay in their own currencies.
+class InvoiceTiming {
+  const InvoiceTiming({
+    required this.issued,
+    required this.invoiced,
+    required this.paidOnTime,
+    required this.paidLate,
+    required this.overdue,
+    required this.notYetDue,
+    required this.noDueDate,
+    required this.averageDaysToPay,
+  });
+
+  factory InvoiceTiming.of(
+    Iterable<WrapInvoice> invoices, {
+    required CalendarDate from,
+    required CalendarDate to,
+  }) {
+    final invoiced = <String, int>{};
+    var issued = 0, onTime = 0, late = 0, overdue = 0, notDue = 0, noDue = 0;
+    var payDays = 0, paid = 0;
+    for (final i in invoices) {
+      if (i.issuedOn.isBefore(from) || !i.issuedOn.isBefore(to)) continue;
+      issued++;
+      invoiced[i.currency] = (invoiced[i.currency] ?? 0) + i.amountMinor;
+      // Paid by the end of the stretch; a later payment is after it.
+      final paidOn = switch (i.paidOn) {
+        final p? when p.isBefore(to) => p,
+        _ => null,
+      };
+      if (paidOn != null) {
+        paid++;
+        payDays += i.issuedOn.daysUntil(paidOn);
+      }
+      final due = i.dueOn;
+      if (due == null) {
+        noDue++;
+      } else if (paidOn != null) {
+        paidOn.isAfter(due) ? late++ : onTime++;
+      } else if (due.isBefore(to.addDays(-1))) {
+        overdue++;
+      } else {
+        notDue++;
+      }
+    }
+    return InvoiceTiming(
+      issued: issued,
+      invoiced: invoiced,
+      paidOnTime: onTime,
+      paidLate: late,
+      overdue: overdue,
+      notYetDue: notDue,
+      noDueDate: noDue,
+      averageDaysToPay: paid == 0 ? null : (payDays / paid).round(),
+    );
+  }
+
+  /// Invoices issued in the stretch.
+  final int issued;
+
+  /// What they were for, by currency: never added across currencies.
+  final Map<String, int> invoiced;
+  final int paidOnTime;
+  final int paidLate;
+
+  /// Unpaid at the end of the stretch, past their due date.
+  final int overdue;
+
+  /// Unpaid at the end of the stretch, not yet due.
+  final int notYetDue;
+  final int noDueDate;
+
+  /// Days from issue to payment in full, on average, for those paid by
+  /// the end of the stretch; null with none.
+  final int? averageDaysToPay;
+
+  /// Invoices that were due by the end of the stretch: the ones on time or
+  /// late is said of.
+  int get due => paidOnTime + paidLate + overdue;
+}
+
+/// A space that earns to make a profit, over one stretch: its books'
+/// revenue, costs and profit ([YearLedger.profitAndLoss], the Profit and
+/// Loss report's), its cash in and out, what customers owed and stock at
+/// the end, the days and hours worked, its customers and invoices.
+/// Consultants, shops and farms each show what they keep: a figure the
+/// space has nothing of is left out, never shown as zero.
 class BusinessYear {
   const BusinessYear({
     required this.name,
+    required this.currency,
+    required this.revenueMinor,
+    required this.costsMinor,
+    required this.profitBeforeMinor,
+    required this.cashInMinor,
+    required this.cashOutMinor,
+    required this.receivablesMinor,
+    required this.stockMinor,
     required this.daysWorked,
     required this.minutes,
-    required this.clients,
+    required this.customers,
     required this.busiestProject,
     required this.busiestMinutes,
-    required this.invoiced,
-    required this.invoices,
-    required this.paidOnTime,
-    required this.profitMinor,
-    required this.profitBeforeMinor,
+    required this.sales,
+    required this.timing,
   });
 
-  /// [name]'s year from [hours], [invoices] and [entries], over the days
-  /// from [from] up to [to], against the same days a year before.
+  /// [name]'s stretch from [ledger] (read with `business`), [hours],
+  /// [invoices] and [sales] made, over `[from, to)`. [before] is the same
+  /// days a year before, when the records cover them all.
   factory BusinessYear.of(
     String name, {
-    required Iterable<HourEntry> hours,
-    required Iterable<WrapInvoice> invoices,
-    required Iterable<LedgerEntry> entries,
+    required YearLedger ledger,
+    YearLedger? before,
+    Iterable<HourEntry> hours = const [],
+    Iterable<WrapInvoice> invoices = const [],
+    int sales = 0,
     required CalendarDate from,
     required CalendarDate to,
-    required bool compare,
   }) {
-    bool inYear(CalendarDate d) => !d.isBefore(from) && d.isBefore(to);
+    bool inStretch(CalendarDate d) => !d.isBefore(from) && d.isBefore(to);
     final days = <CalendarDate>{};
-    final clients = <String>{};
+    final customers = <String>{};
     final projects = <String, int>{};
     var minutes = 0;
     for (final h in hours) {
-      if (!inYear(h.day) || h.minutes <= 0) continue;
+      if (!inStretch(h.day) || h.minutes <= 0) continue;
       days.add(h.day);
-      clients.add(h.client);
+      customers.add(h.client.trim().toLowerCase());
       minutes += h.minutes;
       final project = h.project ?? h.client;
       projects[project] = (projects[project] ?? 0) + h.minutes;
     }
-    final invoiced = <String, int>{};
-    var count = 0, onTime = 0;
     for (final i in invoices) {
-      if (!inYear(i.issuedOn)) continue;
-      count++;
-      invoiced[i.currency] = (invoiced[i.currency] ?? 0) + i.amountMinor;
-      final due = i.dueOn ?? i.issuedOn.addDays(30);
-      if (i.paidOn case final paid? when !paid.isAfter(due)) onTime++;
+      if (inStretch(i.issuedOn) && i.client.trim().isNotEmpty) {
+        customers.add(i.client.trim().toLowerCase());
+      }
     }
     final busiest = projects.entries.fold<MapEntry<String, int>?>(
       null,
       (best, e) => best == null || e.value > best.value ? e : best,
     );
-    final before = (
-      CalendarDate(from.year - 1, from.month, from.day),
-      CalendarDate(to.year - 1, to.month, to.day),
-    );
-    int profit(CalendarDate a, CalendarDate b) {
-      var sum = 0;
-      for (final e in entries) {
-        if (e.date.isBefore(a) || !e.date.isBefore(b)) continue;
-        sum += incomeOf(e) - spendingOf(e) - feeOf(e);
-      }
-      return sum;
-    }
-
+    final pnl = ledger.profitAndLoss;
+    final cash = ledger.cashTotals;
     return BusinessYear(
       name: name,
+      currency: ledger.currency,
+      revenueMinor: pnl?.incomeMinor ?? 0,
+      costsMinor: pnl?.costsMinor ?? 0,
+      profitBeforeMinor: before?.profitAndLoss?.profitMinor,
+      cashInMinor: cash?.moneyInMinor ?? 0,
+      cashOutMinor: cash == null ? 0 : cash.spendingMinor + cash.feesMinor,
+      receivablesMinor: ledger.receivablesMinor,
+      stockMinor: ledger.stockMinor,
       daysWorked: days.length,
       minutes: minutes,
-      clients: clients.length,
+      customers: customers.length,
       busiestProject: busiest?.key,
       busiestMinutes: busiest?.value ?? 0,
-      invoiced: invoiced,
-      invoices: count,
-      paidOnTime: onTime,
-      profitMinor: profit(from, to),
-      profitBeforeMinor: compare ? profit(before.$1, before.$2) : null,
+      sales: sales,
+      timing: InvoiceTiming.of(invoices, from: from, to: to),
     );
   }
 
   final String name;
+  final String currency;
+
+  /// Revenue on the books (accrual): what was earned, paid or not.
+  final int revenueMinor;
+
+  /// Costs on the books: what running the business cost.
+  final int costsMinor;
+
+  /// Profit the same days a year before; null with nothing to compare.
+  final int? profitBeforeMinor;
+
+  /// Money received, on a cash basis.
+  final int cashInMinor;
+
+  /// Money out, on a cash basis.
+  final int cashOutMinor;
+
+  /// What customers owed at the end of the stretch.
+  final int receivablesMinor;
+
+  /// Stock on the books at the end of the stretch.
+  final int stockMinor;
   final int daysWorked;
   final int minutes;
-  final int clients;
+
+  /// Different customers billed or worked for.
+  final int customers;
   final String? busiestProject;
   final int busiestMinutes;
 
-  /// Invoiced, by currency.
-  final Map<String, int> invoiced;
-  final int invoices;
-  final int paidOnTime;
-  final int profitMinor;
-  final int? profitBeforeMinor;
+  /// Sales recorded.
+  final int sales;
+  final InvoiceTiming timing;
+
+  /// Profit on the books: revenue less costs, as the Profit and Loss
+  /// report shows it.
+  int get profitMinor => revenueMinor - costsMinor;
+
+  /// Net cash flow: cash in less cash out.
+  int get netCashFlowMinor => cashInMinor - cashOutMinor;
 
   /// Whether there is anything to say.
-  bool get hasNews => daysWorked > 0 || invoices > 0 || profitMinor != 0;
+  bool get hasNews =>
+      revenueMinor != 0 ||
+      costsMinor != 0 ||
+      cashInMinor != 0 ||
+      cashOutMinor != 0 ||
+      daysWorked > 0 ||
+      timing.issued > 0 ||
+      sales > 0;
+
+  /// Whether there is work, customers or sales to show.
+  bool get hasWork => daysWorked > 0 || customers > 0 || sales > 0;
 
   /// Profit's change on the year before in whole percent; null with
   /// nothing to compare.
   int? get profitChangePercent => percentChange(profitBeforeMinor, profitMinor);
 }
+
+/// Another space's year, as Personal's story lists it: its name and
+/// profit on its own books, never added to Personal's figures. [profitMinor]
+/// is null when the space could not be read.
+typedef WrapBusinessLine = ({String name, String currency, int? profitMinor});
 
 /// [now] against [before] in whole percent; null when [before] is null or
 /// not above zero.
@@ -156,7 +300,7 @@ int? percentChange(int? before, int now) => before == null || before <= 0
     ? null
     : ((now - before) * 100 / before).round();
 
-/// Something everyday the small leaks would have paid for.
+/// Something everyday the financial costs would have paid for.
 typedef Everyday = ({int count, String what});
 
 /// [minor] shillings as months of home internet (3,000 a month) or, under
@@ -164,109 +308,190 @@ typedef Everyday = ({int count, String what});
 Everyday everydayOf(int minor) {
   const internet = 300000, chips = 15000;
   if (minor >= internet) {
-    return (count: minor ~/ internet, what: 'months of home internet');
+    return (
+      count: minor ~/ internet,
+      what: 'months of home internet at KES 3,000',
+    );
   }
-  return (count: minor ~/ chips, what: 'plates of chips');
+  return (count: minor ~/ chips, what: 'plates of chips at KES 150');
 }
 
-/// "Your year": the person's year from January 1 to today (or the whole
-/// year in January), against the same days the year before when there were
-/// any, and their business spaces' years.
+/// [day] a year earlier: 29 February becomes 1 March.
+CalendarDate yearBefore(CalendarDate day) =>
+    CalendarDate(day.year - 1, day.month, day.day);
+
+/// "Your year" for one space: from January 1 to today (or the whole year
+/// once it is over), against the same days the year before only when the
+/// records cover all of them, with the business figures of a space that
+/// makes a profit and, for Personal, its other spaces' profit each apart.
 class YearReview {
   const YearReview({
     required this.year,
+    required this.space,
     required this.now,
-    required this.before,
-    required this.businesses,
-    required this.monthsOfData,
+    this.before,
+    this.beforeUncovered = false,
+    this.business,
+    this.businesses = const [],
     this.name,
   });
 
-  /// [year] from [personal], which should reach back to December two
-  /// years before so last year compares and Fuliza finds its draws.
-  /// [businessInMinor] is what business spaces brought in over the year
-  /// and over the same days the year before.
-  factory YearReview.of(
-    Iterable<LedgerEntry> personal, {
+  /// [year] of [space] from [queries], the space's shared query layer.
+  /// [history] is its records as the journal reads them, reaching back at
+  /// least to December two years before; [parts] the same records with
+  /// split payments by their parts. [businessIncomeMinor] is what the
+  /// person's business spaces earned on their own books over the year and
+  /// the same days the year before, for the spending personality alone.
+  factory YearReview.read(
+    LedgerQueries queries, {
+    required List<LedgerEntry> history,
+    List<LedgerEntry>? parts,
+    required WrapSpace space,
     required int year,
     required CalendarDate today,
+    String? currency,
     Map<int, String> categoryKeys = const {},
-    List<BusinessYear> businesses = const [],
-    ({int now, int before}) businessInMinor = (now: 0, before: 0),
+    ({int now, int before}) businessIncomeMinor = (now: 0, before: 0),
+    Iterable<HourEntry> hours = const [],
+    Iterable<WrapInvoice> invoices = const [],
+    int sales = 0,
+    List<WrapBusinessLine> businesses = const [],
     String? name,
   }) {
-    final entries = personal.toList();
     final from = CalendarDate(year, 1, 1);
     final end = CalendarDate(year + 1, 1, 1);
     final to = today.isBefore(end) ? today.addDays(1) : end;
-    final now = YearFigures.of(
-      entries,
-      from: from,
-      to: to,
-      businessInMinor: businessInMinor.now,
-      categoryKeys: categoryKeys,
+    final business = space.kind.makesProfit;
+    final records = [
+      for (final e in history)
+        if (!e.isBalanceRecord) e.date,
+    ];
+    ({YearFigures figures, YearLedger ledger}) read(
+      CalendarDate a,
+      CalendarDate b,
+      YearCoverage coverage,
+      int businessIncome,
+    ) {
+      final ledger = YearLedger.read(
+        queries,
+        history,
+        spaceId: space.id,
+        from: a,
+        to: b,
+        currency: currency,
+        business: business,
+      );
+      return (
+        ledger: ledger,
+        figures: YearFigures.of(
+          parts ?? history,
+          ledger: ledger,
+          coverage: coverage,
+          journal: queries.journal,
+          businessIncomeMinor: businessIncome,
+          categoryKeys: categoryKeys,
+        ),
+      );
+    }
+
+    final now = read(
+      from,
+      to,
+      YearCoverage.of(records, from: from, to: to),
+      businessIncomeMinor.now,
     );
-    final hadLastYear = entries.any((e) => e.date.isBefore(from));
-    final months = {
-      for (final e in entries)
-        if (!e.date.isBefore(from) && e.date.isBefore(to)) e.date.month,
-    };
+    final lastFrom = yearBefore(from);
+    final lastTo = yearBefore(to);
+    final lastCoverage = YearCoverage.of(records, from: lastFrom, to: lastTo);
+    final had = lastCoverage.monthsWithRecords > 0;
+    final last = lastCoverage.complete
+        ? read(lastFrom, lastTo, lastCoverage, businessIncomeMinor.before)
+        : null;
     return YearReview(
       year: year,
+      space: space,
       name: name,
-      monthsOfData: months.length,
-      businesses: [
-        for (final b in businesses)
-          if (b.hasNews) b,
-      ],
-      now: now,
-      before: hadLastYear
-          ? YearFigures.of(
-              entries,
-              from: CalendarDate(year - 1, 1, 1),
-              to: CalendarDate(to.year - 1, to.month, to.day),
-              businessInMinor: businessInMinor.before,
-              categoryKeys: categoryKeys,
+      now: now.figures,
+      before: last?.figures,
+      beforeUncovered: had && last == null,
+      business: business
+          ? BusinessYear.of(
+              space.name,
+              ledger: now.ledger,
+              before: last?.ledger,
+              hours: hours,
+              invoices: invoices,
+              sales: sales,
+              from: from,
+              to: to,
             )
           : null,
+      businesses: businesses,
     );
   }
 
   final int year;
   final String? name;
+  final WrapSpace space;
   final YearFigures now;
 
-  /// The same days a year before; null in the person's first year.
+  /// The same days a year before; null when the records do not cover all
+  /// of them (see [beforeUncovered]).
   final YearFigures? before;
-  final List<BusinessYear> businesses;
 
-  /// Months of [year] with any transaction.
-  final int monthsOfData;
+  /// Whether there are records the year before that do not cover the same
+  /// days, so nothing is compared with them.
+  final bool beforeUncovered;
 
-  /// Under three months of data: the title says "so far".
-  bool get soFar => monthsOfData < 3;
+  /// The space's business figures, when it makes a profit.
+  final BusinessYear? business;
+
+  /// Personal's other spaces, each on its own books.
+  final List<WrapBusinessLine> businesses;
+
+  bool get isBusiness => business != null;
+
+  /// Whether the year is still going: the story runs to today.
+  bool get soFar => now.to.isBefore(CalendarDate(year + 1, 1, 1));
 
   bool get isEmpty => now.transactions == 0;
 
   /// The cards worth showing: those with nothing to say are left out.
-  List<WrapCard> get cards => [
-    WrapCard.intro,
-    if (now.quizMonths != null) WrapCard.quiz,
-    if (now.inMinor > 0) WrapCard.moneyIn,
-    if (now.outMinor > 0) WrapCard.moneyType,
-    if (now.places.isNotEmpty) WrapCard.places,
-    if (now.people.isNotEmpty) WrapCard.person,
-    if (now.topWeekday != null) WrapCard.rhythm,
-    if (now.leaksMinor > 0) WrapCard.leaks,
-    if (now.fulizaDraws > 0 || now.noSpendDays > 0) WrapCard.glowUp,
-    if (businesses.isNotEmpty) WrapCard.business,
-    WrapCard.share,
-  ];
+  List<WrapCard> get cards {
+    final b = business;
+    if (b != null) {
+      return [
+        WrapCard.intro,
+        if (now.quizInMonths != null) WrapCard.quiz,
+        if (b.revenueMinor != 0 || b.costsMinor != 0) WrapCard.profit,
+        if (b.cashInMinor != 0 || b.cashOutMinor != 0) WrapCard.cashFlow,
+        if (b.hasWork) WrapCard.work,
+        if (b.timing.issued > 0) WrapCard.invoices,
+        if (now.financialCostsMinor > 0) WrapCard.costs,
+        WrapCard.share,
+      ];
+    }
+    return [
+      WrapCard.intro,
+      if (now.quizMonths != null) WrapCard.quiz,
+      if (now.moneyInMinor > 0 || now.borrowedMinor > 0) WrapCard.moneyIn,
+      if (now.moneyInMinor > 0 || now.moneyOutMinor > 0) WrapCard.cashFlow,
+      if (now.hasPersonality) WrapCard.moneyType,
+      if (now.places.isNotEmpty) WrapCard.places,
+      if (now.people.isNotEmpty) WrapCard.person,
+      if (now.topWeekday != null) WrapCard.rhythm,
+      if (now.financialCostsMinor > 0) WrapCard.costs,
+      if (now.fulizaDraws > 0 || now.noRecordedSpendDays > 0) WrapCard.habits,
+      if (businesses.isNotEmpty) WrapCard.businesses,
+      WrapCard.share,
+    ];
+  }
 
-  /// Money in against the year before, in whole percent.
-  int? get inChangePercent => percentChange(before?.inMinor, now.inMinor);
+  /// Money received against the year before, in whole percent.
+  int? get inChangePercent =>
+      percentChange(before?.moneyInMinor, now.moneyInMinor);
 
-  /// The small leaks against the year before, in whole percent.
-  int? get leaksChangePercent =>
-      percentChange(before?.leaksMinor, now.leaksMinor);
+  /// Financial costs against the year before, in whole percent.
+  int? get costsChangePercent =>
+      percentChange(before?.financialCostsMinor, now.financialCostsMinor);
 }

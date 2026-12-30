@@ -1151,3 +1151,30 @@ alert has no share (B-3). Begging is confirmed leakage by the category,
 restoring the 20,000 in `begging_seed_migration_test.dart`. One picker test
 now chooses Family support, since Tax hides while Tax computation is off.
 No other expected financial value changed.
+
+## Run ID — Wrapped financial integrity (owner's brief, 30 Dec 2026)
+
+Branch `fix/wrapped-financial-integrity`, from `b66b28b` (`dev`). Your year
+now reads every figure through the shared query layer (`LedgerQueries`),
+so for the same space, currency and days it agrees with Home, Ledger and
+Insights (DB-24, L1).
+
+| Item | Value |
+|---|---|
+| `flutter analyze --no-pub` | no issues |
+| `dart run tool/layers.dart` | no new breaks; 13 old ones in the baseline |
+| `tool/check --fast` | all checks passed (94 s) |
+| `flutter test --no-pub -j 8` at `8b8360a` | 6,635 passed, 365 skipped, 0 failed |
+| `tool/accessibility.sh` at `8b8360a` | 3,191 passed; text contrast 1,384 of 1,392: the 8 short were `your-year-quiz-revealed` and `your-year-business-quiz-revealed` in four themes (a wrong answer's words faded to 60%) |
+| `tool/accessibility.sh` at `86c1274` | 3,191 passed, 0 failed; text contrast 1,392 of 1,392 (fixed in `86c1274`: the frame fades, the words stay white) |
+| Agreement (`test/features/wrapped/wrapped_agreement_test.dart`) | Personal, two businesses and a business-only person over in-memory databases: Your year's money received 50,000, money out 12,850, savings 5,000 and debt repaid 300 equal Home's month, Insights' totals and the query layer's; each business's profit is its own Profit and Loss (11,980 and 38,000), none counted in Personal |
+| Integrity (`test/domain/wrapped/year_integrity_test.dart`) | a currency with no rate is in no total and is disclosed; Fuliza borrowing (1,500) and principal kept back (1,000) are neither money in nor out, access fees (15) are financial costs; savings and investments (26,000) are saved, returns (1,500) income; days before the records are never no-spend days; partial and leap years compare the same days |
+
+Expected values changed by the owner's brief, not to pass a test: the
+23 Dec decision to keep the #588 ledger-level rule in Your year is
+superseded, so `year_ledger_level_test.dart` now asserts that Your year
+equals the Home months (its control values, 50,000 in and 4,010 out, are
+unchanged), `year_kept_test.dart` asserts net cash flow and the savings
+rate worked out apart (worked by hand in its comments), and
+`year_review_test.dart` asserts the steady-payday rule, financial costs
+in place of small leaks and invoice timing in place of a 30-day default. No expected value in `test/money_audit/` changed.

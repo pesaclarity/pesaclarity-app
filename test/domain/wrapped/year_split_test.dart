@@ -5,7 +5,8 @@ import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/split/split_payment.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
-import 'package:pesaclarity/src/domain/wrapped/year_figures.dart';
+
+import '../../helpers/wrap_ledger.dart';
 
 void main() {
   test('a split payment counts once, its family part as family', () {
@@ -36,14 +37,17 @@ void main() {
       },
       category,
     );
-    final figures = YearFigures.of(
-      parts,
+    final figures = wrapFigures(
+      [payment],
+      parts: parts,
       from: CalendarDate(2026, 1, 1),
       to: CalendarDate(2027, 1, 1),
       categoryKeys: const {1: 'groceries', 2: 'family_support'},
     );
     expect(figures.transactions, 1);
-    expect(figures.outMinor, 1000000);
+    // Money out is the whole payment, as Home counts it: 10,000.
+    expect(figures.moneyOutMinor, 1000000);
+    // Its family part, 4,000 of 10,000.
     expect(figures.pattern.familyShare, closeTo(0.4, 0.001));
   });
 }

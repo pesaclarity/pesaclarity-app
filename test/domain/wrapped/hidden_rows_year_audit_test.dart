@@ -6,8 +6,8 @@ import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
-import 'package:pesaclarity/src/domain/wrapped/year_figures.dart';
 
+import '../../helpers/wrap_ledger.dart';
 import '../fixtures.dart';
 
 void main() {
@@ -32,15 +32,18 @@ void main() {
       hiddenFromTotals: true,
     );
     expect(roleOf(dinner), LedgerRole.leftOut);
-    final year = YearFigures.of(
+    final year = wrapFigures(
       [dinner, payBack],
       from: CalendarDate(2026, 1, 1),
       to: CalendarDate(2027, 1, 1),
     );
     expect(
-      (year.inMinor, year.outMinor),
-      (0, 0),
-      reason: 'Your year in ${year.inMinor / 100}, out ${year.outMinor / 100}',
+      (year.moneyInMinor, year.moneyOutMinor, year.financialCostsMinor),
+      (0, 0, 0),
+      reason:
+          'Your year in ${year.moneyInMinor / 100}, '
+          'out ${year.moneyOutMinor / 100}',
     );
+    expect(year.places, isEmpty);
   });
 }

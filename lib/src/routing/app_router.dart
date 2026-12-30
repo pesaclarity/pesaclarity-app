@@ -172,8 +172,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       AppRoute(
         path: '/your-year/:year',
-        builder: (context, state) =>
-            YourYearScreen(year: int.parse(state.pathParameters['year']!)),
+        builder: (context, state) => YourYearScreen(
+          year: int.parse(state.pathParameters['year']!),
+          spaceId: state.uri.queryParameters['space'],
+        ),
       ),
       AppRoute(
         path: AppRoutes.yourYears,
