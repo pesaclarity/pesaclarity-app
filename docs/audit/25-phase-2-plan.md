@@ -40,3 +40,10 @@ Not planned: L-11 (nothing better is known for old rates), L-12 (names stay word
 
 | Batch | Item | State | Tests |
 |---|---|---|---|
+| H1 | L-2, D-16: a reimbursable expense's payment is refused for delete and for Not a transaction, naming the supplier and client; "Unlink from the expense" keeps the expense | Done | `linked_delete_test.dart` D-16; `edit_hand_rows_test.dart` D-16 |
+| H2 | L-3: the linked delete sheet carries the loan sentence the plain confirm shows (lent, borrowed, repaid either way) when it also reaches a bill, tax or own move | Done | `edit_hand_rows_test.dart` "the loan still says it goes" |
+| H3 | L-4: kept enquiries as checks | Held: see below | — |
+| H4 | L-6: screen benchmarks take the median of three and check the smaller of wall and CPU time; ceilings unchanged | Done | `hot_paths_benchmark_test.dart` |
+| H5 | L-7: the sheets check pumps bounded frames, no bare `pumpAndSettle` | Done | 220 sheet checks under `ACCESSIBILITY=true` |
+
+**H3 held.** `checkAccount` already compares a claimed balance without moving figures, so a kept enquiry can raise a gap. But every answer to a gap is stored against the gap's closing transaction: "Still waiting" and "Ignore" in `reconciliation_exceptions.checkpoint_id`, and "Add it" through `linkAdded`, both with a foreign key to `transactions`. An enquiry has no transaction, so its gap could be shown but not answered. The two ways forward are a column naming the observation (a schema change beyond the two approved for 112) or answering such a gap only by adding what is missing, a correction, or forgetting the kept balance. That is the owner's choice.
