@@ -297,6 +297,9 @@ class _MovePreviewState extends ConsumerState<MovePreviewScreen> {
   String _amount(int minor, {bool out = false}) =>
       _plain(context, out ? -minor : minor, widget.account.currency);
 
+  static String _sends(int n, String way) =>
+      '$n ${n == 1 ? 'send' : 'sends'} $way Personal';
+
   Future<void> _move() async {
     setState(() => _moving = true);
     final navigator = Navigator.of(context);
@@ -348,13 +351,32 @@ class _MovePreviewState extends ConsumerState<MovePreviewScreen> {
                     trailing: Text(_amount(moving.outMinor, out: true)),
                   ),
                 ])
-              else
+              else if (p.total == 0)
                 LedgerNote(
                   p.staying > 0 && home != null
                       ? 'Its ${p.staying} transactions stay in $home. Only '
                             'the space it counts in changes.'
                       : 'No transactions move.',
                 ),
+              if (p.putIn.count > 0 || p.paidYourself.count > 0)
+                ...ledgerGroup(title: 'Between spaces', [
+                  if (p.putIn.count > 0)
+                    ValueTile(
+                      key: const Key('preview-put-in'),
+                      title: const Text('Put money in'),
+                      subtitle: Text(_sends(p.putIn.count, 'from')),
+                      trailing: Text(_amount(p.putIn.inMinor)),
+                    ),
+                  if (p.paidYourself.count > 0)
+                    ValueTile(
+                      key: const Key('preview-pay-yourself'),
+                      title: const Text('Pay yourself'),
+                      subtitle: Text(_sends(p.paidYourself.count, 'to')),
+                      trailing: Text(
+                        _amount(p.paidYourself.inMinor, out: true),
+                      ),
+                    ),
+                ]),
               if (p.kept > 0)
                 ...ledgerGroup(title: 'Kept', [
                   ValueTile(
@@ -384,9 +406,7 @@ class _MovePreviewState extends ConsumerState<MovePreviewScreen> {
                   FilledButton(
                     key: const Key('preview-move'),
                     onPressed: _moving ? null : _move,
-                    child: Text(
-                      moving.count > 0 ? 'Move ${moving.count}' : 'Save',
-                    ),
+                    child: Text(p.total > 0 ? 'Move ${p.total}' : 'Save'),
                   ),
                   OutlinedButton(
                     onPressed: _moving

@@ -8,6 +8,7 @@ import '../../../data/database/space_databases.dart';
 import '../../../data/repositories/account_owners_repository.dart'
     show identityOfRow;
 import '../../../data/repositories/app_settings_repository.dart';
+import '../../../data/repositories/between_own_spaces.dart';
 import '../../../data/repositories/institutions_repository.dart';
 import '../../../data/repositories/space_move_repository.dart';
 import '../../../domain/accounts/mpesa_family.dart';
@@ -281,6 +282,7 @@ class SharedLineRouter {
     this.spaces,
     this.saveMarker,
     this.owners,
+    this.between,
   }) : _personal = personal,
        _move = moveFromPersonal,
        _kept = DriftAppSettingsRepository(personal);
@@ -312,6 +314,10 @@ class SharedLineRouter {
   /// Who owns each account (D-22): money on one owned outright by another
   /// space follows it there.
   final Future<Map<AccountIdentity, AccountOwner>> Function()? owners;
+
+  /// Money between Personal and a business, worked out from who owns each
+  /// side of an own transfer (R-17).
+  final BetweenOwnSpaces? between;
 
   Future<List<Space>> _spaces() async => await spaces?.call() ?? const [];
 
@@ -349,6 +355,12 @@ class SharedLineRouter {
     final owned = await owners?.call();
     if (owned == null || owned.isEmpty) return 0;
     final listed = {for (final s in await _spaces()) s.id};
+    String countsIn(Account a) => countsInOf(a, owned, listed);
+    // A move worked out before whose owners changed goes back to being the
+    // transfer it was, then every transfer that now crosses owners is
+    // worked out.
+    await between?.undoStale(countsIn);
+    var moved = await between?.infer(countsIn) ?? 0;
     final byTarget = <String, List<int>>{};
     for (final a in await _personal.select(_personal.accounts).get()) {
       if (_betweenSpaces.contains(a.type)) continue;
@@ -358,7 +370,6 @@ class SharedLineRouter {
       if (to == personalSpaceId || !listed.contains(to)) continue;
       (byTarget[to] ??= []).add(a.id);
     }
-    var moved = 0;
     for (final MapEntry(key: to, value: accounts) in byTarget.entries) {
       final ids = await movableOnAccounts(_personal, accounts);
       await _moveAll(ids, to, routeByAccount);
@@ -579,6 +590,11 @@ final sharedLineRouterProvider = Provider<SharedLineRouter>((ref) {
     saveMarker: (spaceId, kind, number) =>
         ref.read(spacesProvider.notifier).addMarker(spaceId, kind, number),
     owners: () => ref.read(accountOwnersRepositoryProvider).all(),
+    between: BetweenOwnSpaces(
+      personal,
+      open: spaces.open,
+      nameOf: spaces.nameOf,
+    ),
     now: ref.watch(clockProvider),
   );
 });

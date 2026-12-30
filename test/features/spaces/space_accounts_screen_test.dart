@@ -8,6 +8,8 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/account_owners_repository.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
+import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
+import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 import 'package:pesaclarity/src/domain/spaces/account_ownership.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/features/spaces/application/space_accounts.dart';
@@ -217,6 +219,58 @@ void main() {
       () => s.duka.select(s.duka.transactions).get(),
     );
     expect(moved, hasLength(3));
+  });
+
+  testAppWidgets('a send from Personal to the Pochi shows under Between '
+      'spaces as Put money in (P5)', (tester) async {
+    final s = _Spaces();
+    addTearDown(s.close);
+    await tester.runAsync(() async {
+      final pochi = await s.seed();
+      final wallet = await s.personal
+          .into(s.personal.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'M-Pesa line 1',
+              type: AccountType.mpesa,
+              openingDate: eat(2026, 1, 1, 0),
+              institutionId: const Value('mpesa'),
+              reference: const Value('line:1'),
+            ),
+          );
+      Future<int> side(int account, TransactionDirection direction) => s
+          .personal
+          .into(s.personal.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: account,
+              occurredAt: _now.subtract(const Duration(days: 2)),
+              amountMinor: kes(1500),
+              direction: direction,
+              dedupeKey: Value('S${direction.name}'),
+              source: TransactionSource.sms,
+            ),
+          );
+      final out = await side(wallet, TransactionDirection.outflow);
+      final into = await side(pochi, TransactionDirection.inflow);
+      await DriftTransactionsRepository(s.personal)
+          .saveTransferPairs([TransferPair(out, into)], evidence: .code);
+    });
+    await _show(tester, s, const SpaceAccountsScreen());
+
+    await tester.tap(find.text('Pochi la Biashara'));
+    await settleFrames(tester);
+    await tester.tap(find.text('Duka'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('space-sheet-preview')));
+    await settleFrames(tester);
+
+    expect(find.text('Between spaces'), findsOneWidget);
+    expect(find.text('Put money in'), findsOneWidget);
+    expect(find.text('1 send from Personal'), findsOneWidget);
+    expect(find.text('1,500.00'), findsOneWidget);
+    // Three payments plus the send: never counted twice.
+    expect(find.text('Move 4'), findsOneWidget);
   });
 }
 
