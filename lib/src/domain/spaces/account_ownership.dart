@@ -3,6 +3,14 @@ import '../accounts/mpesa_lines.dart';
 import '../enums.dart';
 import 'space.dart';
 
+/// Why a transaction is in the space it is (`transactions.route_source`):
+/// the person put it there, a rule they taught sent it, or who owns its
+/// account or line did. The router never moves one the person placed.
+const routeByUser = 'user';
+const routeByRule = 'rule';
+const routeByAccount = 'account';
+const routeByLine = 'line';
+
 /// What an account is, the same in every space's database, so Personal can
 /// say which space owns it (D-22, D-24): an M-Pesa line, a wallet not split
 /// into lines, a Pochi la Biashara, a savings product, a till, a paybill or
@@ -136,31 +144,48 @@ typedef AccountFacts = ({
 /// [channels] each line key (`mpesa` or a line selection id) with its
 /// named tills and paybills (`till:N`, `paybill:N` to the space) and the
 /// space its Pochi belongs to.
+///
+/// With [found], for accounts that appeared after the first pass, the
+/// source is `inferred`, and an account found in Personal that nothing
+/// names is nobody's yet ([OwnerState.unassigned], D-24): its money counts
+/// in Personal, marked "Owner not confirmed", until it is answered.
 List<AccountOwner> existingOwners({
   required List<(String, String, String?)> lines,
   required Map<String, String> shared,
   required Map<String, (Map<String, String>, String?)> channels,
   required List<Space> spaces,
   required Map<String, List<AccountFacts>> accountsBySpace,
+  bool found = false,
 }) {
   final out = <AccountIdentity, AccountOwner>{};
-  void say(AccountIdentity identity, String? sharedWith, String spaceId) =>
-      out.putIfAbsent(
-        identity,
-        () => sharedWith != null
-            ? AccountOwner(
-                identity: identity,
-                state: OwnerState.shared,
-                spaceId: sharedWith,
-                source: OwnerSource.existing,
-              )
-            : AccountOwner(
-                identity: identity,
-                state: OwnerState.exclusive,
-                spaceId: spaceId,
-                source: OwnerSource.existing,
-              ),
-      );
+  final source = found ? OwnerSource.inferred : OwnerSource.existing;
+  void say(
+    AccountIdentity identity,
+    String? sharedWith,
+    String spaceId, {
+    bool named = true,
+  }) => out.putIfAbsent(
+    identity,
+    () => sharedWith != null
+        ? AccountOwner(
+            identity: identity,
+            state: OwnerState.shared,
+            spaceId: sharedWith,
+            source: source,
+          )
+        : found && !named && spaceId == personalSpaceId
+        ? AccountOwner(
+            identity: identity,
+            state: OwnerState.unassigned,
+            source: source,
+          )
+        : AccountOwner(
+            identity: identity,
+            state: OwnerState.exclusive,
+            spaceId: spaceId,
+            source: source,
+          ),
+  );
   final known = {for (final s in spaces) s.id};
   for (final (id, spaceId, sharedWith) in lines) {
     if (!known.contains(spaceId)) continue;
@@ -227,6 +252,7 @@ List<AccountOwner> existingOwners({
         identity,
         business != null && known.contains(business) ? business : null,
         space.id,
+        named: false,
       );
     }
   }
