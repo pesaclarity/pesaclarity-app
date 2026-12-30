@@ -53,7 +53,9 @@ Not changed, because it works:
 - A higher balance never clears Fuliza on its own (FZ-2).
 - An unexplained rise becomes interest only on "Yes, it's interest" (E1/E2).
 
-## 3. Decisions needed
+## 3. Decisions
+
+Approved by the owner on 30 Dec 2026: D-21 to D-28 as recommended, and the six screens in §5.
 
 | # | Question | Recommendation |
 |---|---|---|
@@ -99,3 +101,7 @@ Needs samples before it can be built (no formats are invented): partial repaymen
 
 | Batch | Item | State | Tests |
 |---|---|---|---|
+| K | Parser: whitespace and line breaks before "Confirmed", optional "Ksh" before the repayment balance; six fixtures from the owner's messages (D-26); pack 0.5.1; `Check` workflow runs `tool/check` on pull requests | Done in ujumbe `claude/sweet-albattani-bs9rdz` (`4cb6752`, `a890dd5`); app pinned to `4cb6752` until it is released | ujumbe fixtures; `tool/check` passes |
+| L | R-4: Debt repaid counts what was owed from before the records; each repayment split by D-23 (`FulizaRepaymentSplit`) | Done | `fuliza_sequence_test.dart` |
+| L | R-3: a repayment read before the money in it came from is counted just after it, when the money in prints the balance before it and nothing between prints a balance | Done | `fuliza_sequence_test.dart` (repayment first); random-month journal property test unchanged |
+| L | R-1: S2 read | Done by K | `fuliza_sequence_test.dart` (no review items) |
