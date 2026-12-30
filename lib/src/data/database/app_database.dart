@@ -254,6 +254,26 @@ class AppDatabase extends _$AppDatabase {
             await _addColumnIfMissing(m, transactions, transactions.fxRateNum);
             await _addColumnIfMissing(m, transactions, transactions.fxRateDen);
           }
+          // Phase 3 (D-22): why a row is in its space, and what a kept
+          // figure measures. Earlier steps read transactions and kept
+          // figures with every column, so these go first; the version 113
+          // step below adds the rest.
+          if (from < 113 && _at(113)) {
+            if (await _exists('table', transactions.actualTableName)) {
+              await _addColumnIfMissing(
+                m,
+                transactions,
+                transactions.routeSource,
+              );
+            }
+            if (await _exists('table', balanceObservations.actualTableName)) {
+              await _addColumnIfMissing(
+                m,
+                balanceObservations,
+                balanceObservations.measure,
+              );
+            }
+          }
           // Phase 1, FX-3 (D-4): a consulting posting keeps its functional
           // value exactly. One column added; nothing stored changes. First,
           // as earlier steps read postings with every column; a file from
