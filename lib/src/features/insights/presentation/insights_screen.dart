@@ -39,6 +39,7 @@ import '../application/month_labels.dart';
 import '../application/report_sharer.dart';
 import '../application/tag_totals_provider.dart';
 import 'costs_and_priorities_cards.dart';
+import 'health_owed.dart';
 import 'health_pillar_sheet.dart';
 import 'insights_filters.dart';
 import 'month_look_back.dart';
@@ -658,6 +659,8 @@ class _HealthCard extends ConsumerWidget {
                 ),
               ),
             ],
+            // Beside the score, never in it (L-5).
+            const HealthOwedRow(),
             if (action != null) ...[
               const SizedBox(height: 16),
               DecoratedBox(
