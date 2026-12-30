@@ -109,6 +109,39 @@ void main() {
     });
   });
 
+  // SB-16, D-15 (Phase 2): the day a one-off is ticked paid is kept,
+  // inside its month; unticking clears it, and saving again keeps it.
+  test('ticking a one-off paid keeps the day, inside its month', () async {
+    var now = DateTime.utc(2026, 11, 18, 9);
+    final dated = DriftPlanRepository(db, clock: () => now);
+    plan.BudgetItem gift({int? id, bool paid = true, YearMonth? month}) =>
+        plan.BudgetItem(
+          id: id,
+          month: month ?? november,
+          name: 'Wedding gift',
+          amountMinor: 600000,
+          kind: BudgetItemKind.oneOff,
+          isPaid: paid,
+        );
+    Future<DateTime?> paidOn(int id) async => (await (db.select(
+      db.budgetItems,
+    )..where((b) => b.id.equals(id))).getSingle()).paidOn?.toUtc();
+
+    final id = await dated.saveBudgetItem(gift(paid: false));
+    expect(await paidOn(id), isNull);
+    await dated.saveBudgetItem(gift(id: id));
+    expect(await paidOn(id), CalendarDate(2026, 11, 18).startInstant);
+    now = DateTime.utc(2026, 11, 25, 9);
+    await dated.saveBudgetItem(gift(id: id));
+    expect(await paidOn(id), CalendarDate(2026, 11, 18).startInstant);
+    await dated.saveBudgetItem(gift(id: id, paid: false));
+    expect(await paidOn(id), isNull);
+    // Ticked in December for October: kept on October's last day.
+    now = DateTime.utc(2026, 12, 3, 9);
+    final late = await dated.saveBudgetItem(gift(month: october));
+    expect(await paidOn(late), CalendarDate(2026, 10, 31).startInstant);
+  });
+
   test('the plan starts at the earliest bill or one-off', () async {
     expect(await repository.firstPlanMonth(), isNull);
     await addRent();

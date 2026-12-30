@@ -341,7 +341,11 @@ class CategoryProgress {
 
 /// A month's plan set against what actually happened.
 class MonthReview {
-  const MonthReview({required this.plan, required this.categories});
+  const MonthReview({
+    required this.plan,
+    required this.categories,
+    this.paidOutsideMinor = const {},
+  });
 
   /// Compares [plan] with the outgoings in [entries] whose Nairobi date falls
   /// in the plan's month.
@@ -378,9 +382,76 @@ class MonthReview {
   /// that is clear: one bill (with its parts and arrears) owing, or enough
   /// to pay every bill owing. Otherwise they pay none, and wait in
   /// [CategoryProgress.toPlaceMinor] for the person to place (SB-6b).
+  ///
+  /// A one-off or an arrear ticked paid counts as paid outside the app for
+  /// what its transactions did not pay (SB-16, D-20): read once without
+  /// it, then again with that rest as a mark on its own line, so nothing
+  /// counts twice. The rest is in [paidOutsideMinor].
   factory MonthReview.of(
     MonthPlan plan,
     Iterable<LedgerEntry> entries, {
+    String? currency,
+    JournalBalances? journal,
+    Map<int?, int> markedPaidMinor = const {},
+    Set<int> heldOut = const {},
+    BillPlacements placements = BillPlacements.none,
+  }) {
+    final list = entries is List<LedgerEntry> ? entries : entries.toList();
+    MonthReview read(Map<int?, int> marked, BillPlacements placed) =>
+        MonthReview._of(
+          plan,
+          list,
+          currency: currency,
+          journal: journal,
+          markedPaidMinor: marked,
+          heldOut: heldOut,
+          placements: placed,
+        );
+    final first = read(markedPaidMinor, placements);
+    final rest = <PlanLine, int>{};
+    for (final c in first.categories) {
+      for (final l in c.lines) {
+        final id = l.line.sourceId;
+        final left = l.line.amountMinor - l.paidMinor;
+        if (l.line.isMarkedPaid &&
+            l.line.source != PlanLineSource.recurring &&
+            id != null &&
+            left > 0) {
+          rest[l.line] = left;
+        }
+      }
+    }
+    if (rest.isEmpty) return first;
+    final marked = {...markedPaidMinor};
+    final marks = {...placements.marks};
+    final from = {...placements.markedFromCategory};
+    for (final MapEntry(key: line, value: amount) in rest.entries) {
+      final bill = BillRef.item(line.sourceId!);
+      marked[line.categoryId] = (marked[line.categoryId] ?? 0) + amount;
+      marks[bill] = (marks[bill] ?? 0) + amount;
+      from[line.categoryId] = (from[line.categoryId] ?? 0) + amount;
+    }
+    final second = read(
+      marked,
+      BillPlacements(
+        byEntry: placements.byEntry,
+        marks: marks,
+        markedFromCategory: from,
+      ),
+    );
+    return MonthReview(
+      plan: plan,
+      categories: second.categories,
+      paidOutsideMinor: {
+        for (final MapEntry(key: line, value: amount) in rest.entries)
+          line.sourceId!: amount,
+      },
+    );
+  }
+
+  factory MonthReview._of(
+    MonthPlan plan,
+    List<LedgerEntry> entries, {
     String? currency,
     JournalBalances? journal,
     Map<int?, int> markedPaidMinor = const {},
@@ -463,6 +534,11 @@ class MonthReview {
 
   final MonthPlan plan;
   final List<CategoryProgress> categories;
+
+  /// Budget item id to what of a one-off or an arrear ticked paid counts as
+  /// paid outside the app: its amount less what its transactions paid
+  /// (SB-16, D-20).
+  final Map<int, int> paidOutsideMinor;
 
   YearMonth get month => plan.month;
 

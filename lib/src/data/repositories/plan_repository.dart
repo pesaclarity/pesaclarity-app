@@ -793,15 +793,34 @@ class DriftPlanRepository implements PlanRepository {
       kind: Value(item.kind),
       isPaid: Value(item.isPaid),
     );
+    // The day it was ticked paid, kept inside its month (D-15): stamped
+    // when it is ticked, cleared when it is unticked, kept otherwise.
+    final today = CalendarDate.local(_now());
+    final paidOn =
+        (today.isBefore(item.month.firstDay)
+                ? item.month.firstDay
+                : today.isAfter(item.month.lastDay)
+                ? item.month.lastDay
+                : today)
+            .startInstant;
     final id = item.id;
-    if (id == null) return _db.into(_db.budgetItems).insert(row);
+    if (id == null) {
+      return _db
+          .into(_db.budgetItems)
+          .insert(row.copyWith(paidOn: Value(item.isPaid ? paidOn : null)));
+    }
     return _db.transaction(() async {
       final before = await (_db.select(
         _db.budgetItems,
       )..where((b) => b.id.equals(id))).getSingleOrNull();
-      await (_db.update(
-        _db.budgetItems,
-      )..where((b) => b.id.equals(id))).write(row);
+      final ticked = item.isPaid && !(before?.isPaid ?? false);
+      await (_db.update(_db.budgetItems)..where((b) => b.id.equals(id))).write(
+        !item.isPaid
+            ? row.copyWith(paidOn: const Value(null))
+            : ticked
+            ? row.copyWith(paidOn: Value(paidOn))
+            : row,
+      );
       await _revise(
         kind: 'item',
         id: id,
