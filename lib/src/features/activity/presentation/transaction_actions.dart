@@ -12,6 +12,8 @@ import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../lending/application/lending_providers.dart';
 import '../application/transaction_edit.dart';
+import 'correct_row_sheet.dart';
+import 'delete_impact_sheet.dart';
 
 /// What the transaction sheet says about changing a transaction itself
 /// (decision 0036).
@@ -49,6 +51,9 @@ abstract final class TransactionEditText {
       };
 
   static String deleted(String name) => 'Deleted $name.';
+  static const saved = 'Saved.';
+  static const undoEdit = 'Undo last edit';
+  static const editUndone = 'Last edit undone.';
   static const undo = 'Undo';
   static const notBack = 'It could not come back: its account is gone.';
 
@@ -96,10 +101,14 @@ class TransactionActions extends ConsumerWidget {
     required this.occurredAt,
     required this.outflow,
     required this.onEdit,
+    this.accountId,
     super.key,
   });
 
   final int id;
+
+  /// Its account, for correcting a row read from a message (screen 5).
+  final int? accountId;
 
   /// What the sheet calls it: its payee, or the name typed.
   final String name;
@@ -115,23 +124,42 @@ class TransactionActions extends ConsumerWidget {
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final money = shownMoney(context, amountMinor, currency: currency);
     final loan = ref.read(loanLinksProvider).value?[id];
-    final yes = await confirmDelete(
-      context,
-      title: TransactionEditText.deleteTitle(name),
-      body: TransactionEditText.deleteBody(
-        money: money,
-        account: accountName,
-        outflow: outflow,
-        day: shortDate(CalendarDate.local(occurredAt)),
-        loan: loan == null
-            ? null
-            : TransactionEditText.loanGoes(loan.link, loan.person, money),
-      ),
-    );
+    // A linked one says first what changes on each side, or is refused
+    // (Phase 1, screen 3; D-13); a plain one keeps the one-line confirm.
+    final impact = await ref.read(deleteImpactProvider(id).future);
+    if (!context.mounted) return;
+    final linked = impact != null && impact.linked;
+    final yes = linked
+        ? await confirmLinkedDelete(
+            context,
+            impact: impact,
+            thing: (
+              name: name,
+              accountName: accountName,
+              amountMinor: amountMinor,
+              currency: currency,
+              outflow: outflow,
+            ),
+          )
+        : await confirmDelete(
+            context,
+            title: TransactionEditText.deleteTitle(name),
+            body: TransactionEditText.deleteBody(
+              money: money,
+              account: accountName,
+              outflow: outflow,
+              day: shortDate(CalendarDate.local(occurredAt)),
+              loan: loan == null
+                  ? null
+                  : TransactionEditText.loanGoes(loan.link, loan.person, money),
+            ),
+          );
     if (!yes || !context.mounted) return;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final undo = await ref.read(transactionEditorProvider).delete(id);
+    final undo = await ref
+        .read(transactionEditorProvider)
+        .delete(id, otherSide: linked && impact.otherSide != null);
     // The sheet closes with it, so the note goes to the screen below.
     navigator.pop();
     if (undo == null) return;
@@ -191,25 +219,14 @@ class TransactionActions extends ConsumerWidget {
     return switch (origin) {
       RowOrigin.byHand => Padding(
         padding: const EdgeInsets.only(top: 12),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const Key('transaction-edit'),
-                icon: const Icon(Icons.edit_outlined),
-                label: const Text(TransactionEditText.edit),
-                onPressed: onEdit,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const Key('transaction-delete'),
-                icon: const Icon(Icons.delete_outline),
-                label: const Text(TransactionEditText.delete),
-                onPressed: () => _delete(context, ref),
-              ),
-            ),
+            _handButtons(context, ref),
+            // Phase 1, S4: the earlier values are kept; the latest edit
+            // can be undone here, as the note after Save sits under the
+            // sheet.
+            if (changes!.edited) _undoEdit(context, ref),
           ],
         ),
       ),
@@ -224,6 +241,99 @@ class TransactionActions extends ConsumerWidget {
       _ => const SizedBox.shrink(),
     };
   }
+
+  /// Hide from totals (or Count in totals again) and Correct, side by
+  /// side, for one a message or a statement says.
+  List<Widget> _readButtons(
+    BuildContext context,
+    WidgetRef ref,
+    RowChanges changes, {
+    required bool statement,
+  }) => [
+    if (changes.hidden)
+      OutlinedButton.icon(
+        key: const Key('transaction-unhide'),
+        icon: const Icon(Icons.visibility_outlined),
+        label: const Text(TransactionEditText.countAgain),
+        onPressed: () => _setHidden(context, ref, hidden: false),
+      )
+    else if (changes.canHide)
+      OutlinedButton.icon(
+        key: const Key('transaction-hide'),
+        icon: const Icon(Icons.visibility_off_outlined),
+        label: const Text(TransactionEditText.hide),
+        onPressed: () => _setHidden(context, ref, hidden: true),
+      ),
+    // Phase 1, screen 5 (D-11): its type and category can be corrected;
+    // the message's facts stay.
+    if (accountId case final account?)
+      OutlinedButton.icon(
+        key: const Key('transaction-correct'),
+        icon: const Icon(Icons.edit_note_outlined),
+        label: const Text(CorrectRowText.open),
+        onPressed: () async {
+          final navigator = Navigator.of(context);
+          final messenger = ScaffoldMessenger.of(context);
+          final undo = await showCorrectRowSheet(
+            context,
+            id: id,
+            accountId: account,
+            statement: statement,
+          );
+          if (undo == null) return;
+          // Marked not a transaction: the row is gone, so its sheet closes
+          // and the note goes to the screen below.
+          navigator.pop();
+          showNoteOn(
+            messenger,
+            CorrectRowText.marked,
+            action: TransactionEditText.undo,
+            actionFor: undoNoteDuration,
+            onAction: () => unawaited(undo()),
+          );
+        },
+      ),
+  ];
+
+  /// Undo last edit: the earlier values are kept (Phase 1, S4), and the
+  /// note after Save sits under the open sheet.
+  Widget _undoEdit(BuildContext context, WidgetRef ref) => Align(
+    alignment: AlignmentDirectional.centerStart,
+    child: TextButton.icon(
+      key: const Key('transaction-undo-edit'),
+      icon: const Icon(Icons.undo),
+      label: const Text(TransactionEditText.undoEdit),
+      onPressed: () async {
+        final messenger = ScaffoldMessenger.of(context);
+        if (await ref.read(transactionEditorProvider).undoEdit(id)) {
+          showNoteOn(messenger, TransactionEditText.editUndone);
+        }
+      },
+    ),
+  );
+
+  /// Edit and Delete, side by side, for one typed in by hand.
+  Widget _handButtons(BuildContext context, WidgetRef ref) => Row(
+    children: [
+      Expanded(
+        child: OutlinedButton.icon(
+          key: const Key('transaction-edit'),
+          icon: const Icon(Icons.edit_outlined),
+          label: const Text(TransactionEditText.edit),
+          onPressed: onEdit,
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: OutlinedButton.icon(
+          key: const Key('transaction-delete'),
+          icon: const Icon(Icons.delete_outline),
+          label: const Text(TransactionEditText.delete),
+          onPressed: () => _delete(context, ref),
+        ),
+      ),
+    ],
+  );
 
   /// One a message or a statement says: why its amount and date stay, and
   /// Hide from totals, or Count in totals again once hidden.
@@ -249,26 +359,20 @@ class TransactionActions extends ConsumerWidget {
                   statement: statement,
                 ),
         ),
-        if (hidden)
+        if (_readButtons(context, ref, changes, statement: statement)
+            case final buttons when buttons.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: OutlinedButton.icon(
-              key: const Key('transaction-unhide'),
-              icon: const Icon(Icons.visibility_outlined),
-              label: const Text(TransactionEditText.countAgain),
-              onPressed: () => _setHidden(context, ref, hidden: false),
-            ),
-          )
-        else if (changes.canHide)
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: OutlinedButton.icon(
-              key: const Key('transaction-hide'),
-              icon: const Icon(Icons.visibility_off_outlined),
-              label: const Text(TransactionEditText.hide),
-              onPressed: () => _setHidden(context, ref, hidden: true),
+            child: Row(
+              children: [
+                for (final (i, b) in buttons.indexed) ...[
+                  if (i > 0) const SizedBox(width: 12),
+                  Expanded(child: b),
+                ],
+              ],
             ),
           ),
+        if (changes.edited) _undoEdit(context, ref),
       ],
     );
   }

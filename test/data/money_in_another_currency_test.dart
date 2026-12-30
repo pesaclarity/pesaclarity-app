@@ -273,19 +273,20 @@ void main() {
       // KCB prints only available balances, never checkpoints: its records
       // walk from an opening nobody knows, so it shows as unknown. They
       // still move as its available balance does: KES 20,000 after the
-      // salary, KES 18,510 at the end, KES 1,490 less, give or take the
-      // rounding cent, so the card payment came off once.
+      // salary, KES 18,510 at the end, KES 1,490 less, so the card payment
+      // came off once. (Phase 1, FX-1: the expected values here used to add
+      // a rounding cent, the drift of a rate kept in millionths. The rate
+      // is now kept exactly, so the figures are what KCB took.)
       final kcb = (await balancesAt(eat(2026, 10, 24))).accounts.single;
       expect(kcb.unknown, isTrue);
-      expect(kcb.heldMinor, kes(5000) - kes(1490) + 1);
+      expect(kcb.heldMinor, kes(5000) - kes(1490));
       expect(kcb.check.status, BalanceStatus.notReported);
       expect(kcb.check.gaps, isEmpty);
 
-      // October's spending counts it once, at what KCB took. The rate is
-      // kept in millionths (one shilling bought USD 0.007752), which gives
-      // back KES 1,289.99.
+      // October's spending counts it once, at exactly what KCB took: the
+      // rate is kept as USD 10.00 over KES 1,290.00, not in millionths.
       final october = await totals(eat(2026, 10, 1, 0), eat(2026, 11, 1, 0));
-      expect(october.spendingMinor, kes(1290 + 200) - 1);
+      expect(october.spendingMinor, kes(1290 + 200));
 
       // The journal: spending in dollars, and KCB moved in shillings
       // against Currency exchange, so nothing in dollars is left on KCB.
@@ -296,10 +297,10 @@ void main() {
       expect(stored[(BookAccount.money(card.accountId), 'USD')] ?? 0, 0);
       expect(
         stored[(BookAccount.money(card.accountId), 'KES')],
-        kes(5000) - kes(1490) + 1,
+        kes(5000) - kes(1490),
       );
       expect(stored[(BookAccount.currencyExchange, 'USD')], -usd(10));
-      expect(stored[(BookAccount.currencyExchange, 'KES')], kes(1290) - 1);
+      expect(stored[(BookAccount.currencyExchange, 'KES')], kes(1290));
       expect(await journal.openGaps(), isEmpty);
       await expectBooksBalance();
     });

@@ -95,6 +95,23 @@ architecture() {
     dart tool/duplication.dart
   step "Shorebird patch guard self-test" "fix tool/shorebird_patch_guard.sh's rules" \
     tool/shorebird_patch_guard.sh --self-test
+  step "Tests only under test/" "move the test into test/, where every check and CI run it (T-1)" \
+    tests_in_ci
+}
+
+# Every test lives under test/, which tool/check and CI run in full: a
+# repro kept elsewhere (as test_audit/ once was) runs nowhere.
+tests_in_ci() {
+  local stray
+  stray=$(find . -name '*_test.dart' -not -path './test/*' \
+    -not -path './integration_test/*' -not -path './build/*' \
+    -not -path './.dart_tool/*' -not -path '*/.pub-cache/*' \
+    -not -path './packages/*' | LC_ALL=C sort)
+  if [ -n "$stray" ]; then
+    echo "Tests outside test/:"
+    echo "$stray"
+    return 1
+  fi
 }
 
 # OSV-Scanner over pub and, with the Android SDK, the resolved Gradle

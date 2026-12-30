@@ -1,6 +1,7 @@
 import '../../core/money/money.dart';
 import '../ledger/ledger_entry.dart';
 import '../time/calendar.dart';
+import 'bill_placements.dart';
 import 'month_plan.dart';
 
 /// Days ahead that Home looks for bills.
@@ -48,6 +49,7 @@ List<UpcomingBill> upcomingBills({
   String? currency,
   Map<YearMonth, Map<int?, int>> markedPaidMinor = const {},
   Set<int> heldOut = const {},
+  Map<YearMonth, BillPlacements> placements = const {},
 }) {
   currency ??= BaseCurrency.code;
   final until = today.addDays(horizonDays);
@@ -60,6 +62,7 @@ List<UpcomingBill> upcomingBills({
       currency: currency,
       markedPaidMinor: markedPaidMinor[plan.month] ?? const {},
       heldOut: heldOut,
+      placements: placements[plan.month] ?? BillPlacements.none,
     );
     for (final category in review.categories) {
       for (final progress in category.lines) {

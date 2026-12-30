@@ -48,17 +48,52 @@ void main() {
     );
     final list = await debts.debts(today: today);
     final progress = DebtProgress.of(list, await debts.startingBalances());
+    expect(progress.remainingMinor, h.kes(1010));
+    // Changed for Phase 1, NW-2 (owner, 29 Dec 2026): the debt is the
+    // M-Pesa line's Fuliza because it is linked to that line (linked by
+    // itself when it is the only line owing Fuliza), not because the
+    // amounts agree. Linked, the registers leave it out and M-Pesa's own
+    // Fuliza owed counts it, once.
     final nw = NetWorth.at(
       now: h.eat(2026, 11, 20),
       accounts: [h.mpesa],
       balances: journal,
-      debtsOwedMinor: progress.remainingMinor,
-      fulizaInDebtsMinor: progress.fulizaMinor,
+      debtsOwedMinor: 0,
       debtsRepaidThisMonthMinor: 0,
       debtsTakenThisMonthMinor: 0,
       lentOutstandingMinor: 0,
       lentOutstandingAtMonthStartMinor: 0,
     );
     expect(nw.valueMinor, -h.kes(1010), reason: 'one Fuliza debt of 1,010');
+  });
+
+  test('NW-2: a Fuliza debt not linked to the line is not matched to it by '
+      'amount', () {
+    // Line 1 owes 1,010 in the journal; a Debts "Fuliza" of 1,010 is for
+    // another line the app does not read: 2,020 owed (doc 22).
+    final journal = JournalBalances.ofRecords(
+      [h.mpesa],
+      [
+        h.msg(1, h.eat(2026, 11, 3, 9), h.kes(1000), balance: 0),
+        h.draw(
+          2,
+          h.eat(2026, 11, 3, 9, 0, 20),
+          h.kes(1000),
+          h.kes(10),
+          owed: h.kes(1010),
+        ),
+      ],
+    );
+    final nw = NetWorth.at(
+      now: h.eat(2026, 11, 20),
+      accounts: [h.mpesa],
+      balances: journal,
+      debtsOwedMinor: h.kes(1010),
+      debtsRepaidThisMonthMinor: 0,
+      debtsTakenThisMonthMinor: 0,
+      lentOutstandingMinor: 0,
+      lentOutstandingAtMonthStartMinor: 0,
+    );
+    expect(nw.valueMinor, -h.kes(2020));
   });
 }

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
+import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
 import '../../../data/repositories/plan_payments_repository.dart';
 import '../../../data/repositories/plan_repository.dart';
@@ -11,6 +12,7 @@ import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/budget/my_plan.dart';
 import '../../../domain/budget/safe_to_spend.dart';
 import '../../../domain/budget/until_next_money.dart';
+import '../../../domain/debts/instalments_due.dart';
 import '../../../domain/forecast/cash_flow_forecast.dart';
 import '../../../domain/income/income_pattern.dart';
 import '../../../domain/income/income_sources.dart';
@@ -348,16 +350,18 @@ Future<List<ScheduledFlow>> _scheduledFlowsIn(
   PlanPaymentsRepository payments,
   YearMonth month,
   Iterable<LedgerEntry> entries,
-  CalendarDate today,
-) async {
+  CalendarDate today, {
+  Set<int> stillIn = const {},
+}) async {
   final plan = await plans.monthPlan(month);
-  final marked = await payments.markedPaid(plan);
+  final marked = await payments.markedPaid(plan, stillIn: stillIn);
   return scheduledFlows(
     plan,
     entries,
     today: today,
     markedPaidMinor: marked.byCategory,
     heldOut: marked.heldOut,
+    placements: marked.placements,
   );
 }
 
@@ -373,18 +377,30 @@ Future<List<BillDue>> _billsDueBefore(
   final today = history.today;
   final entries = history.entries;
   final plans = ref.watch(planRepositoryProvider);
-  // A bill marked paid without a transaction is not still to pay.
+  // A bill marked paid without a transaction is not still to pay, unless
+  // the money is still in a day-to-day account's balance (SB-12).
   final payments = ref.watch(planPaymentsRepositoryProvider);
-  final marked = await payments.markedPaid(history.plan);
+  final stillIn = {for (final a in history.accounts) a.id};
+  final marked = await payments.markedPaid(history.plan, stillIn: stillIn);
   return [
+    // This month's one-offs and arrears with no due date are due any day,
+    // so they are set aside now, not on the month's last day after the
+    // next money has come (SB-7).
+    for (final f in scheduledFlows(
+      history.plan,
+      entries,
+      today: today,
+      markedPaidMinor: marked.byCategory,
+      heldOut: marked.heldOut,
+      placements: marked.placements,
+    ))
+      if (!f.isIncome && (f.anyDay || f.date.isBefore(horizon)))
+        BillDue(
+          name: f.name,
+          due: f.anyDay ? today : f.date,
+          amountMinor: f.amountMinor,
+        ),
     for (final f in [
-      ...scheduledFlows(
-        history.plan,
-        entries,
-        today: today,
-        markedPaidMinor: marked.byCategory,
-        heldOut: marked.heldOut,
-      ),
       // The days planned can run past month end: the months after have
       // bills due in them too, as Coming up on Home shows.
       for (
@@ -392,10 +408,24 @@ Future<List<BillDue>> _billsDueBefore(
         month.firstDay.isBefore(horizon);
         month = month.next
       )
-        ...await _scheduledFlowsIn(plans, payments, month, entries, today),
+        ...await _scheduledFlowsIn(
+          plans,
+          payments,
+          month,
+          entries,
+          today,
+          stillIn: stillIn,
+        ),
     ])
       if (!f.isIncome && f.date.isBefore(horizon))
         BillDue(name: f.name, due: f.date, amountMinor: f.amountMinor),
+    // Debt instalments due before then that no bill repays (SB-8).
+    ...debtInstalmentsDue(
+      await ref.watch(debtsRepositoryProvider).debts(today: today),
+      today: today,
+      horizon: horizon,
+      coveredDebtIds: await plans.debtsWithBills(today),
+    ),
   ]..sort((a, b) => a.due.compareTo(b.due));
 }
 

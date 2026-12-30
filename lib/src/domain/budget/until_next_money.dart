@@ -31,11 +31,16 @@ class BillDue {
     required this.name,
     required this.due,
     required this.amountMinor,
+    this.amountKnown = true,
   });
 
   final String name;
   final CalendarDate due;
   final int amountMinor;
+
+  /// False for a debt instalment with no amount recorded: listed so it is
+  /// not forgotten, never counted as 0 owed (audit SB-8).
+  final bool amountKnown;
 }
 
 /// Safe to spend for people without a payday: what is on hand now, less
@@ -56,6 +61,7 @@ class UntilNextMoney {
     this.lastsUntil,
     this.bills = const [],
     this.pinned = false,
+    this.pinHeldDown = false,
     this.fromUsualDay = false,
     this.fulizaOwedMinor = 0,
     this.protectedMinor = 0,
@@ -127,9 +133,16 @@ class UntilNextMoney {
     // the accounts are below zero: not even an amount chosen earlier.
     // A day-to-day balance nobody knows leaves nothing to work out from: no
     // amount, rather than one from part of the money.
+    // A chosen amount is held to what the money allows (Phase 1, SB-10):
+    // never more a day than bills and the buffer leave over the days.
+    final heldDown = pinnedDailyMinor != null && pinnedDailyMinor > affordable;
     final daily = balanceUnknown || usable <= 0
         ? 0
-        : pinnedDailyMinor ?? worked;
+        : pinnedDailyMinor == null
+        ? worked
+        : heldDown
+        ? affordable
+        : pinnedDailyMinor;
     final lastsDays = paceMinor <= 0
         ? null
         : (onHand - billsMinor - protected) ~/ paceMinor;
@@ -148,6 +161,7 @@ class UntilNextMoney {
           : today.addDays(lastsDays < 0 ? 0 : lastsDays),
       bills: bills,
       pinned: pinnedDailyMinor != null && usable > 0,
+      pinHeldDown: heldDown && usable > 0 && !balanceUnknown,
       fromUsualDay: pinnedDailyMinor == null && fromUsualDay,
       fulizaOwedMinor: fulizaOwedMinor,
       protectedMinor: protected,
@@ -158,6 +172,10 @@ class UntilNextMoney {
 
   final CalendarDate today;
   final NextMoneyBasis basis;
+
+  /// Whether the daily amount the person chose was more than the money
+  /// allows, so the daily amount is what it allows instead (SB-10).
+  final bool pinHeldDown;
 
   /// Day-to-day money at the start of today, Fuliza owed taken off. Below
   /// zero when more is owed than held.

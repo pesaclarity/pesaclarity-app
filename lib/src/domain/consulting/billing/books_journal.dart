@@ -51,7 +51,14 @@ const paymentsToMatch = BookAccount.fixed(BookAccountKind.paymentsToMatch);
 /// the functional currency in millionths (null in the functional
 /// currency), so its functional value is kept as posted, never
 /// recomputed from a later rate.
-typedef ConsultingJournalEntry = ({JournalEntry entry, List<int?> rates});
+typedef ConsultingJournalEntry = ({
+  JournalEntry entry,
+  List<int?> rates,
+
+  /// Each line's functional value, exactly as posted; null in the
+  /// functional currency (Phase 1, FX-3).
+  List<int?> functionals,
+});
 
 /// [posting] of invoice (or credit) [sourceId] as space-journal entries,
 /// one per currency, each balancing in its currency: a currency whose
@@ -110,6 +117,11 @@ List<ConsultingJournalEntry> consultingJournalEntries(
             for (final l in all)
               if (l.amountMinor != 0)
                 rateOf(c, l.amountMinor, l.functionalMinor),
+          ],
+          functionals: [
+            for (final l in all)
+              if (l.amountMinor != 0)
+                c == functionalCurrency ? null : l.functionalMinor,
           ],
         );
       }(),

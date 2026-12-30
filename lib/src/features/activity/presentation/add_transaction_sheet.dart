@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +14,7 @@ import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/form_fields.dart';
+import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../accounts/application/my_accounts_providers.dart';
 import '../../currency/application/currency_controller.dart';
@@ -19,6 +22,7 @@ import '../../payees/presentation/category_picker.dart';
 import '../../sharing/application/share_providers.dart';
 import '../application/activity_providers.dart';
 import '../application/transaction_edit.dart';
+import 'transaction_actions.dart';
 
 /// Opens the sheet for adding a transaction by hand, set to money out
 /// unless [direction] says otherwise.
@@ -119,25 +123,33 @@ class _AddTransactionSheetState extends ConsumerState<AddTransactionSheet> {
     final date = _date ?? today;
     if (widget.editing case final r?) {
       final name = _name.text.trim();
-      await ref
-          .read(transactionEditorProvider)
-          .edit(
-            r.id,
-            TransactionChanges(
-              accountId: _accountId ?? r.accountId,
-              // The same day keeps its time; another is placed at noon, as
-              // when it is added.
-              occurredAt: date == CalendarDate.local(r.occurredAt)
-                  ? r.occurredAt
-                  : date.startInstant.add(const Duration(hours: 12)),
-              amountMinor: amount,
-              currency: currency,
-              direction: _direction,
-              counterpartyName: name.isEmpty ? null : name,
-              categoryId: _categoryId,
-            ),
-          );
+      final messenger = ScaffoldMessenger.of(context);
+      final editor = ref.read(transactionEditorProvider);
+      await editor.edit(
+        r.id,
+        TransactionChanges(
+          accountId: _accountId ?? r.accountId,
+          // The same day keeps its time; another is placed at noon, as
+          // when it is added.
+          occurredAt: date == CalendarDate.local(r.occurredAt)
+              ? r.occurredAt
+              : date.startInstant.add(const Duration(hours: 12)),
+          amountMinor: amount,
+          currency: currency,
+          direction: _direction,
+          counterpartyName: name.isEmpty ? null : name,
+          categoryId: _categoryId,
+        ),
+      );
       if (mounted) Navigator.pop(context);
+      // Phase 1, S4: an edit can be undone; its earlier values are kept.
+      showNoteOn(
+        messenger,
+        TransactionEditText.saved,
+        action: TransactionEditText.undo,
+        actionFor: undoNoteDuration,
+        onAction: () => unawaited(editor.undoEdit(r.id)),
+      );
       return;
     }
     var accountId = _accountId ?? accounts.keys.firstOrNull;

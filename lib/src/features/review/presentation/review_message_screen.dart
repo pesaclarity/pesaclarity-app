@@ -26,6 +26,7 @@ import '../../balances/presentation/add_account_sheet.dart';
 import '../../balances/presentation/balance_text.dart';
 import '../application/review_draft.dart';
 import '../application/review_providers.dart';
+import 'not_money_sheet.dart';
 
 /// The account a transfer message most likely names: one whose name or
 /// institution it prints, else a day-to-day account with messages, else
@@ -82,13 +83,13 @@ String addedMessage(int more, {int back = 0}) => [
   if (back > 1) '$back more like it are back to check.',
 ].join(' ');
 
-/// What "It's not money" says, with how many more like it it set aside:
-/// short, so it fits beside its Undo in two lines on a narrow phone. The
-/// second line starts on its own, and "set aside" stays together, so no word
-/// is left alone on a line, even at the largest text.
-String checkedMessage(int more) => switch (more) {
+/// What "It's not money" says (screen 1): the message alone was cleared,
+/// or [setAside] messages were set aside by a rule made at once. Short, so
+/// it fits beside its Undo on a narrow phone; "rule made" stays together,
+/// so no word is left alone on a line, even at the largest text.
+String checkedMessage(int setAside) => switch (setAside) {
   0 => 'Not money.',
-  _ => 'Not money.\n$more more like it set\u00a0aside.',
+  _ => '$setAside set aside, rule\u00a0made.',
 };
 
 /// How long a note with Undo stays before it goes on its own, as the "Use
@@ -333,14 +334,29 @@ class _ReviewMessageScreenState extends ConsumerState<ReviewMessageScreen> {
                 key: const Key('review-dismiss'),
                 onPressed: _busy
                     ? null
-                    : () => _finish(
-                        () => ref.read(reviewControllerProvider).dismiss(item),
-                        checkedMessage(0),
-                        doneWith: (done) =>
-                            checkedMessage(done is NotMoney ? done.more : 0),
-                        undoWith: (done) => done is NotMoney ? done.undo : null,
-                      ),
-                child: const Text("It's not money"),
+                    : () async {
+                        final choice = await showNotMoneySheet(context, item);
+                        if (choice == null || !mounted) return;
+                        final review = ref.read(reviewControllerProvider);
+                        await _finish(
+                          () => choice.all
+                              ? review.ignoreAll(
+                                  item,
+                                  keepBalance: choice.keepBalance,
+                                )
+                              : review.ignore(
+                                  item,
+                                  keepBalance: choice.keepBalance,
+                                ),
+                          checkedMessage(0),
+                          doneWith: (done) => checkedMessage(
+                            choice.all && done is NotMoney ? done.more + 1 : 0,
+                          ),
+                          undoWith: (done) =>
+                              done is NotMoney ? done.undo : null,
+                        );
+                      },
+                child: const Text(NotMoneyText.open),
               ),
             ],
           ],

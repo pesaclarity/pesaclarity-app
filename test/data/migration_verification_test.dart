@@ -378,7 +378,13 @@ void main() {
         final db = AppDatabase(NativeDatabase(file));
         addTearDown(db.close);
         expect(await rows(db, 'journal_entries'), entries);
-        expect(await rows(db, 'postings'), postings);
+        // Every value as it was; version 106 adds functional_minor, null on
+        // each posting kept from before.
+        final after = await rows(db, 'postings');
+        expect([
+          for (final r in after) {for (final k in postings.first.keys) k: r[k]},
+        ], postings);
+        expect(after.map((r) => r['functional_minor']), everyElement(isNull));
         final guards = await db
             .customSelect(
               "SELECT name FROM sqlite_master WHERE name IN (?, 'journal_entries_source')",

@@ -1,6 +1,7 @@
 import '../../../domain/enums.dart';
 import '../../../domain/ledger/balance_check.dart';
 import '../../../domain/ledger/fuliza_debt.dart';
+import '../../../domain/ledger/on_hand.dart';
 import 'add_missing_sheet.dart';
 
 /// The words of Balances, Set the balance, the balance check, Add an
@@ -92,6 +93,8 @@ abstract final class BalanceText {
   static String setOn(String when) => 'You set it $when';
   static String leftOut(int n) =>
       'Leaves out ${n == 1 ? '1 bank' : '$n banks'} with no balance yet';
+  static String noRateLeftOut(int n) =>
+      'Leaves out ${n == 1 ? '1 account' : '$n accounts'} with no exchange rate';
   static const whatsInThese = "What's in these today?";
   static const whatsInTheseIntro =
       "These banks don't send a balance. Check your bank app and type what's "
@@ -310,6 +313,18 @@ abstract final class BalanceText {
       '${names.join(', ')} ${names.length == 1 ? 'has' : 'have'} no known '
       'balance, so On hand, safe to spend and runway wait for it. Set it on '
       'Balances.';
+
+  /// The line under On hand when a part of it could not be read (SB-11).
+  static String notRead(Set<OnHandGap> gaps) =>
+      '${[for (final g in gaps) _notRead(g)].join(' ')} On hand and safe to '
+      'spend wait until it can.';
+  static String _notRead(OnHandGap gap) => switch (gap) {
+    OnHandGap.untrackedLines =>
+      "Couldn't read which M-Pesa lines you leave out.",
+    OnHandGap.otherSpacesMoney =>
+      "Couldn't read the money held for another space.",
+  };
+  static const notReadShort = "Some money couldn't be read";
   static const startOfToday = 'At the start of today';
   static const lessRainyDay = 'Less rainy day fund';
   static const onHand = 'On hand';

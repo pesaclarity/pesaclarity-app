@@ -12,6 +12,19 @@
 //  P3 post one unexplained difference per segment whose missing movements
 //     do not net to zero, of exactly that net;
 //  P4 agree with the balance check: same number of gaps.
+//
+// Moved from test_audit (T-1, D-9, 29 Dec 2026). Two expectations there
+// were the test's own, not the app's, and are changed:
+//  - P3b, a control, left out the segment before the first balance, so it
+//    failed whenever P3 passed with that segment missing money. It now
+//    leaves out that segment's difference too.
+//  - P4 asked for the same number of gaps, but the balance check treats a
+//    difference of at most one unit as rounding in fees and charges, and
+//    names such differences once they add up to more than a unit in a
+//    month (B3, audit 19). It now asks that every difference over a unit
+//    is a gap of exactly that amount, in order, and that each rounding
+//    gap is over a unit. What stays under a unit is in Not yet sorted, as
+//    the books keep it.
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -150,10 +163,27 @@ void main() {
       for (final m in s.segments.skip(1))
         if (m != 0) m,
     ];
-    if (diffs.join(',') != later.join(',')) fails['P3b']!.add(seed);
+    final afterFirst = diffs.skip(s.segments.first != 0 ? 1 : 0);
+    if (afterFirst.join(',') != later.join(',')) fails['P3b']!.add(seed);
     // P4
     final check = checkAccount(account, s.app);
-    if (check.gaps.length != diffs.length) fails['P4']!.add(seed);
+    final unit = claimToleranceMinor('KES');
+    bool rounding(BalanceGap g) =>
+        g.hints.any((h) => h.cause == GapCause.rounding);
+    final found = [
+      for (final g in check.gaps)
+        if (!rounding(g)) g.reportedMinor - g.expectedMinor,
+    ];
+    final over = [
+      for (final d in diffs)
+        if (d.abs() > unit) d,
+    ];
+    final roundingOver = check.gaps
+        .where(rounding)
+        .every((g) => (g.reportedMinor - g.expectedMinor).abs() > unit);
+    if (found.join(',') != over.join(',') || !roundingOver) {
+      fails['P4']!.add(seed);
+    }
   }
 
   test('P1 every entry balances and the journal ends at the true balance', () {
@@ -177,7 +207,8 @@ void main() {
   test('P3b (control) segments after the first balance post exactly', () {
     expect(fails['P3b'], isEmpty, reason: '${fails['P3b']!.length} differ');
   });
-  test('P4 the balance check finds the gaps the journal posts', () {
+  test('P4 the balance check finds every gap over a unit the journal '
+      'posts', () {
     expect(
       fails['P4'],
       isEmpty,

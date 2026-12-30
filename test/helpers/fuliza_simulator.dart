@@ -15,6 +15,11 @@ class Truth {
   int wallet = 0;
   int owed = 0;
   int fees = 0;
+
+  /// Draws whose notice never came ([simulate]'s dropNotices), by the
+  /// payment they paid for: no message says what was drawn, so it can
+  /// only show as money that appeared.
+  final lostDraws = <int, int>{};
 }
 
 int accessFee(int drawn) => (drawn * 100 + 5000) ~/ 10000;
@@ -94,10 +99,12 @@ int accessFee(int drawn) => (drawn * 100 + 5000) ~/ 10000;
         final noticeAt = at.add(
           Duration(seconds: drawFirst ? -(1 + rnd.nextInt(30)) : 20),
         );
-        out.add(msg(id++, at, y, balance: 0));
+        final paid = id++;
+        out.add(msg(paid, at, y, balance: 0));
         if (!(dropNotices && rnd.nextBool())) {
           out.add(draw(id++, noticeAt, drawn, fee, owed: t.owed));
         } else {
+          t.lostDraws[paid] = drawn;
           id++;
         }
       }

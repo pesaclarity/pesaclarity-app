@@ -105,9 +105,11 @@ void main() {
       today: today,
     );
 
-    // 500 of power paid goes to Water, the earlier line.
+    // Changed for Phase 1, SB-6b (owner, 28-29 Dec 2026): the 500 paid in
+    // power no longer goes to Water because Water is due first (it was
+    // Water 300 owed). Not placed on a bill, it pays neither.
     expect(bills.map((b) => (b.name, b.amountMinor)), [
-      ('Water', kes(300)),
+      ('Water', kes(800)),
       ('KPLC tokens', kes(2000)),
     ]);
   });

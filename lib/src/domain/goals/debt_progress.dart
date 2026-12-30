@@ -1,6 +1,5 @@
 import '../../core/money/money.dart';
 import '../debts/debt.dart';
-import '../enums.dart';
 
 /// How far the user has come on one debt.
 class DebtLine {
@@ -68,12 +67,6 @@ class DebtProgress {
 
   /// Whether every debt, in any currency, is cleared.
   bool get allCleared => lines.every((l) => l.isCleared);
-
-  /// What the debts registered as Fuliza say is owed: the same debt M-Pesa
-  /// holds when its messages are read, so net worth counts it once (D11).
-  int get fulizaMinor => _inBase
-      .where((l) => l.debt.type == DebtType.fuliza)
-      .fold(0, (sum, l) => sum + l.debt.balanceMinor);
 
   /// What was first owed on the debts in the base currency.
   int get originalMinor => _inBase.fold(0, (sum, l) => sum + l.originalMinor);

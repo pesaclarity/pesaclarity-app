@@ -109,6 +109,7 @@ class OnHandSheet extends ConsumerWidget {
         Text(
           [
             if (missing.isNotEmpty) BalanceText.missingBalances(missing),
+            if (onHand.notRead.isNotEmpty) BalanceText.notRead(onHand.notRead),
             if (onHand.fulizaOwedMinor > 0)
               '${BalanceText.fulizaTakenOff(money(onHand.fulizaOwedMinor))}.',
             BalanceText.savingsNotCounted,

@@ -33,5 +33,9 @@ final upcomingBillsProvider = FutureProvider<List<UpcomingBill>>((ref) async {
       month.next: markedNext.byCategory,
     },
     heldOut: {...markedNow.heldOut, ...markedNext.heldOut},
+    placements: {
+      month: markedNow.placements,
+      month.next: markedNext.placements,
+    },
   );
 });

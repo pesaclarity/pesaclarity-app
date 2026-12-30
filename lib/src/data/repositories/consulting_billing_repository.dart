@@ -398,6 +398,7 @@ class ConsultingBillingRepository {
           purpose: Value(purpose.name),
           enteredRate: Value(choice.enteredText),
           enteredInverse: Value(choice.enteredInverse),
+          inverseRateMicros: Value(choice.inverseMicros),
           confirmedAt: Value(confirmed ? at : null),
           createdAt: at,
         ),
@@ -495,6 +496,9 @@ class ConsultingBillingRepository {
               rateMicros: last.rateMicros,
               source: RateSource.previous,
               effectiveFrom: dayOf(last.onDay),
+              // Typed the other way round, it stays exact when used again.
+              enteredInverse: last.inverseRateMicros != null,
+              typedRateMicros: last.inverseRateMicros,
             ),
       online: online,
     );
@@ -546,6 +550,11 @@ class ConsultingBillingRepository {
   Future<FxSnapshotRecord> _fx(int id) =>
       (_db.select(_db.fxSnapshots)..where((f) => f.id.equals(id))).getSingle();
 
+  /// [minor] of [from] in [to] at [snap]: exactly by the figure typed the
+  /// other way round when it was (FX-7).
+  static int _at(FxSnapshotRecord snap, int minor, String from, String to) =>
+      convertKept(minor, from, to, snap.rateMicros, snap.inverseRateMicros);
+
   /// Fees, reimbursements and total in the reference currency, each at
   /// its own approved snapshot; originals are kept on the invoice.
   Future<({int fees, int reimbursed, int total})> referenceAmounts(
@@ -562,18 +571,8 @@ class ConsultingBillingRepository {
     }
     final fx = await _fx(f);
     final rx = await _fx(inv.reimbursementFxSnapshotId ?? f);
-    final fees = convertMinor(
-      inv.feesMinor,
-      inv.currency,
-      fx.toCurrency,
-      fx.rateMicros,
-    );
-    final reimbursed = convertMinor(
-      inv.costsMinor,
-      inv.currency,
-      rx.toCurrency,
-      rx.rateMicros,
-    );
+    final fees = _at(fx, inv.feesMinor, inv.currency, fx.toCurrency);
+    final reimbursed = _at(rx, inv.costsMinor, inv.currency, rx.toCurrency);
     return (fees: fees, reimbursed: reimbursed, total: fees + reimbursed);
   }
 
@@ -638,12 +637,7 @@ class ConsultingBillingRepository {
     if (p.receivedCurrency == base) {
       inBase = p.receivedMinor;
     } else if (second != null) {
-      inBase = convertMinor(
-        p.receivedMinor,
-        second.fromCurrency,
-        base,
-        second.rateMicros,
-      );
+      inBase = _at(second, p.receivedMinor, second.fromCurrency, base);
     }
     // Against the invoice's commercial rate (owner default 2).
     final atInvoice = mulDivRound(p.appliedMinor, bookedTotal, total);
@@ -2069,12 +2063,7 @@ class ConsultingBillingRepository {
           inv.accountingFxSnapshotId ??
           inv.fxSnapshotId;
       if (snap == null) return null;
-      functional = convertMinor(
-        minor,
-        inv.currency,
-        base,
-        (await _fx(snap)).rateMicros,
-      );
+      functional = _at(await _fx(snap), minor, inv.currency, base);
     }
     return (
       invoiceId: id,
@@ -2260,6 +2249,8 @@ class ConsultingBillingRepository {
     final base = inv.referenceCurrency ?? referenceCurrency;
     var micros = 1000000;
     int? costMicros;
+    int? inverse;
+    int? costInverse;
     if (inv.currency != base) {
       final id = inv.accountingFxSnapshotId ?? inv.fxSnapshotId;
       if (id == null) {
@@ -2269,9 +2260,13 @@ class ConsultingBillingRepository {
           CalendarDate.local(inv.issuedOn),
         );
       }
-      micros = (await _fx(id)).rateMicros;
+      final fx = await _fx(id);
+      micros = fx.rateMicros;
+      inverse = fx.inverseRateMicros;
       if (inv.reimbursementFxSnapshotId case final r?) {
-        costMicros = (await _fx(r)).rateMicros;
+        final cost = await _fx(r);
+        costMicros = cost.rateMicros;
+        costInverse = cost.inverseRateMicros;
       }
     }
     final costs = <PostableCost>[];
@@ -2317,6 +2312,8 @@ class ConsultingBillingRepository {
         feesMinor: inv.feesMinor,
         accountingRateMicros: micros,
         reimbursementRateMicros: costMicros,
+        accountingInverseMicros: inverse,
+        reimbursementInverseMicros: costInverse,
         costs: costs,
       ),
       allocations: [
@@ -2595,7 +2592,7 @@ class ConsultingBillingRepository {
     if (id == null) return null;
     final snap = await _fx(id);
     if (snap.fromCurrency != x || snap.toCurrency != base) return null;
-    return convertMinor(p.receivedMinor, x, base, snap.rateMicros);
+    return _at(snap, p.receivedMinor, x, base);
   }
 
   /// Every credit movement of [clientId] (all clients when null), oldest
@@ -2831,12 +2828,7 @@ class ConsultingBillingRepository {
             final inv = await _invoice(p.invoiceId);
             final id = inv.accountingFxSnapshotId ?? inv.fxSnapshotId;
             if (inv.currency == c.currency && id != null) {
-              functional = convertMinor(
-                c.amountMinor,
-                c.currency,
-                base,
-                (await _fx(id)).rateMicros,
-              );
+              functional = _at(await _fx(id), c.amountMinor, c.currency, base);
             }
           }
         }

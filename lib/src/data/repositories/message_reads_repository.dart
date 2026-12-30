@@ -317,6 +317,8 @@ Future<void> moveReadTransaction(
     owedAfterMinor: fresh.owedAfterMinor,
     fxRateCurrency: currencyChanged ? const Value(null) : const Value.absent(),
     fxRateMicros: currencyChanged ? const Value(null) : const Value.absent(),
+    fxRateNum: currencyChanged ? const Value(null) : const Value.absent(),
+    fxRateDen: currencyChanged ? const Value(null) : const Value.absent(),
   ),
 );
 

@@ -136,10 +136,12 @@ class YourMonthSection extends ConsumerWidget {
                 ),
               ),
             if (onHandParts != null && !onHandParts.known)
-              const FigureTile(
+              FigureTile(
                 label: 'Runway at this pace',
                 value: 'Not known',
-                note: 'A bank balance is missing',
+                note: onHandParts.notRead.isNotEmpty
+                    ? BalanceText.notReadShort
+                    : 'A bank balance is missing',
               )
             else if (_runwayLabel(forecast) case final runway?)
               FigureTile(

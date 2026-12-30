@@ -855,6 +855,11 @@ class _ClearSpaceScreenState extends ConsumerState<ClearSpaceScreen> {
                       body: _keep
                           ? 'You can restore it from Recently deleted for 30 '
                                 'days.'
+                          : range != null
+                          // Owner, 29 Dec 2026: a range's transactions
+                          // wait in Recently deleted transactions.
+                          ? 'Its transactions wait in Recently deleted for '
+                                '30 days. The rest of the range goes for good.'
                           : 'Its records go for good.',
                       action: 'Clear',
                     );
@@ -910,7 +915,7 @@ class _DeletedTransactionsTile extends ConsumerWidget {
     return ListTile(
       key: const Key('spaces-recently-deleted-transactions'),
       leading: const Icon(Icons.restore_from_trash_outlined),
-      title: const Text(DeletedText.title),
+      title: const Text(DeletedText.tile),
       subtitle: const Text(DeletedText.kept),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,

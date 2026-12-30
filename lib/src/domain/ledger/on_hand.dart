@@ -6,6 +6,16 @@ import 'balances.dart';
 import 'bank_balances.dart';
 import 'ledger_entry.dart';
 
+/// A part of On hand that could not be read (Phase 1, SB-11). With one,
+/// On hand is not known: no total is shown, and Safe to spend waits.
+enum OnHandGap {
+  /// Which M-Pesa lines are left out of On hand.
+  untrackedLines,
+
+  /// What the accounts hold for another space.
+  otherSpacesMoney,
+}
+
 /// Day-to-day money at the start of a day: each day-to-day account's real
 /// worth (Fuliza owed taken off), less the rainy day fund and what is set
 /// aside for goals. Savings accounts (SACCO, money market) are not counted.
@@ -19,6 +29,7 @@ class OnHand {
     this.leftOutAccountIds = const {},
     this.notOwnMinor = 0,
     this.uncountedCashAccountIds = const {},
+    this.notRead = const {},
   });
 
   /// What day-to-day [accounts] held at the start of [today], from the
@@ -46,6 +57,7 @@ class OnHand {
     String? currency,
     CurrencyConverter? converter,
     int notOwnMinor = 0,
+    Set<OnHandGap> notRead = const {},
   }) {
     final base = currency ?? BaseCurrency.code;
     final list = entries.toList();
@@ -104,6 +116,7 @@ class OnHand {
       leftOutAccountIds: leftOut,
       notOwnMinor: notOwnMinor,
       uncountedCashAccountIds: uncounted,
+      notRead: notRead,
     );
   }
 
@@ -134,9 +147,13 @@ class OnHand {
   /// [isUnanchored]); left out of [byAccount].
   final Set<int> unknownAccountIds;
 
-  /// Whether every day-to-day account's balance is known. Without that,
-  /// [totalMinor] is only part of the money and safe to spend is unknown.
-  bool get known => unknownAccountIds.isEmpty;
+  /// Parts of On hand that could not be read ([OnHandGap]).
+  final Set<OnHandGap> notRead;
+
+  /// Whether every day-to-day account's balance is known, and every part
+  /// of On hand was read. Without that, [totalMinor] is only part of the
+  /// money and safe to spend is unknown: never a part shown as the whole.
+  bool get known => unknownAccountIds.isEmpty && notRead.isEmpty;
 
   /// Each day-to-day account's worth, by account id.
   final Map<int, int> byAccount;

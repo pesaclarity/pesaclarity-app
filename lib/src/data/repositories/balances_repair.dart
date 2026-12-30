@@ -475,7 +475,7 @@ Future<int?> mergeStatementCopiesAbroad(AppDatabase db) async {
       );
       if (rate != null) {
         await DriftTransactionsRepository(db)
-            .setRateGot(payment.id, currency: currency, rate: rate);
+            .setRateGot(payment.id, currency: currency, exact: rate);
       }
     }
     await _removeInto(db, line, payment, why: RepairWhy.statementCopy);

@@ -1,15 +1,16 @@
-import 'dart:convert';
-
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/money/money.dart';
 import '../../domain/accounts/mpesa_family.dart' show pochiAskReason;
 import '../../domain/accounts/mpesa_lines.dart' show whichLineReason;
+import '../../domain/reader/message_pattern.dart';
 import '../../domain/reader/notice_format.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 
-/// Messages from selected senders that no parser rule understood.
+/// Messages from selected senders that no parser rule understood, and the
+/// message rules that set some of them aside (Phase 1, S5).
 abstract interface class ReviewInboxRepository {
   /// Items waiting to be checked, oldest first: not those set aside (see
   /// [watchSetAside]).
@@ -18,8 +19,7 @@ abstract interface class ReviewInboxRepository {
   /// Items waiting to be checked now, oldest first.
   Future<List<ReviewItem>> pending();
 
-  /// Messages kept but set aside, newest first: those no rule read that are
-  /// in a format the person said is not money (see [setAsideNotice]). Their
+  /// Messages kept but set aside by a message rule, newest first. Their
   /// text stays until they are checked, so one that is money can be added.
   Stream<List<ReviewItem>> watchSetAside();
 
@@ -27,8 +27,8 @@ abstract interface class ReviewInboxRepository {
   Future<List<ReviewItem>> setAside();
 
   /// Stores a message for review unless one with the same [messageHash] was
-  /// stored before, even if since resolved. A message no rule read, in a
-  /// format the person said is not money, is stored set aside. Returns
+  /// stored before, even if since resolved. A message no reader read that
+  /// fits a message rule that is on is stored set aside by it. Returns
   /// whether it was added to wait to be checked.
   Future<bool> addIfNew({
     required String institutionId,
@@ -42,17 +42,48 @@ abstract interface class ReviewInboxRepository {
   /// Marks item [id] as dealt with and deletes its message text.
   Future<void> resolve(int id);
 
-  /// Clears [item], which the person said is not money. When it is a
-  /// notice ([noticeFormat]) no rule read, its format is remembered for its
-  /// institution: the others waiting in that format, and later ones, are
-  /// set aside. Says how many others it set aside, and how to undo it.
-  Future<NotMoney> setAsideNotice(ReviewItem item);
+  /// How many messages waiting to be checked "Ignore all like this" on
+  /// [item] would set aside, [item] among them. None for a message a rule
+  /// cannot be made from ([ruleOffered]).
+  Future<int> countLike(ReviewItem item);
 
-  /// Forgets the format of [item], which the person said is money, if it
-  /// was remembered as a notice: the messages set aside in it wait to be
-  /// checked again. Returns how many others came back.
+  /// Whether "Keep the balance" is offered for [item]: a balance enquiry
+  /// that shows a balance, from an institution with exactly one account.
+  Future<bool> canKeepBalance(ReviewItem item);
+
+  /// "Ignore this message": clears [item]; with [keepBalance], keeps its
+  /// balance as evidence first. Says how to undo exactly that.
+  Future<NotMoney> ignore(ReviewItem item, {bool keepBalance = false});
+
+  /// "Ignore all like this": makes a rule from [item] for its institution,
+  /// and sets aside every message waiting to be checked that fits it,
+  /// [item] among them, and later ones. With [keepBalance] the rule keeps
+  /// each one's balance as evidence. Says how many others it set aside,
+  /// and how to undo the rule. Refused for a message that moves money.
+  Future<NotMoney> ignoreAll(ReviewItem item, {bool keepBalance = false});
+
+  /// Every message rule, newest first.
+  Stream<List<MessageRule>> watchRules();
+
+  /// Turns rule [id] off: later messages like it wait to be checked; those
+  /// already set aside stay set aside. Or on again, with [on].
+  Future<void> turnOff(int id, {bool on = false});
+
+  /// "Undo this rule": every message it set aside that is still waiting
+  /// goes back to be checked, the balances it kept go, and so does the
+  /// rule. Returns how many came back.
+  Future<int> undoRule(int id);
+
+  /// Undoes the rule that set [item] aside, if one did, as [item] is
+  /// money: the others it set aside wait to be checked again. Returns how
+  /// many others came back.
   Future<int> bringBack(ReviewItem item);
 }
+
+/// Whether a rule can be made from [message]: never from one that says
+/// money moved ([movesMoney]).
+bool ruleOffered(String? message) =>
+    message != null && message.trim().isNotEmpty && !movesMoney(message);
 
 class DriftReviewInboxRepository implements ReviewInboxRepository {
   DriftReviewInboxRepository(this._db, {DateTime Function()? clock})
@@ -61,49 +92,48 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
   final AppDatabase _db;
   final DateTime Function() _clock;
 
-  @override
-  Stream<List<ReviewItem>> watchPending() =>
-      _waiting().watch().map((rows) => _split(rows).toCheck).distinct(_same);
+  /// Patterns read back, by rule id and stored text.
+  final _patterns = <(int, String), MessagePattern>{};
 
   @override
-  Future<List<ReviewItem>> pending() async =>
-      _split(await _waiting().get()).toCheck;
+  Stream<List<ReviewItem>> watchPending() => _waiting()
+      .watch()
+      .map(
+        (rows) => [
+          for (final r in rows)
+            if (!_isSetAside(r)) r,
+        ],
+      )
+      .distinct(_same);
 
   @override
-  Stream<List<ReviewItem>> watchSetAside() =>
-      _waiting().watch().map((rows) => _split(rows).setAside).distinct(_same);
+  Future<List<ReviewItem>> pending() async => [
+    for (final r in await _waiting().get())
+      if (!_isSetAside(r)) r,
+  ];
 
   @override
-  Future<List<ReviewItem>> setAside() async =>
-      _split(await _waiting().get()).setAside;
+  Stream<List<ReviewItem>> watchSetAside() => _waiting()
+      .watch()
+      .map(
+        (rows) => [
+          for (final r in rows.reversed)
+            if (_isSetAside(r)) r,
+        ],
+      )
+      .distinct(_same);
 
-  /// Every item not dealt with yet, oldest first, each with the notice
-  /// formats set aside, so a watch hears of a format remembered or
-  /// forgotten as well.
-  JoinedSelectStatement<HasResultSet, dynamic> _waiting() =>
-      _db.select(_db.reviewItems).join([
-          leftOuterJoin(
-            _db.appSettings,
-            _db.appSettings.key.equals(_noticesKey),
-          ),
-        ])
-        ..where(_db.reviewItems.resolvedAt.isNull())
-        ..orderBy([OrderingTerm.asc(_db.reviewItems.receivedAt)]);
+  @override
+  Future<List<ReviewItem>> setAside() async => [
+    for (final r in (await _waiting().get()).reversed)
+      if (_isSetAside(r)) r,
+  ];
 
-  ({List<ReviewItem> toCheck, List<ReviewItem> setAside}) _split(
-    List<TypedResult> rows,
-  ) {
-    final notices = _decode(
-      rows.firstOrNull?.readTableOrNull(_db.appSettings)?.value,
-    );
-    final toCheck = <ReviewItem>[];
-    final setAside = <ReviewItem>[];
-    for (final row in rows) {
-      final item = row.readTable(_db.reviewItems);
-      (_isSetAside(item, notices) ? setAside : toCheck).add(item);
-    }
-    return (toCheck: toCheck, setAside: setAside.reversed.toList());
-  }
+  /// Every item not dealt with yet, oldest first.
+  SimpleSelectStatement<$ReviewItemsTable, ReviewItem> _waiting() =>
+      _db.select(_db.reviewItems)
+        ..where((r) => r.resolvedAt.isNull())
+        ..orderBy([(r) => OrderingTerm.asc(r.receivedAt)]);
 
   @override
   Future<bool> addIfNew({
@@ -113,8 +143,7 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
     required String messageHash,
     required String body,
     required String reason,
-  }) async {
-    final notices = await _notices();
+  }) => _db.transaction(() async {
     final row = await _db
         .into(_db.reviewItems)
         .insertReturningOrNull(
@@ -128,8 +157,16 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
           ),
           onConflict: DoNothing(target: [_db.reviewItems.messageHash]),
         );
-    return row != null && !_isSetAside(row, notices);
-  }
+    if (row == null) return false;
+    if (!_unread(row.reason)) return true;
+    for (final rule in await _rulesFor(row.institutionId)) {
+      if (rule.enabled && _fits(rule, row)) {
+        await _setAsideBy(rule, [row]);
+        return false;
+      }
+    }
+    return true;
+  });
 
   @override
   Future<void> resolve(int id) =>
@@ -141,32 +178,253 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
       );
 
   @override
-  Future<NotMoney> setAsideNotice(ReviewItem item) => _db.transaction(() async {
-    final format = _unread(item.reason) ? noticeFormat(item.body ?? '') : null;
-    final same = format == null
-        ? 0
-        : _like(item, format, await pending()).length;
-    await resolve(item.id);
-    final notices = await _notices();
-    // A format remembered before, as for a message opened from those set
-    // aside, stays on undo.
-    final remembers =
-        format != null &&
-        !(notices[item.institutionId]?.contains(format) ?? false);
-    if (remembers) {
-      await _save({
-        ...notices,
-        item.institutionId: {...?notices[item.institutionId], format},
+  Future<int> countLike(ReviewItem item) async {
+    final body = item.body;
+    if (!_unread(item.reason) || !ruleOffered(body)) return 0;
+    return (await _like(item, MessagePattern.of(body!))).length;
+  }
+
+  /// Those waiting to be checked from [item]'s institution that fit
+  /// [pattern], [item] among them.
+  Future<List<ReviewItem>> _like(
+    ReviewItem item,
+    MessagePattern pattern,
+  ) async {
+    final waiting = await pending();
+    return [
+      for (final other in waiting)
+        if (other.institutionId == item.institutionId &&
+            _unread(other.reason) &&
+            other.body != null &&
+            pattern.fits(other.body!))
+          other,
+    ];
+  }
+
+  @override
+  Future<bool> canKeepBalance(ReviewItem item) async {
+    final body = item.body;
+    return body != null &&
+        RuleKind.guess(body) == RuleKind.balanceEnquiry &&
+        enquiryBalanceMinor(body) != null &&
+        await _soleAccount(item.institutionId) != null;
+  }
+
+  @override
+  Future<NotMoney> ignore(ReviewItem item, {bool keepBalance = false}) =>
+      _db.transaction(() async {
+        final kept = keepBalance ? await _keepBalance(item) : null;
+        await resolve(item.id);
+        return NotMoney(
+          more: 0,
+          undo: () => _db.transaction(() async {
+            await _putBack(item);
+            if (kept != null) {
+              await (_db.delete(
+                _db.balanceObservations,
+              )..where((o) => o.id.equals(kept))).go();
+            }
+          }),
+        );
       });
+
+  @override
+  Future<NotMoney> ignoreAll(ReviewItem item, {bool keepBalance = false}) =>
+      _db.transaction(() async {
+        final body = item.body;
+        if (!_unread(item.reason) || !ruleOffered(body)) {
+          throw StateError('No rule is made from a message that moves money');
+        }
+        final pattern = MessagePattern.of(body!);
+        final like = await _like(item, pattern);
+        final rule = await _db
+            .into(_db.messageRules)
+            .insertReturning(
+              MessageRulesCompanion.insert(
+                institutionId: item.institutionId,
+                kind: RuleKind.guess(body).key,
+                pattern: Value(pattern.toJson()),
+                action: keepBalance ? _keepBalanceAction : _setAsideAction,
+                createdAt: _clock(),
+              ),
+            );
+        await _setAsideBy(rule, [
+          if (!like.any((i) => i.id == item.id)) item,
+          ...like,
+        ]);
+        return NotMoney(
+          more: like.where((i) => i.id != item.id).length,
+          undo: () async {
+            await undoRule(rule.id);
+          },
+        );
+      });
+
+  @override
+  Stream<List<MessageRule>> watchRules() => _db
+      .customSelect(
+        'SELECT r.*, (SELECT COUNT(*) FROM review_items i WHERE i.rule_id = '
+        'r.id AND i.resolved_at IS NULL) AS set_aside_now FROM message_rules '
+        'r ORDER BY r.created_at DESC, r.id DESC',
+        readsFrom: {_db.messageRules, _db.reviewItems},
+      )
+      .watch()
+      .map(
+        (rows) => [
+          for (final row in rows)
+            if (_db.messageRules.map(row.data) case final r)
+              MessageRule(
+                id: r.id,
+                institutionId: r.institutionId,
+                kind: RuleKind.of(r.kind),
+                pattern: _patternOf(r),
+                keepsBalance: r.action == _keepBalanceAction,
+                enabled: r.enabled,
+                matchCount: r.matchCount,
+                createdAt: r.createdAt,
+                setAsideNow: row.read<int>('set_aside_now'),
+              ),
+        ],
+      );
+
+  @override
+  Future<void> turnOff(int id, {bool on = false}) =>
+      (_db.update(_db.messageRules)..where((r) => r.id.equals(id))).write(
+        MessageRulesCompanion(
+          enabled: Value(on),
+          disabledAt: Value(on ? null : _clock()),
+        ),
+      );
+
+  @override
+  Future<int> undoRule(int id) => _db.transaction(() async {
+    final waiting = await (_db.select(
+      _db.reviewItems,
+    )..where((r) => r.ruleId.equals(id) & r.resolvedAt.isNull())).get();
+    final rule = await (_db.select(
+      _db.messageRules,
+    )..where((r) => r.id.equals(id))).getSingleOrNull();
+    if (rule?.action == _keepBalanceAction && waiting.isNotEmpty) {
+      await (_db.delete(_db.balanceObservations)..where(
+            (o) =>
+                o.kind.equals(_enquiryKind) &
+                o.messageHash.isIn([for (final i in waiting) i.messageHash]),
+          ))
+          .go();
     }
-    return NotMoney(
-      more: same,
-      undo: () => _db.transaction(() async {
-        await _putBack(item);
-        if (remembers) await bringBack(item);
-      }),
-    );
+    await (_db.update(_db.reviewItems)..where((r) => r.ruleId.equals(id)))
+        .write(const ReviewItemsCompanion(ruleId: Value(null)));
+    await (_db.delete(_db.messageRules)..where((r) => r.id.equals(id))).go();
+    return waiting.length;
   });
+
+  @override
+  Future<int> bringBack(ReviewItem item) async {
+    final row = await (_db.select(
+      _db.reviewItems,
+    )..where((r) => r.id.equals(item.id))).getSingleOrNull();
+    final ruleId = row?.ruleId;
+    if (ruleId == null) return 0;
+    final back = await undoRule(ruleId);
+    return row!.resolvedAt == null ? back - 1 : back;
+  }
+
+  /// [items] set aside by [rule], counted on it; with its balances kept
+  /// when the rule keeps them.
+  Future<void> _setAsideBy(MessageRuleRow rule, List<ReviewItem> items) async {
+    if (items.isEmpty) return;
+    await (_db.update(_db.reviewItems)
+          ..where((r) => r.id.isIn([for (final i in items) i.id])))
+        .write(ReviewItemsCompanion(ruleId: Value(rule.id)));
+    await _db.customUpdate(
+      'UPDATE message_rules SET match_count = match_count + ? WHERE id = ?',
+      variables: [Variable.withInt(items.length), Variable.withInt(rule.id)],
+      updates: {_db.messageRules},
+    );
+    if (rule.action == _keepBalanceAction) {
+      for (final item in items) {
+        await _keepBalance(item);
+      }
+    }
+  }
+
+  /// Keeps the balance [item] shows as evidence on its institution's one
+  /// account (S6): kind `enquiry`, by its message, with no transaction.
+  /// Returns the observation's id; null when there is no balance, no
+  /// single account, or it was kept before.
+  Future<int?> _keepBalance(ReviewItem item) async {
+    final body = item.body;
+    if (body == null || RuleKind.guess(body) != RuleKind.balanceEnquiry) {
+      return null;
+    }
+    final balance = enquiryBalanceMinor(body);
+    final account = await _soleAccount(item.institutionId);
+    if (balance == null || account == null) return null;
+    final before =
+        await (_db.select(_db.balanceObservations)..where(
+              (o) =>
+                  o.kind.equals(_enquiryKind) &
+                  o.messageHash.equals(item.messageHash),
+            ))
+            .get();
+    if (before.isNotEmpty) return null;
+    return _db
+        .into(_db.balanceObservations)
+        .insert(
+          BalanceObservationsCompanion.insert(
+            accountId: Value(account.id),
+            at: item.receivedAt,
+            balanceMinor: rescaleMinor(
+              balance,
+              fromDigits: 2,
+              toDigits: minorUnitDigits(account.currency),
+            ),
+            currency: account.currency,
+            kind: _enquiryKind,
+            recordedAt: _clock(),
+            messageHash: Value(item.messageHash),
+          ),
+        );
+  }
+
+  /// The one account of [institutionId], not a family account (Fuliza,
+  /// M-Shwari); null when there is none or more than one, as with two
+  /// M-Pesa lines, since an enquiry does not say which.
+  Future<Account?> _soleAccount(String institutionId) async {
+    final accounts =
+        await (_db.select(_db.accounts)..where(
+              (a) =>
+                  a.institutionId.equals(institutionId) & a.familyOf.isNull(),
+            ))
+            .get();
+    return accounts.length == 1 ? accounts.single : null;
+  }
+
+  Future<List<MessageRuleRow>> _rulesFor(String institutionId) =>
+      (_db.select(_db.messageRules)
+            ..where((r) => r.institutionId.equals(institutionId))
+            ..orderBy([(r) => OrderingTerm.desc(r.id)]))
+          .get();
+
+  /// Whether [item] fits [rule]: its pattern, or the fingerprint of a
+  /// format remembered before version 111 ([noticeFormat]). A rule for one
+  /// sender fits only its messages; one for an account fits none here, as
+  /// a waiting message does not record its account.
+  bool _fits(MessageRuleRow rule, ReviewItem item) {
+    final body = item.body;
+    if (body == null || rule.accountId != null) return false;
+    if (rule.sender != null && rule.sender != item.sender) return false;
+    if (rule.fingerprint case final fingerprint?) {
+      return noticeFormat(body) == fingerprint;
+    }
+    return _patternOf(rule)?.fits(body) ?? false;
+  }
+
+  MessagePattern? _patternOf(MessageRuleRow rule) {
+    final json = rule.pattern;
+    if (json == null) return null;
+    return _patterns[(rule.id, json)] ??= MessagePattern.fromJson(json);
+  }
 
   /// [item] waiting again, with its message text, as before [resolve].
   Future<void> _putBack(ReviewItem item) =>
@@ -176,87 +434,21 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
           resolvedAt: const Value(null),
         ),
       );
-
-  @override
-  Future<int> bringBack(ReviewItem item) => _db.transaction(() async {
-    final format = noticeFormat(item.body ?? '');
-    final notices = await _notices();
-    final formats = notices[item.institutionId];
-    if (format == null || formats == null || !formats.contains(format)) {
-      return 0;
-    }
-    final back = _like(item, format, await setAside()).length;
-    await _save({
-      ...notices,
-      item.institutionId: {...formats}..remove(format),
-    });
-    return back;
-  });
-
-  /// The others among [items] from [item]'s institution in [format].
-  Iterable<ReviewItem> _like(
-    ReviewItem item,
-    String format,
-    List<ReviewItem> items,
-  ) => items.where(
-    (other) =>
-        other.id != item.id &&
-        other.institutionId == item.institutionId &&
-        _unread(other.reason) &&
-        noticeFormat(other.body ?? '') == format,
-  );
-
-  /// The notice formats set aside, by institution.
-  Future<Map<String, Set<String>>> _notices() async {
-    final row = await (_db.select(
-      _db.appSettings,
-    )..where((t) => t.key.equals(_noticesKey))).getSingleOrNull();
-    return _decode(row?.value);
-  }
-
-  Future<void> _save(Map<String, Set<String>> notices) => _db
-      .into(_db.appSettings)
-      .insertOnConflictUpdate(
-        AppSettingsCompanion.insert(
-          key: _noticesKey,
-          value: jsonEncode({
-            for (final MapEntry(:key, :value) in notices.entries)
-              if (value.isNotEmpty) key: value.toList(),
-          }),
-        ),
-      );
 }
 
-/// Where the notice formats set aside are kept: fingerprints, never text.
-const _noticesKey = 'review_notice_formats';
-
-Map<String, Set<String>> _decode(String? value) {
-  if (value == null) return {};
-  try {
-    return {
-      for (final MapEntry(:key, :value)
-          in (jsonDecode(value) as Map<String, Object?>).entries)
-        if (value is List) key: {...value.whereType<String>()},
-    };
-  } on Object {
-    return {};
-  }
-}
+const _setAsideAction = 'set_aside';
+const _keepBalanceAction = 'keep_balance';
+const _enquiryKind = 'enquiry';
 
 /// A message no rule read. One the readers did read, waiting only for its
 /// M-Pesa line or its Pochi la Biashara, is a payment, never set aside.
 bool _unread(String reason) =>
     reason != whichLineReason && reason != pochiAskReason;
 
-/// Whether [item] is set aside: no rule read it, and it is in a format the
-/// person said is not money.
-bool _isSetAside(ReviewItem item, Map<String, Set<String>> notices) {
-  if (!_unread(item.reason)) return false;
-  final formats = notices[item.institutionId];
-  if (formats == null) return false;
-  final format = noticeFormat(item.body ?? '');
-  return format != null && formats.contains(format);
-}
+/// Whether [item] is set aside: no reader read it, and a rule set it
+/// aside.
+bool _isSetAside(ReviewItem item) =>
+    item.ruleId != null && _unread(item.reason);
 
 bool _same(List<ReviewItem> a, List<ReviewItem> b) {
   if (a.length != b.length) return false;
@@ -283,7 +475,12 @@ Future<List<ReviewItem>> pochiAskItems(AppDatabase db) =>
           ..orderBy([(r) => OrderingTerm.asc(r.receivedAt)]))
         .get();
 
-/// Every change to the review items or the settings in [db].
+/// Every change to the review items, the message rules or the settings in
+/// [db].
 Stream<void> reviewAndSettingsUpdates(AppDatabase db) => db.tableUpdates(
-  TableUpdateQuery.onAllTables([db.reviewItems, db.appSettings]),
+  TableUpdateQuery.onAllTables([
+    db.reviewItems,
+    db.messageRules,
+    db.appSettings,
+  ]),
 );

@@ -11,22 +11,26 @@ import '../../../domain/debts/fuliza_tracker.dart';
 import '../../../domain/debts/next_due.dart';
 import '../../../domain/debts/payoff_order.dart';
 import '../../../domain/debts/payoff_plan.dart';
-import '../../../domain/ledger/balances.dart';
-import '../../../domain/ledger/fuliza_debt.dart';
+import '../../../domain/ledger/fuliza_tracking.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_labels.dart';
 import '../../../shared/adaptive/adaptive.dart';
 import '../../../shared/semantic_ids.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
+import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/hero_figure_card.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/app_typography.dart';
 import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
+import '../../balances/application/fuliza_still_owed.dart';
 import '../../balances/presentation/fuliza_paid.dart';
+import '../../balances/presentation/fuliza_still_owed_sheet.dart';
 import '../application/debt_actions.dart';
 import '../application/debts_overview_provider.dart';
+import 'borrowing_question_card.dart';
+import 'debt_account_card.dart';
 import 'debt_row.dart';
 import 'debt_sheet.dart';
 import 'due_line.dart';
@@ -76,6 +80,13 @@ class DebtsScreen extends ConsumerWidget {
                 Layout.listEnd(context),
               ),
               children: [
+                // One figure for what is owed, as Goals and Ask show it
+                // (NW-4, mockup 7).
+                if (overview.debts.isNotEmpty ||
+                    overview.owed.totalMinor != 0) ...[
+                  _RemainingCard(overview),
+                  const SizedBox(height: Layout.cardGap),
+                ],
                 if (overview.debts.isEmpty)
                   EmptyAction(
                     icon: Icons.account_balance_outlined,
@@ -89,19 +100,36 @@ class DebtsScreen extends ConsumerWidget {
                         showDebtSheet(context, today: overview.today),
                   )
                 else ...[
-                  _RemainingCard(overview),
-                  const SizedBox(height: Layout.cardGap),
                   _StrategyPicker(overview),
                   const SizedBox(height: Layout.cardGap),
                   _DebtList(overview),
                 ],
-                if (overview.fulizaDebt case final owed?) ...[
+                // Borrowed money no debt holds (NW-1, mockup 7).
+                for (final b in overview.borrowing) ...[
+                  const SizedBox(height: Layout.cardGap),
+                  BorrowingQuestionCard(
+                    entry: b.entry,
+                    leftMinor: b.leftMinor,
+                    debts: [
+                      for (final d in overview.debts)
+                        if (d.currency == b.entry.currency) d,
+                    ],
+                  ),
+                ],
+                // A Fuliza or overdraft debt that could be on more than
+                // one account (NW-2, NW-3).
+                for (final q in overview.accountQuestions) ...[
+                  const SizedBox(height: Layout.cardGap),
+                  DebtAccountCard(debt: q.debt, accounts: q.accounts),
+                ],
+                // Fuliza owed, one card per M-Pesa line (FZ-3).
+                for (final (i, line) in overview.fulizaLines.indexed) ...[
                   const SizedBox(height: Layout.cardGap),
                   _FulizaOwedCard(
-                    owed,
+                    line,
                     today: overview.today,
-                    account: overview.fulizaAccount,
-                    walletMinor: overview.fulizaWalletMinor,
+                    first: i == 0,
+                    named: overview.fulizaLines.length > 1,
                   ),
                 ],
                 if (overview.fuliza case final fuliza?) ...[
@@ -135,10 +163,18 @@ class _RemainingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final owed = overview.owed;
+    final caption = [
+      if (overview.debts.isNotEmpty) _planSummary(overview, overview.plan),
+      // A debt in a currency with no rate is not counted as base units.
+      if (owed.leftOutCurrencies.isNotEmpty)
+        'without ${owed.leftOutCurrencies.join(', ')} debts',
+    ];
     return HeroFigureCard(
-      label: 'Remaining',
-      figure: shownMoney(context, overview.remainingMinor, withCurrency: true),
-      caption: _planSummary(overview, overview.plan),
+      key: const Key('debts-what-you-owe'),
+      label: 'What you owe',
+      figure: shownMoney(context, owed.totalMinor, withCurrency: true),
+      caption: caption.isEmpty ? null : caption.join(' · '),
       // The app bar has the eye.
       showEye: false,
     );
@@ -332,52 +368,141 @@ class _DebtItem extends StatelessWidget {
   }
 }
 
-/// Fuliza owed now: a debt of its own beside M-Pesa's balance, taken off
-/// On hand.
-class _FulizaOwedCard extends StatelessWidget {
+/// What Debts says about Fuliza owed on a line.
+abstract final class FulizaLineText {
+  static String name(String line, {required bool named}) =>
+      named ? 'Fuliza · $line' : 'Fuliza';
+  static const drawn = 'Drawn';
+  static const charges = 'Charges';
+  static const confirmed = 'confirmed';
+  static const estimated = 'estimated';
+  static String since(String day) => 'Daily charges since $day';
+  static String lastMessage(String day) => 'last message $day';
+  static String noMessageSince(String day) => 'No message since $day';
+  static const offOnHand = 'Taken off On hand, not off M-Pesa';
+  static const stillOwed = 'Still owed?';
+}
+
+/// Fuliza owed on one M-Pesa line: a debt of its own beside the line's
+/// balance, taken off On hand (FZ-3, screen 8). What was drawn and the
+/// charges M-Pesa's messages show are confirmed; daily charges since the
+/// last message are estimated and not in what is owed.
+class _FulizaOwedCard extends ConsumerWidget {
   const _FulizaOwedCard(
-    this.debt, {
+    this.line, {
     required this.today,
-    required this.account,
-    required this.walletMinor,
+    required this.first,
+    required this.named,
   });
 
-  final FulizaDebt debt;
+  final FulizaLine line;
   final CalendarDate today;
-  final AccountOpening? account;
-  final int walletMinor;
+  final bool first;
+  final bool named;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colors = PesaColors.of(context);
+    final debt = line.debt;
     final due = debt.dueAt;
-    final charges = debt.chargesIn(today.yearMonth);
+    final last = line.lastMessage;
+    final quiet =
+        last != null &&
+        fulizaRecentSince(today.startInstant).isAfter(last.startInstant);
     final details = [
-      if (due != null) 'Due ${dayLabel(CalendarDate.local(due))}',
-      if (charges > 0)
-        '${shownMoney(context, charges, withCurrency: false)} in daily '
-            'charges this month',
-      'Taken off On hand, not off M-Pesa',
+      if (quiet)
+        FulizaLineText.noMessageSince(dayLabel(last))
+      else ...[
+        if (due != null) 'Due ${dayLabel(CalendarDate.local(due))}',
+        if (last != null) FulizaLineText.lastMessage(dayLabel(last)),
+      ],
+      FulizaLineText.offOnHand,
     ].join(' · ');
-    final on = account;
+    final estimated = debt.chargesEstimatedTo(today);
+    final question = [
+      for (final q
+          in ref.watch(fulizaStillOwedAllProvider).value ??
+              const <FulizaStillOwed>[])
+        if (q.accountId == line.account.id) q,
+    ].firstOrNull;
+    String money(int minor) => shownMoney(context, minor, withCurrency: false);
+    Widget row(String label, String amount, {String? tag, Tone? tone}) =>
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            Layout.cardPadding,
+            0,
+            Layout.cardPadding,
+            6,
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: theme.textTheme.bodyMedium!.copyWith(
+                    color: colors.textMuted,
+                  ),
+                ),
+              ),
+              Text(amount, style: theme.textTheme.bodyMedium),
+              if (tag != null) ...[
+                const SizedBox(width: 6),
+                Tag(tag, tone: tone ?? Tone.info),
+              ],
+            ],
+          ),
+        );
     // A card, as every other debt is.
     return Card(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           DebtRow(
-            key: const Key('debts-fuliza-owed'),
-            name: 'Fuliza',
-            amount: shownMoney(context, debt.owedMinor, withCurrency: false),
+            key: first
+                ? const Key('debts-fuliza-owed')
+                : Key('debts-fuliza-owed-${line.account.id}'),
+            name: FulizaLineText.name(line.name, named: named),
+            amount: money(debt.owedMinor),
             paidFraction: 0,
             caption: details,
           ),
-          if (on != null)
-            FulizaPaidButton(
-              accountId: on.id,
-              walletMinor: walletMinor,
-              owedMinor: debt.owedMinor,
-              currency: on.currency,
+          if (debt.drawnMinor case final drawn?) ...[
+            row(FulizaLineText.drawn, money(drawn)),
+            row(
+              FulizaLineText.charges,
+              money(debt.chargesConfirmedMinor),
+              tag: FulizaLineText.confirmed,
+              tone: Tone.success,
             ),
+          ],
+          if (estimated > 0 && last != null)
+            row(
+              FulizaLineText.since(dayLabel(last)),
+              money(estimated),
+              tag: FulizaLineText.estimated,
+              tone: Tone.warning,
+            ),
+          if (question != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Layout.cardPadding,
+              ),
+              child: OutlinedButton(
+                key: Key('debts-fuliza-still-owed-${line.account.id}'),
+                onPressed: () => showAppSheet<void>(
+                  context: context,
+                  builder: (_) => FulizaStillOwedSheet(question: question),
+                ),
+                child: const Text(FulizaLineText.stillOwed),
+              ),
+            ),
+          FulizaPaidButton(
+            accountId: line.account.id,
+            walletMinor: line.walletMinor,
+            owedMinor: debt.owedMinor,
+            currency: line.account.currency,
+          ),
         ],
       ),
     );

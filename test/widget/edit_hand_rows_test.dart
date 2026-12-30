@@ -128,6 +128,72 @@ void main() {
     expect(saved.source, TransactionSource.manual);
   });
 
+  testAppWidgets('after Save, Undo puts back what it was (Phase 1, S4)', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(() => _typedIn(db)))!;
+    await _pump(tester, db, id);
+    await tester.tap(find.byKey(const Key('transaction-edit')));
+    await _settle(tester);
+    final amount = find.descendant(
+      of: find.byKey(const Key('add-transaction-amount')),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(amount, '500');
+    await tester.tap(find.text('Save changes'));
+    await _settle(tester);
+    expect((await _row(tester, db, id))!.amountMinor, 50000);
+    expect(find.text('Saved.'), findsOneWidget);
+
+    // The transaction sheet stays open over the note, so its action is
+    // run directly; Undo goes through the edit path again, so the
+    // database gets real time between frames.
+    final note = tester.widget<SnackBar>(find.byType(SnackBar));
+    expect(note.action!.label, 'Undo');
+    note.action!.onPressed();
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if ((await _row(tester, db, id))!.amountMinor == 500000) break;
+    }
+    expect((await _row(tester, db, id))!.amountMinor, 500000);
+  });
+
+  testAppWidgets('the sheet offers Undo last edit once edited, and it '
+      'goes when there is nothing left to undo', (tester) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(() => _typedIn(db)))!;
+    await _pump(tester, db, id);
+    expect(find.byKey(const Key('transaction-undo-edit')), findsNothing);
+    await tester.tap(find.byKey(const Key('transaction-edit')));
+    await _settle(tester);
+    await tester.enterText(
+      find.descendant(
+        of: find.byKey(const Key('add-transaction-amount')),
+        matching: find.byType(TextField),
+      ),
+      '500',
+    );
+    await tester.tap(find.text('Save changes'));
+    await _settle(tester);
+    expect(find.byKey(const Key('transaction-undo-edit')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('transaction-undo-edit')));
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if ((await _row(tester, db, id))!.amountMinor == 500000) break;
+    }
+    expect((await _row(tester, db, id))!.amountMinor, 500000);
+    await _settle(tester);
+    expect(find.byKey(const Key('transaction-undo-edit')), findsNothing);
+  });
+
   testAppWidgets('Delete asks first, then offers Undo for ten seconds; Undo '
       'puts it back with its tags', (tester) async {
     final db = openTestDatabase();
@@ -199,6 +265,102 @@ void main() {
     );
   });
 
+  testAppWidgets('screen 3: an own move says what changes on each side and '
+      'deletes both; Undo brings both back', (tester) async {
+    final db = openTestDatabase();
+    final (out, into) = (await tester.runAsync(() async {
+      final transactions = DriftTransactionsRepository(db);
+      final out = await _typedIn(db);
+      final into = await transactions.add(
+        TransactionsCompanion.insert(
+          accountId: await _account(db, 'KCB', AccountType.bank),
+          occurredAt: DateTime.utc(2026, 11, 19, 5, 20),
+          amountMinor: 500000,
+          direction: TransactionDirection.inflow,
+          source: TransactionSource.manual,
+        ),
+      );
+      await transactions.match(out, into);
+      return (out, into);
+    }))!;
+    await _pump(tester, db, out);
+
+    await tester.tap(find.byKey(const Key('transaction-delete')));
+    await _settle(tester);
+    expect(find.text('Delete this own move?'), findsOneWidget);
+    expect(find.text('+5,000 back'), findsOneWidget);
+    expect(find.text('−5,000 off'), findsOneWidget);
+    expect(find.textContaining('Both sides go together.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('delete-impact-go')));
+    await _settle(tester);
+    expect(await _row(tester, db, out), isNull);
+    expect(await _row(tester, db, into), isNull);
+
+    await tester.tap(find.text('Undo'));
+    await _settle(tester);
+    expect((await _row(tester, db, out))!.transferPairId, into);
+    expect((await _row(tester, db, into))!.transferPairId, out);
+  });
+
+  testAppWidgets('D-13: one an invoice payment holds is refused, naming the '
+      'invoice; nothing changes', (tester) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(() async {
+      final id = await _typedIn(db);
+      final at = DateTime.utc(2026, 11, 19);
+      final client = await db
+          .into(db.clients)
+          .insert(ClientsCompanion.insert(name: 'Acme Sample', createdAt: at));
+      final invoice = await db
+          .into(db.invoices)
+          .insert(
+            InvoicesCompanion.insert(
+              number: 'INV-014',
+              client: 'Acme Sample',
+              issuedOn: at,
+              billBy: 'hours',
+              hoursDetail: 'day',
+              withholding: 'none',
+              feesMinor: 500000,
+              feesShownMinor: 500000,
+              createdAt: at,
+              clientId: Value(client),
+            ),
+          );
+      await db
+          .into(db.invoicePayments)
+          .insert(
+            InvoicePaymentsCompanion.insert(
+              invoiceId: invoice,
+              transactionId: Value(id),
+              paidOn: at,
+              appliedMinor: 500000,
+              invoicedMinor: 500000,
+              arrivedMinor: 500000,
+              receivedMinor: 500000,
+              receivedCurrency: 'KES',
+              bankRateMicros: 1000000,
+              referenceRateMicros: 1000000,
+              createdAt: at,
+            ),
+          );
+      return id;
+    }))!;
+    await _pump(tester, db, id);
+
+    await tester.tap(find.byKey(const Key('transaction-delete')));
+    await _settle(tester);
+    expect(find.text('Can’t delete this'), findsOneWidget);
+    expect(
+      find.text('It pays invoice INV-014 for Acme Sample.'),
+      findsOneWidget,
+    );
+    expect(find.text('Open INV-014'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await _settle(tester);
+    expect(await _row(tester, db, id), isNotNull);
+  });
+
   testAppWidgets('read from a message: no Edit or Delete, and the sheet says '
       'why', (tester) async {
     final db = openTestDatabase();
@@ -229,5 +391,118 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testAppWidgets('screen 5: a message row is corrected to money in; the '
+      'message stays as it was, and Undo last edit takes it back', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(
+      () async => DriftTransactionsRepository(db).add(
+        TransactionsCompanion.insert(
+          accountId: await _account(db, 'M-Pesa', AccountType.mpesa),
+          occurredAt: DateTime.utc(2026, 11, 18, 17, 15),
+          amountMinor: 120000,
+          direction: TransactionDirection.outflow,
+          kind: const Value(TransactionKind.till),
+          source: TransactionSource.sms,
+          counterpartyName: const Value('JAVA HOUSE'),
+          receiptNo: const Value('TLE8ABC34'),
+          messageHash: const Value('made-up-hash-2'),
+        ),
+      ),
+    ))!;
+    await _pump(tester, db, id);
+
+    await tester.tap(find.byKey(const Key('transaction-correct')));
+    await _settle(tester);
+    expect(find.text('From the message (kept as it was)'), findsOneWidget);
+    expect(
+      find.text('Paid 1,200 to JAVA HOUSE · Ref TLE8ABC34'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('correct-type')));
+    await _settle(tester);
+    await tester.tap(find.text('Money in').last);
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('correct-save')));
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if ((await _row(tester, db, id))!.direction ==
+          TransactionDirection.inflow) {
+        break;
+      }
+    }
+    final row = (await _row(tester, db, id))!;
+    expect(row.direction, TransactionDirection.inflow);
+    expect((row.amountMinor, row.receiptNo), (120000, 'TLE8ABC34'));
+    await _settle(tester);
+    expect(find.byKey(const Key('transaction-undo-edit')), findsOneWidget);
+  });
+
+  testAppWidgets('screen 5: a message row marked not a transaction leaves, '
+      'keeps its balance, and Undo brings it back', (tester) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(
+      () async => DriftTransactionsRepository(db).add(
+        TransactionsCompanion.insert(
+          accountId: await _account(db, 'M-Pesa', AccountType.mpesa),
+          occurredAt: DateTime.utc(2026, 11, 18, 17, 15),
+          amountMinor: 120000,
+          direction: TransactionDirection.outflow,
+          kind: const Value(TransactionKind.till),
+          source: TransactionSource.sms,
+          counterpartyName: const Value('JAVA HOUSE'),
+          receiptNo: const Value('TLE8ABC35'),
+          messageHash: const Value('made-up-hash-3'),
+          balanceAfterMinor: const Value(1880000),
+        ),
+      ),
+    ))!;
+    await _pump(tester, db, id);
+
+    await tester.tap(find.byKey(const Key('transaction-correct')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('correct-type')));
+    await _settle(tester);
+    await tester.tap(find.text('Not a transaction').last);
+    await _settle(tester);
+    expect(find.byKey(const Key('correct-category')), findsNothing);
+    expect(
+      find.textContaining('waits in Recently deleted for 30 days'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const Key('correct-save')));
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if (await _row(tester, db, id) == null) break;
+    }
+    expect(await _row(tester, db, id), isNull);
+    await _settle(tester);
+    expect(find.text('Marked not a transaction.'), findsOneWidget);
+    final kept = (await tester.runAsync(
+      () => db.select(db.balanceObservations).getSingle(),
+    ))!;
+    expect(
+      (kept.kind, kept.balanceMinor, kept.transactionId),
+      ('enquiry', 1880000, null),
+    );
+
+    await tester.tap(find.text('Undo'));
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      if (await _row(tester, db, id) != null) break;
+    }
+    expect((await _row(tester, db, id))!.amountMinor, 120000);
   });
 }

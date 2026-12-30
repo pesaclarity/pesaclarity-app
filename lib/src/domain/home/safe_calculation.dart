@@ -67,7 +67,9 @@ class CalcLine {
         source: CalcSource.result,
       ),
     ],
-    note: u.pinned
+    note: u.pinHeldDown
+        ? 'Held to what the money allows, below the amount you chose.'
+        : u.pinned
         ? 'Daily amount chosen by you.'
         : u.fromUsualDay
         ? 'Capped at what a day like today usually costs.'

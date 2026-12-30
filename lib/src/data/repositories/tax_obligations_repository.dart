@@ -91,11 +91,12 @@ class TaxObligationsRepository {
     final t = await (_db.select(
       _db.transactions,
     )..where((r) => r.id.equals(transactionId))).getSingleOrNull();
+    // Deleted and not put back (Phase 1, S4 keeps a restored deletion as
+    // history).
     final deleted =
-        await (_db.select(_db.evidence)..where(
+        await (_db.select(_db.deletedTransactions)..where(
               (d) =>
-                  d.kind.equals('deleted') &
-                  d.transactionId.equals(transactionId),
+                  d.transactionId.equals(transactionId) & d.restoredAt.isNull(),
             ))
             .getSingleOrNull();
     if (t == null || deleted != null) return 'is not in your records';

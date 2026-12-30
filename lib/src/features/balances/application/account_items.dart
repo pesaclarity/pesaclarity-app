@@ -22,11 +22,13 @@ Future<void> acceptStatementFor(ProviderContainer c, AccountItem item) async {
   final now = c.read(clockProvider)();
   await acceptStatement(c.read(appDatabaseProvider), item.id, now);
   if (item.fuliza && item.statedMinor != null) {
-    await c.read(appSettingsRepositoryProvider).writeJson(fulizaStillOwedKey, {
-      'owedMinor': item.statedMinor,
-      'at': now.toUtc().toIso8601String(),
-    });
-    c.invalidate(fulizaStillOwedProvider);
+    await keepStillOwedAnswer(
+      c.read(appSettingsRepositoryProvider),
+      accountId: item.accountId,
+      owedMinor: item.statedMinor!,
+      at: now,
+    );
+    c.invalidate(fulizaStillOwedAllProvider);
   }
   c.invalidate(accountItemsProvider);
 }

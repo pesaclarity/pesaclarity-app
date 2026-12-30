@@ -1,7 +1,7 @@
 import 'package:drift/drift.dart';
 
+import '../../core/money/exact_rate.dart';
 import '../../core/money/exchange_rates.dart';
-import '../../core/money/money.dart';
 
 import '../../domain/accounts/account_reference.dart';
 import '../../domain/ledger/message_twins.dart';
@@ -485,9 +485,15 @@ Future<void> mergeCardTwin(
       ? incoming.amountMinor.value
       : stored.amountMinor;
   // One unit of the account's currency bought this much of the card's,
-  // as the rate the person got is kept.
-  final rate =
-      cardMinor / accountMinor * _unitsRatio(account.currency, cardCurrency);
+  // as the rate the person got is kept: exactly, from the two amounts
+  // (Phase 1, FX-1), so the card payment converts back to what the
+  // account paid, to the cent.
+  final rate = ExactRate.fromAmounts(
+    fromMinor: accountMinor,
+    fromCurrency: account.currency,
+    toMinor: cardMinor,
+    toCurrency: cardCurrency,
+  );
   final merchant = storedIsCard
       ? stored.counterpartyName
       : (incoming.counterpartyName.present
@@ -500,24 +506,13 @@ Future<void> mergeCardTwin(
       amountMinor: Value(cardMinor),
       currency: Value(cardCurrency),
       counterpartyName: Value(merchant ?? stored.counterpartyName),
-      fxRateCurrency: Value(account.currency),
-      fxRateMicros: Value((rate * 1e6).round()),
+      fxRateCurrency: Value(rate == null ? null : account.currency),
+      fxRateMicros: Value(rate?.micros),
+      fxRateNum: Value(rate?.numerator),
+      fxRateDen: Value(rate?.denominator),
       twinMessageHash: Value(
         incoming.messageHash.present ? incoming.messageHash.value : null,
       ),
     ),
   );
-}
-
-/// Minor units of [accountCurrency] per minor unit of [cardCurrency], for
-/// currencies with different numbers of decimals.
-double _unitsRatio(String accountCurrency, String cardCurrency) {
-  var ratio = 1.0;
-  for (var d = minorUnitDigits(accountCurrency); d > 0; d--) {
-    ratio *= 10;
-  }
-  for (var d = minorUnitDigits(cardCurrency); d > 0; d--) {
-    ratio /= 10;
-  }
-  return ratio;
 }

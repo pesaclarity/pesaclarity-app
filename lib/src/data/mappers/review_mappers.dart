@@ -19,6 +19,7 @@ extension ReviewItemToInfo on ReviewItem {
     body: body,
     reason: reason,
     resolvedAt: resolvedAt,
+    ruleId: ruleId,
   );
 }
 
@@ -33,6 +34,7 @@ extension ReviewItemInfoToRow on ReviewItemInfo {
     body: body,
     reason: reason,
     resolvedAt: resolvedAt,
+    ruleId: ruleId,
   );
 }
 

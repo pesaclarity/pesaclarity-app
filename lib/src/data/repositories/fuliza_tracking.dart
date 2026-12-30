@@ -33,22 +33,48 @@ Future<bool> fulizaSeenIn(AppDatabase db) async {
   return (await _fulizaQuery(db, fulizaRecentSince(last)).get()).isNotEmpty;
 }
 
-/// When [db]'s latest Fuliza message came: a draw, a repayment, or any
-/// message that printed what Fuliza owes. Null with none.
-Future<DateTime?> lastFulizaAt(AppDatabase db) async {
+/// When [db]'s latest Fuliza message came, on [accountId] or on any
+/// account: a draw, a repayment, or any message that printed what Fuliza
+/// owes. Null with none.
+Future<DateTime?> lastFulizaAt(AppDatabase db, {int? accountId}) async {
+  final t = db.transactions;
+  final newest = t.occurredAt.max();
+  Expression<bool> fuliza =
+      t.kind.isIn([
+        TransactionKind.fulizaDraw.name,
+        TransactionKind.fulizaRepayment.name,
+      ]) |
+      t.owedAfterMinor.isNotNull();
+  if (accountId != null) fuliza = fuliza & t.accountId.equals(accountId);
+  return (db.selectOnly(t)
+        ..addColumns([newest])
+        ..where(fuliza))
+      .map((r) => r.read(newest))
+      .getSingleOrNull();
+}
+
+/// When a balance was last typed at or above zero on [accountId]: what the
+/// wallet holds, which never shows Fuliza repaid (FZ-2). Null with none.
+Future<DateTime?> lastTypedBalanceAt(AppDatabase db, int accountId) async {
   final t = db.transactions;
   final newest = t.occurredAt.max();
   return (db.selectOnly(t)
         ..addColumns([newest])
         ..where(
-          t.kind.isIn([
-                TransactionKind.fulizaDraw.name,
-                TransactionKind.fulizaRepayment.name,
-              ]) |
-              t.owedAfterMinor.isNotNull(),
+          t.accountId.equals(accountId) &
+              t.kind.equals(TransactionKind.correction.name) &
+              t.balanceAfterMinor.isBiggerOrEqualValue(0),
         ))
       .map((r) => r.read(newest))
       .getSingleOrNull();
+}
+
+/// When [db]'s newest transaction is dated, on any account. Null with none.
+Future<DateTime?> newestRecordAt(AppDatabase db) async {
+  final newest = db.transactions.occurredAt.max();
+  return (db.selectOnly(
+    db.transactions,
+  )..addColumns([newest])).map((r) => r.read(newest)).getSingleOrNull();
 }
 
 Selectable<QueryRow> _fulizaQuery(AppDatabase db, DateTime since) =>

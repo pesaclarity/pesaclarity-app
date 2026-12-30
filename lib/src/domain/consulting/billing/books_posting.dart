@@ -1,4 +1,4 @@
-import 'fx_choice.dart' show convertMinor, ratioRound;
+import 'fx_choice.dart' show convertKept, ratioRound;
 
 /// The Books accounts consulting invoices post to (doc 18 §4).
 enum ConsultingBook {
@@ -97,6 +97,8 @@ class PostableInvoice {
     required this.accountingRateMicros,
     this.costs = const [],
     this.reimbursementRateMicros,
+    this.accountingInverseMicros,
+    this.reimbursementInverseMicros,
   });
 
   final int id;
@@ -113,6 +115,11 @@ class PostableInvoice {
   /// Reimbursement lines by basis, in the invoice currency.
   final List<PostableCost> costs;
   final int? reimbursementRateMicros;
+
+  /// Each rate as typed the other way round, when it was (FX-7): values
+  /// convert by it exactly, not by the six-decimal rate.
+  final int? accountingInverseMicros;
+  final int? reimbursementInverseMicros;
 }
 
 /// A reimbursement on the invoice: `on_behalf`, `principal` or null.
@@ -265,20 +272,27 @@ InvoiceBooks postInvoice(
   final gaps = <PostingGap>[];
   // Functional minor units of [minor] invoice-currency units, minding
   // each currency's own minor digits (JPY 0, KWD 3).
-  int value(int minor, int micros) =>
-      code == base ? minor : convertMinor(minor, code, base, micros);
+  int value(int minor, int micros, int? inverse) =>
+      code == base ? minor : convertKept(minor, code, base, micros, inverse);
 
   // Issue.
-  final fees = value(invoice.feesMinor, invoice.accountingRateMicros);
+  final fees = value(
+    invoice.feesMinor,
+    invoice.accountingRateMicros,
+    invoice.accountingInverseMicros,
+  );
   final costRate =
       invoice.reimbursementRateMicros ?? invoice.accountingRateMicros;
+  final costInverse = invoice.reimbursementRateMicros == null
+      ? invoice.accountingInverseMicros
+      : invoice.reimbursementInverseMicros;
   final issue = <BookLine>[
     BookLine(ConsultingBook.professionalFees, code, -invoice.feesMinor, -fees),
   ];
   var owed = invoice.feesMinor;
   var carrying = fees;
   for (final c in invoice.costs) {
-    final f = value(c.amountMinor, costRate);
+    final f = value(c.amountMinor, costRate, costInverse);
     issue.add(
       BookLine(
         switch (c.basis) {
@@ -310,7 +324,10 @@ InvoiceBooks postInvoice(
   // Two rates (fees and reimbursements apart): a part relieves its share
   // of the carrying value as issued, so every part carries the same
   // blended rate whatever it is paid against.
-  final oneRate = costRate == invoice.accountingRateMicros || owed == 0;
+  final oneRate =
+      (costRate == invoice.accountingRateMicros &&
+          costInverse == invoice.accountingInverseMicros) ||
+      owed == 0;
 
   /// Relieves [minor] of the receivable: the rest of the carrying value
   /// when it clears it, otherwise its share at the invoice's rate(s).
@@ -318,7 +335,11 @@ InvoiceBooks postInvoice(
     final f = minor >= leftMinor
         ? leftCarrying
         : oneRate
-        ? value(minor, invoice.accountingRateMicros)
+        ? value(
+            minor,
+            invoice.accountingRateMicros,
+            invoice.accountingInverseMicros,
+          )
         : ratioRound([minor, carrying], [owed]);
     leftMinor -= minor;
     leftCarrying -= f;

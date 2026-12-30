@@ -3,6 +3,7 @@ import '../books/book_account.dart';
 import '../books/books.dart';
 import '../books/business_report.dart';
 import '../books/journal_balances.dart';
+import '../debts/what_you_owe.dart';
 import '../goals/net_worth.dart';
 import '../plan/month_plan.dart';
 import '../plan/plan_payment.dart';
@@ -96,23 +97,30 @@ class LoanRegisters {
   const LoanRegisters({
     this.debtsOwedMinor = 0,
     this.debtsOwedElsewhere = const {},
-    this.fulizaInDebtsMinor = 0,
+    this.overdraftAccountIds = const {},
     this.debtsRepaidThisMonthMinor = 0,
     this.debtsRepaidThisMonthElsewhere = const {},
     this.lentOutstandingMinor = 0,
     this.lentOutstandingAtMonthStartMinor = 0,
+    this.notBorrowed = const {},
   });
 
-  /// Debts in Debts in the figure's currency, and in others by currency.
+  /// Debts in Debts in the figure's currency, and in others by currency,
+  /// less those linked to an account (NW-2, NW-3).
   final int debtsOwedMinor;
   final Map<String, int> debtsOwedElsewhere;
 
-  /// What debts registered as Fuliza make of [debtsOwedMinor].
-  final int fulizaInDebtsMinor;
+  /// The accounts an overdraft in Debts is linked to: what each is
+  /// overdrawn is owed, counted once (NW-3).
+  final Set<int> overdraftAccountIds;
   final int debtsRepaidThisMonthMinor;
   final Map<String, int> debtsRepaidThisMonthElsewhere;
   final int lentOutstandingMinor;
   final int lentOutstandingAtMonthStartMinor;
+
+  /// Transactions the person said were not borrowed money, answering "Is
+  /// this one of your debts?" (NW-1).
+  final Set<int> notBorrowed;
 }
 
 /// The books of [live] entries dated before [to]: the Books screen's,
@@ -394,7 +402,6 @@ class LedgerQueries {
       currency: scope.currency,
       debtsOwedMinor: registers.debtsOwedMinor,
       debtsOwedElsewhere: registers.debtsOwedElsewhere,
-      fulizaInDebtsMinor: registers.fulizaInDebtsMinor,
       debtsRepaidThisMonthMinor: registers.debtsRepaidThisMonthMinor,
       debtsRepaidThisMonthElsewhere: registers.debtsRepaidThisMonthElsewhere,
       debtsTakenThisMonthMinor: borrowedInto(counted, [
@@ -404,6 +411,7 @@ class LedgerQueries {
       lentOutstandingMinor: registers.lentOutstandingMinor,
       lentOutstandingAtMonthStartMinor:
           registers.lentOutstandingAtMonthStartMinor,
+      notBorrowed: registers.notBorrowed,
     );
     return _figure(worth, {
       if (worth.leftOutAccountIds.isNotEmpty ||
@@ -414,10 +422,35 @@ class LedgerQueries {
     });
   }
 
+  /// Money borrowed into the tracked accounts, still owed at [asOf], that
+  /// no debt holds and the person has not answered "Not borrowed" for
+  /// ([notBorrowed]): what "Is this one of your debts?" asks about, oldest
+  /// first, in every account currency (NW-1). Net worth counts each beside
+  /// the debts until it is answered.
+  List<({LedgerEntry entry, int leftMinor})> borrowingQuestions({
+    required DateTime asOf,
+    Set<int> notBorrowed = const {},
+  }) {
+    final tracked = [
+      for (final a in accounts)
+        if (!untracked.contains(a.id)) a,
+    ];
+    return [
+      for (final c in {for (final a in tracked) a.currency})
+        ...borrowingOutsideDebts(
+          tracked,
+          _history,
+          currency: c,
+          at: asOf,
+          notBorrowed: notBorrowed,
+        ),
+    ]..sort((a, b) => a.entry.occurredAt.compareTo(b.entry.occurredAt));
+  }
+
   /// Debt at [FinancialScope.asOf] in the scope's currency: Fuliza owed
   /// whenever it is counted (D12, whatever Track Fuliza shows), and every
-  /// debt in Debts, or the borrowed money outside them if more (as net
-  /// worth counts debts).
+  /// debt in Debts, plus the borrowed money no debt holds (as net worth
+  /// counts debts, NW-1).
   LedgerFigure<int> debt(
     FinancialScope scope, {
     required LoanRegisters registers,
@@ -430,8 +463,101 @@ class LedgerQueries {
           (sum, a) => sum + journal.fulizaOwedCountedAt(a, at: scope.asOf),
         );
     // Net worth's debts leave out the Fuliza owed M-Pesa's balance already
-    // takes off, registered as a debt or not: it counts here once.
-    return worth.map((w) => w.debtsMinor + fuliza);
+    // takes off and what a linked overdraft's account is overdrawn: each
+    // counts here once.
+    return worth.map(
+      (w) =>
+          w.debtsMinor +
+          fuliza +
+          _overdrawn(
+            registers.overdraftAccountIds,
+            scope,
+          ).fold(0, (sum, o) => sum + o.minor),
+    );
+  }
+
+  /// What each tracked account in [ids], in [scope]'s currency, is
+  /// overdrawn at its [FinancialScope.asOf]; nothing for one in credit.
+  List<({int accountId, int minor})> _overdrawn(
+    Set<int> ids,
+    FinancialScope scope,
+  ) => [
+    for (final a in accounts)
+      if (ids.contains(a.id) &&
+          !untracked.contains(a.id) &&
+          a.currency == scope.currency)
+        if (journal.worthAt(a, at: scope.asOf) case final worth when worth < 0)
+          (accountId: a.id, minor: -worth),
+  ];
+
+  /// "What you owe" at [FinancialScope.asOf] in the scope's currency, line
+  /// by line: [debts] (the register [registers] sums), Fuliza owed on each
+  /// tracked M-Pesa line ([names] by account id) and the borrowed money no
+  /// debt holds. Its total is [debt]'s (Phase 1, NW-4).
+  LedgerFigure<WhatYouOwe> whatYouOwe(
+    FinancialScope scope, {
+    required LoanRegisters registers,
+    required Iterable<OwedDebt> debts,
+    Map<int, String> names = const {},
+  }) {
+    final worth = netWorth(scope, registers: registers);
+    final w = worth.value;
+    final base = scope.currency;
+    final leftOut = <String>{};
+    final lines = [
+      ...owedDebtLines(
+        debts,
+        base: base,
+        convert: (minor, from) =>
+            converter?.convertTo(minor, from, base, scope.asOf)?.minor,
+        leftOut: leftOut,
+      ),
+    ];
+    final mpesa = [
+      for (final a in accounts)
+        if (!untracked.contains(a.id) && a.currency == base)
+          if (journal.fulizaOwedCountedAt(a, at: scope.asOf) case final owed
+              when owed != 0)
+            (a, owed),
+    ];
+    for (final (a, owed) in mpesa) {
+      lines.add(
+        OwedLine(
+          kind: OwedKind.fuliza,
+          name: mpesa.length == 1 || names[a.id] == null
+              ? 'Fuliza'
+              : 'Fuliza · ${names[a.id]}',
+          minor: owed,
+          accountId: a.id,
+        ),
+      );
+    }
+    final lenderOf = {for (final d in debts) ?d.accountId: d.lender};
+    for (final o in _overdrawn(registers.overdraftAccountIds, scope)) {
+      lines.add(
+        OwedLine(
+          kind: OwedKind.debt,
+          name: lenderOf[o.accountId] ?? names[o.accountId] ?? 'Overdraft',
+          minor: o.minor,
+          accountId: o.accountId,
+        ),
+      );
+    }
+    if (w.outsideDebtsMinor != 0) {
+      lines.add(
+        OwedLine(
+          kind: OwedKind.borrowed,
+          name: 'Borrowed, not in Debts',
+          minor: w.outsideDebtsMinor,
+        ),
+      );
+    }
+    return worth.map(
+      (_) => WhatYouOwe(
+        lines: lines,
+        leftOutCurrencies: {...leftOut, ...w.leftOutDebtCurrencies},
+      ),
+    );
   }
 
   /// Budget actuals for [plan]'s month: spending, tax, saving and debt
@@ -452,6 +578,7 @@ class LedgerQueries {
       journal: journal,
       markedPaidMinor: markedPaid.byCategory,
       heldOut: markedPaid.heldOut,
+      placements: markedPaid.placements,
     ),
     {
       for (final e in entries)

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/debts/debt.dart';
 import 'package:pesaclarity/src/domain/debts/next_due.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
+import 'package:pesaclarity/src/domain/plan/bill_placements.dart';
 import 'package:pesaclarity/src/domain/plan/bills_calendar.dart';
 import 'package:pesaclarity/src/domain/plan/month_plan.dart';
 import 'package:pesaclarity/src/domain/plan/plan_inputs.dart';
@@ -59,9 +60,25 @@ BillsMonth calendar({
     categories: categories,
   );
   return BillsMonth.of(
-    review: MonthReview.of(plan, [
-      entry(at: eat(2026, 11, 2), amount: kes(2000), categoryId: utilities),
-    ]),
+    // Changed for Phase 1, SB-6b (owner, 28-29 Dec 2026): Water and
+    // Power share Utilities, so the 2,000 pays Power because it is placed
+    // there, not because Power is due first.
+    review: MonthReview.of(
+      plan,
+      [
+        entry(
+          id: 1,
+          at: eat(2026, 11, 2),
+          amount: kes(2000),
+          categoryId: utilities,
+        ),
+      ],
+      placements: BillPlacements(
+        byEntry: {
+          1: {BillRef.recurring(5, CalendarDate(2026, 11, 2)): kes(2000)},
+        },
+      ),
+    ),
     today: today,
     categoryNames: const {school: 'School', utilities: 'Utilities'},
     subscriptions: subscriptions,

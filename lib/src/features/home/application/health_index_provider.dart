@@ -79,6 +79,7 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
         leakageAssessments: assessments,
         markedPaid: markedPaid.bills,
         heldOut: markedPaid.heldOut,
+        placed: markedPaid.placed,
         // The month's figures as Home, Insights and Plan read them, from
         // the query layer: split payments by their parts (DB-22), the
         // journal's adjustment entries counted once (DB-16).

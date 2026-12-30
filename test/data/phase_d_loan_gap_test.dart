@@ -171,9 +171,10 @@ void main() {
     final today = CalendarDate.local(_now);
     final shown = (await DriftDebtsRepository(db).debts(today: today)).single;
     expect(shown.balanceMinor, _lender);
-    expect((await read(debtsOverviewProvider.future)).remainingMinor, _lender);
+    expect((await read(debtsOverviewProvider.future)).owed.totalMinor, _lender);
     final goals = await read(goalsOverviewProvider.future);
     expect(goals.netWorth.debtsMinor, _lender);
+    expect(goals.owed.totalMinor, _lender);
     expect(goals.netWorth.valueMinor, _netWorth);
     final ask = container.read(askDataSourceProvider);
     expect((await ask.debts()).fold(0, (s, l) => s + l.amountMinor), _lender);

@@ -87,6 +87,7 @@ import '../features/plan/presentation/plan_screen.dart';
 import '../features/privacy/presentation/policy_screen.dart';
 import '../features/privacy/presentation/privacy_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
+import '../features/review/presentation/message_rules_screen.dart';
 import '../features/review/presentation/not_yet_sorted_screen.dart';
 import '../features/review/presentation/review_inbox_screen.dart';
 import '../features/review/presentation/review_message_screen.dart';
@@ -377,6 +378,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                           AppRoute(
                             path: 'skipped',
                             builder: (context, state) => const SkippedScreen(),
+                          ),
+                          AppRoute(
+                            path: 'rules',
+                            builder: (context, state) =>
+                                const MessageRulesScreen(),
+                            routes: [
+                              AppRoute(
+                                path: ':id',
+                                builder: (context, state) => MessageRuleScreen(
+                                  id: int.parse(state.pathParameters['id']!),
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),

@@ -4,12 +4,15 @@ import 'package:drift/drift.dart';
 
 import '../../core/money/exchange_rates.dart';
 import '../../core/perf/startup_timeline.dart';
+import '../../domain/accounts/mpesa_family.dart' show pochiAskReason;
+import '../../domain/accounts/mpesa_lines.dart' show whichLineReason;
 import '../../domain/books/books.dart';
 import '../../domain/categories/default_categories.dart';
 import '../../domain/categories/system_categories.dart';
 import '../../domain/enums.dart';
 import '../../domain/people/reminder_text.dart';
 import '../../domain/plan/month_snapshot.dart';
+import '../../domain/reader/notice_format.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
 import '../../domain/time/calendar.dart';
@@ -177,13 +180,16 @@ part 'app_database.g.dart';
     KeptAsideGoals,
     DismissedMatches,
     Evidence,
+    BillAllocations,
+    TransactionVersions,
+    MessageRules,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 104;
+  static const latestSchemaVersion = 111;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -237,6 +243,44 @@ class AppDatabase extends _$AppDatabase {
               _at(16) &&
               await _exists('table', payees.actualTableName)) {
             await _addColumnIfMissing(m, payees, payees.askPurpose);
+          }
+          // Phase 1, FX-1 (D-4): the rate a person got kept exactly beside
+          // its millionths. Two columns added; nothing stored changes.
+          // Earlier steps read transactions with every column, so it goes
+          // first.
+          if (from < 105 && _at(105)) {
+            await _addColumnIfMissing(m, transactions, transactions.fxRateNum);
+            await _addColumnIfMissing(m, transactions, transactions.fxRateDen);
+          }
+          // Phase 1, FX-3 (D-4): a consulting posting keeps its functional
+          // value exactly. One column added; nothing stored changes. First,
+          // as earlier steps read postings with every column; a file from
+          // before the journal gets it with the table.
+          if (from < 106 &&
+              _at(106) &&
+              await _exists('table', postings.actualTableName)) {
+            await _addColumnIfMissing(m, postings, postings.functionalMinor);
+          }
+          // Phase 1, FX-7 (approved 28 Dec 2026): a rate typed the other way
+          // round keeps the figure as typed. One column added; nothing
+          // stored changes. First, as earlier steps read fx_snapshots with
+          // every column.
+          if (from < 107 &&
+              _at(107) &&
+              await _exists('table', fxSnapshots.actualTableName)) {
+            await _addColumnIfMissing(
+              m,
+              fxSnapshots,
+              fxSnapshots.inverseRateMicros,
+            );
+          }
+          // Phase 1, NW-2/NW-3 (D-4): a debt can name the account it is
+          // owed on. One column added; nothing stored changes. First, as
+          // earlier steps read debts with every column.
+          if (from < 108 &&
+              _at(108) &&
+              await _exists('table', debts.actualTableName)) {
+            await _addColumnIfMissing(m, debts, debts.accountId);
           }
           if (from < 2 && _at(2)) {
             await m.addColumn(transactions, transactions.kind);
@@ -1043,6 +1087,40 @@ class AppDatabase extends _$AppDatabase {
           if (from < 104 && _at(104)) {
             await transaction(() => _fulizaItems(m));
           }
+          // Phase 1, NW-1 (D-4): borrowing no debt holds can have an item
+          // ("Is this one of your debts?"). The table is rebuilt for its
+          // new rule; every row is kept.
+          if (from < 108 && _at(108)) {
+            await transaction(() => _borrowingItems(m));
+          }
+          // Phase 1, S3 (D-10): payments placed on bills. A new table;
+          // nothing stored changes.
+          if (from < 109 && _at(109)) {
+            await transaction(() async {
+              await _createTablesIfMissing(m, [billAllocations]);
+              for (final index in [
+                billAllocationsTransaction,
+                billAllocationsRecurring,
+                billAllocationsItem,
+              ]) {
+                await _createIndexIfMissing(m, index);
+              }
+            });
+          }
+          // Phase 1, S4 (D-10, D-12): who deleted a transaction and from
+          // where, when it was put back, each edit's earlier values, and a
+          // tombstone that can be cut down to what stops reimport. Columns
+          // and a table added; tombstones rebuilt with every row kept.
+          if (from < 110 && _at(110)) {
+            await transaction(() => _deletionLifecycle(m));
+          }
+          // Phase 1, S5 and S6 (D-10): message rules, with the notice
+          // formats remembered so far copied in (the setting stays); and
+          // balance observations rebuilt to keep a balance enquiry's
+          // balance with no transaction, every row kept.
+          if (from < 111 && _at(111)) {
+            await transaction(() => _messageRules(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1091,6 +1169,135 @@ class AppDatabase extends _$AppDatabase {
         newColumns: [if (hasStated.isEmpty) reconciliationItems.statedMinor],
       ),
     );
+  }
+
+  /// Version 108 (NW-1): [reconciliationItems] rebuilt to allow a
+  /// `borrowing` subject. Every row and its index are kept. Skipped when
+  /// the table already allows it, as one made or rebuilt by this app at
+  /// version 108 does.
+  Future<void> _borrowingItems(Migrator m) async {
+    final sql = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = "
+      "'reconciliation_items'",
+    ).map((r) => r.read<String>('sql')).getSingleOrNull();
+    if (sql == null || sql.contains("'borrowing'")) return;
+    await m.alterTable(TableMigration(reconciliationItems));
+  }
+
+  /// Version 111 (Phase 1, S5, S6). Safe to run more than once:
+  /// [messageRules] created, each notice format in the
+  /// `review_notice_formats` setting copied in as a rule once (the setting
+  /// is left as it was), [reviewItems] gains its rule, and
+  /// [balanceObservations] is rebuilt to allow `enquiry` with a message
+  /// hash, every row and index kept. Skipped where already done.
+  Future<void> _messageRules(Migrator m) async {
+    await _createTablesIfMissing(m, [messageRules]);
+    await _createIndexIfMissing(m, messageRulesInstitution);
+    if (await _exists('table', reviewItems.actualTableName)) {
+      await _addColumnIfMissing(m, reviewItems, reviewItems.ruleId);
+    }
+    if (await _exists('table', appSettings.actualTableName)) {
+      await customStatement(
+        'INSERT INTO message_rules (institution_id, kind, fingerprint, '
+        'action, enabled, created_at, match_count) SELECT i.key, '
+        "'other', f.value, 'set_aside', 1, "
+        "CAST(strftime('%s', 'now') AS INTEGER), 0 FROM app_settings s, "
+        'json_each(s.value) i, json_each(i.value) f WHERE s.key = '
+        "'review_notice_formats' AND json_valid(s.value) AND "
+        "json_type(s.value) = 'object' AND i.type = 'array' AND f.type = "
+        "'text' AND NOT EXISTS (SELECT 1 FROM message_rules r WHERE "
+        'r.institution_id = i.key AND r.fingerprint = f.value)',
+      );
+    }
+    await _setAsideByFormats();
+    final sql = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = "
+      "'balance_observations'",
+    ).map((r) => r.read<String>('sql')).getSingleOrNull();
+    if (sql == null || sql.contains("'enquiry'")) return;
+    await m.alterTable(
+      TableMigration(
+        balanceObservations,
+        newColumns: [balanceObservations.messageHash],
+      ),
+    );
+  }
+
+  /// The messages waiting that a format copied in as a rule sets aside
+  /// (version 111) get that rule, as before they were set aside by it with
+  /// no record of which; each rule counts them. Messages a reader read,
+  /// waiting for their line or Pochi, never are.
+  Future<void> _setAsideByFormats() async {
+    final rules = await customSelect(
+      'SELECT id, institution_id, fingerprint FROM message_rules WHERE '
+      'fingerprint IS NOT NULL',
+    ).get();
+    if (rules.isEmpty) return;
+    final byInstitution = <String, Map<String, int>>{};
+    for (final r in rules) {
+      (byInstitution[r.read<String>('institution_id')] ??= {})[r.read<String>(
+        'fingerprint',
+      )] = r.read<int>(
+        'id',
+      );
+    }
+    final waiting = await customSelect(
+      'SELECT id, institution_id, body FROM review_items WHERE resolved_at '
+      'IS NULL AND rule_id IS NULL AND body IS NOT NULL AND reason NOT IN '
+      '(?, ?)',
+      variables: [
+        Variable.withString(whichLineReason),
+        Variable.withString(pochiAskReason),
+      ],
+    ).get();
+    final counts = <int, int>{};
+    for (final w in waiting) {
+      final format = noticeFormat(w.read<String>('body'));
+      final rule = byInstitution[w.read<String>('institution_id')]?[format];
+      if (rule == null) continue;
+      await customStatement(
+        'UPDATE review_items SET rule_id = ? WHERE id = ?',
+        [rule, w.read<int>('id')],
+      );
+      counts[rule] = (counts[rule] ?? 0) + 1;
+    }
+    for (final MapEntry(key: rule, value: n) in counts.entries) {
+      await customStatement(
+        'UPDATE message_rules SET match_count = match_count + ? WHERE id = ?',
+        [n, rule],
+      );
+    }
+  }
+
+  /// Version 110 (Phase 1, S4). Safe to run more than once; nothing
+  /// stored changes meaning: [deletedTransactions] gains who deleted, from
+  /// where and when put back; [transactionVersions] is created; and
+  /// [tombstones] is rebuilt so a purged one can drop its amount and way
+  /// (D-12), every row and index kept. Skipped where already done.
+  Future<void> _deletionLifecycle(Migrator m) async {
+    if (await _exists('table', deletedTransactions.actualTableName)) {
+      for (final column in [
+        deletedTransactions.deletedBy,
+        deletedTransactions.source,
+        deletedTransactions.restoredAt,
+      ]) {
+        await _addColumnIfMissing(m, deletedTransactions, column);
+      }
+    }
+    await _createTablesIfMissing(m, [transactionVersions]);
+    await _createIndexIfMissing(m, transactionVersionsTransaction);
+    final sql = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = "
+      "'tombstones'",
+    ).map((r) => r.read<String>('sql')).getSingleOrNull();
+    if (sql == null || sql.contains('purged_at')) return;
+    await m.alterTable(
+      TableMigration(tombstones, newColumns: [tombstones.purgedAt]),
+    );
+    // Its evidence triggers go with the old table.
+    if (await _exists('table', evidence.actualTableName)) {
+      await createEvidenceTriggers(this);
+    }
   }
 
   /// Version 100: [transferEvidence] filled with every pair stored so far

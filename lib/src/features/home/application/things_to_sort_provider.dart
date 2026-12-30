@@ -132,8 +132,17 @@ final thingsToSortProvider = Provider<List<SortThing>>((ref) {
       SortThing(needs, '${l.line.billName ?? l.line.name}: same payment?'),
     );
   }
-  if (ref.watch(fulizaStillOwedProvider).value != null) {
-    things.add(const SortThing(needs, 'Fuliza still owed?'));
+  for (final q
+      in ref.watch(fulizaStillOwedAllProvider).value ??
+          const <FulizaStillOwed>[]) {
+    things.add(
+      SortThing(
+        needs,
+        q.accountName == null
+            ? 'Fuliza still owed?'
+            : 'Fuliza on ${q.accountName} still owed?',
+      ),
+    );
   }
   for (final item
       in ref.watch(accountItemsProvider).value ?? const <AccountItem>[]) {

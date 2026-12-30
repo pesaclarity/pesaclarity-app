@@ -6,19 +6,26 @@
 import 'package:pesaclarity/src/data/database/app_database.dart';
 
 import 'begging_seed_migration_test.dart' as begging;
+import 'bill_allocations_schema_test.dart' as v109;
+import 'borrowing_items_schema_test.dart' as v108;
 import 'budget_moves_schema_test.dart' as v93;
 import 'budget_parts_schema_test.dart' as v94;
 import 'budget_rollovers_schema_test.dart' as v95;
 import 'consulting_billing_migration_test.dart' as consulting;
 import 'contact_import_test.dart' as v89;
 import 'correction_trail_schema_test.dart' as v99;
+import 'deletion_lifecycle_schema_test.dart' as v110;
 import 'evidence_tombstones_schema_test.dart' as v100;
+import 'functional_minor_schema_test.dart' as v106;
+import 'fx_rate_exact_schema_test.dart' as v105;
+import 'fx_snapshot_inverse_schema_test.dart' as v107;
 import 'gap_answer_item_schema_test.dart' as v98;
 import 'intelligence_schema_test.dart' as v92;
 import 'interest_screens_migration_test.dart' as v66;
 import 'journal_guard_migration_test.dart' as guard;
 import 'ledger_controls_migration_test.dart' as ledger;
 import 'links_and_foundations_schema_test.dart' as v101;
+import 'message_rules_schema_test.dart' as v111;
 import 'null_memo_guard_migration_test.dart' as v85;
 import 'phase_d_schema.dart' as v102;
 import 'sacco_shares_set_schema_test.dart' as v96;
@@ -30,6 +37,13 @@ import 'work_times_test.dart' as v90;
 
 /// The statements that take the current schema back to [version].
 List<String> downgradesTo(int version) => [
+  if (version < 111) ...v111.v111Downgrades,
+  if (version < 110) ...v110.v110Downgrades,
+  if (version < 109) ...v109.v109Downgrades,
+  if (version < 108) ...v108.v108Downgrades,
+  if (version < 107) ...v107.v107Downgrades,
+  if (version < 106) ...v106.v106Downgrades,
+  if (version < 105) ...v105.v105Downgrades,
   if (version < 103) ...v102.v103Downgrades,
   if (version < 102) ...v102.v102Downgrades,
   if (version < 101) ...v101.v101Downgrades,

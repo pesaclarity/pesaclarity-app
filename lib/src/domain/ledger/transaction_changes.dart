@@ -11,6 +11,8 @@ class TransactionChanges {
     required this.direction,
     this.counterpartyName,
     this.categoryId,
+    this.kind,
+    this.kindChosen = false,
   });
 
   final int accountId;
@@ -26,4 +28,9 @@ class TransactionChanges {
 
   /// The category the person chose; null leaves it to be predicted.
   final int? categoryId;
+
+  /// The type the person chose, when [kindChosen] (Phase 1, batch E); else
+  /// the kind stays, or is cleared when the money is turned round.
+  final TransactionKind? kind;
+  final bool kindChosen;
 }

@@ -148,6 +148,10 @@ abstract interface class PlanRepository {
   /// Throws an [ArgumentError] for anything but a palette key, and a
   /// [StateError] for a bill that is not there.
   Future<void> setRecurringColour(int id, String? colour);
+
+  /// The debts a recurring bill still running on [today] repays, so their
+  /// instalments are not set aside a second time (audit SB-8).
+  Future<Set<int>> debtsWithBills(CalendarDate today);
 }
 
 class DriftPlanRepository implements PlanRepository {
@@ -703,6 +707,19 @@ class DriftPlanRepository implements PlanRepository {
       endDate: row.endDate == null ? null : CalendarDate.local(row.endDate!),
       colour: row.colour,
     );
+  }
+
+  @override
+  Future<Set<int>> debtsWithBills(CalendarDate today) async {
+    final rows =
+        await (_db.select(_db.recurring)..where(
+              (r) =>
+                  r.debtId.isNotNull() &
+                  (r.endDate.isNull() |
+                      r.endDate.isBiggerOrEqualValue(today.startInstant)),
+            ))
+            .get();
+    return {for (final r in rows) r.debtId!};
   }
 
   @override

@@ -140,9 +140,17 @@ RowOrigin rowOrigin(RowFacts f) {
 
 /// What the transaction sheet can offer for one row (decision 0036).
 class RowChanges {
-  const RowChanges(this.origin, {this.hidden = false, this.canHide = false});
+  const RowChanges(
+    this.origin, {
+    this.hidden = false,
+    this.canHide = false,
+    this.edited = false,
+  });
 
   final RowOrigin origin;
+
+  /// Whether it has an edit that can be undone (Phase 1, S4).
+  final bool edited;
 
   /// Whether it is hidden from totals now.
   final bool hidden;

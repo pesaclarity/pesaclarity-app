@@ -2,6 +2,7 @@ import '../../core/money/money.dart';
 import '../../core/money/money_format.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_role.dart';
+import '../plan/bill_placements.dart';
 import '../plan/month_plan.dart';
 import '../time/calendar.dart';
 
@@ -92,12 +93,18 @@ class ScheduledFlow {
     required this.date,
     required this.amountMinor,
     required this.isIncome,
+    this.anyDay = false,
   });
 
   final String name;
   final CalendarDate date;
   final int amountMinor;
   final bool isIncome;
+
+  /// A one-off or arrear with no due date: due any day of the month. The
+  /// forecast draws it on the last day; Safe to spend sets it aside now
+  /// (audit SB-7).
+  final bool anyDay;
 }
 
 /// One day of the forecast.
@@ -173,6 +180,7 @@ class CashFlowForecast {
     SpendingPace? pace,
     Map<int?, int> markedPaidMinor = const {},
     Set<int> heldOut = const {},
+    BillPlacements placements = BillPlacements.none,
   }) {
     currency ??= BaseCurrency.code;
     if (!plan.month.contains(today)) {
@@ -197,6 +205,7 @@ class CashFlowForecast {
       currency: currency,
       markedPaidMinor: markedPaidMinor,
       heldOut: heldOut,
+      placements: placements,
     );
 
     final days = <ForecastDay>[];
@@ -336,6 +345,7 @@ List<ScheduledFlow> scheduledFlows(
   String? currency,
   Map<int?, int> markedPaidMinor = const {},
   Set<int> heldOut = const {},
+  BillPlacements placements = BillPlacements.none,
 }) {
   currency ??= BaseCurrency.code;
   final month = plan.month;
@@ -350,6 +360,7 @@ List<ScheduledFlow> scheduledFlows(
     currency: currency,
     markedPaidMinor: markedPaidMinor,
     heldOut: heldOut,
+    placements: placements,
   );
   for (final category in review.categories) {
     for (final progress in category.lines) {
@@ -364,6 +375,7 @@ List<ScheduledFlow> scheduledFlows(
               : (due.isBefore(today) ? today : due),
           amountMinor: progress.unpaidMinor,
           isIncome: false,
+          anyDay: due == null,
         ),
       );
     }

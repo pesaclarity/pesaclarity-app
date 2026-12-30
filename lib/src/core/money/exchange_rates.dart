@@ -1,5 +1,6 @@
 import '../../domain/time/calendar.dart';
 import 'currency_data.dart';
+import 'exact_rate.dart';
 import 'money.dart';
 
 /// Exchange rates as a rates service publishes them: one [base] unit buys
@@ -55,6 +56,30 @@ class ExchangeRates {
     final a = rates[from];
     final b = rates[code];
     return a == null || b == null ? null : b / a;
+  }
+
+  /// [rate] exactly: the ratio of the two rates as kept, each the decimal
+  /// it was kept as ([ExactRate.of]), so no float on the way (Phase 1,
+  /// FX-2). Null when either is missing or past 64 bits.
+  ExactRate? exactRate(String from, String code) {
+    // Worked out once per pair of each set of rates: the books ask often.
+    final known = (_crossRates[this] ??= {})[from] ??= {};
+    if (known.containsKey(code)) return known[code];
+    return known[code] = _exactRate(from, code);
+  }
+
+  ExactRate? _exactRate(String from, String code) {
+    final a = rates[from];
+    final b = rates[code];
+    if (a == null || b == null) return null;
+    if (from == code) return const ExactRate(1, 1);
+    final x = exactOf(a);
+    final y = exactOf(b);
+    if (x == null || y == null) return null;
+    return ExactRate.ratio(
+      BigInt.from(y.numerator) * BigInt.from(x.denominator),
+      BigInt.from(y.denominator) * BigInt.from(x.numerator),
+    );
   }
 }
 
@@ -154,6 +179,53 @@ int convertMinor(
   return value.round();
 }
 
+/// [ExactRate.of] [rate], remembered: the same few rates come up for
+/// every amount (Phase 1, FX-2).
+ExactRate? exactOf(double rate) {
+  if (_exactOf.length > 4096) _exactOf.clear();
+  if (_exactOf.containsKey(rate)) return _exactOf[rate];
+  return _exactOf[rate] = ExactRate.of(rate);
+}
+
+final _exactOf = <double, ExactRate?>{};
+final _crossRates = Expando<Map<String, Map<String, ExactRate?>>>();
+
+/// Powers of ten up to 10^3 (under 2^10): with an amount times a rate
+/// under 2^50 and a denominator under 2^50, every step stays under 2^62.
+const _tens = [1, 10, 100, 1000];
+
+/// [minor] units of [from] in minor units of [to], when one [from] buys
+/// exactly [rate] of [to]: integer arithmetic, rounded once, half away from
+/// zero (Phase 1, FX-1). No float on the way, so USD 1,000.00 at 130 is
+/// KES 130,000.00, not 130,005.20.
+int convertMinorExact(
+  int minor, {
+  required String from,
+  required String to,
+  required ExactRate rate,
+}) {
+  final toDigits = minorUnitDigits(to);
+  final fromDigits = minorUnitDigits(from);
+  // Small enough for 64-bit integers, which the books' amounts almost
+  // always are: the same rounding, without BigInt.
+  if (toDigits < _tens.length &&
+      fromDigits < _tens.length &&
+      minor.abs().bitLength + rate.numerator.bitLength <= 50 &&
+      rate.denominator.bitLength <= 50) {
+    final n = minor * rate.numerator * _tens[toDigits];
+    final d = rate.denominator * _tens[fromDigits];
+    final v = (n.abs() * 2 + d) ~/ (d * 2);
+    return n < 0 ? -v : v;
+  }
+  final ten = BigInt.from(10);
+  return ExactRate.roundRatio(
+    BigInt.from(minor) *
+        BigInt.from(rate.numerator) *
+        ten.pow(minorUnitDigits(to)),
+    BigInt.from(rate.denominator) * ten.pow(minorUnitDigits(from)),
+  );
+}
+
 /// Converts amounts into the [base] currency, with the person's own rates
 /// ([ownRates]: one base unit buys that much of a currency) taking
 /// precedence over [rates]. With a [history], an amount converts at the
@@ -177,16 +249,43 @@ class CurrencyConverter {
     return ownRates[code] ?? rates?.rate(base, code);
   }
 
+  /// [rateFor] exactly, as the rate store keeps it (FX-2).
+  ExactRate? _exactFor(String code) {
+    if (code == base) return const ExactRate(1, 1);
+    final own = ownRates[code];
+    return own != null ? exactOf(own) : rates?.exactRate(base, code);
+  }
+
+  /// [minor] of [from] in the base, where one base unit buys [rate] of
+  /// [from]: exactly when the rate is known exactly ([exact]), else as a
+  /// double (FX-2).
+  int _inBase(int minor, String from, double rate, ExactRate? exact) =>
+      exact != null
+      ? convertMinorExact(minor, from: from, to: base, rate: exact.inverse)
+      : convertMinor(minor, from: from, to: base, rate: 1 / rate);
+
   /// How much of [code] one [base] unit bought at [when], and where that
   /// rate came from: the person's own rate, else the rates kept for that
   /// day ([history]), else the latest. Null when there is none.
-  ({double rate, RateKind kind, CalendarDate? day})? rateOn(
+  ///
+  /// [exact] is the same rate as the rate store keeps it, an exact ratio,
+  /// which conversions use (FX-2); null when it is past 64 bits.
+  ({double rate, RateKind kind, CalendarDate? day, ExactRate? exact})? rateOn(
     String code,
     DateTime when,
   ) {
-    if (code == base) return (rate: 1, kind: RateKind.sameDay, day: null);
+    if (code == base) {
+      return (
+        rate: 1,
+        kind: RateKind.sameDay,
+        day: null,
+        exact: const ExactRate(1, 1),
+      );
+    }
     final own = ownRates[code];
-    if (own != null) return (rate: own, kind: RateKind.own, day: null);
+    if (own != null) {
+      return (rate: own, kind: RateKind.own, day: null, exact: exactOf(own));
+    }
     final day = CalendarDate.local(when);
     final kept = history?.on(day);
     final keptRate = kept?.rates.rate(base, code);
@@ -199,6 +298,7 @@ class CurrencyConverter {
             ? RateKind.earlierDay
             : RateKind.approximate,
         day: kept.day,
+        exact: kept.rates.exactRate(base, code),
       );
     }
     final latest = rates;
@@ -208,6 +308,7 @@ class CurrencyConverter {
       rate: latestRate,
       kind: RateKind.latest,
       day: CalendarDate.local(latest.fetchedAt),
+      exact: latest.exactRate(base, code),
     );
   }
 
@@ -215,31 +316,33 @@ class CurrencyConverter {
   /// [gotCurrency] and [gotRate] (one [gotCurrency] bought [gotRate] of
   /// [from], as the person got it), that rate is used, and [when]'s rate
   /// only to go on from [gotCurrency] to the base. Null with no rate.
+  ///
+  /// With [gotExact], the same rate kept exactly, it is used in place of
+  /// [gotRate] for the step into [gotCurrency], so that step is exact.
   Converted? convert(
     int minor,
     String from,
     DateTime when, {
     String? gotCurrency,
     double? gotRate,
+    ExactRate? gotExact,
   }) {
+    if (gotCurrency != null && gotExact != null) gotRate = gotExact.value;
     if (gotCurrency != null && gotRate != null && gotRate > 0) {
-      final inGot = convertMinor(
-        minor,
-        from: from,
-        to: gotCurrency,
-        rate: 1 / gotRate,
-      );
+      final inGot = gotExact != null
+          ? convertMinorExact(
+              minor,
+              from: from,
+              to: gotCurrency,
+              rate: gotExact.inverse,
+            )
+          : convertMinor(minor, from: from, to: gotCurrency, rate: 1 / gotRate);
       final step = rateOn(gotCurrency, when);
       if (step == null) return null;
       return Converted(
         baseMinor: gotCurrency == base
             ? inGot
-            : convertMinor(
-                inGot,
-                from: gotCurrency,
-                to: base,
-                rate: 1 / step.rate,
-              ),
+            : _inBase(inGot, gotCurrency, step.rate, step.exact),
         baseBuys: step.rate * gotRate,
         kind: RateKind.got,
         day: CalendarDate.local(when),
@@ -248,7 +351,7 @@ class CurrencyConverter {
     final rate = rateOn(from, when);
     if (rate == null) return null;
     return Converted(
-      baseMinor: convertMinor(minor, from: from, to: base, rate: 1 / rate.rate),
+      baseMinor: _inBase(minor, from, rate.rate, rate.exact),
       baseBuys: rate.rate,
       kind: rate.kind,
       day: rate.day,
@@ -267,11 +370,20 @@ class CurrencyConverter {
     DateTime when, {
     String? gotCurrency,
     double? gotRate,
+    ExactRate? gotExact,
   }) {
     if (from == to) return (minor: minor, buys: 1);
+    if (gotCurrency != null && gotExact != null) gotRate = gotExact.value;
     if (gotCurrency == to && gotRate != null && gotRate > 0) {
       return (
-        minor: convertMinor(minor, from: from, to: to, rate: 1 / gotRate),
+        minor: gotExact != null
+            ? convertMinorExact(
+                minor,
+                from: from,
+                to: to,
+                rate: gotExact.inverse,
+              )
+            : convertMinor(minor, from: from, to: to, rate: 1 / gotRate),
         buys: gotRate,
       );
     }
@@ -281,18 +393,21 @@ class CurrencyConverter {
       when,
       gotCurrency: gotCurrency,
       gotRate: gotRate,
+      gotExact: gotExact,
     );
     if (inBase == null) return null;
     if (to == base) return (minor: inBase.baseMinor, buys: inBase.baseBuys);
     final step = rateOn(to, when);
     if (step == null || step.rate <= 0) return null;
     return (
-      minor: convertMinor(
-        inBase.baseMinor,
-        from: base,
-        to: to,
-        rate: step.rate,
-      ),
+      minor: step.exact != null
+          ? convertMinorExact(
+              inBase.baseMinor,
+              from: base,
+              to: to,
+              rate: step.exact!,
+            )
+          : convertMinor(inBase.baseMinor, from: base, to: to, rate: step.rate),
       buys: inBase.baseBuys / step.rate,
     );
   }
@@ -302,6 +417,8 @@ class CurrencyConverter {
     if (from == base) return minor;
     final rate = rateFor(from);
     if (rate == null) return null;
+    final exact = _exactFor(from);
+    if (exact != null) return _inBase(minor, from, rate, exact);
     final fromDigits = minorUnitDigits(from);
     final baseDigits = minorUnitDigits(base);
     final value = minor / rate * _pow10(baseDigits) / _pow10(fromDigits);
@@ -313,6 +430,10 @@ class CurrencyConverter {
     if (to == base) return minor;
     final rate = rateFor(to);
     if (rate == null) return null;
+    final exact = _exactFor(to);
+    if (exact != null) {
+      return convertMinorExact(minor, from: base, to: to, rate: exact);
+    }
     final value =
         minor *
         rate *

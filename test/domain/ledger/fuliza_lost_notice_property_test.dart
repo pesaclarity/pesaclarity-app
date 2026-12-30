@@ -1,17 +1,31 @@
-// Audit P4/P5, as the owner's rules allow (20 Dec 2026): Fuliza owed
-// worked out from balances alone never counts, and charges come only from
-// evidence. So with draw notices lost the journal cannot know every draw,
-// but it must never make up a charge or a debt: the wallet is exact, and
-// Fuliza owed and charges never exceed what really happened. What it
-// cannot explain stays in Not yet sorted. Synthetic data.
+// Audit P4/P5, as the owner's rules allow (20 Dec 2026) and decision D-9
+// (28 Dec 2026): Fuliza owed worked out from balances alone never counts,
+// and charges come only from evidence. So with draw notices lost the
+// journal cannot know every draw, and the reviewer's exact owed and
+// charges would have to be made up. What it must do instead: keep the
+// wallet exact, never make up a charge or a debt, and leave each lost
+// draw as an explicit item, the money that appeared on the payment it
+// paid for, in Not yet sorted. Synthetic data.
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
+import 'package:pesaclarity/src/domain/books/books.dart';
+import 'package:pesaclarity/src/domain/enums.dart';
 
 import '../../helpers/fuliza_audit.dart';
 import '../../helpers/fuliza_rules.dart';
 import '../../helpers/fuliza_simulator.dart';
+
+/// Not yet sorted from each balance difference, by the message it is on
+/// (credit negative: money appeared).
+Map<int, int> _items(List<JournalEntry> j) => {
+  for (final e in j)
+    if (e.source == JournalSource.balanceDifference)
+      e.sourceId: e.lines
+          .where((l) => l.account == BookAccount.notYetSorted)
+          .fold(0, (s, l) => s + l.amountMinor),
+};
 
 void _never(bool repaymentMessages) {
   final failures = <String>[];
@@ -25,24 +39,51 @@ void _never(bool repaymentMessages) {
     final wallet = posted(j, const BookAccount.money(1));
     final owed = owedIn(j);
     final charges = chargesIn(j);
+    final items = _items(j);
+    final appeared = {
+      for (final MapEntry(:key, :value) in items.entries)
+        if (value < 0) key: -value,
+    };
+    final byId = {for (final m in sim.msgs) m.id: m};
+    // Money that vanished is only ever money in that M-Pesa kept, with no
+    // message saying it repaid Fuliza, and never more than came in.
+    final vanished = [
+      for (final MapEntry(:key, :value) in items.entries)
+        if (value > 0 &&
+            (repaymentMessages ||
+                byId[key]!.direction != TransactionDirection.inflow ||
+                value > byId[key]!.amountMinor))
+          key,
+    ];
     if (wallet != sim.truth.wallet ||
         owed < 0 ||
         owed > sim.truth.owed ||
         charges < 0 ||
-        charges > sim.truth.fees) {
+        charges > sim.truth.fees ||
+        !_sameMap(appeared, sim.truth.lostDraws) ||
+        vanished.isNotEmpty ||
+        openingOf(j) != 0) {
       failures.add(
         'seed $s: wallet $wallet/${sim.truth.wallet} owed '
-        '$owed/${sim.truth.owed} charges $charges/${sim.truth.fees}',
+        '$owed/${sim.truth.owed} charges $charges/${sim.truth.fees} '
+        'appeared $appeared/${sim.truth.lostDraws} vanished $vanished',
       );
     }
   }
   expect(failures, isEmpty, reason: failures.take(8).join('\n'));
 }
 
-void main() {
-  test('lost draw notices never make up charges or debt', () => _never(true));
+bool _sameMap(Map<int, int> a, Map<int, int> b) =>
+    a.length == b.length && a.entries.every((e) => b[e.key] == e.value);
 
-  test('nor with no repayment messages either', () => _never(false));
+void main() {
+  test(
+    'P4: lost draw notices never make up charges or debt; each lost '
+    'draw is an item on the payment it paid for',
+    () => _never(true),
+  );
+
+  test('P5: nor with no repayment messages either', () => _never(false));
 
   test('a lost draw is not daily charges on the next total', () {
     // 42,789 owed; a 178 payment leaves the wallet at 0 and its draw

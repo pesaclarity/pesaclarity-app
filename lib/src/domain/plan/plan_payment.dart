@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../time/calendar.dart';
+import 'bill_placements.dart';
 
 /// Where a plan item marked paid without a transaction stands (mockup 17).
 enum PlanPaymentStatus {
@@ -82,11 +83,15 @@ class MarkedPaidBill {
     required this.categoryId,
     required this.paidOn,
     required this.amountMinor,
+    this.bill,
   });
 
   final int? categoryId;
   final CalendarDate paidOn;
   final int amountMinor;
+
+  /// The bill it was marked on, which it pays and no other (SB-6c).
+  final BillRef? bill;
 }
 
 /// Bills marked paid that count now, and the transactions held out of the
@@ -96,7 +101,18 @@ class MarkedPaidBill {
 /// once. Yes matches the guess to the mark, which then stops counting;
 /// No lets the guess count as any other payment.
 class BillsMarkedPaid {
-  const BillsMarkedPaid({this.bills = const [], this.heldOut = const {}});
+  const BillsMarkedPaid({
+    this.bills = const [],
+    this.heldOut = const {},
+    this.placed = BillPlacements.none,
+  });
+
+  /// Payments placed on bills, and transactions matched to a mark, each
+  /// on its bill (Phase 1, S3).
+  final BillPlacements placed;
+
+  /// [placed] with [bills], each mark on its own bill.
+  BillPlacements get placements => placed.withMarks(bills);
 
   final List<MarkedPaidBill> bills;
 

@@ -13,6 +13,7 @@ import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/accounts/mpesa_family.dart' show pochiAskReason;
 import '../../../domain/accounts/mpesa_lines.dart' show whichLineReason;
 import '../../../domain/reader/fuliza_wording.dart';
+import '../../../domain/reader/message_pattern.dart';
 import '../../../domain/reader/message_reading.dart';
 import '../../../domain/reader/notice_format.dart';
 import '../../../domain/reader/reader_tokens.dart';
@@ -105,9 +106,9 @@ final whichLineItemsProvider = StreamProvider<List<ReviewItemInfo>>((ref) {
       );
 });
 
-/// Messages set aside, newest first: in a format the person said is not
-/// money. One that is money can still be added, which brings the rest in
-/// its format back to check.
+/// Messages set aside by a message rule, newest first. One that is money
+/// can still be added, which undoes its rule, so the rest come back to
+/// check.
 final setAsideReviewProvider = StreamProvider<List<ReviewItemInfo>>(
   (ref) => ref
       .watch(reviewInboxRepositoryProvider)
@@ -155,9 +156,9 @@ class ReviewController {
   /// keeps the layout so later messages like it are read without asking;
   /// only fields the person left as suggested become part of it, and the
   /// other messages waiting here from the same sender are read again with
-  /// it at once. A format remembered as not money is forgotten, so the
-  /// messages set aside in it come back to check. Returns how many it read
-  /// again and how many came back.
+  /// it at once. The message rule that set [item] aside, if one did, is
+  /// undone, so the others it set aside come back to check. Returns how
+  /// many it read again and how many came back.
   Future<({int read, int back})> confirm(
     ReviewItemInfo item,
     ReviewDraft draft, {
@@ -300,12 +301,51 @@ class ReviewController {
     return id;
   }
 
-  /// Clears [item]: it holds no transaction. A notice sets the others
-  /// waiting in the same format aside with it, and later ones. Says how many
-  /// others it set aside, and how to put back exactly what it did.
-  Future<NotMoney> dismiss(ReviewItemInfo item) =>
-      _ref.read(reviewInboxRepositoryProvider).setAsideNotice(item.toRow());
+  /// "Ignore this message" (screen 1): clears [item], which holds no
+  /// transaction; with [keepBalance], keeps a balance enquiry's balance as
+  /// evidence. Says how to put back exactly what it did.
+  Future<NotMoney> ignore(ReviewItemInfo item, {bool keepBalance = false}) =>
+      _ref
+          .read(reviewInboxRepositoryProvider)
+          .ignore(item.toRow(), keepBalance: keepBalance);
+
+  /// "Ignore all like this" (screen 1, D-14): makes a message rule from
+  /// [item] at once and sets aside every message waiting that fits it, and
+  /// later ones. Says how many others it set aside, and how to undo it.
+  Future<NotMoney> ignoreAll(ReviewItemInfo item, {bool keepBalance = false}) =>
+      _ref
+          .read(reviewInboxRepositoryProvider)
+          .ignoreAll(item.toRow(), keepBalance: keepBalance);
+
+  /// Turns message rule [id] off, or on again with [on].
+  Future<void> turnOff(int id, {bool on = false}) =>
+      _ref.read(reviewInboxRepositoryProvider).turnOff(id, on: on);
+
+  /// Undoes message rule [id]; returns how many messages came back.
+  Future<int> undoRule(int id) =>
+      _ref.read(reviewInboxRepositoryProvider).undoRule(id);
 }
+
+/// What the "Not money" sheet offers for a message: how many waiting
+/// "Ignore all like this" would set aside (0: not offered), and whether
+/// its balance can be kept.
+typedef NotMoneyOffer = ({int like, bool keepBalance});
+
+/// [NotMoneyOffer] for review item [item].
+final notMoneyOfferProvider = FutureProvider.autoDispose
+    .family<NotMoneyOffer, ReviewItemInfo>((ref, item) async {
+      final inbox = ref.watch(reviewInboxRepositoryProvider);
+      final row = item.toRow();
+      return (
+        like: await inbox.countLike(row),
+        keepBalance: await inbox.canKeepBalance(row),
+      );
+    });
+
+/// Every message rule, newest first (screen 2).
+final messageRulesProvider = StreamProvider<List<MessageRule>>(
+  (ref) => ref.watch(reviewInboxRepositoryProvider).watchRules(),
+);
 
 /// A template from the fields of [reading] whose values the person kept in
 /// [draft]. Null when the amount was changed, since its place in the

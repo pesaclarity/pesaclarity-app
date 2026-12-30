@@ -51,6 +51,7 @@ final cashFlowForecastProvider = FutureProvider<CashFlowForecast?>((ref) async {
     // does not count beside it (DB-20).
     markedPaidMinor: marked.byCategory,
     heldOut: marked.heldOut,
+    placements: marked.placements,
     historyFrom: CalendarDate.local(opened),
     // My plan's own daily pace, when set, replaces the learnt one.
     pace: (await ref.watch(myPlanProvider.future)).ownPace,

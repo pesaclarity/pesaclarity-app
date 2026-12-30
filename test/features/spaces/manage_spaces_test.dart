@@ -194,6 +194,11 @@ void main() {
               ),
             );
       }
+      final inRange = [
+        for (final t in await db.select(db.transactions).get())
+          if (!t.occurredAt.isBefore(DateTime.utc(2026, 11))) t.id,
+      ];
+      expect(inRange, isNotEmpty);
       await container
           .read(spaceManagerProvider)
           .clear(
@@ -204,13 +209,16 @@ void main() {
           );
       final left = await db.select(db.transactions).get();
       expect(left.single.occurredAt.toUtc(), DateTime.utc(2026, 10, 5));
-      expect(
-        [
-          for (final d in await db.select(db.deletedTransactions).get())
-            d.transactionId,
-        ],
-        [901],
-      );
+      // Changed for Phase 1 (owner, 29 Dec 2026): what the range clears
+      // goes to Recently deleted for 30 days with its snapshot, and what
+      // Recently deleted already held stays.
+      final kept = await db.select(db.deletedTransactions).get();
+      expect({for (final d in kept) d.transactionId}, {900, 901, ...inRange});
+      for (final d in kept.where((d) => inRange.contains(d.transactionId))) {
+        expect(d.source, 'clear_range');
+        expect(d.snapshot, contains('Cleared with a date range'));
+        expect(d.restoredAt, isNull);
+      }
     });
   });
 
