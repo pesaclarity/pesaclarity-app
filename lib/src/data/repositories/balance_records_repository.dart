@@ -1,3 +1,6 @@
+import 'package:drift/drift.dart';
+
+import '../../domain/ledger/balance_check.dart';
 import '../../domain/ledger/ledger_entry.dart';
 import '../../domain/spaces/money_between_spaces.dart';
 import '../database/app_database.dart';
@@ -45,6 +48,26 @@ class BalanceRecordsReader {
         ),
     ];
   }
+}
+
+/// The balances [db] kept from balance enquiries (S6), each in its
+/// account's currency, for the balance check (L-4, D-19).
+Future<List<BalanceEnquiry>> keptEnquiries(AppDatabase db) async {
+  final currencies = {
+    for (final a in await db.select(db.accounts).get()) a.id: a.currency,
+  };
+  return [
+    for (final o in await (db.select(
+      db.balanceObservations,
+    )..where((o) => o.kind.equals('enquiry') & o.accountId.isNotNull())).get())
+      if (currencies[o.accountId] == o.currency)
+        (
+          observationId: o.id,
+          accountId: o.accountId!,
+          at: o.at,
+          balanceMinor: o.balanceMinor,
+        ),
+  ];
 }
 
 /// Each Held for account in [db] by the space it holds for and the account

@@ -15,8 +15,10 @@ abstract final class NotMoneyText {
   static const one = 'Ignore this message';
   static const all = 'Ignore all like this';
   static const notOffered = 'Not offered: this message moves money.';
-  static const keep = 'Keep the balance';
-  static const keepNote = 'Kept as evidence. Changes no money.';
+  // D-14, L-4: a kept balance is checked against the records.
+  static const keep = 'Keep the balance as a check';
+  static const keepNote = 'A difference shows on the balance check. Changes '
+      'no money.';
   static const setAside = 'Set aside';
 
   /// Under "Ignore all like this": how many waiting it sets aside, this
