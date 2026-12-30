@@ -9,12 +9,8 @@ import 'balance_check_test.dart' show mpesa, opening, pay;
 // One that follows changes nothing; one that does not is a gap closing on
 // it. Neither moves a figure, and none is checked before the account has
 // a starting figure.
-BalanceEnquiry _said(int id, int balance, DateTime at) => (
-  observationId: id,
-  accountId: mpesa,
-  at: at,
-  balanceMinor: balance,
-);
+BalanceEnquiry _said(int id, int balance, DateTime at) =>
+    (observationId: id, accountId: mpesa, at: at, balanceMinor: balance);
 
 void main() {
   final mp = opening(mpesa, AccountType.mpesa);
