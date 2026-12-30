@@ -4,7 +4,10 @@ import 'package:pesaclarity/src/domain/hours/hours.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/domain/wrapped/money_type.dart';
+import 'package:pesaclarity/src/domain/wrapped/year_ledger.dart';
 import 'package:pesaclarity/src/domain/wrapped/year_review.dart';
+
+import '../../helpers/wrap_ledger.dart';
 
 var _id = 0;
 
@@ -73,7 +76,7 @@ void main() {
   const keys = {1: 'groceries', 2: 'rent'};
 
   test('a year against the one before', () {
-    final review = YearReview.of(
+    final review = wrapReview(
       [..._year(2025, pay: 80000), ..._year(2026)],
       year: 2026,
       today: CalendarDate(2026, 12, 31),
@@ -90,15 +93,20 @@ void main() {
     expect(now.places[1].generic, 'a supermarket');
     expect(now.people.single.generic, 'a family member');
     expect(now.people.single.count, 12);
-    expect(now.chargesMinor, 12 * 10000);
+    // Mum's 100 fee each month: 12 x 100 = 1,200.
+    expect(now.ledger.chargesMinor, 12 * 10000);
+    expect(now.financialCostsMinor, 12 * 10000);
+    // Money received 12 x 100,000 against 12 x 80,000: up 25%.
     expect(review.inChangePercent, 25);
+    // Pay from one employer on the 1st of each month: a steady payday.
+    expect(now.payday?.count, 12);
     expect(now.daysLasted, isNotNull);
-    expect(review.cards, containsAll([WrapCard.quiz, WrapCard.leaks]));
-    expect(review.cards, isNot(contains(WrapCard.business)));
+    expect(review.cards, containsAll([WrapCard.quiz, WrapCard.costs]));
+    expect(review.cards, isNot(contains(WrapCard.businesses)));
   });
 
   test('any past year compares with the year before it', () {
-    final review = YearReview.of(
+    final review = wrapReview(
       [..._year(2024), ..._year(2025), ..._year(2026)],
       year: 2025,
       today: CalendarDate(2026, 6, 1),
@@ -111,15 +119,29 @@ void main() {
     expect(review.inChangePercent, 0);
   });
 
-  test('a first year has no comparisons, a short one is "so far"', () {
-    final review = YearReview.of(
-      _year(2026).where((e) => e.date.month >= 11),
+  test('a first year has no comparisons, a year still going is "so far"', () {
+    final review = wrapReview(
+      _year(2026).where((e) => e.date.month >= 11).toList(),
       year: 2026,
       today: CalendarDate(2026, 12, 5),
     );
     expect(review.before, isNull);
+    expect(review.beforeUncovered, isFalse);
     expect(review.soFar, isTrue);
     expect(review.cards, isNot(contains(WrapCard.quiz)));
+    // Records start on 1 November: the days before are not covered.
+    expect(review.now.coverage.start, CalendarDate(2026, 11, 1));
+    expect(review.now.coverage.complete, isFalse);
+  });
+
+  test('a year that is over is not "so far"', () {
+    final review = wrapReview(
+      _year(2025),
+      year: 2025,
+      today: CalendarDate(2026, 3, 1),
+    );
+    expect(review.soFar, isFalse);
+    expect(review.now.to, CalendarDate(2026, 1, 1));
   });
 
   test('when it shows and opens by itself', () {
@@ -142,9 +164,108 @@ void main() {
     );
   });
 
-  test('a business year', () {
-    final b = BusinessYear.of(
-      'Studio',
+  test('invoice payment timing, as known at the end of the year', () {
+    // Five invoices in 2026, read on 6 December (the stretch ends then):
+    // - due 5 Apr, paid 1 Apr: on time (27 days from issue);
+    // - due 5 Jun, paid 1 Jul: late (57 days);
+    // - due 1 Nov, unpaid: overdue;
+    // - due 20 Dec, unpaid: not yet due;
+    // - no due date, paid 10 Oct: neither on time nor late (9 days).
+    // One from 2025 is not this year's.
+    final t = InvoiceTiming.of(
+      [
+        _invoice(
+          CalendarDate(2026, 3, 5),
+          CalendarDate(2026, 4, 5),
+          10000,
+          paid: CalendarDate(2026, 4, 1),
+        ),
+        _invoice(
+          CalendarDate(2026, 5, 5),
+          CalendarDate(2026, 6, 5),
+          5000,
+          paid: CalendarDate(2026, 7, 1),
+        ),
+        _invoice(CalendarDate(2026, 10, 1), CalendarDate(2026, 11, 1), 2000),
+        _invoice(CalendarDate(2026, 11, 20), CalendarDate(2026, 12, 20), 3000),
+        _invoice(
+          CalendarDate(2026, 10, 1),
+          null,
+          700,
+          paid: CalendarDate(2026, 10, 10),
+          currency: 'USD',
+        ),
+        _invoice(
+          CalendarDate(2025, 12, 1),
+          CalendarDate(2026, 1, 1),
+          999,
+          paid: CalendarDate(2026, 2, 1),
+        ),
+      ],
+      from: CalendarDate(2026, 1, 1),
+      to: CalendarDate(2026, 12, 6),
+    );
+    expect(t.issued, 5);
+    expect(t.paidOnTime, 1);
+    expect(t.paidLate, 1);
+    expect(t.overdue, 1);
+    expect(t.notYetDue, 1);
+    expect(t.noDueDate, 1);
+    // Only invoices due by the end count in "on time": 1 of 3.
+    expect(t.due, 3);
+    // (27 + 57 + 9) / 3 = 31.
+    expect(t.averageDaysToPay, 31);
+    // Each currency apart: 10,000 + 5,000 + 2,000 + 3,000 KES; 700 USD.
+    expect(t.invoiced, {'KES': 2000000, 'USD': 70000});
+  });
+
+  test('a payment after the year ends is not paid in the year', () {
+    final t = InvoiceTiming.of(
+      [
+        _invoice(
+          CalendarDate(2025, 11, 1),
+          CalendarDate(2025, 12, 1),
+          100,
+          paid: CalendarDate(2026, 1, 15),
+        ),
+      ],
+      from: CalendarDate(2025, 1, 1),
+      to: CalendarDate(2026, 1, 1),
+    );
+    expect(t.overdue, 1);
+    expect(t.paidLate, 0);
+    expect(t.averageDaysToPay, isNull);
+  });
+
+  test('a business year from its books', () {
+    // A consultant: 90,000 from a client each month (income), desk rent
+    // 15,000 with a 50 fee each month. To 31 December: revenue
+    // 12 x 90,000 = 1,080,000; costs 12 x 15,050 = 180,600; profit
+    // 899,400. Cash in and out are the same here, nothing on credit.
+    final entries = [
+      for (var m = 1; m <= 12; m++) ...[
+        _e(
+          CalendarDate(2026, m, 3),
+          90000,
+          inflow: true,
+          kind: TransactionKind.received,
+          payee: 'Sample Client',
+          type: CategoryType.income,
+        ),
+        _e(
+          CalendarDate(2026, m, 6),
+          15000,
+          kind: TransactionKind.paybill,
+          payee: 'Desk rent',
+          fee: 50,
+        ),
+      ],
+    ];
+    final review = wrapReview(
+      entries,
+      year: 2026,
+      today: CalendarDate(2027, 1, 10),
+      space: wrapStudio,
       hours: [
         for (var d = 1; d <= 3; d++)
           HourEntry(
@@ -156,39 +277,54 @@ void main() {
             minutes: 480,
           ),
       ],
-      invoices: [
-        (
-          issuedOn: CalendarDate(2026, 3, 5),
-          dueOn: CalendarDate(2026, 4, 5),
-          amountMinor: 1000000,
-          currency: 'KES',
-          paidOn: CalendarDate(2026, 4, 1),
-        ),
-        (
-          issuedOn: CalendarDate(2026, 5, 5),
-          dueOn: CalendarDate(2026, 6, 5),
-          amountMinor: 500000,
-          currency: 'KES',
-          paidOn: CalendarDate(2026, 7, 1),
-        ),
-      ],
-      entries: const [],
-      from: CalendarDate(2026, 1, 1),
-      to: CalendarDate(2026, 12, 6),
-      compare: false,
     );
+    final b = review.business!;
+    expect(b.revenueMinor, 1080000 * 100);
+    expect(b.costsMinor, 180600 * 100);
+    expect(b.profitMinor, 899400 * 100);
+    expect(b.cashInMinor, 1080000 * 100);
+    expect(b.cashOutMinor, 180600 * 100);
     expect(b.daysWorked, 3);
     expect(b.minutes, 1440);
     expect(b.busiestProject, 'Backend');
-    expect(b.invoices, 2);
-    expect(b.paidOnTime, 1);
-    expect(b.invoiced['KES'], 1500000);
+    expect(b.customers, 1);
+    // No year before: nothing to compare.
     expect(b.profitChangePercent, isNull);
+    expect(review.cards, [
+      WrapCard.intro,
+      WrapCard.quiz,
+      WrapCard.profit,
+      WrapCard.cashFlow,
+      WrapCard.work,
+      WrapCard.costs,
+      WrapCard.share,
+    ]);
   });
 
   test('everyday equivalents', () {
-    expect(everydayOf(2400000), (count: 8, what: 'months of home internet'));
-    expect(everydayOf(60000), (count: 4, what: 'plates of chips'));
+    expect(everydayOf(2400000), (
+      count: 8,
+      what: 'months of home internet at KES 3,000',
+    ));
+    expect(everydayOf(60000), (count: 4, what: 'plates of chips at KES 150'));
+  });
+
+  test('coverage: empty months and late starts are not covered days', () {
+    // Records on 10 Feb and 10 Apr 2026 only: January is before they
+    // start, March is empty.
+    final c = YearCoverage.of(
+      [CalendarDate(2026, 2, 10), CalendarDate(2026, 4, 10)],
+      from: CalendarDate(2026, 1, 1),
+      to: CalendarDate(2026, 5, 1),
+    );
+    expect(c.start, CalendarDate(2026, 2, 10));
+    expect(c.emptyMonths, [YearMonth(2026, 3)]);
+    expect(c.complete, isFalse);
+    expect(c.covers(CalendarDate(2026, 1, 20)), isFalse);
+    expect(c.covers(CalendarDate(2026, 3, 15)), isFalse);
+    expect(c.covers(CalendarDate(2026, 2, 15)), isTrue);
+    // 10 Feb to 28 Feb (19 days) and April (30 days).
+    expect(c.coveredDays, 19 + 30);
   });
 
   group('money types', () {
@@ -230,7 +366,7 @@ void main() {
     });
 
     test('a year with money home is The Provider', () {
-      final review = YearReview.of(
+      final review = wrapReview(
         _year(2026, mum: 40000),
         year: 2026,
         today: CalendarDate(2026, 12, 31),
@@ -239,3 +375,18 @@ void main() {
     });
   });
 }
+
+WrapInvoice _invoice(
+  CalendarDate issued,
+  CalendarDate? due,
+  int shillings, {
+  CalendarDate? paid,
+  String currency = 'KES',
+}) => (
+  issuedOn: issued,
+  dueOn: due,
+  amountMinor: shillings * 100,
+  currency: currency,
+  client: 'Sample Client',
+  paidOn: paid,
+);

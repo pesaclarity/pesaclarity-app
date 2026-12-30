@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
+import '../../../domain/time/calendar.dart';
 import '../../../domain/wrapped/money_type.dart';
 import '../../../domain/wrapped/year_figures.dart';
 import '../../../domain/wrapped/year_review.dart';
@@ -33,7 +34,7 @@ const wrapPalette = [
   (BrandTokens.warning, Color(0xFF6E3205)),
 ];
 
-/// The story's first colour, from the year's money type.
+/// The story's first colour, from the year's spending personality.
 int wrapColourOf(MoneyType type) => switch (type) {
   MoneyType.provider || MoneyType.steadySaver => 1,
   MoneyType.billPayer || MoneyType.planner => 2,
@@ -51,10 +52,25 @@ const _weekdayNames = [
   'Sunday',
 ];
 
-String _kes(int minor) => formatMoney(Money(minor));
-
 String _plural(int n, String one, [String? many]) =>
-    '$n ${n == 1 ? one : many ?? '${one}s'}';
+    '${_count(n)} ${n == 1 ? one : many ?? '${one}s'}';
+
+/// [n] with its thousands grouped: 1,204.
+String _count(int n) => n.toString().replaceAllMapped(
+  RegExp(r'(\d)(?=(\d{3})+$)'),
+  (m) => '${m[1]},',
+);
+
+String _list(List<String> words) => switch (words.length) {
+  0 => '',
+  1 => words.single,
+  _ => '${words.sublist(0, words.length - 1).join(', ')} and ${words.last}',
+};
+
+/// The colour a story starts on: from the spending personality, and ink
+/// for a business.
+int wrapColourOfReview(YearReview r) =>
+    r.isBusiness ? 2 : wrapColourOf(r.now.moneyType.type);
 
 /// White text in the story's sizes. Big text keeps to one line, shrinking
 /// to fit rather than breaking a word.
@@ -301,59 +317,116 @@ Widget _column(List<Widget> children) =>
 
 const _gap = SizedBox(height: 14);
 
-String yearTitle(YearReview r) =>
-    r.soFar ? 'Your ${r.year} so far' : 'Your ${r.year}';
+/// The story's title: "Your 2026", "Your 2026 so far", or the business's
+/// name before the year.
+String yearTitle(YearReview r) {
+  final year = r.soFar ? '${r.year} so far' : '${r.year}';
+  return r.isBusiness ? '${r.space.name} · $year' : 'Your $year';
+}
+
+/// [r]'s money as text, in the currency its figures are in.
+String Function(int) _moneyOf(YearReview r) =>
+    (minor) => formatMoney(Money(minor, currency: r.now.currency));
+
+String _signed(String Function(int) money, int minor) =>
+    minor > 0 ? '+${money(minor)}' : money(minor);
+
+String _date(CalendarDate d) => '${d.day} ${_monthNames[d.month - 1]}';
+
+/// What the figures leave out, in plain words: days before the records
+/// begin, months with no record, records in a currency with no rate, and a
+/// year before that is not compared.
+List<String> coverageNotes(YearReview r) {
+  final c = r.now.coverage;
+  final empty = [for (final m in c.emptyMonths) _monthNames[m.month - 1]];
+  return [
+    if (c.start case final s? when s.isAfter(c.from))
+      'Your records start on ${_date(s)}.',
+    if (empty.isNotEmpty)
+      'No records for ${_list(empty)}: they may be missing, so those days '
+          'are left out of day counts.',
+    for (final MapEntry(key: code, value: n)
+        in r.now.ledger.unconverted.entries)
+      '${_plural(n, 'transaction')} in $code ${n == 1 ? 'is' : 'are'} in no '
+          'total: there is no exchange rate.',
+    if (r.beforeUncovered)
+      "${r.year - 1}'s records don't cover the same days, so nothing is "
+          'compared with it.',
+  ];
+}
 
 WrapCardView introCard(YearReview r) {
   final hey = r.name == null ? 'Hey there' : 'Hey ${r.name}';
-  final days = r.now.from.daysUntil(r.now.to);
+  // Plain: a year with ten transactions is not "a lot".
+  final big = r.soFar ? '${r.year} so far.' : 'Your ${r.year}.';
+  final last = r.now.to.addDays(-1);
   final line =
-      '${_plural(r.now.transactions, 'transaction')}. '
-      '${_plural(days, 'day')}. One very busy phone.';
-  final big = r.soFar ? '${r.year} so far.' : '${r.year} was a lot.';
+      '${r.isBusiness ? '${r.space.name}. ' : ''}'
+      '${_plural(r.now.transactions, 'transaction')}, '
+      '${_date(r.now.from)} to ${_date(last)}.';
+  final notes = coverageNotes(r);
   return WrapCardView(
-    summary: '$hey. $big $line',
+    summary: '$hey. $big $line ${notes.join(' ')}',
     body: _column([
       WrapText(hey, size: 16),
       _gap,
       WrapText(big, size: 56, weight: FontWeight.w900, big: true),
       _gap,
       WrapText(line, size: 22, weight: FontWeight.w800),
+      if (notes.isNotEmpty)
+        WrapBox(children: [for (final n in notes) WrapNote(n)]),
       const SizedBox(height: 28),
       const WrapText("Let's look back at your year →", size: 16),
     ]),
   );
 }
 
+/// A line of small print in a [WrapBox].
+class WrapNote extends StatelessWidget {
+  const WrapNote(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 4),
+    child: WrapText(text, size: 14, weight: FontWeight.w500),
+  );
+}
+
 /// The quiz: three months to choose from. [answer] is the month chosen,
-/// null until then.
+/// null until then. Personal asks where most went out; a business, where
+/// most came in.
 WrapCardView quizCard(
   YearReview r, {
   required int? answer,
   required ValueChanged<int> onAnswer,
 }) {
-  final months = r.now.quizMonths!;
-  final right = r.now.topMonth!;
+  final money = _moneyOf(r);
+  final business = r.isBusiness;
+  final months = business ? r.now.quizInMonths! : r.now.quizMonths!;
+  final right = business ? r.now.topInMonth! : r.now.topMonth!;
+  final bars = business ? r.now.monthlyInMinor : r.now.monthlyOutMinor;
   final rightName = _monthNames[right - 1];
-  final spent = r.now.monthlyOutMinor[right - 1];
+  final amount = money(bars[right - 1]);
+  final question = business
+      ? 'Which month did the most money come in?'
+      : 'Which month did you spend the most?';
+  final what = business ? 'came in' : 'went out';
   final verdict = answer == null
       ? null
       : answer == right
-      ? 'Yes! $rightName. You spent ${_kes(spent)}.'
-      : 'Close, but it was $rightName: ${_kes(spent)}.';
+      ? 'Yes! $rightName. $amount $what.'
+      : 'Close, but it was $rightName: $amount $what.';
   return WrapCardView(
     waits: answer == null,
     summary: verdict == null
-        ? 'Quick one. Which month did you spend the most? Choose one.'
-        : 'Which month did you spend the most? $verdict',
+        ? 'Quick one. $question Choose one.'
+        : '$question $verdict',
     body: _column([
       const WrapText('Quick one', size: 16),
       const SizedBox(height: 10),
-      const WrapText(
-        'Which month did you spend the most?',
-        size: 22,
-        weight: FontWeight.w800,
-      ),
+      WrapText(question, size: 22, weight: FontWeight.w800),
       const SizedBox(height: 18),
       for (final m in months)
         Padding(
@@ -372,13 +445,619 @@ WrapCardView quizCard(
         WrapText(verdict, size: 20, weight: FontWeight.w800),
         const SizedBox(height: 12),
         ExcludeSemantics(
-          child: _Bars(r.now.monthlyOutMinor, [
+          child: _Bars(bars, [
             for (final n in _monthNames) n[0],
           ], highlight: right - 1),
         ),
       ],
     ]),
   );
+}
+
+/// Money received: Home's money in, with income and money not yet sorted
+/// apart, and borrowing beside it, never in it.
+WrapCardView moneyInCard(YearReview r) {
+  final money = _moneyOf(r);
+  final f = r.now;
+  final change = r.inChangePercent;
+  final rows = [
+    if (f.incomeMinor != f.moneyInMinor) ('Income', f.incomeMinor),
+    if (f.notSortedMinor > 0) ('Not yet sorted', f.notSortedMinor),
+    if (f.borrowedMinor > 0) ('Borrowed', f.borrowedMinor),
+  ];
+  final borrowed = f.borrowedMinor > 0
+      ? "Borrowing is owed back, so it isn't money received."
+      : null;
+  final changeText = change == null
+      ? ''
+      : ', ${_changeWords(change)} on ${r.year - 1}';
+  return WrapCardView(
+    summary:
+        'Money received. In ${r.year} you received '
+        '${money(f.moneyInMinor)}$changeText. '
+        '${[for (final (l, v) in rows) '$l ${money(v)}'].join('. ')}'
+        '${rows.isEmpty ? '' : '. '}${borrowed ?? ''}',
+    body: _column([
+      const WrapText('Money received', size: 16),
+      const SizedBox(height: 6),
+      WrapText('In ${r.year} you received', size: 22, weight: FontWeight.w800),
+      CountUp(f.moneyInMinor, format: money, size: 48),
+      if (change != null) _Pill('${_arrow(change)} on ${r.year - 1}'),
+      if (rows.isNotEmpty)
+        WrapBox(children: [for (final (l, v) in rows) WrapRow(l, money(v))]),
+      if (borrowed != null) ...[_gap, WrapText(borrowed, size: 15)],
+    ]),
+  );
+}
+
+String _arrow(int change) => change >= 0 ? '▲ $change%' : '▼ ${change.abs()}%';
+
+String _changeWords(int change) =>
+    change >= 0 ? 'up $change%' : 'down ${change.abs()}%';
+
+/// Net cash flow (money received less money out, as Home's difference)
+/// and, for Personal, the savings rate beside it: two figures worked out
+/// apart. Debt borrowed and repaid are shown, never netted in.
+WrapCardView cashFlowCard(YearReview r) {
+  final money = _moneyOf(r);
+  final f = r.now;
+  final b = r.business;
+  final inMinor = b?.cashInMinor ?? f.moneyInMinor;
+  final outMinor = b?.cashOutMinor ?? f.moneyOutMinor;
+  final net = inMinor - outMinor;
+  final rate = b == null ? f.savingsRatePercent : null;
+  final rateBefore = rate == null ? null : r.before?.savingsRatePercent;
+  final rows = [
+    (b == null ? 'Money received' : 'Cash in', inMinor),
+    (b == null ? 'Money out' : 'Cash out', outMinor),
+    if (b == null && f.debtRepaidMinor > 0) ('Debt repaid', f.debtRepaidMinor),
+    if (b == null && f.taxMinor > 0) ('Tax paid', f.taxMinor),
+  ];
+  final how = b == null
+      ? 'Money received less money out.'
+      : 'Cash in less cash out, when the money moved.';
+  final saving = switch (rate) {
+    null => null,
+    final s when s < 0 =>
+      'More came out of savings than went in: '
+          '${money(-f.savedMinor)}.',
+    0 => 'Nothing went into savings in your records.',
+    final s when s > 100 =>
+      '${money(f.savedMinor)} went into savings, more than the '
+          '${money(f.incomeMinor)} of income recorded: some income may not '
+          'be sorted yet.',
+    final s =>
+      'Savings rate $s%: ${money(f.savedMinor)} into savings, of '
+          '${money(f.incomeMinor)} income'
+          '${rateBefore == null ? '' : '. In ${r.year - 1}: $rateBefore%'}.',
+  };
+  return WrapCardView(
+    summary:
+        'Net cash flow ${_signed(money, net)}. $how '
+        '${[for (final (l, v) in rows) '$l ${money(v)}'].join('. ')}. '
+        '${saving ?? ''}',
+    body: _column([
+      const WrapText('Net cash flow', size: 16),
+      CountUp(net, format: (v) => _signed(money, v), size: 48),
+      const SizedBox(height: 4),
+      WrapText(how, size: 16),
+      WrapBox(children: [for (final (l, v) in rows) WrapRow(l, money(v))]),
+      if (rate != null) ...[
+        const SizedBox(height: 22),
+        WrapText(
+          rate < 0
+              ? 'Savings went down'
+              : rate > 100
+              ? 'Savings rate over 100%'
+              : 'Savings rate $rate%',
+          size: 22,
+          weight: FontWeight.w800,
+        ),
+        if (rate >= 0 && rate <= 100)
+          ExcludeSemantics(
+            child: _column([
+              _Meter('${r.year}', rate),
+              if (rateBefore != null)
+                _Meter('${r.year - 1}', rateBefore.clamp(0, 100)),
+            ]),
+          ),
+        const SizedBox(height: 10),
+        WrapText(saving!, size: 15),
+      ],
+    ]),
+  );
+}
+
+/// The spending personality, face down until [open]: just for fun, with
+/// the figure that earned it.
+WrapCardView moneyTypeCard(
+  YearReview r, {
+  required bool open,
+  required VoidCallback onOpen,
+}) {
+  final pick = r.now.moneyType;
+  final last = r.before?.hasPersonality ?? false
+      ? r.before!.moneyType.type
+      : null;
+  final why = _typeWhy(pick.type, r.now);
+  final extra = [
+    if (last != null)
+      last == pick.type
+          ? 'Same as ${r.year - 1}.'
+          : 'In ${r.year - 1}: ${last.label}.',
+    if (pick.nearMiss case final near?) 'Near miss: ${near.label}.',
+  ].join(' ');
+  return WrapCardView(
+    waits: !open,
+    summary: open
+        ? 'Just for fun. Your ${r.year} spending personality is '
+              '${pick.type.label}. $why $extra'
+        : 'Just for fun. Your ${r.year} spending personality is hidden. '
+              'Use Reveal to see it.',
+    body: _column([
+      const WrapText('Spending personality', size: 16),
+      const _Pill('Just for fun'),
+      const SizedBox(height: 12),
+      WrapText(
+        'Your ${r.year} spending personality is…',
+        size: 22,
+        weight: FontWeight.w800,
+      ),
+      const SizedBox(height: 18),
+      _Flip(
+        open: open,
+        onOpen: onOpen,
+        back: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            WrapText(
+              pick.type.label,
+              size: 30,
+              weight: FontWeight.w900,
+              color: BrandTokens.text,
+              align: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            WrapText(
+              why,
+              size: 15,
+              color: BrandTokens.text,
+              align: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+      if (open && extra.isNotEmpty) ...[
+        const SizedBox(height: 14),
+        WrapText(extra, size: 15),
+      ],
+    ]),
+  );
+}
+
+String _typeWhy(MoneyType type, YearFigures f) {
+  String pc(double share) => '${(share * 100).round()}%';
+  final p = f.pattern;
+  return switch (type) {
+    MoneyType.provider =>
+      '${pc(p.familyShare)} of money out was sent to family.',
+    MoneyType.billPayer => '${pc(p.billShare)} of money out went to paybills.',
+    MoneyType.steadySaver =>
+      '${pc(p.savedShare)} of your income went into savings.',
+    MoneyType.weekendSpender =>
+      '${pc(p.weekendShare)} of your spending was on weekends.',
+    MoneyType.cashMover =>
+      '${pc(p.cashShare)} of what left your accounts was cash taken out.',
+    MoneyType.hustler =>
+      '${pc(p.businessShare)} of your income was earned in business.',
+    MoneyType.planner => 'Your months of spending looked a lot alike.',
+    MoneyType.balancer => 'No one pattern stood out.',
+  };
+}
+
+WrapCardView placesCard(YearReview r) {
+  final money = _moneyOf(r);
+  final places = r.now.places;
+  final first = places.first;
+  final head = first.count >= 50
+      ? '${first.name} basically knows you by name.'
+      : 'You kept going back to ${first.name}.';
+  return WrapCardView(
+    summary:
+        'Your top ${places.length} spots. $head '
+        '${[for (final (i, p) in places.indexed) '${i + 1}, ${p.name}: ${_plural(p.count, 'time')}, ${money(p.amountMinor)}'].join('. ')}.',
+    body: _column([
+      WrapText('Your top ${places.length} spots', size: 16),
+      const SizedBox(height: 6),
+      WrapText(head, size: 22, weight: FontWeight.w800),
+      const SizedBox(height: 8),
+      Container(
+        margin: const EdgeInsets.only(top: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        decoration: BoxDecoration(
+          color: BrandTokens.surface,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Column(
+          children: [
+            for (final (i, p) in places.indexed) _Ranked(i + 1, p, money),
+          ],
+        ),
+      ),
+    ]),
+  );
+}
+
+WrapCardView personCard(YearReview r) {
+  final money = _moneyOf(r);
+  final p = r.now.people.first;
+  final weeks = r.now.from.daysUntil(r.now.to) / 7;
+  final line = p.count >= weeks * 0.8
+      ? 'About once a week.'
+      : p.count >= 12
+      ? 'More than once a month.'
+      : null;
+  return WrapCardView(
+    summary:
+        'Your number one person is ${p.name}. '
+        '${_plural(p.count, 'time')}, ${money(p.amountMinor)}. ${line ?? ''}',
+    body: _column([
+      const WrapText('Your number one person', size: 16),
+      const SizedBox(height: 16),
+      WrapText(p.name, size: 56, weight: FontWeight.w900, big: true),
+      _gap,
+      WrapText(
+        '${_plural(p.count, 'time')}. ${money(p.amountMinor)}.',
+        size: 22,
+        weight: FontWeight.w800,
+      ),
+      if (line != null) ...[
+        const SizedBox(height: 10),
+        WrapText(line, size: 16),
+      ],
+    ]),
+  );
+}
+
+WrapCardView rhythmCard(YearReview r) {
+  final day = r.now.topWeekday!;
+  final name = _weekdayNames[day - 1];
+  final lastDay = r.before?.topWeekday;
+  final lasted = r.now.daysLasted;
+  final lastedBefore = r.before?.daysLasted;
+  final pill = lastDay == null
+      ? null
+      : lastDay == day
+      ? '${name}s had you in ${r.year - 1} too'
+      : '${_weekdayNames[lastDay - 1]}s had you in ${r.year - 1}';
+  final payday = switch ((lasted, r.now.payday)) {
+    (final days?, final pay?) =>
+      'Your pay came ${_plural(pay.count, 'time')}, about every '
+          '${_plural(pay.gapDays, 'day')}. Spending passed each pay after '
+          'about ${_plural(days, 'day')}.'
+          '${lastedBefore == null ? '' : ' In ${r.year - 1}: $lastedBefore.'}',
+    _ => null,
+  };
+  return WrapCardView(
+    summary:
+        'Your rhythm. You spent most on ${name}s. '
+        '${pill == null ? '' : '$pill. '}${payday ?? ''}',
+    body: _column([
+      const WrapText('Your rhythm', size: 16),
+      WrapText('$name person.', size: 52, weight: FontWeight.w900, big: true),
+      if (pill != null) _Pill(pill),
+      const SizedBox(height: 18),
+      ExcludeSemantics(
+        child: _Bars(
+          r.now.weekdayOutMinor,
+          const ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
+          highlight: day - 1,
+          height: 130,
+        ),
+      ),
+      if (payday != null) ...[
+        const SizedBox(height: 16),
+        WrapText(payday, size: 16),
+      ],
+    ]),
+  );
+}
+
+/// Financial costs: fees, charges, Fuliza's charges, exchange costs and
+/// loan interest. The price of moving and borrowing money, not spending
+/// on things and not budget leaks.
+WrapCardView costsCard(YearReview r) {
+  final money = _moneyOf(r);
+  final f = r.now;
+  final l = f.ledger;
+  final change = r.costsChangePercent;
+  final compare = change == null
+      ? ''
+      : change <= 0
+      ? ' Down ${change.abs()}% on ${r.year - 1}.'
+      : ' Up $change% on ${r.year - 1}.';
+  final everyday = r.now.currency == 'KES'
+      ? everydayOf(f.financialCostsMinor)
+      : null;
+  final line = everyday == null || everyday.count == 0
+      ? compare.trim()
+      : "That's about ${everyday.count} ${everyday.what}.$compare";
+  final rows = [
+    if (l.chargesMinor > 0) ('Transaction charges', l.chargesMinor),
+    if (l.exchangeMinor > 0) ('Exchange costs', l.exchangeMinor),
+    if (l.fulizaChargesMinor > 0) ('Fuliza charges', l.fulizaChargesMinor),
+    if (l.interestMinor > 0) ('Loan interest', l.interestMinor),
+  ];
+  return WrapCardView(
+    summary:
+        'Financial costs: ${money(f.financialCostsMinor)} went to fees, '
+        'charges and interest. $line '
+        '${[for (final (l, v) in rows) '$l ${money(v)}'].join(', ')}.',
+    body: _column([
+      const WrapText('Financial costs', size: 16),
+      CountUp(f.financialCostsMinor, format: money, size: 48),
+      const SizedBox(height: 8),
+      const WrapText(
+        'went to fees, charges and interest.',
+        size: 22,
+        weight: FontWeight.w800,
+      ),
+      if (line.isNotEmpty) ...[_gap, WrapText(line, size: 16)],
+      WrapBox(children: [for (final (l, v) in rows) WrapRow(l, money(v))]),
+    ]),
+  );
+}
+
+/// Fuliza use and days with no recorded spending, against the year before
+/// when it is compared. Never "no-spend days": a day whose records never
+/// reached the app looks just the same.
+WrapCardView habitsCard(YearReview r) {
+  final f = r.now;
+  final b = r.before;
+  final run = f.longestRunStart == null
+      ? null
+      : 'Longest stretch with no recorded spending: '
+            '${_plural(f.longestRun, 'day')}, from '
+            '${_date(f.longestRunStart!)}.';
+  return WrapCardView(
+    summary:
+        'Your habits. You used Fuliza ${_plural(f.fulizaDraws, 'time')}'
+        '${b == null ? '' : ', against ${b.fulizaDraws} the year before'}. '
+        '${_plural(f.noRecordedSpendDays, 'day')} with no recorded spending'
+        '${b == null ? '' : ', against ${b.noRecordedSpendDays}'}. '
+        '${run ?? ''}',
+    body: _column([
+      const WrapText('Your habits', size: 16),
+      _Versus(b?.fulizaDraws, f.fulizaDraws, 'times you used Fuliza'),
+      _Versus(
+        b?.noRecordedSpendDays,
+        f.noRecordedSpendDays,
+        'days with no recorded spending',
+      ),
+      if (run != null) ...[
+        const SizedBox(height: 18),
+        WrapText(run, size: 20, weight: FontWeight.w800),
+      ],
+    ]),
+  );
+}
+
+/// A business's profit, from its books' Profit and Loss: revenue less
+/// costs, with what customers owed and stock at the end beside it.
+WrapCardView profitCard(YearReview r) {
+  final money = _moneyOf(r);
+  final b = r.business!;
+  final change = b.profitChangePercent;
+  final rows = [
+    ('Revenue', b.revenueMinor),
+    ('Costs', b.costsMinor),
+    ('Profit', b.profitMinor),
+    if (b.receivablesMinor > 0) ('Owed by customers', b.receivablesMinor),
+    if (b.stockMinor > 0) ('Stock', b.stockMinor),
+  ];
+  final end = _date(r.now.to.addDays(-1));
+  return WrapCardView(
+    summary:
+        'Profit. ${b.name} made ${money(b.profitMinor)} in ${r.year}'
+        '${change == null ? '' : ', ${_changeWords(change)} on ${r.year - 1}'}. '
+        '${[for (final (l, v) in rows) '$l ${money(v)}'].join('. ')}. '
+        'From your Profit and Loss; owed and stock as at $end.',
+    body: _column([
+      const WrapText('Profit', size: 16),
+      CountUp(b.profitMinor, format: money, size: 48),
+      if (change != null) _Pill('${_arrow(change)} on ${r.year - 1}'),
+      WrapBox(children: [for (final (l, v) in rows) WrapRow(l, money(v))]),
+      _gap,
+      WrapText(
+        'From your Profit and Loss. Owed and stock as at $end.',
+        size: 15,
+      ),
+    ]),
+  );
+}
+
+/// A business's customers, sales and work: what it keeps, nothing more.
+WrapCardView workCard(YearReview r) {
+  final b = r.business!;
+  final hours = (b.minutes / 60).round();
+  final rows = [
+    if (b.sales > 0) ('Sales', _count(b.sales)),
+    if (b.daysWorked > 0) ('Days worked', _count(b.daysWorked)),
+    if (hours > 0) ('Hours', _count(hours)),
+    if (b.busiestProject case final p?)
+      ('Busiest project', '$p · ${(b.busiestMinutes / 60).round()} h'),
+  ];
+  final big = b.customers > 0
+      ? _plural(b.customers, 'customer')
+      : _plural(b.sales, 'sale');
+  return WrapCardView(
+    summary:
+        'Customers and work. $big. '
+        '${[for (final (l, v) in rows) '$l: $v'].join('. ')}',
+    body: _column([
+      const WrapText('Customers and work', size: 16),
+      WrapText(big, size: 52, weight: FontWeight.w900, big: true),
+      if (rows.isNotEmpty)
+        WrapBox(children: [for (final (l, v) in rows) WrapRow(l, v)]),
+    ]),
+  );
+}
+
+/// The invoices issued in the year and when they were paid: due ones on
+/// time or late, those overdue at the end, those not yet due and those
+/// with no due date, which are never called on time.
+WrapCardView invoicesCard(YearReview r) {
+  final t = r.business!.timing;
+  final invoiced = [
+    for (final MapEntry(:key, :value) in t.invoiced.entries)
+      formatMoney(Money(value, currency: key)),
+  ].join(' · ');
+  final rows = [
+    ('Invoiced', invoiced),
+    if (t.due > 0) ('Paid on time', '${t.paidOnTime} of ${t.due} due'),
+    if (t.paidLate > 0) ('Paid late', _count(t.paidLate)),
+    if (t.overdue > 0) ('Overdue, unpaid', _count(t.overdue)),
+    if (t.notYetDue > 0) ('Not yet due', _count(t.notYetDue)),
+    if (t.noDueDate > 0) ('No due date', _count(t.noDueDate)),
+    if (t.averageDaysToPay case final d?) ('Days to get paid', 'About $d'),
+  ];
+  return WrapCardView(
+    summary:
+        'Invoices. ${_plural(t.issued, 'invoice')} issued. '
+        '${[for (final (l, v) in rows) '$l: $v'].join('. ')}.',
+    body: _column([
+      const WrapText('Invoices', size: 16),
+      CountUp(t.issued, format: (v) => _plural(v, 'invoice'), size: 52),
+      const WrapText('issued.', size: 22, weight: FontWeight.w800),
+      WrapBox(children: [for (final (l, v) in rows) WrapRow(l, v)]),
+    ]),
+  );
+}
+
+/// Personal's other spaces, each with its profit on its own books: never
+/// added to Personal's figures or to each other.
+WrapCardView businessesCard(YearReview r) {
+  String profit(WrapBusinessLine b) => switch (b.profitMinor) {
+    null => "Couldn't read",
+    final p => 'Profit ${formatMoney(Money(p, currency: b.currency))}',
+  };
+  const note =
+      'Each on its own books, not added to Personal. Each has its own '
+      'story in Your years.';
+  return WrapCardView(
+    summary:
+        'Your businesses. '
+        '${[for (final b in r.businesses) '${b.name}: ${profit(b)}'].join('. ')}. '
+        '$note',
+    body: _column([
+      const WrapText('Your businesses', size: 16),
+      WrapText(
+        _plural(r.businesses.length, 'business', 'businesses'),
+        size: 52,
+        weight: FontWeight.w900,
+        big: true,
+      ),
+      WrapBox(
+        children: [for (final b in r.businesses) WrapRow(b.name, profit(b))],
+      ),
+      _gap,
+      const WrapText(note, size: 15),
+    ]),
+  );
+}
+
+/// The lines of the share card. Hidden (the default) swaps names for plain
+/// words and amounts and rates for dots.
+List<(String, String)> shareRows(YearReview r, {required bool hidden}) {
+  final money = _moneyOf(r);
+  final f = r.now;
+  String amount(int minor) => hidden ? '${f.currency} •••••' : money(minor);
+  final b = r.business;
+  if (b != null) {
+    return [
+      if (b.revenueMinor != 0) ('Revenue', amount(b.revenueMinor)),
+      if (b.revenueMinor != 0 || b.costsMinor != 0)
+        ('Profit', amount(b.profitMinor)),
+      // Counts say how big a business is: hidden with the amounts.
+      if (b.customers > 0) ('Customers', hidden ? '••' : _count(b.customers)),
+      if (b.timing.issued > 0)
+        ('Invoices', hidden ? '••' : _count(b.timing.issued)),
+      if (f.topInMonth case final m?) ('Busiest month', _monthNames[m - 1]),
+    ];
+  }
+  // A rate is shared only when it reads as one: 0 to 100.
+  int? asRate(int? p) => p == null || p < 0 || p > 100 ? null : p;
+  final rate = asRate(f.savingsRatePercent);
+  final rateBefore = asRate(r.before?.savingsRatePercent);
+  return [
+    if (rate != null)
+      (
+        'Savings rate',
+        hidden
+            ? '••%'
+            : rateBefore == null
+            ? '$rate%'
+            : '$rate% · was $rateBefore%',
+      ),
+    if (f.places.isNotEmpty)
+      ('Top spot', hidden ? f.places.first.generic : f.places.first.name),
+    if (f.people.isNotEmpty)
+      ('Top person', hidden ? f.people.first.generic : f.people.first.name),
+    if (f.topWeekday case final d?) ('Big day', '${_weekdayNames[d - 1]}s'),
+    if (f.daysLasted case final days?) ('Pay lasted', _plural(days, 'day')),
+    if (f.moneyInMinor > 0) ('Money received', amount(f.moneyInMinor)),
+    if (f.financialCostsMinor > 0)
+      ('Financial costs', amount(f.financialCostsMinor)),
+  ];
+}
+
+/// The share card's picture.
+class ShareCardBox extends StatelessWidget {
+  const ShareCardBox({super.key, required this.review, required this.hidden});
+
+  final YearReview review;
+  final bool hidden;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = review;
+    final colours = wrapPalette[wrapColourOfReview(r)];
+    final year = r.soFar ? '${r.year} so far' : '${r.year}';
+    final String who;
+    final String title;
+    if (r.isBusiness) {
+      who = hidden ? 'My business' : r.space.name;
+      title = 'Year in business';
+    } else {
+      who = r.name == null || hidden ? 'My' : "${r.name}'s";
+      title = r.now.hasPersonality
+          ? r.now.moneyType.type.label
+          : 'Year in money';
+    }
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [colours.$1, colours.$2],
+        ),
+        borderRadius: const BorderRadius.all(Radius.circular(22)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          WrapText(r.isBusiness ? '$who · $year' : '$who $year', size: 15),
+          WrapText(title, size: 26, weight: FontWeight.w900),
+          if (!r.isBusiness && r.now.hasPersonality)
+            const WrapText('Spending personality, just for fun', size: 13),
+          for (final (l, v) in shareRows(r, hidden: hidden)) WrapRow(l, v),
+          const SizedBox(height: 6),
+          const WrapText('Pesa Clarity', size: 13),
+        ],
+      ),
+    );
+  }
 }
 
 class _Choice extends StatelessWidget {
@@ -422,138 +1101,6 @@ class _Choice extends StatelessWidget {
   }
 }
 
-WrapCardView moneyInCard(YearReview r) {
-  final now = r.now;
-  final kept = now.keptPercent;
-  final before = r.before;
-  final keptBefore = kept == null ? null : before?.keptPercent;
-  final change = r.inChangePercent;
-  final line = switch (keptBefore) {
-    _ when kept == null => '',
-    null when kept > 0 => 'Every shilling kept is a choice. Nice work.',
-    null => 'Next year, let some of it stay.',
-    final b when kept > b && b > 0 && kept >= b * 2 =>
-      "That's double last year. Whatever you did, keep doing it.",
-    final b when kept > b => 'More than last year. Quiet progress counts.',
-    final b when kept == b => 'Same as last year. Steady.',
-    _ => 'Less than last year. A plan for next year can help.',
-  };
-  final inText = _kes(now.inMinor);
-  return WrapCardView(
-    summary:
-        'In ${r.year} you brought in $inText'
-        '${change == null ? '' : ', ${_changeWords(change)} on ${r.year - 1}'}. '
-        '${kept == null ? '' : 'You kept $kept% of it'}'
-        '${keptBefore == null ? '' : ', against $keptBefore% the year before'}'
-        '${kept == null ? '' : '. $line'}',
-    body: _column([
-      WrapText('In ${r.year} you brought in', size: 16),
-      CountUp(now.inMinor, format: _kes, size: 48),
-      if (change != null) _Pill('${_arrow(change)} on ${r.year - 1}'),
-      if (kept != null) ...[
-        const SizedBox(height: 22),
-        WrapText(
-          'and you kept $kept% of it.',
-          size: 22,
-          weight: FontWeight.w800,
-        ),
-        ExcludeSemantics(
-          child: _column([
-            _Meter('${r.year}', kept),
-            if (keptBefore != null) _Meter('${r.year - 1}', keptBefore),
-          ]),
-        ),
-        const SizedBox(height: 22),
-        WrapText(line, size: 16),
-      ],
-    ]),
-  );
-}
-
-String _arrow(int change) => change >= 0 ? '▲ $change%' : '▼ ${change.abs()}%';
-
-String _changeWords(int change) =>
-    change >= 0 ? 'up $change%' : 'down ${change.abs()}%';
-
-/// The money type, face down until [open].
-WrapCardView moneyTypeCard(
-  YearReview r, {
-  required bool open,
-  required VoidCallback onOpen,
-}) {
-  final pick = r.now.moneyType;
-  final last = r.before?.moneyType.type;
-  final why = _typeWhy(pick.type, r.now);
-  final extra = [
-    if (last != null)
-      last == pick.type
-          ? 'Same as ${r.year - 1}.'
-          : 'In ${r.year - 1} you were ${last.label}.',
-    if (pick.nearMiss case final near?) 'Near miss: ${near.label}.',
-  ].join(' ');
-  return WrapCardView(
-    waits: !open,
-    summary: open
-        ? 'Your ${r.year} money type is ${pick.type.label}. $why $extra'
-        : 'Your ${r.year} money type is hidden. Use Reveal to see it.',
-    body: _column([
-      const WrapText('We looked at how you move money.', size: 16),
-      const SizedBox(height: 8),
-      WrapText(
-        'Your ${r.year} money type is…',
-        size: 22,
-        weight: FontWeight.w800,
-      ),
-      const SizedBox(height: 18),
-      _Flip(
-        open: open,
-        onOpen: onOpen,
-        back: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            WrapText(
-              pick.type.label,
-              size: 30,
-              weight: FontWeight.w900,
-              color: BrandTokens.text,
-              align: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            WrapText(
-              why,
-              size: 15,
-              color: BrandTokens.text,
-              align: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-      if (open && extra.isNotEmpty) ...[
-        const SizedBox(height: 14),
-        WrapText(extra, size: 15),
-      ],
-    ]),
-  );
-}
-
-String _typeWhy(MoneyType type, YearFigures f) {
-  String pc(double share) => '${(share * 100).round()}%';
-  final p = f.pattern;
-  return switch (type) {
-    MoneyType.provider =>
-      '${pc(p.familyShare)} of what you spent went to family.',
-    MoneyType.billPayer => '${pc(p.billShare)} of it went to paybills.',
-    MoneyType.steadySaver => 'You kept ${f.keptPercent ?? 0}% of money in.',
-    MoneyType.weekendSpender =>
-      '${pc(p.weekendShare)} of your spending was on weekends.',
-    MoneyType.cashMover => '${pc(p.cashShare)} of your money left as cash.',
-    MoneyType.hustler =>
-      '${pc(p.businessShare)} of your money in came from business.',
-    MoneyType.planner => 'Your months looked a lot alike. Planned.',
-    MoneyType.balancer => 'A bit of everything, nothing too much.',
-  };
-}
-
 class _Flip extends StatelessWidget {
   const _Flip({required this.open, required this.onOpen, required this.back});
 
@@ -566,7 +1113,7 @@ class _Flip extends StatelessWidget {
     final still = MediaQuery.disableAnimationsOf(context);
     final front = Semantics(
       button: true,
-      label: 'Reveal my money type',
+      label: 'Reveal my spending personality',
       excludeSemantics: true,
       child: Material(
         color: Colors.white.withValues(alpha: 0.12),
@@ -620,41 +1167,12 @@ class _Flip extends StatelessWidget {
   }
 }
 
-WrapCardView placesCard(YearReview r) {
-  final places = r.now.places;
-  final first = places.first;
-  final head = first.count >= 50
-      ? '${first.name} basically knows you by name.'
-      : 'You kept going back to ${first.name}.';
-  return WrapCardView(
-    summary:
-        'Your top ${places.length} spots. $head '
-        '${[for (final (i, p) in places.indexed) '${i + 1}, ${p.name}: ${_plural(p.count, 'time')}, ${_kes(p.amountMinor)}'].join('. ')}.',
-    body: _column([
-      WrapText('Your top ${places.length} spots', size: 16),
-      const SizedBox(height: 6),
-      WrapText(head, size: 22, weight: FontWeight.w800),
-      const SizedBox(height: 8),
-      Container(
-        margin: const EdgeInsets.only(top: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        decoration: BoxDecoration(
-          color: BrandTokens.surface,
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Column(
-          children: [for (final (i, p) in places.indexed) _Ranked(i + 1, p)],
-        ),
-      ),
-    ]),
-  );
-}
-
 class _Ranked extends StatelessWidget {
-  const _Ranked(this.rank, this.payee);
+  const _Ranked(this.rank, this.payee, this.money);
 
   final int rank;
   final YearPayee payee;
+  final String Function(int) money;
 
   @override
   Widget build(BuildContext context) {
@@ -708,7 +1226,7 @@ class _Ranked extends StatelessWidget {
                   color: ink,
                 ),
                 WrapText(
-                  '${_plural(payee.count, 'time')} · ${_kes(payee.amountMinor)}',
+                  '${_plural(payee.count, 'time')} · ${money(payee.amountMinor)}',
                   size: 13,
                   weight: FontWeight.w500,
                   color: BrandTokens.textMuted,
@@ -720,136 +1238,6 @@ class _Ranked extends StatelessWidget {
       ),
     );
   }
-}
-
-WrapCardView personCard(YearReview r) {
-  final p = r.now.people.first;
-  final weeks = r.now.from.daysUntil(r.now.to) / 7;
-  final line = p.count >= weeks * 0.8
-      ? "That's almost once a week. They noticed."
-      : p.count >= 12
-      ? "That's more than once a month. Someone's lucky."
-      : 'Small and steady. It adds up.';
-  return WrapCardView(
-    summary:
-        'Your number one person is ${p.name}. '
-        '${_plural(p.count, 'time')}, ${_kes(p.amountMinor)}. $line',
-    body: _column([
-      const WrapText('Your number one person', size: 16),
-      const SizedBox(height: 16),
-      WrapText(p.name, size: 56, weight: FontWeight.w900, big: true),
-      _gap,
-      WrapText(
-        '${_plural(p.count, 'time')}. ${_kes(p.amountMinor)}.',
-        size: 22,
-        weight: FontWeight.w800,
-      ),
-      const SizedBox(height: 10),
-      WrapText(line, size: 16),
-    ]),
-  );
-}
-
-WrapCardView rhythmCard(YearReview r) {
-  final day = r.now.topWeekday!;
-  final name = _weekdayNames[day - 1];
-  final lastDay = r.before?.topWeekday;
-  final lasted = r.now.daysLasted;
-  final lastedBefore = r.before?.daysLasted;
-  final pill = lastDay == null
-      ? null
-      : lastDay == day
-      ? '${name}s had you in ${r.year - 1} too'
-      : '${_weekdayNames[lastDay - 1]}s had you in ${r.year - 1}';
-  final payday = lasted == null
-      ? null
-      : 'Payday to payday, your money lasted ${_plural(lasted, 'day')}.'
-            '${lastedBefore == null ? '' : ' Last year: $lastedBefore.'}';
-  return WrapCardView(
-    summary:
-        'Your rhythm. You spent most on ${name}s. '
-        '${pill == null ? '' : '$pill. '}${payday ?? ''}',
-    body: _column([
-      const WrapText('Your rhythm', size: 16),
-      WrapText('$name person.', size: 52, weight: FontWeight.w900, big: true),
-      if (pill != null) _Pill(pill),
-      const SizedBox(height: 18),
-      ExcludeSemantics(
-        child: _Bars(
-          r.now.weekdayOutMinor,
-          const ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
-          highlight: day - 1,
-          height: 130,
-        ),
-      ),
-      if (payday != null) ...[
-        const SizedBox(height: 16),
-        WrapText(payday, size: 16),
-      ],
-    ]),
-  );
-}
-
-WrapCardView leaksCard(YearReview r) {
-  final f = r.now;
-  final everyday = everydayOf(f.leaksMinor);
-  final change = r.leaksChangePercent;
-  final compare = change == null
-      ? ''
-      : change <= 0
-      ? " But it's down ${change.abs()}% on ${r.year - 1}."
-      : " That's up $change% on ${r.year - 1}.";
-  final line = "That's about ${everyday.count} ${everyday.what}.$compare";
-  final rows = [
-    if (f.chargesMinor > 0) ('M-Pesa and bank charges', f.chargesMinor),
-    if (f.exchangeMinor > 0) ('Bank rates on exchange', f.exchangeMinor),
-    if (f.fulizaFeesMinor > 0) ('Fuliza', f.fulizaFeesMinor),
-  ];
-  return WrapCardView(
-    summary:
-        'The small leaks: ${_kes(f.leaksMinor)} went to fees, charges and '
-        'Fuliza. $line '
-        '${[for (final (l, v) in rows) '$l ${_kes(v)}'].join(', ')}.',
-    body: _column([
-      const WrapText('The small leaks', size: 16),
-      CountUp(f.leaksMinor, format: _kes, size: 48),
-      const SizedBox(height: 8),
-      const WrapText(
-        'went to fees, charges and Fuliza.',
-        size: 22,
-        weight: FontWeight.w800,
-      ),
-      _gap,
-      WrapText(line, size: 16),
-      WrapBox(children: [for (final (l, v) in rows) WrapRow(l, _kes(v))]),
-    ]),
-  );
-}
-
-WrapCardView glowUpCard(YearReview r) {
-  final f = r.now;
-  final b = r.before;
-  final run = f.longestRunStart == null
-      ? null
-      : 'Longest no-spend run: ${_plural(f.longestRun, 'day')} in '
-            '${_monthNames[f.longestRunStart!.month - 1]}.'
-            '${f.longestRun >= 5 ? ' Legendary.' : ''}';
-  return WrapCardView(
-    summary:
-        'Your glow-up. You used Fuliza ${_plural(f.fulizaDraws, 'time')}'
-        '${b == null ? '' : ', against ${b.fulizaDraws} the year before'}. '
-        '${_plural(f.noSpendDays, 'no-spend day')}'
-        '${b == null ? '' : ', against ${b.noSpendDays}'}. ${run ?? ''}',
-    body: _column([
-      const WrapText('Your glow-up', size: 16),
-      _Versus(b?.fulizaDraws, f.fulizaDraws, 'times you used Fuliza'),
-      _Versus(b?.noSpendDays, f.noSpendDays, 'no-spend days'),
-      if (run != null) ...[
-        const SizedBox(height: 18),
-        WrapText(run, size: 22, weight: FontWeight.w800),
-      ],
-    ]),
-  );
 }
 
 class _Versus extends StatelessWidget {
@@ -902,114 +1290,4 @@ class _Versus extends StatelessWidget {
       ],
     ),
   );
-}
-
-WrapCardView businessCard(YearReview r) {
-  final b = r.businesses.first;
-  final hours = (b.minutes / 60).round();
-  final invoiced = [
-    for (final MapEntry(:key, :value) in b.invoiced.entries)
-      formatMoney(Money(value, currency: key)),
-  ].join(' + ');
-  final change = b.profitChangePercent;
-  final line = change == null
-      ? (b.profitMinor > 0 ? 'In profit. Boss moves.' : 'Building. Keep going.')
-      : change >= 0
-      ? 'Profit up $change% on ${r.year - 1}. Boss moves.'
-      : 'Profit down ${change.abs()}% on ${r.year - 1}. Next year is yours.';
-  return WrapCardView(
-    summary:
-        'Meanwhile at ${b.name}: ${_plural(b.daysWorked, 'day')} worked, '
-        '${_plural(hours, 'hour')}, ${_plural(b.clients, 'client')}. '
-        '${invoiced.isEmpty ? '' : 'Invoiced $invoiced. '}'
-        '${b.invoices == 0 ? '' : 'Paid on time: ${b.paidOnTime} of ${b.invoices}. '}'
-        '${b.busiestProject == null ? '' : 'Busiest project: ${b.busiestProject}. '}$line',
-    body: _column([
-      WrapText('Meanwhile at ${b.name}', size: 16),
-      CountUp(
-        b.daysWorked,
-        format: (v) => '$v ${v == 1 ? 'day' : 'days'}',
-        size: 52,
-      ),
-      WrapText(
-        'worked. ${_plural(hours, 'hour')}. ${_plural(b.clients, 'client')}.',
-        size: 22,
-        weight: FontWeight.w800,
-      ),
-      WrapBox(
-        children: [
-          if (invoiced.isNotEmpty) WrapRow('Invoiced', invoiced),
-          if (b.invoices > 0)
-            WrapRow('Paid on time', '${b.paidOnTime} of ${b.invoices}'),
-          if (b.busiestProject case final p?)
-            WrapRow(
-              'Busiest project',
-              '$p · ${(b.busiestMinutes / 60).round()} h',
-            ),
-        ],
-      ),
-      const SizedBox(height: 18),
-      WrapText(line, size: 16),
-    ]),
-  );
-}
-
-/// The lines of the share card: hidden swaps names for plain words and
-/// amounts for dots.
-List<(String, String)> shareRows(YearReview r, {required bool hidden}) {
-  final f = r.now;
-  String amount(int minor) =>
-      hidden ? '${BaseCurrency.code} •••••' : _kes(minor);
-  final kept = f.keptPercent;
-  final keptBefore = r.before?.keptPercent;
-  return [
-    if (kept != null)
-      ('Kept', keptBefore == null ? '$kept%' : '$kept% · was $keptBefore%'),
-    if (f.places.isNotEmpty)
-      ('Top spot', hidden ? f.places.first.generic : f.places.first.name),
-    if (f.people.isNotEmpty)
-      ('Top person', hidden ? f.people.first.generic : f.people.first.name),
-    if (f.topWeekday case final d?) ('Big day', '${_weekdayNames[d - 1]}s'),
-    if (f.daysLasted case final days?) ('Pay lasted', _plural(days, 'day')),
-    if (f.inMinor > 0) ('Brought in', amount(f.inMinor)),
-    if (f.leaksMinor > 0) ('Small leaks', amount(f.leaksMinor)),
-  ];
-}
-
-/// The share card's picture.
-class ShareCardBox extends StatelessWidget {
-  const ShareCardBox({super.key, required this.review, required this.hidden});
-
-  final YearReview review;
-  final bool hidden;
-
-  @override
-  Widget build(BuildContext context) {
-    final type = review.now.moneyType.type;
-    final who = review.name == null || hidden ? 'My' : "${review.name}'s";
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            wrapPalette[wrapColourOf(type)].$1,
-            wrapPalette[wrapColourOf(type)].$2,
-          ],
-        ),
-        borderRadius: const BorderRadius.all(Radius.circular(22)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          WrapText('$who ${review.year}', size: 15),
-          WrapText(type.label, size: 26, weight: FontWeight.w900),
-          for (final (l, v) in shareRows(review, hidden: hidden)) WrapRow(l, v),
-          const SizedBox(height: 6),
-          const WrapText('Pesa Clarity', size: 13),
-        ],
-      ),
-    );
-  }
 }
