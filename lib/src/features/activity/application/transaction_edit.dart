@@ -182,6 +182,23 @@ class TransactionEditor {
     return () => edits.restore(deleted);
   }
 
+  /// "Same payment" on a card payment in another currency and its
+  /// account's debit when no rate was kept for their day (Phase 2, L-9):
+  /// see [TransactionEdits.sameCardPayment]. Returns what brings both back
+  /// as they were, or null when nothing changed.
+  Future<Future<bool> Function()?> sameCardPayment(
+    int cardId,
+    int debitId,
+  ) async {
+    final edits = _edits;
+    final deleted = await edits.sameCardPayment(cardId, debitId);
+    if (deleted == null) return null;
+    return () async {
+      final back = await edits.restore(deleted);
+      return await edits.undoEdit(cardId) && back;
+    };
+  }
+
   /// Lets go of [ids] in Recently deleted, for good.
   Future<void> forget(Iterable<int> ids) => _edits.forget(ids);
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/money/exact_rate.dart';
 import '../../core/time/clock.dart';
 import '../../domain/ledger/delete_impact.dart';
 import '../../domain/ledger/ledger_role.dart';
@@ -585,6 +586,69 @@ class TransactionEdits {
         .write(TransactionVersionsCompanion(undoneAt: Value(_clock())));
     return true;
   });
+
+  /// "Same payment" on a card payment [cardId] in another currency and its
+  /// account's debit [debitId], when no rate was kept for their day so their
+  /// amounts could not be checked (Phase 2, L-9). The card payment stays,
+  /// with the rate the person got kept on it exactly: the debit's amount
+  /// over the card's, as a merge of card twins keeps it, so it counts as
+  /// the debit's amount to the cent. The debit goes to Recently deleted.
+  /// The card payment as it was is kept in its edit history, so [undoEdit]
+  /// takes the rate back. Returns the deleted debit, or null when either is
+  /// gone or they are not such a pair.
+  Future<DeletedTransaction?> sameCardPayment(int cardId, int debitId) =>
+      _db.transaction(() async {
+        final card = await _row(cardId);
+        final debit = await _row(debitId);
+        if (card == null ||
+            debit == null ||
+            card.accountId != debit.accountId ||
+            card.direction != TransactionDirection.outflow ||
+            debit.direction != TransactionDirection.outflow ||
+            card.fxRateMicros != null) {
+          return null;
+        }
+        final account = await (_db.select(
+          _db.accounts,
+        )..where((a) => a.id.equals(card.accountId))).getSingle();
+        if (card.currency == account.currency ||
+            debit.currency != account.currency) {
+          return null;
+        }
+        final rate = ExactRate.fromAmounts(
+          fromMinor: debit.amountMinor,
+          fromCurrency: account.currency,
+          toMinor: card.amountMinor,
+          toCurrency: card.currency,
+        );
+        if (rate == null) return null;
+        await _db
+            .into(_db.transactionVersions)
+            .insert(
+              TransactionVersionsCompanion.insert(
+                transactionId: cardId,
+                before: jsonEncode(card.toJson()),
+                changedBy: 'person',
+                source: 'same_payment',
+                changedAt: _clock(),
+              ),
+            );
+        await (_db.update(
+          _db.transactions,
+        )..where((t) => t.id.equals(cardId))).write(
+          TransactionsCompanion(
+            fxRateCurrency: Value(account.currency),
+            fxRateMicros: Value(rate.micros),
+            fxRateNum: Value(rate.numerator),
+            fxRateDen: Value(rate.denominator),
+          ),
+        );
+        return delete(
+          debitId,
+          reason: 'The same payment as a card payment',
+          from: 'same_payment',
+        );
+      });
 
   /// A loan lent in [old] ("I lent this"), or a family debt borrowed in it
   /// ("A loan to me"), copied its amount and date: what still matches
