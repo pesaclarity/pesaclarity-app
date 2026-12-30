@@ -88,10 +88,12 @@ Future<bool> confirmLinkedDelete(
   BuildContext context, {
   required DeleteImpact impact,
   required DeletedThing thing,
+  String? loan,
 }) async =>
     await showAppSheet<bool>(
       context: context,
-      builder: (_) => DeleteImpactSheet(impact: impact, thing: thing),
+      builder: (_) =>
+          DeleteImpactSheet(impact: impact, thing: thing, loan: loan),
     ) ??
     false;
 
@@ -99,11 +101,16 @@ class DeleteImpactSheet extends ConsumerWidget {
   const DeleteImpactSheet({
     required this.impact,
     required this.thing,
+    this.loan,
     super.key,
   });
 
   final DeleteImpact impact;
   final DeletedThing thing;
+
+  /// What it does to the loan it is linked to, said as the plain confirm
+  /// says it, so the linked sheet leaves nothing out (L-3).
+  final String? loan;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -205,6 +212,10 @@ class DeleteImpactSheet extends ConsumerWidget {
             DeleteImpactText.bills(impact.billsPlaced),
             DeleteImpactText.billsNoLonger,
           ),
+        if (loan case final loan? when owed == null) ...[
+          const SizedBox(height: 8),
+          Text(loan, key: const Key('delete-impact-loan')),
+        ],
         const SizedBox(height: 8),
         Text(
           side != null

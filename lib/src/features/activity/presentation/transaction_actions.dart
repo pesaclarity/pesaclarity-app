@@ -129,6 +129,9 @@ class TransactionActions extends ConsumerWidget {
     final impact = await ref.read(deleteImpactProvider(id).future);
     if (!context.mounted) return;
     final linked = impact != null && impact.linked;
+    final loanText = loan == null
+        ? null
+        : TransactionEditText.loanGoes(loan.link, loan.person, money);
     final yes = linked
         ? await confirmLinkedDelete(
             context,
@@ -140,6 +143,7 @@ class TransactionActions extends ConsumerWidget {
               currency: currency,
               outflow: outflow,
             ),
+            loan: loanText,
           )
         : await confirmDelete(
             context,
@@ -149,9 +153,7 @@ class TransactionActions extends ConsumerWidget {
               account: accountName,
               outflow: outflow,
               day: shortDate(CalendarDate.local(occurredAt)),
-              loan: loan == null
-                  ? null
-                  : TransactionEditText.loanGoes(loan.link, loan.person, money),
+              loan: loanText,
             ),
           );
     if (!yes || !context.mounted) return;

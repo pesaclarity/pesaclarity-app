@@ -265,6 +265,48 @@ void main() {
     );
   });
 
+  testAppWidgets('the loan still says it goes when the delete also reaches '
+      'a bill (L-3)', (tester) async {
+    final db = openTestDatabase();
+    final id = (await tester.runAsync(() async {
+      final id = await _typedIn(db);
+      await DriftLoanLinksRepository(db).lend(
+        id,
+        person: 'Test Grace',
+        amountMinor: 500000,
+        lentOn: CalendarDate(2026, 11, 19),
+      );
+      final item = await db
+          .into(db.budgetItems)
+          .insert(
+            BudgetItemsCompanion.insert(
+              month: 202611,
+              name: 'School trip',
+              amountMinor: 500000,
+              kind: BudgetItemKind.oneOff,
+            ),
+          );
+      await db
+          .into(db.billAllocations)
+          .insert(
+            BillAllocationsCompanion.insert(
+              transactionId: id,
+              budgetItemId: Value(item),
+              amountMinor: 500000,
+              currency: 'KES',
+              createdAt: DateTime.utc(2026, 11, 19),
+            ),
+          );
+      return id;
+    }))!;
+    await _pump(tester, db, id);
+
+    await tester.tap(find.byKey(const Key('transaction-delete')));
+    await _settle(tester);
+    expect(find.byKey(const Key('delete-impact-go')), findsOneWidget);
+    expect(find.text('The loan to Test Grace goes with it.'), findsOneWidget);
+  });
+
   testAppWidgets('screen 3: an own move says what changes on each side and '
       'deletes both; Undo brings both back', (tester) async {
     final db = openTestDatabase();
