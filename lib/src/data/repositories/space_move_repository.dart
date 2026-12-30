@@ -667,6 +667,10 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
         }
       });
     });
+    // An own transfer's other half stays here, now on its own.
+    await (_source.update(_source.transactions)
+          ..where((t) => t.transferPairId.equals(tx.id)))
+        .write(const TransactionsCompanion(transferPairId: Value(null)));
     await (_source.delete(
       _source.transactions,
     )..where((t) => t.id.equals(tx.id))).go();
