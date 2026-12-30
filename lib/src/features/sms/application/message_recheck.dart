@@ -133,8 +133,11 @@ class MessageRecheck {
         // As when first read: a message naming no account of its own is
         // on the account in the institution's currency.
         final currency = p.ownAccount == null ? on.pack.currency : p.currency;
-        final reference = ownAccountReference(p.ownAccount);
         final current = accounts[row.accountId];
+        // A Pochi la Biashara row stays on its line's Pochi (D-27).
+        final reference = pochi && isPochiReference(current?.reference)
+            ? current!.reference
+            : ownAccountReference(p.ownAccount);
         // A message that names no account of its own says nothing about
         // which of the institution's accounts it is on: one on a second
         // M-Pesa line stays there.

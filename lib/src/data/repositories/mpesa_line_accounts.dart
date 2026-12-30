@@ -1,8 +1,8 @@
 import 'package:drift/drift.dart';
 
-import '../../domain/accounts/mpesa_family.dart';
 import '../../domain/accounts/mpesa_lines.dart';
 import '../database/app_database.dart';
+import 'accounts_repository.dart' show isPochiColumn;
 
 /// The M-Pesa accounts in [db] that line [lineId] is read into.
 Future<List<Account>> mpesaLineAccounts(AppDatabase db, String lineId) =>
@@ -60,8 +60,7 @@ Future<List<TransactionRecord>> storedMpesaTransactions(AppDatabase db) async {
       await (db.select(t).join([innerJoin(a, a.id.equalsExp(t.accountId))])
             ..where(
               a.institutionId.equals(mpesaInstitutionId) &
-                  (a.reference.isNull() |
-                      a.reference.equals(pochiReference).not()),
+                  (a.reference.isNull() | isPochiColumn(a.reference).not()),
             )
             ..orderBy([OrderingTerm.asc(t.occurredAt)]))
           .get();

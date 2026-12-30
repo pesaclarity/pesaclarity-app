@@ -8,6 +8,7 @@ import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/review_inbox_repository.dart'
     show pochiAskItems, reviewAndSettingsUpdates;
 import '../../../domain/accounts/mpesa_family.dart';
+import '../../../domain/accounts/mpesa_lines.dart' show lineOfReference;
 import '../../sms/application/sms_capture_providers.dart';
 import '../../sms/application/sms_ingestor.dart';
 import '../domain/institution.dart';
@@ -70,29 +71,53 @@ class PochiAsk {
   Future<int> add() async {
     final items = await _items();
     final first = items.firstOrNull?.receivedAt ?? DateTime.now().toUtc();
-    await DriftAccountsRepository(_db).accountForInstitution(
-      mpesa.id,
-      name: pochiName,
-      type: AccountType.other,
-      openingDate: first,
-      currency: mpesa.pack.currency,
-      reference: pochiReference,
-    );
+    // Each line's Pochi is its own account (D-27): the waiting messages by
+    // the line they came on, the first line's when it is not known.
+    final byLine = <String?, List<ReviewItem>>{};
+    for (final item in items) {
+      (byLine[await _lineOf(item)] ??= []).add(item);
+    }
+    final accounts = DriftAccountsRepository(_db);
+    for (final line in byLine.isEmpty ? const [null] : byLine.keys) {
+      await accounts.accountForInstitution(
+        mpesa.id,
+        name: pochiName,
+        type: AccountType.other,
+        openingDate: byLine[line]?.first.receivedAt ?? first,
+        currency: mpesa.pack.currency,
+        reference: pochiReferenceOn(line),
+      );
+    }
     await DriftAppSettingsRepository(_db)
         .writeJson(pochiDeclinedKey, {'declined': false});
-    if (items.isEmpty) return 0;
-    final read = await ingestor.ingest(
-      [
-        for (final item in items)
-          SmsMessage(
-            sender: item.sender,
-            body: item.body!,
-            receivedAt: item.receivedAt,
-          ),
-      ],
-      [mpesa],
-    );
-    return read.added;
+    var added = 0;
+    for (final MapEntry(key: line, value: waiting) in byLine.entries) {
+      final read = await ingestor.ingest(
+        [
+          for (final item in waiting)
+            SmsMessage(
+              sender: item.sender,
+              body: item.body!,
+              receivedAt: item.receivedAt,
+            ),
+        ],
+        [mpesa],
+        pochiLine: line,
+      );
+      added += read.added;
+    }
+    return added;
+  }
+
+  /// The line [item] came on (D-27), from the line account it was kept
+  /// with; null when it is not known, as on M-Pesa not split into lines.
+  Future<String?> _lineOf(ReviewItem? item) async {
+    final id = item?.accountId;
+    if (id == null) return null;
+    final account = await (_db.select(
+      _db.accounts,
+    )..where((a) => a.id.equals(id))).getSingleOrNull();
+    return lineOfReference(account?.reference);
   }
 
   /// "Not now": not asked again in this space. The messages keep waiting,

@@ -271,10 +271,14 @@ class SmsIngestor {
   /// amount, direction, kind, fee, other party, receipt, and the balance or
   /// amount owed after it. Its account, currency and everything the person
   /// set stay.
+  ///
+  /// [pochiLine] is the line a Pochi la Biashara message the phone gave no
+  /// SIM for is on, as when one that waited is added (D-27).
   Future<SmsIngestSummary> ingest(
     List<SmsMessage> messages,
     List<Institution> selected, {
     bool again = false,
+    String? pochiLine,
   }) async {
     if (messages.isEmpty) return const SmsIngestSummary();
     if (selected.isEmpty) return SmsIngestSummary(ignored: messages.length);
@@ -474,6 +478,16 @@ class SmsIngestor {
             case ReadOnAccount(:final reference):
               lineReferences[rawHash] = reference;
             case null:
+              // A Pochi la Biashara is its line's (D-27): one on a second
+              // line is its own account. The SIM says which, when M-Pesa is
+              // split by line here.
+              if (accountOn(result) == mpesaInstitutionId &&
+                  isPochiOwnAccount(result.ownAccount)) {
+                final line = lineOfReference(
+                  await _lines?.referenceOfSim(lineOf(messages[i])),
+                );
+                lineReferences[rawHash] = pochiReferenceOn(line ?? pochiLine);
+              }
           }
           leaveReview(rawHash);
           (parsedByPack[result.packId] ??= []).add(result);
@@ -588,6 +602,7 @@ class SmsIngestor {
             messageHash: item.rawHash,
             body: message.body,
             reason: pochiAskReason,
+            lineReference: lineReferenceOfPochi(reference),
           );
         }
         continue;

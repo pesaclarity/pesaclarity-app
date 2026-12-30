@@ -1,11 +1,11 @@
 import 'package:drift/drift.dart';
 
 import '../../../data/database/app_database.dart';
+import '../../../data/repositories/accounts_repository.dart' show isPochiColumn;
 import '../../../data/repositories/message_reads_repository.dart';
 import '../../../data/repositories/savings_links.dart';
 import '../../../data/repositories/transaction_edits.dart';
 import '../../../data/repositories/transactions_repository.dart';
-import '../../../domain/accounts/mpesa_family.dart';
 import '../../../domain/accounts/mpesa_lines.dart';
 
 /// Payments in [db] since [since] on accounts of the [institutions], on the
@@ -24,7 +24,7 @@ Future<List<(TransactionRecord, Account)>> recentOnSharedLines(
       a.institutionId.isIn(institutions) |
       (a.institutionId.equals(mpesaInstitutionId) & a.reference.isIn(lines)) |
       (a.institutionId.equals(mpesaInstitutionId) &
-          a.reference.equals(pochiReference) &
+          isPochiColumn(a.reference) &
           Constant(withPochi));
   final rows =
       await (db.select(t).join([innerJoin(a, a.id.equalsExp(t.accountId))])

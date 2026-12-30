@@ -11,6 +11,11 @@ import '../currency/currency_service.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 
+/// Whether an account's [reference] column is a Pochi la Biashara's, on
+/// any line ([isPochiReference], D-27).
+Expression<bool> isPochiColumn(Expression<String> reference) =>
+    reference.equals(pochiReference) | reference.like('$pochiReference:%');
+
 /// Accounts whose messages and statements feed the ledger.
 abstract interface class AccountsRepository {
   Stream<List<Account>> watchAll();
@@ -216,7 +221,7 @@ class DriftAccountsRepository implements AccountsRepository {
             ..where(
               (a) =>
                   a.institutionId.equals(institutionId) &
-                  a.reference.equals(pochiReference),
+                  isPochiColumn(a.reference),
             )
             ..limit(1))
           .getSingleOrNull() !=
@@ -228,7 +233,7 @@ class DriftAccountsRepository implements AccountsRepository {
     await (_db.update(_db.accounts)..where(
           (a) =>
               a.institutionId.equals(institutionId) &
-              a.reference.equals(pochiReference) &
+              isPochiColumn(a.reference) &
               a.familyOf.isNull(),
         ))
         .write(AccountsCompanion(familyOf: Value(walletId)));

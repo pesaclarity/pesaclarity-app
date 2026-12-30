@@ -88,18 +88,6 @@ AccountIdentity? identityOfAccount({
   );
 }
 
-/// The line a Pochi la Biashara [reference] is on: `1` for the old
-/// `pochi`, `N` for `pochi:N` (D-27); null for any other reference.
-String? pochiLineOf(String? reference) {
-  if (reference == pochiReference) return '1';
-  const prefix = '$pochiReference:';
-  if (reference != null && reference.startsWith(prefix)) {
-    final line = reference.substring(prefix.length);
-    return line.isEmpty ? null : line;
-  }
-  return null;
-}
-
 /// Who owns one account, as Personal keeps it (`account_owners`).
 class AccountOwner {
   const AccountOwner({
