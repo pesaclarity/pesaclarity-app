@@ -50,6 +50,10 @@ class BooksAdjustmentsJournal {
     'accounts',
     'plan_payments',
     'recurring',
+    // A one-off ticked paid posts what its transactions did not pay, as
+    // Plan reads it with the payments placed on bills (SB-16, D-20).
+    'budget_items',
+    'bill_allocations',
   ];
 
   /// Where the app notes whether the open space is a Business

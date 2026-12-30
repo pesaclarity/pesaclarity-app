@@ -15,6 +15,7 @@ import 'package:pesaclarity/src/data/repositories/plan_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/home/home_period.dart';
+import 'package:pesaclarity/src/domain/plan/plan_inputs.dart' as plan;
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
 import 'package:pesaclarity/src/features/home/application/home_period_providers.dart';
@@ -165,5 +166,91 @@ void main() {
       CalendarDate.local(entries.single.occurredAt),
       CalendarDate(2026, 12, 1),
     );
+  });
+
+  // SB-16, D-15, D-20 (Phase 2): a one-off ticked paid counts outside the
+  // app for what its transactions did not pay, dated the day it was
+  // ticked; in Home money out and the books, moving no account.
+  group('a one-off ticked paid', () {
+    late int school;
+    setUp(() async {
+      school = await db
+          .into(db.categories)
+          .insert(
+            CategoriesCompanion.insert(
+              name: 'Example school',
+              type: CategoryType.expense,
+            ),
+          );
+    });
+
+    Future<int> booksSchool() async {
+      final journal = JournalRepository(db);
+      await journal.sync();
+      return (await journal.balances())[(
+            BookAccount.category(school, income: false),
+            'KES',
+          )] ??
+          0;
+    }
+
+    Future<int> tick({bool paid = true, int? id}) =>
+        DriftPlanRepository(db, clock: () => _now).saveBudgetItem(
+          plan.BudgetItem(
+            id: id,
+            month: YearMonth(2026, 12),
+            name: 'Example school trip',
+            categoryId: school,
+            amountMinor: 500000,
+            kind: BudgetItemKind.oneOff,
+            isPaid: paid,
+          ),
+        );
+
+    test('with no transaction: its whole amount, on the day it was ticked, '
+        'in Home money out and the books, and no account moves', () async {
+      final before = await onHand();
+      await tick();
+      final entries = await payments.outsidePayments(
+        from: DateTime.utc(2026),
+        to: DateTime.utc(2027),
+      );
+      expect(entries.single.amountMinor, 500000);
+      expect(
+        CalendarDate.local(entries.single.occurredAt),
+        CalendarDate(2026, 12, 5),
+      );
+      expect(entries.single.isOutsidePayment, isTrue);
+      expect(await homeMoneyOut(), 500000);
+      expect(await booksSchool(), 500000);
+      expect(await onHand(), before);
+    });
+
+    test('a payment of 2,000 from its category: only the 3,000 left counts '
+        'outside, so money out is 5,000 once', () async {
+      await DriftTransactionsRepository(db).add(
+        TransactionsCompanion.insert(
+          accountId: account,
+          occurredAt: DateTime.utc(2026, 12, 3, 6),
+          amountMinor: 200000,
+          direction: TransactionDirection.outflow,
+          kind: const Value(TransactionKind.paybill),
+          source: TransactionSource.sms,
+          counterpartyName: const Value('EXAMPLE SCHOOL'),
+          categoryOverrideId: Value(school),
+        ),
+      );
+      await tick();
+      expect(await outside(), [300000]);
+      expect(await homeMoneyOut(), 500000);
+      expect(await booksSchool(), 500000);
+    });
+
+    test('unticked, it counts nowhere', () async {
+      final id = await tick();
+      await tick(id: id, paid: false);
+      expect(await outside(), isEmpty);
+      expect(await booksSchool(), 0);
+    });
   });
 }

@@ -79,8 +79,6 @@ abstract final class FinancialTables {
     'transaction_tags': 'totals by tag',
     'payee_identifiers': 'which payee a payment is from',
     'bill_parts': 'what a bill holds, in Plan',
-    'budget_items': 'the plan',
-    'bill_allocations': 'which bills a payment paid, in Plan (S3)',
     'transaction_versions': "each edit's earlier values, for Undo (S4)",
     'budget_moves': 'money moved between budgets (L1-15)',
     'budget_parts': 'what a budget holds (L1-15)',

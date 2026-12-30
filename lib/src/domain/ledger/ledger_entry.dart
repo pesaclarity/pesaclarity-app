@@ -18,6 +18,15 @@ const outsidePaymentIdBase = 1 << 39;
 /// The id of the entry for bill [paymentId] marked paid outside the app.
 int outsidePaymentEntryId(int paymentId) => -(outsidePaymentIdBase + paymentId);
 
+/// Where, among bills paid outside the app, one-offs and arrears ticked
+/// paid start (SB-16), so their ids never meet a plan payment's.
+const tickedItemIdBase = 1 << 38;
+
+/// The id of the entry for budget item [itemId] ticked paid outside the
+/// app: its [LedgerEntry.outsidePaymentId] is `tickedItemIdBase + itemId`.
+int tickedItemEntryId(int itemId) =>
+    outsidePaymentEntryId(tickedItemIdBase + itemId);
+
 /// Where the ids of loan interest adjustment entries start, below the hand
 /// payment interest ones.
 const interestAdjustmentIdBase = 1 << 41;

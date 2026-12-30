@@ -185,12 +185,15 @@ void main() {
       expect(changes, 0);
     });
 
+    // Changed for decision D-20 (Phase 2): the books now post a one-off
+    // ticked paid, so budget_items is a journal table; budget_moves is
+    // still read only by screens.
     test('a table only views read does not make the keeper post', () async {
       expect(
         await _notices(
           FinancialTables.journalUpdates(db),
           () async => db.notifyUpdates({
-            const TableUpdate('budget_items', kind: UpdateKind.update),
+            const TableUpdate('budget_moves', kind: UpdateKind.update),
           }),
         ),
         0,
