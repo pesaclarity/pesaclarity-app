@@ -34,7 +34,7 @@ Branch `claude/sweet-albattani-bs9rdz`, from dev at `d3310c3b` (Phase 1 merged).
 
 1. **H. No schema**: L-2 (refuse, D-16), L-3 (preview for every linked kind), L-4 (a kept enquiry is a check: a difference is a gap, figures do not move; the sheet says "Keep the balance as a check" as approved in D-14), L-6 (median of three and CPU time), L-7 (bounded settle).
 2. **I. Schema 112** (D-15, D-17, D-19): `budget_items.paid_on`, `review_items.account_id`, `reconciliation_exceptions.observation_id`, all additive in one transactional step. Then L-1 (D-20), L-8 and L-4 (moved from H).
-3. **J. Screens, after mockups**: L-5 (What you owe on Health, shown and not scored), L-9 (card twin "Same payment?"), L-10 (edit history list).
+3. **J. Screens, after mockups**: L-5 (What you owe on Health, shown and not scored), L-9 (card twin "Same payment?"), L-10 (edit history list). Mockups approved by the owner, 30 Dec 2026.
 
 Not planned: L-11 (nothing better is known for old rates), L-12 (names stay word for word).
 
