@@ -25,7 +25,7 @@ import '../../helpers/test_app.dart';
 final _now = DateTime.utc(2026, 10, 23, 6);
 
 /// No rate for dollars on any day.
-const _noRates = CurrencyConverter(base: 'KES', ownRates: {});
+const _noRates = CurrencyConverter(base: 'KES');
 
 final _cardPair = [
   SmsMessage(
