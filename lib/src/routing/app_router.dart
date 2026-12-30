@@ -106,6 +106,7 @@ import '../features/spaces/presentation/business_or_personal_screen.dart';
 import '../features/spaces/presentation/business_setup_screens.dart';
 import '../features/spaces/presentation/choose_space_screen.dart';
 import '../features/spaces/presentation/manage_spaces_screens.dart';
+import '../features/spaces/presentation/space_accounts_screen.dart';
 import '../features/statements/presentation/statement_import_screen.dart';
 import '../features/stock/presentation/count_stock_screen.dart';
 import '../features/stock/presentation/item_screen.dart';
@@ -511,6 +512,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                             path: 'deleted-transactions',
                             builder: (context, state) =>
                                 const RecentlyDeletedTransactionsScreen(),
+                          ),
+                          AppRoute(
+                            path: 'accounts',
+                            builder: (context, state) =>
+                                const SpaceAccountsScreen(),
                           ),
                           AppRoute(
                             path: 'delete-all',

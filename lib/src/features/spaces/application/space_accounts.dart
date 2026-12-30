@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
-import '../../../data/database/database_providers.dart';
 import '../../../data/database/space_databases.dart';
 import '../../../data/repositories/account_owners_repository.dart';
 import '../../../data/repositories/space_move_repository.dart';
@@ -17,6 +16,7 @@ import '../../accounts/application/mpesa_lines_providers.dart';
 import '../data/space_queries.dart';
 import 'ownership_providers.dart';
 import 'routing_providers.dart';
+import 'spaces_providers.dart';
 
 /// One account on Space accounts (D-22): what it is, where it is read and
 /// whose it is.
@@ -26,6 +26,7 @@ class SpaceAccount {
     required this.name,
     required this.currency,
     this.detail,
+    this.number,
     this.homeSpaceId,
     this.accountId,
     this.owner,
@@ -38,6 +39,9 @@ class SpaceAccount {
 
   /// The line's number, "Bank", when it was found.
   final String? detail;
+
+  /// The number of the line it is on, masked: "0712 ••• 678".
+  final String? number;
 
   /// The space whose database keeps the account, and its id there; null
   /// for a till or paybill, which is no account of its own.
@@ -187,6 +191,7 @@ class SpaceAccounts {
                     ? dayLabel(CalendarDate.local(found), thisYear: now().year)
                     : null,
               ),
+              number: _number(identity, lineNumber),
               homeSpaceId: space.id,
               accountId: a.id,
               owner: owner,
@@ -218,17 +223,26 @@ class SpaceAccounts {
     return out.values.toList();
   }
 
+  static String? _number(
+    AccountIdentity identity,
+    String? Function(String id) lineNumber,
+  ) => switch (identity.kind) {
+    IdentityKind.line || IdentityKind.pochi => lineNumber(identity.value),
+    _ => null,
+  };
+
   static String? _detail(
     AccountIdentity identity,
     String? Function(String id) lineNumber, {
     String? found,
   }) {
-    final base = switch (identity.kind) {
-      IdentityKind.line || IdentityKind.pochi => lineNumber(identity.value),
-      IdentityKind.bankAccount => 'Bank',
-      IdentityKind.product => 'Savings',
-      _ => null,
-    };
+    final base =
+        _number(identity, lineNumber) ??
+        switch (identity.kind) {
+          IdentityKind.bankAccount => 'Bank',
+          IdentityKind.product => 'Savings',
+          _ => null,
+        };
     if (found == null) return base;
     return [?base, 'found $found'].join(' · ');
   }
@@ -402,7 +416,7 @@ final spaceAccountsProvider = FutureProvider<List<SpaceAccount>>((ref) async {
 final unsortedAccountsProvider = FutureProvider<List<SpaceAccount>>((
   ref,
 ) async {
-  if (ref.watch(activeSpaceIdProvider) != personalSpaceId) return const [];
+  if (ref.watch(activeSpaceProvider).id != personalSpaceId) return const [];
   final all = await ref.watch(spaceAccountsProvider.future);
   return [
     for (final a in all)

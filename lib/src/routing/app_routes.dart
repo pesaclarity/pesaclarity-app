@@ -110,6 +110,9 @@ abstract final class AppRoutes {
   static const recentlyDeletedTransactions =
       '/home/profile/spaces/deleted-transactions';
   static const deleteAll = '/home/profile/spaces/delete-all';
+
+  /// Every account and the space it counts in (D-22); Personal keeps it.
+  static const spaceAccounts = '/home/profile/spaces/accounts';
   static String spaceSettings(String id) => '/home/profile/spaces/$id';
   static String clearSpace(String id) => '/home/profile/spaces/$id/clear';
   static String shareSpace(String id) => '/home/profile/spaces/$id/share';

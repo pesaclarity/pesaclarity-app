@@ -117,6 +117,17 @@ class _SpacesScreenState extends ConsumerState<SpacesScreen> {
             ],
           ),
           ...ledgerGroup(title: 'Also', [
+            // Owners are kept in Personal, which reads every shared
+            // account (D-22).
+            if (activeId == personalSpaceId)
+              ListTile(
+                key: const Key('spaces-accounts'),
+                leading: const Icon(Icons.account_balance_wallet_outlined),
+                title: const Text('Space accounts'),
+                subtitle: const Text('Which space each account counts in'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push(AppRoutes.spaceAccounts),
+              ),
             ListTile(
               key: const Key('spaces-open-in'),
               leading: const Icon(Icons.login_outlined),

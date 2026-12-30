@@ -1,0 +1,223 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pesaclarity/src/core/time/clock.dart';
+import 'package:pesaclarity/src/data/database/app_database.dart';
+import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/data/repositories/account_owners_repository.dart';
+import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
+import 'package:pesaclarity/src/domain/spaces/account_ownership.dart';
+import 'package:pesaclarity/src/domain/spaces/space.dart';
+import 'package:pesaclarity/src/features/spaces/application/space_accounts.dart';
+import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
+import 'package:pesaclarity/src/features/spaces/presentation/space_accounts_screen.dart';
+import 'package:pesaclarity/src/theme/app_theme.dart';
+
+import '../../domain/fixtures.dart';
+import '../../helpers/fake_app_lock.dart';
+import '../../helpers/test_app.dart';
+
+// Space accounts, the Space sheet, Move preview with Undo, and Not yet
+// sorted's question for a new account (P4). Synthetic data only.
+
+const _duka = Space(id: 'duka', name: 'Duka', kind: SpaceKind.business);
+final _now = eat(2026, 12, 30);
+
+class _Spaces {
+  _Spaces() : personal = openTestDatabase(), duka = openTestDatabase();
+
+  final AppDatabase personal;
+  final AppDatabase duka;
+
+  AccountOwnersRepository get owners => AccountOwnersRepository(personal);
+
+  Future<void> close() async {
+    await personal.close();
+    await duka.close();
+  }
+
+  List<Override> overrides() => [
+    ...appLockOverrides(),
+    appDatabaseProvider.overrideWithValue(personal),
+    personalDatabaseProvider.overrideWithValue(personal),
+    activeSpaceIdProvider.overrideWith(ActiveSpaceId.new),
+    clockProvider.overrideWithValue(() => _now),
+    spaceAccountsServiceProvider.overrideWithValue(
+      SpaceAccounts(
+        owners: owners,
+        listed: () async => const [Space.personal, _duka],
+        open: (id) async => (id == 'duka' ? duka : personal, false),
+        nameOf: (id) async => id == 'duka' ? 'Duka' : 'Personal',
+        shareLine: (_, _) async {},
+        now: () => _now,
+      ),
+    ),
+  ];
+
+  Future<int> seed() async {
+    await DriftAppSettingsRepository(personal).writeJson(
+      SpacesController.settingsKey,
+      spacesToJson(const [Space.personal, _duka]),
+    );
+    final pochi = await personal
+        .into(personal.accounts)
+        .insert(
+          AccountsCompanion.insert(
+            name: 'Pochi la Biashara',
+            type: AccountType.other,
+            openingDate: eat(2026, 1, 1, 0),
+            institutionId: const Value('mpesa'),
+            reference: const Value('pochi'),
+          ),
+        );
+    for (final (i, (shillings, inflow, source, balance)) in [
+      (1000, true, null, null),
+      (300, false, null, null),
+      (200, true, null, 900),
+      (500, true, routeByUser, null),
+    ].indexed) {
+      await personal
+          .into(personal.transactions)
+          .insert(
+            TransactionsCompanion.insert(
+              accountId: pochi,
+              occurredAt: _now.subtract(Duration(days: 9 - i)),
+              amountMinor: kes(shillings),
+              direction: inflow
+                  ? TransactionDirection.inflow
+                  : TransactionDirection.outflow,
+              kind: Value(
+                inflow ? TransactionKind.received : TransactionKind.sent,
+              ),
+              counterpartyKind: const Value(PayeeIdentifierKind.phone),
+              counterpartyValue: const Value('254700000001'),
+              counterpartyName: const Value('JOHN DOE'),
+              dedupeKey: Value('R$i'),
+              source: TransactionSource.sms,
+              routeSource: Value(source),
+              balanceAfterMinor: Value(balance == null ? null : kes(balance)),
+            ),
+          );
+    }
+    return pochi;
+  }
+}
+
+Future<void> _show(WidgetTester tester, _Spaces s, Widget home) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: s.overrides(),
+      child: MaterialApp(theme: AppTheme.light, home: home),
+    ),
+  );
+  await settleFrames(tester);
+}
+
+/// Lets the database work a tap started finish, until [done].
+Future<void> _until(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 50 && !done(); i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  await settleFrames(tester);
+}
+
+void main() {
+  testAppWidgets('lists the account under Personal; the sheet and preview '
+      'move it to Duka, and Undo brings it back', (tester) async {
+    final s = _Spaces();
+    addTearDown(s.close);
+    await tester.runAsync(s.seed);
+    await _show(tester, s, const SpaceAccountsScreen());
+
+    expect(find.text('Space accounts'), findsOneWidget);
+    expect(find.text('Personal'), findsOneWidget);
+    expect(find.text('Pochi la Biashara'), findsOneWidget);
+
+    await tester.tap(find.text('Pochi la Biashara'));
+    await settleFrames(tester);
+    expect(find.text('Space'), findsOneWidget);
+    expect(find.text('No space yet'), findsOneWidget);
+    // A Pochi is one space's: it cannot be shared by the rules.
+    expect(find.text('Shared'), findsNothing);
+    final preview = find.byKey(const Key('space-sheet-preview'));
+    expect(tester.widget<FilledButton>(preview).onPressed, isNull);
+    await tester.tap(find.text('Duka'));
+    await tester.pump();
+    await tester.tap(preview);
+    await settleFrames(tester);
+
+    expect(find.text('Move preview'), findsOneWidget);
+    expect(find.text('Pochi la Biashara to Duka'), findsOneWidget);
+    expect(find.text('Transactions'), findsOneWidget);
+    expect(find.text('1,200.00'), findsOneWidget);
+    expect(find.text('-300.00'), findsOneWidget);
+    expect(find.text('Your earlier choices'), findsOneWidget);
+    expect(find.text('KES 900.00'), findsOneWidget);
+    expect(find.text('Matches'), findsNothing);
+
+    await tester.ensureVisible(find.byKey(const Key('preview-move')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('preview-move')));
+    await _until(tester, () => find.text('Undo').evaluate().isNotEmpty);
+    expect(find.text('Move preview'), findsNothing);
+    expect(find.text('Pochi la Biashara now counts in Duka.'), findsOneWidget);
+    final moved = await tester.runAsync(
+      () => s.duka.select(s.duka.transactions).get(),
+    );
+    expect(moved, hasLength(3));
+    expect(find.text('Duka'), findsOneWidget);
+
+    await tester.tap(find.text('Undo'));
+    // Nothing on screen says it is done: give the work its time.
+    await _until(tester, () => false);
+    final back = await tester.runAsync(
+      () => s.personal.select(s.personal.transactions).get(),
+    );
+    expect(back, hasLength(4));
+    expect(await tester.runAsync(() => s.owners.ownerOf(_pochi)), isNull);
+  });
+
+  testAppWidgets('a new account is asked about once: Duka moves its money '
+      'in there', (tester) async {
+    final s = _Spaces();
+    addTearDown(s.close);
+    await tester.runAsync(() async {
+      await s.seed();
+      await s.owners.set(
+        const AccountOwner(
+          identity: _pochi,
+          state: OwnerState.unassigned,
+          source: OwnerSource.inferred,
+        ),
+        at: eat(2026, 12, 2),
+      );
+    });
+    await _show(
+      tester,
+      s,
+      const Scaffold(body: SingleChildScrollView(child: NewAccountsAsk())),
+    );
+    await _until(tester, () => find.text('New account').evaluate().isNotEmpty);
+
+    expect(find.text('New account'), findsOneWidget);
+    expect(find.text('3 payments in'), findsOneWidget);
+    expect(find.text('1,700.00'), findsOneWidget);
+    await tester.tap(find.byKey(Key('new-account-$_pochi-business')));
+    await _until(tester, () => find.text('New account').evaluate().isEmpty);
+
+    expect(find.text('New account'), findsNothing);
+    final owner = await tester.runAsync(() => s.owners.ownerOf(_pochi));
+    expect((owner!.spaceId, owner.source), ('duka', OwnerSource.user));
+    final moved = await tester.runAsync(
+      () => s.duka.select(s.duka.transactions).get(),
+    );
+    expect(moved, hasLength(3));
+  });
+}
+
+const _pochi = AccountIdentity(IdentityKind.pochi, '1');
