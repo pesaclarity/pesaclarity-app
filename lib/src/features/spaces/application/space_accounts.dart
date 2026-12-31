@@ -7,6 +7,7 @@ import '../../../data/database/space_databases.dart';
 import '../../../data/repositories/account_owners_repository.dart';
 import '../../../data/repositories/between_own_spaces.dart';
 import '../../../data/repositories/route_memory.dart';
+import '../../../data/repositories/space_move_journal.dart';
 import '../../../data/repositories/space_move_repository.dart';
 import '../../../domain/accounts/mpesa_lines.dart';
 import '../../../domain/spaces/account_ownership.dart';
@@ -360,8 +361,59 @@ class SpaceAccounts {
       sharedWith: choice.state == OwnerState.shared ? choice.spaceId : null,
       wasShared: previous?.state == OwnerState.shared,
     );
-    await _place(account, choice.countsIn);
+    await _placeConfirmed(account, choice.countsIn);
     return previous;
+  }
+
+  /// Moves [account]'s payments to [to] with its owner shown as not
+  /// confirmed, and confirms it only once every move finished and was
+  /// checked (HX-3). Cut short, it stays not confirmed and
+  /// [finishPending] carries on.
+  Future<void> _placeConfirmed(SpaceAccount account, String to) async {
+    await owners.setPending(account.identity, pending: true);
+    await _place(account, to);
+    if (account.accountId case final id? when account.movable) {
+      if (await _unfinishedFor(id)) return;
+    }
+    await owners.setPending(account.identity, pending: false);
+  }
+
+  /// Whether a move of a payment on Personal's account [accountId] into
+  /// any business is not finished yet.
+  Future<bool> _unfinishedFor(int accountId) async {
+    for (final space in await _businesses()) {
+      final waiting = await _with(space, (db) async {
+        final rows = await unfinishedMoves(db);
+        if (rows.isEmpty) return false;
+        return _with(personalSpaceId, (personal) async {
+          for (final row in rows) {
+            if (row.sourceSpaceId != personalSpaceId) continue;
+            final tx = await (personal.select(personal.transactions)
+                  ..where((t) => t.id.equals(row.sourceTransactionId)))
+                .getSingleOrNull();
+            if (tx == null || tx.accountId == accountId) return true;
+          }
+          return false;
+        });
+      });
+      if (waiting) return true;
+    }
+    return false;
+  }
+
+  /// Carries on with every owner change cut short (HX-3): its payments move
+  /// again (nothing moves twice) and it is confirmed once they all have.
+  Future<void> finishPending(MpesaLines lines) async {
+    final pending = await owners.pending();
+    if (pending.isEmpty) return;
+    for (final account in await list(lines)) {
+      if (!pending.contains(account.identity)) continue;
+      final owner = account.owner;
+      await _placeConfirmed(
+        account,
+        owner?.countsIn ?? account.homeSpaceId ?? personalSpaceId,
+      );
+    }
   }
 
   /// Puts back [previous], the owner [apply] replaced with [choice], and
@@ -383,10 +435,11 @@ class SpaceAccounts {
           : null,
       wasShared: choice.state == OwnerState.shared,
     );
-    await _place(
-      account,
-      previous?.countsIn ?? account.homeSpaceId ?? personalSpaceId,
-    );
+    if (previous != null) {
+      await _placeConfirmed(account, previous.countsIn);
+    } else {
+      await _place(account, account.homeSpaceId ?? personalSpaceId);
+    }
   }
 
   Future<void> _rules(

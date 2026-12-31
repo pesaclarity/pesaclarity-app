@@ -74,6 +74,33 @@ class AccountOwnersRepository {
         ),
       );
 
+  /// Marks [identity]'s owner as not confirmed until its payments have
+  /// moved ([pending] true), or confirmed (D-29, HX-3).
+  Future<void> setPending(AccountIdentity identity, {required bool pending}) =>
+      (_db.update(_db.accountOwners)..where(
+            (o) =>
+                o.identityKind.equals(identity.kindName) &
+                o.identityValue.equals(identity.value),
+          ))
+          .write(
+            AccountOwnersCompanion(
+              placement: Value(pending ? 'pending' : 'placed'),
+            ),
+          );
+
+  /// The identities whose owner changed and whose payments have not all
+  /// moved yet: shown as not confirmed, finished on the next start.
+  Future<Set<AccountIdentity>> pending() async {
+    final rows = await (_db.select(
+      _db.accountOwners,
+    )..where((o) => o.placement.equals('pending'))).get();
+    return {
+      for (final r in rows)
+        if (AccountIdentity.kindOf(r.identityKind) case final kind?)
+          AccountIdentity(kind, r.identityValue),
+    };
+  }
+
   /// Forgets the owner of [identity], as an Undo of the first one kept.
   Future<void> forget(AccountIdentity identity) =>
       (_db.delete(_db.accountOwners)..where(

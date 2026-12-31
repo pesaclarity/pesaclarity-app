@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/account_owners_repository.dart';
+import 'package:pesaclarity/src/data/repositories/space_move_repository.dart';
 import 'package:pesaclarity/src/domain/accounts/mpesa_lines.dart';
 import 'package:pesaclarity/src/domain/spaces/account_ownership.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
@@ -205,6 +206,38 @@ void main() {
     expect(back, hasLength(4));
     // Back as nothing decided, but the one the person placed.
     expect(back.where((r) => r.routeSource == null), hasLength(3));
+  });
+
+  test('an owner change cut short stays not confirmed, and the next start '
+      'finishes it with nothing moved twice (HX-3)', () async {
+    await seedPochi();
+    final account = await listed(pochi);
+    await personal.customStatement(
+      'CREATE TEMP TRIGGER stop_delete BEFORE DELETE ON transactions '
+      "BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+    );
+
+    await expectLater(
+      accounts.apply(account, const OwnerChoice.space('duka')),
+      throwsA(anything),
+    );
+    expect(await owners.pending(), {pochi});
+    expect(await rows(duka), hasLength(1), reason: 'the first copy only');
+    expect(await rows(personal), hasLength(4), reason: 'nothing lost');
+
+    await personal.customStatement('DROP TRIGGER stop_delete');
+    await SpaceMoveRecovery(
+      (id) async => (
+        {personalSpaceId: personal, 'duka': duka, 'consulting': consulting}[id]!,
+        false,
+      ),
+    ).run([personalSpaceId, 'duka', 'consulting']);
+    await accounts.finishPending(MpesaLines.empty);
+
+    expect(await owners.pending(), isEmpty);
+    expect(await rows(duka), hasLength(3));
+    expect(await rows(personal), hasLength(1));
+    expect((await owners.ownerOf(pochi))!.spaceId, 'duka');
   });
 
   test(

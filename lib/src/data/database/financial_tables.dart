@@ -194,6 +194,9 @@ abstract final class FinancialTables {
     'account_owners':
         'which space each account belongs to (D-22); moving its money '
         'writes the transactions',
+    'space_moves':
+        'the record of a move between spaces (D-29); the move itself '
+        'writes the transactions',
     'reader_templates': 'how to read messages',
     'parser_packs': 'how to read messages; retiring (DB-40): never read',
     'selected_institutions': 'which senders to read',

@@ -17,6 +17,7 @@ import '../../../domain/spaces/space.dart';
 import '../../accounts/application/institution_catalogue.dart';
 import '../../accounts/application/mpesa_lines_providers.dart';
 import '../../spaces/application/routing_providers.dart';
+import '../../spaces/application/space_accounts.dart';
 import '../data/sms_source.dart';
 import '../domain/scan_range.dart';
 import 'scan_range_provider.dart';
@@ -92,6 +93,10 @@ Future<Map<String, SmsIngestSummary>> catchUpEverySpace(
   // so nothing is read twice or left in two spaces.
   try {
     await SpaceMoveRecovery(spaces.open, nameOf: spaces.nameOf).run(ids);
+    // Then owners whose payments had not all moved (HX-3).
+    await ref
+        .read(spaceAccountsServiceProvider)
+        .finishPending(await ref.read(mpesaLinesProvider.future));
   } on Object catch (e, s) {
     debugPrint('Finishing moves between spaces failed: $e\n$s');
   }
