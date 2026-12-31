@@ -184,6 +184,78 @@ void main() {
     expect(await tester.runAsync(() => s.owners.ownerOf(_pochi)), isNull);
   });
 
+  testAppWidgets('an account Duka keeps moves to Personal from Duka, with '
+      "the preview counting Duka's payments (HX-4)", (tester) async {
+    final s = _Spaces();
+    addTearDown(s.close);
+    await tester.runAsync(() async {
+      await s.seed();
+      final kcb = await s.duka
+          .into(s.duka.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'KCB',
+              type: AccountType.bank,
+              openingDate: eat(2026, 1, 1, 0),
+              institutionId: const Value('kcb'),
+              reference: const Value('7001'),
+            ),
+          );
+      for (final (i, (shillings, inflow)) in [
+        (2500, true),
+        (400, false),
+      ].indexed) {
+        await s.duka
+            .into(s.duka.transactions)
+            .insert(
+              TransactionsCompanion.insert(
+                accountId: kcb,
+                occurredAt: _now.subtract(Duration(days: 5 - i)),
+                amountMinor: kes(shillings),
+                direction: inflow
+                    ? TransactionDirection.inflow
+                    : TransactionDirection.outflow,
+                dedupeKey: Value('K$i'),
+                source: TransactionSource.sms,
+                balanceAfterMinor: Value(i == 1 ? kes(2100) : null),
+              ),
+            );
+      }
+    });
+    await _show(tester, s, const SpaceAccountsScreen());
+
+    await tester.tap(find.text('KCB'));
+    await settleFrames(tester);
+    await tester.tap(
+      find.byKey(const Key('space-choice-exclusive-$personalSpaceId')),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('space-sheet-preview')));
+    await settleFrames(tester);
+
+    expect(find.text('KCB to Personal'), findsOneWidget);
+    expect(find.text('Transactions'), findsOneWidget);
+    expect(find.text('2,500.00'), findsOneWidget);
+    expect(find.text('-400.00'), findsOneWidget);
+    expect(find.text('KES 2,100.00'), findsOneWidget);
+    expect(find.text('Move 2'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('preview-move')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('preview-move')));
+    await _until(tester, () => find.text('Undo').evaluate().isNotEmpty);
+    expect(find.text('KCB now counts in Personal.'), findsOneWidget);
+    final moved = await tester.runAsync(
+      () => s.personal.select(s.personal.transactions).get(),
+    );
+    // Pochi's four, and KCB's two from Duka.
+    expect(moved, hasLength(6));
+    final left = await tester.runAsync(
+      () => s.duka.select(s.duka.transactions).get(),
+    );
+    expect(left, isEmpty);
+  });
+
   testAppWidgets('a new account is asked about once: Duka moves its money '
       'in there', (tester) async {
     final s = _Spaces();

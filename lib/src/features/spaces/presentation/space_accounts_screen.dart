@@ -327,9 +327,6 @@ class _MovePreviewState extends ConsumerState<MovePreviewScreen> {
           final p = snap.data;
           if (p == null) return const LoadingView();
           final moving = p.moving;
-          final home = account.homeSpaceId == null
-              ? null
-              : _nameOf(widget.spaces, account.homeSpaceId!);
           return LedgerPageList(
             lazy: false,
             top: 0,
@@ -352,12 +349,7 @@ class _MovePreviewState extends ConsumerState<MovePreviewScreen> {
                   ),
                 ])
               else if (p.total == 0)
-                LedgerNote(
-                  p.staying > 0 && home != null
-                      ? 'Its ${p.staying} transactions stay in $home. Only '
-                            'the space it counts in changes.'
-                      : 'No transactions move.',
-                ),
+                const LedgerNote('No transactions move.'),
               if (p.putIn.count > 0 || p.paidYourself.count > 0)
                 ...ledgerGroup(title: 'Between spaces', [
                   if (p.putIn.count > 0)

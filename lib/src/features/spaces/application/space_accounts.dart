@@ -5,6 +5,7 @@ import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/space_databases.dart';
 import '../../../data/repositories/account_owners_repository.dart';
+import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/between_own_spaces.dart';
 import '../../../data/repositories/route_memory.dart';
 import '../../../data/repositories/space_move_journal.dart';
@@ -34,6 +35,7 @@ class SpaceAccount {
     this.accountId,
     this.owner,
     this.paymentsIn = MoneyTotals.none,
+    this.followsOwner = true,
   });
 
   final AccountIdentity identity;
@@ -57,14 +59,20 @@ class SpaceAccount {
   /// For one nobody owns yet: the money that came in on it.
   final MoneyTotals paymentsIn;
 
+  /// Whether its payments are where its owner says they count: always for
+  /// one Personal keeps; for one another space keeps, once an owner change
+  /// made here moved them (HX-4). Before, a change of owner there kept its
+  /// payments in its own space, and they stay there until the next change.
+  final bool followsOwner;
+
   OwnerState get state => owner?.state ?? OwnerState.exclusive;
 
   /// The space it is listed under: its owner's, or the one it is read in.
   String? get spaceId => owner == null ? homeSpaceId : owner!.spaceId;
 
-  /// Whether its payments can follow a change of owner: only those read in
-  /// Personal, where every shared account is read.
-  bool get movable => homeSpaceId == personalSpaceId && accountId != null;
+  /// Whether its payments can follow a change of owner: any account a
+  /// space keeps, from that space (HX-4).
+  bool get movable => homeSpaceId != null && accountId != null;
 
   /// Whether it can be shared by the owner's rules: a line or an
   /// institution's account, which the rules name.
@@ -112,7 +120,6 @@ class MovePreview {
   const MovePreview({
     required this.moving,
     required this.kept,
-    required this.staying,
     this.balanceMinor,
     this.putIn = MoneyTotals.none,
     this.paidYourself = MoneyTotals.none,
@@ -123,10 +130,6 @@ class MovePreview {
 
   /// Payments the person placed themselves, which stay where they are.
   final int kept;
-
-  /// Payments read in another space, which stay there: only who owns the
-  /// account is kept.
-  final int staying;
 
   /// The last balance a message printed on the account.
   final int? balanceMinor;
@@ -179,6 +182,7 @@ class SpaceAccounts {
   /// each till and paybill named; one per identity.
   Future<List<SpaceAccount>> list(MpesaLines lines) async {
     final owned = await owners.all();
+    final following = await _following();
     final out = <AccountIdentity, SpaceAccount>{};
     String? lineNumber(String id) {
       final line = lines.lines.where((l) => l.id == id).firstOrNull;
@@ -212,6 +216,8 @@ class SpaceAccounts {
               paymentsIn: unassigned
                   ? await inflowsOn(db, a.id)
                   : MoneyTotals.none,
+              followsOwner:
+                  space.id == personalSpaceId || following.contains(identity),
             );
           }
         });
@@ -261,57 +267,56 @@ class SpaceAccounts {
     return [?base, 'found $found'].join(' · ');
   }
 
-  Future<List<String>> _businesses() async => [
+  /// Every space on the list but [home], in order.
+  Future<List<String>> _others(String home) async => [
     for (final s in await listed())
-      if (s.id != personalSpaceId) s.id,
+      if (s.id != home) s.id,
   ];
 
-  /// What choosing [choice] for [account] would move.
+  /// What choosing [choice] for [account] would move, counted in the
+  /// database of the space that keeps the account (HX-4).
   Future<MovePreview> preview(SpaceAccount account, OwnerChoice choice) async {
     final id = account.accountId;
     final home = account.homeSpaceId;
     if (id == null || home == null) {
-      return const MovePreview(moving: MoneyTotals.none, kept: 0, staying: 0);
-    }
-    if (!account.movable) {
-      final staying = await _with(
-        home,
-        (db) async => (await movableOnAccounts(db, [id])).length,
-      );
-      return MovePreview(moving: MoneyTotals.none, kept: 0, staying: staying);
+      return const MovePreview(moving: MoneyTotals.none, kept: 0);
     }
     final to = choice.countsIn;
-    final owned = {
-      ...await owners.all(),
-      account.identity: AccountOwner(
-        identity: account.identity,
-        state: choice.state,
-        spaceId: choice.spaceId,
-        source: OwnerSource.user,
-      ),
-    };
-    final countsIn = await _countsIn(owned);
     // Own transfers first: they are counted as what they become (R-17),
-    // and left out of the ordinary counts below.
-    final outcome = await _with(
-      personalSpaceId,
-      (db) => _between(db).outcomeOf(id, countsIn),
-    );
+    // and left out of the ordinary counts below. Only Personal works them
+    // out.
+    var outcome = const BetweenOutcome();
+    if (home == personalSpaceId) {
+      final owned = {
+        ...await owners.all(),
+        account.identity: AccountOwner(
+          identity: account.identity,
+          state: choice.state,
+          spaceId: choice.spaceId,
+          source: OwnerSource.user,
+        ),
+      };
+      final countsIn = await _countsIn(owned);
+      outcome = await _with(
+        personalSpaceId,
+        (db) => _between(db).outcomeOf(id, countsIn),
+      );
+    }
     var moving = MoneyTotals.of(outcome.moving);
-    for (final space in await _businesses()) {
+    for (final space in await _others(home)) {
       if (space == to) continue;
       final skip = outcome.skipElsewhere[space] ?? const {};
       moving += await _with(space, (db) async {
         final ids = await routedByOwnerFrom(
           db,
-          fromSpaceId: personalSpaceId,
+          fromSpaceId: home,
           accountId: id,
         );
         return totalsOf(db, await withoutKeys(db, ids, skip));
       });
     }
-    return _with(personalSpaceId, (db) async {
-      if (to != personalSpaceId) {
+    return _with(home, (db) async {
+      if (to != home) {
         final ids = await movableOnAccounts(db, [id]);
         moving += await totalsOf(db, [
           for (final i in ids)
@@ -321,7 +326,6 @@ class SpaceAccounts {
       return MovePreview(
         moving: moving,
         kept: await placedOn(db, id),
-        staying: 0,
         balanceMinor: await lastBalanceOn(db, id),
         putIn: MoneyTotals.of(outcome.putIn),
         paidYourself: MoneyTotals.of(outcome.paidYourself),
@@ -341,9 +345,50 @@ class SpaceAccounts {
     return (Account a) => countsInOf(a, o, ids);
   }
 
+  /// The identities of accounts another space keeps whose payments follow
+  /// their owner ([SpaceAccount.followsOwner]), kept in Personal (HX-4).
+  Future<Set<AccountIdentity>> _following() =>
+      _with(personalSpaceId, (db) async {
+        final raw = (await DriftAppSettingsRepository(db)
+            .readJson(followingOwnerKey))?['accounts'];
+        return {
+          if (raw is List)
+            for (final entry in raw)
+              if (entry is Map)
+                if ((entry['kind'], entry['value']) case (
+                  final String kind,
+                  final String value,
+                ))
+                  if (AccountIdentity.kindOf(kind) case final k?)
+                    AccountIdentity(k, value),
+        };
+      });
+
+  /// Says whether [identity]'s payments follow its owner.
+  Future<void> _setFollowing(
+    AccountIdentity identity, {
+    required bool on,
+  }) async {
+    final following = await _following();
+    if (on ? !following.add(identity) : !following.remove(identity)) return;
+    await _with(personalSpaceId, (db) async {
+      await DriftAppSettingsRepository(db).writeJson(followingOwnerKey, {
+        'accounts': [
+          for (final i in following) {'kind': i.kindName, 'value': i.value},
+        ],
+      });
+    });
+  }
+
+  /// Where [account]'s payments go when its owner says it [countsIn]:
+  /// there, or, for one another space keeps whose payments do not follow
+  /// its owner, that space.
+  static String _target(SpaceAccount account, String countsIn) =>
+      account.followsOwner ? countsIn : account.homeSpaceId ?? personalSpaceId;
+
   /// Makes [choice] [account]'s owner, as the person's answer, and moves
-  /// its payments to where they now count. Returns the owner it had, for
-  /// [undo].
+  /// its payments to where they now count, from the space that keeps the
+  /// account (HX-4). Returns the owner it had, for [undo].
   Future<AccountOwner?> apply(SpaceAccount account, OwnerChoice choice) async {
     final previous = await owners.ownerOf(account.identity);
     await owners.set(
@@ -356,6 +401,12 @@ class SpaceAccounts {
       ),
       at: now(),
     );
+    // From now on its payments follow its owner, wherever it is kept. Not
+    // confirmed first, so a start after a cut finishes the move.
+    if (account.movable && account.homeSpaceId != personalSpaceId) {
+      await owners.setPending(account.identity, pending: true);
+      await _setFollowing(account.identity, on: true);
+    }
     await _rules(
       account,
       sharedWith: choice.state == OwnerState.shared ? choice.spaceId : null,
@@ -372,24 +423,29 @@ class SpaceAccounts {
   Future<void> _placeConfirmed(SpaceAccount account, String to) async {
     await owners.setPending(account.identity, pending: true);
     await _place(account, to);
-    if (account.accountId case final id? when account.movable) {
-      if (await _unfinishedFor(id)) return;
+    if ((account.homeSpaceId, account.accountId) case (
+      final home?,
+      final id?,
+    )) {
+      if (await _unfinishedFor(home, id)) return;
     }
     await owners.setPending(account.identity, pending: false);
   }
 
-  /// Whether a move of a payment on Personal's account [accountId] into
-  /// any business is not finished yet.
-  Future<bool> _unfinishedFor(int accountId) async {
-    for (final space in await _businesses()) {
+  /// Whether a move of a payment on [home]'s account [accountId] into any
+  /// other space is not finished yet.
+  Future<bool> _unfinishedFor(String home, int accountId) async {
+    for (final space in await _others(home)) {
       final waiting = await _with(space, (db) async {
-        final rows = await unfinishedMoves(db);
+        final rows = [
+          for (final row in await unfinishedMoves(db))
+            if (row.sourceSpaceId == home) row,
+        ];
         if (rows.isEmpty) return false;
-        return _with(personalSpaceId, (personal) async {
+        return _with(home, (source) async {
           for (final row in rows) {
-            if (row.sourceSpaceId != personalSpaceId) continue;
             final tx =
-                await (personal.select(personal.transactions)
+                await (source.select(source.transactions)
                       ..where((t) => t.id.equals(row.sourceTransactionId)))
                     .getSingleOrNull();
             if (tx == null || tx.accountId == accountId) return true;
@@ -412,18 +468,45 @@ class SpaceAccounts {
       final owner = account.owner;
       await _placeConfirmed(
         account,
-        owner?.countsIn ?? account.homeSpaceId ?? personalSpaceId,
+        owner == null
+            ? account.homeSpaceId ?? personalSpaceId
+            : _target(account, owner.countsIn),
       );
     }
   }
 
+  /// Moves what arrived since on each account another space keeps whose
+  /// payments follow its owner to where that owner says it counts (HX-4),
+  /// as Personal's own are on each import: only those kept in [from] when
+  /// given. Personal's accounts are left to the router.
+  Future<void> followOwners(MpesaLines lines, {String? from}) async {
+    if ((await _following()).isEmpty) return;
+    for (final account in await list(lines)) {
+      final home = account.homeSpaceId;
+      final owner = account.owner;
+      if (home == null || home == personalSpaceId || owner == null) continue;
+      if (from != null && home != from) continue;
+      if (!account.followsOwner) continue;
+      final to = owner.countsIn;
+      if (to == home) continue;
+      await _place(account, to);
+    }
+  }
+
   /// Puts back [previous], the owner [apply] replaced with [choice], and
-  /// moves the payments back to where they counted.
+  /// moves the payments back to where they counted: for one another space
+  /// keeps whose payments did not follow its owner before, back to that
+  /// space.
   Future<void> undo(
     SpaceAccount account,
     OwnerChoice choice,
     AccountOwner? previous,
   ) async {
+    // Before anything moves, so a start after a cut puts them where they
+    // were.
+    if (!account.followsOwner) {
+      await _setFollowing(account.identity, on: false);
+    }
     if (previous == null) {
       await owners.forget(account.identity);
     } else {
@@ -437,7 +520,7 @@ class SpaceAccounts {
       wasShared: choice.state == OwnerState.shared,
     );
     if (previous != null) {
-      await _placeConfirmed(account, previous.countsIn);
+      await _placeConfirmed(account, _target(account, previous.countsIn));
     } else {
       await _place(account, account.homeSpaceId ?? personalSpaceId);
     }
@@ -457,18 +540,20 @@ class SpaceAccounts {
     }
   }
 
-  /// Moves [account]'s payments to [to]: those an owner sent to another
-  /// space come back first, then every one that may move goes on to [to].
-  /// What the person placed stays.
+  /// Moves [account]'s payments to [to], from the space that keeps the
+  /// account (HX-4): those an owner sent to another space come back there
+  /// first, then every one that may move goes on to [to]. What the person
+  /// placed stays.
   Future<void> _place(SpaceAccount account, String to) async {
     final id = account.accountId;
-    if (!account.movable || id == null) return;
-    for (final space in await _businesses()) {
+    final home = account.homeSpaceId;
+    if (id == null || home == null) return;
+    for (final space in await _others(home)) {
       if (space == to) continue;
       await _with(space, (db) async {
         final ids = await routedByOwnerFrom(
           db,
-          fromSpaceId: personalSpaceId,
+          fromSpaceId: home,
           accountId: id,
         );
         if (ids.isEmpty) return;
@@ -477,8 +562,28 @@ class SpaceAccounts {
           open,
           sourceSpaceId: space,
           nameOf: nameOf,
-        ).moveMany(ids, personalSpaceId, routeSource: null);
+        ).moveMany(ids, home, routeSource: null);
       });
+    }
+    if (home != personalSpaceId) {
+      await _with(home, (db) async {
+        final memory = RouteMemory(db);
+        if (to != home) {
+          final ids = await movableOnAccounts(db, [id]);
+          if (ids.isNotEmpty) {
+            await memory.remember(ids);
+            await DriftSpaceMoveRepository(
+              db,
+              open,
+              sourceSpaceId: home,
+              nameOf: nameOf,
+            ).moveMany(ids, to, routeSource: routeByAccount);
+          }
+        }
+        // What came back gets the answer it had before it moved.
+        await memory.restore();
+      });
+      return;
     }
     final countsIn = await _countsIn();
     await _with(personalSpaceId, (db) async {
@@ -507,6 +612,10 @@ class SpaceAccounts {
     });
   }
 }
+
+/// Where Personal keeps the accounts another space keeps whose payments
+/// follow their owner (HX-4): `{"accounts": [{"kind", "value"}]}`.
+const followingOwnerKey = 'ownership.followingOwner';
 
 final spaceAccountsServiceProvider = Provider<SpaceAccounts>((ref) {
   final spaces = ref.watch(spaceDatabasesProvider);
@@ -542,6 +651,9 @@ final unsortedAccountsProvider = FutureProvider<List<SpaceAccount>>((
   final all = await ref.watch(spaceAccountsProvider.future);
   return [
     for (final a in all)
-      if (a.state == OwnerState.unassigned && a.movable) a,
+      if (a.state == OwnerState.unassigned &&
+          a.movable &&
+          a.homeSpaceId == personalSpaceId)
+        a,
   ];
 });
