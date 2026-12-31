@@ -517,7 +517,11 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
         );
       });
     });
-    await _finish(spaceId, operation, () => _finishAway(tx, account, spaceId, link));
+    await _finish(
+      spaceId,
+      operation,
+      () => _finishAway(tx, account, spaceId, link),
+    );
   }
 
   /// The source side of [_switchAway]: a balance record here, the
@@ -662,9 +666,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                   ))
                   .getSingleOrNull();
         // A copy put back before, by its move record, when it has no key.
-        final putBack = already == null
-            ? await _recordedCopy(db, tx.id)
-            : null;
+        final putBack = already == null ? await _recordedCopy(db, tx.id) : null;
         var backId = already?.id ?? putBack;
         if (backId == null) {
           backId = await db
@@ -749,17 +751,16 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
 
   /// The source side of [_switchBack]: [tx] gone from here. Safe to run
   /// again.
-  Future<void> _finishBack(TransactionRecord tx) => _source.transaction(
-    () async {
-      // An own transfer's other half stays here, now on its own.
-      await (_source.update(_source.transactions)
-            ..where((t) => t.transferPairId.equals(tx.id)))
-          .write(const TransactionsCompanion(transferPairId: Value(null)));
-      await (_source.delete(
-        _source.transactions,
-      )..where((t) => t.id.equals(tx.id))).go();
-    },
-  );
+  Future<void> _finishBack(TransactionRecord tx) =>
+      _source.transaction(() async {
+        // An own transfer's other half stays here, now on its own.
+        await (_source.update(_source.transactions)
+              ..where((t) => t.transferPairId.equals(tx.id)))
+            .write(const TransactionsCompanion(transferPairId: Value(null)));
+        await (_source.delete(
+          _source.transactions,
+        )..where((t) => t.id.equals(tx.id))).go();
+      });
 
   /// Whether [db]'s space reads [account]: has its institution switched on
   /// (each account is read in one space only), or, for an M-Pesa line's
@@ -885,9 +886,8 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     await _finish(
       spaceId,
       operation,
-      () => _source.transaction(
-        () => _remove(tx, keptInFirefly: keptInFirefly),
-      ),
+      () =>
+          _source.transaction(() => _remove(tx, keptInFirefly: keptInFirefly)),
     );
   }
 
@@ -967,9 +967,8 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     await _finish(
       spaceId,
       operation,
-      () => _source.transaction(
-        () => _remove(tx, keptInFirefly: keptInFirefly),
-      ),
+      () =>
+          _source.transaction(() => _remove(tx, keptInFirefly: keptInFirefly)),
     );
   }
 
@@ -1117,15 +1116,15 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
       )..where((t) => t.id.equals(tx.id))).go();
       return;
     }
-    await (_source.update(_source.transactions)
-          ..where((t) => t.id.equals(tx.id) & t.linkId.equals(link)))
-        .write(
-          TransactionsCompanion(
-            categoryOverrideId: Value(costCategoryId),
-            linkId: const Value(null),
-            linkedSpaceId: const Value(null),
-          ),
-        );
+    await (_source.update(
+      _source.transactions,
+    )..where((t) => t.id.equals(tx.id) & t.linkId.equals(link))).write(
+      TransactionsCompanion(
+        categoryOverrideId: Value(costCategoryId),
+        linkId: const Value(null),
+        linkedSpaceId: const Value(null),
+      ),
+    );
   }
 
   /// The unfinished move record in [db] for this space's original
@@ -1346,6 +1345,7 @@ class SpaceMoveRecovery {
   SpaceMoveRecovery(this._open, {this.nameOf});
 
   final Future<(AppDatabase, bool)> Function(String spaceId) _open;
+
   /// A space's name, for the owner's account a move makes there.
   final Future<String> Function(String)? nameOf;
 

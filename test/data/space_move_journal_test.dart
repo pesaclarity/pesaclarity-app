@@ -114,10 +114,8 @@ void main() {
         'second balance record', () async {
       await carryOn();
 
-      final finished = await SpaceMoveRecovery(open).run([
-        personalSpaceId,
-        _shop,
-      ]);
+      final finished = await SpaceMoveRecovery(open)
+          .run([personalSpaceId, _shop]);
 
       expect(finished, 1);
       expect(await inPersonal(), 0);
@@ -191,23 +189,25 @@ void main() {
     expect((await records()).single.state, 'verified');
   });
 
-  test('a payment a reimbursable expense holds stays where it is (HX-7)',
-      () async {
-    final id = await DriftTransactionsRepository(personal).add(sale());
-    await personal.customStatement(
-      'INSERT INTO reimbursable_expenses (supplier, spent_on, amount_minor, '
-      'currency, created_at, transaction_id) VALUES '
-      "('TEST SUPPLIER', 20261103, 150000, 'KES', 0, ?1)",
-      [id],
-    );
+  test(
+    'a payment a reimbursable expense holds stays where it is (HX-7)',
+    () async {
+      final id = await DriftTransactionsRepository(personal).add(sale());
+      await personal.customStatement(
+        'INSERT INTO reimbursable_expenses (supplier, spent_on, amount_minor, '
+        'currency, created_at, transaction_id) VALUES '
+        "('TEST SUPPLIER', 20261103, 150000, 'KES', 0, ?1)",
+        [id],
+      );
 
-    expect(await heldFromMove(personal, id), 'a reimbursable expense');
-    await moves.move(id, _shop);
+      expect(await heldFromMove(personal, id), 'a reimbursable expense');
+      await moves.move(id, _shop);
 
-    expect(await inPersonal(), 1);
-    expect(await inBusiness(), 0);
-    expect(await records(), isEmpty);
-  });
+      expect(await inPersonal(), 1);
+      expect(await inBusiness(), 0);
+      expect(await records(), isEmpty);
+    },
+  );
 
   test('its tags and edit history move with it (HX-8)', () async {
     final id = await DriftTransactionsRepository(personal).add(sale());

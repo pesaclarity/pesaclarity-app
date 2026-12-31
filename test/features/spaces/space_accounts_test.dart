@@ -228,7 +228,11 @@ void main() {
     await personal.customStatement('DROP TRIGGER stop_delete');
     await SpaceMoveRecovery(
       (id) async => (
-        {personalSpaceId: personal, 'duka': duka, 'consulting': consulting}[id]!,
+        {
+          personalSpaceId: personal,
+          'duka': duka,
+          'consulting': consulting,
+        }[id]!,
         false,
       ),
     ).run([personalSpaceId, 'duka', 'consulting']);

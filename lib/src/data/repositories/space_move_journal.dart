@@ -22,9 +22,10 @@ const moveAttemptLimit = 5;
 final _random = Random.secure();
 
 /// A new move's id: 128 random bits, as hex.
-String newMoveId() => [
-  for (var i = 0; i < 16; i++) _random.nextInt(256).toRadixString(16),
-].map((h) => h.padLeft(2, '0')).join();
+String newMoveId() =>
+    [for (var i = 0; i < 16; i++) _random.nextInt(256).toRadixString(16)]
+        .map((h) => h.padLeft(2, '0'))
+        .join();
 
 /// Records in [target], inside the database transaction that writes the
 /// copy there, that transaction [sourceTransactionId] of [sourceSpaceId]

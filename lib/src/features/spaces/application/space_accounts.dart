@@ -388,9 +388,10 @@ class SpaceAccounts {
         return _with(personalSpaceId, (personal) async {
           for (final row in rows) {
             if (row.sourceSpaceId != personalSpaceId) continue;
-            final tx = await (personal.select(personal.transactions)
-                  ..where((t) => t.id.equals(row.sourceTransactionId)))
-                .getSingleOrNull();
+            final tx =
+                await (personal.select(personal.transactions)
+                      ..where((t) => t.id.equals(row.sourceTransactionId)))
+                    .getSingleOrNull();
             if (tx == null || tx.accountId == accountId) return true;
           }
           return false;
