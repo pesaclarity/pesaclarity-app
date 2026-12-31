@@ -143,6 +143,7 @@ class HomeScreen extends ConsumerWidget {
                         children: [
                           _SpaceSummaryCard(
                             ref.watch(spaceSummaryProvider).value,
+                            failed: ref.watch(spaceSummaryProvider).hasError,
                             kind: space.kind,
                             onTap: () => openActivity(thisMonth),
                           ),
@@ -718,6 +719,15 @@ String _compared(BuildContext context, int today, int usual, String weekday) {
   return 'A usual $weekday is ${_plain(context, usual)}';
 }
 
+/// What a space's Home says when its summary could not be read.
+const spaceSummaryNotRead = "Couldn't read this space. Nothing was changed.";
+
+/// The line under a space's balance naming the accounts it leaves out for
+/// want of an exchange rate.
+String spaceBalanceWithout(List<String> names) =>
+    'Without ${names.length == 1 ? names.single : '${names.length} accounts'}'
+    ': no exchange rate';
+
 /// The top of Home for a space that is not Personal: profit for a business,
 /// rental or farm, what is left for a household, a savings group's pot.
 class _SpaceSummaryCard extends StatelessWidget {
@@ -725,15 +735,28 @@ class _SpaceSummaryCard extends StatelessWidget {
     this.summary, {
     required this.kind,
     required this.onTap,
+    this.failed = false,
   });
 
   final SpaceSummary? summary;
   final SpaceKind kind;
   final VoidCallback onTap;
 
+  /// Whether the summary could not be read: said so, never shown as a
+  /// space with no transactions (HX-32).
+  final bool failed;
+
   @override
   Widget build(BuildContext context) {
     final summary = this.summary;
+    if (failed && summary == null) {
+      return HeroFigureCard(
+        key: const Key('space-summary-failed'),
+        label: kind.label,
+        caption: spaceSummaryNotRead,
+        showEye: false,
+      );
+    }
     if (summary == null) {
       return HeroFigureCard(
         label: kind.label,
@@ -773,6 +796,10 @@ class _SpaceSummaryCard extends StatelessWidget {
     final since = kind == SpaceKind.farm
         ? 'Since ${shortDate(summary.from)}'
         : null;
+    // The balance leaves out accounts with no rate: a part, said as one.
+    final without = summary.showsBalance && summary.balanceWithout.isNotEmpty
+        ? spaceBalanceWithout(summary.balanceWithout)
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -781,7 +808,7 @@ class _SpaceSummaryCard extends StatelessWidget {
           key: const Key('space-summary'),
           label: summary.headline,
           figure: _kes(context, summary.figureMinor),
-          caption: [detail, ?since].join('\n'),
+          caption: [detail, ?since, ?without].join('\n'),
           showEye: true,
           onTap: onTap,
         ),

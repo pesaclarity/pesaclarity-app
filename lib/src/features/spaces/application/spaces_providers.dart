@@ -20,6 +20,7 @@ import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
 import '../../business_insights/application/business_report_providers.dart'
     show businessProfitProvider;
+import '../../currency/application/currency_controller.dart';
 import '../../income/application/income_providers.dart';
 import '../../payees/application/payee_providers.dart';
 import '../../tax/application/tax_providers.dart';
@@ -245,6 +246,21 @@ final spaceSummaryProvider = FutureProvider<SpaceSummary?>((ref) async {
       .watch(transactionsRepositoryProvider)
       .categoryEntries(from: from, to: today.addDays(1).startInstant);
   final categories = await ref.watch(categoriesProvider.future);
+  // Each account in the base currency; one with no rate is left out and
+  // named, never added in its own units (HX-32).
+  final converter = ref.watch(currencyConverterProvider);
+  final held = (await readJournal(ref)).totalHeldInBaseAt(
+    accounts,
+    at: today.addDays(1).startInstant,
+    base: converter.base,
+    converter: converter,
+  );
+  final names = held.leftOut.isEmpty
+      ? const <int, String>{}
+      : {
+          for (final a in await ref.watch(accountsRepositoryProvider).all())
+            a.id: a.name,
+        };
   final summary = SpaceSummary.of(
     space.kind,
     entries,
@@ -253,13 +269,11 @@ final spaceSummaryProvider = FutureProvider<SpaceSummary?>((ref) async {
       for (final c in categories)
         c.id: (key: c.key, name: c.name, type: c.type),
     },
-    balanceMinor: accounts.isEmpty
-        ? 0
-        : (await readJournal(ref)).totalHeldAt(
-            accounts,
-            at: today.addDays(1).startInstant,
-            where: (_) => true,
-          ),
+    balanceMinor: held.minor,
+    balanceWithout: [
+      for (final id in (held.leftOut.toList()..sort()))
+        names[id] ?? 'An account',
+    ],
   );
   if (space.kind != SpaceKind.business) return summary;
   // A business's profit is its books' (DB-8): Home, the Pay yourself sheet
