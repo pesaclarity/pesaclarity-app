@@ -128,12 +128,16 @@ class YearLedger {
     this.cashTotals,
     this.receivablesMinor = 0,
     this.stockMinor = 0,
+    this.suppliersPaidMinor = 0,
+    this.ownerInMinor = 0,
+    this.ownerOutMinor = 0,
   });
 
   /// Reads `[from, to)` of [spaceId] from [queries]. [history] is the
   /// space's records as the journal reads them (whole, not split), reaching
   /// back before [from]. With [business], the books' profit and loss, the
-  /// cash figures, what customers owe and stock at the end are read too.
+  /// cash figures, what customers owe and stock at the end, what was paid
+  /// to suppliers and the owner's money in and out are read too.
   factory YearLedger.read(
     LedgerQueries queries,
     Iterable<LedgerEntry> history, {
@@ -159,6 +163,7 @@ class YearLedger {
     );
     final year = scope(from, last);
     final figure = queries.totals(year);
+    final owner = business ? queries.ownerMoney(year).value : null;
     final code = year.currency;
     final months = <YearMonth, LedgerTotals>{};
     for (
@@ -224,6 +229,9 @@ class YearLedger {
           : null,
       receivablesMinor: business ? queries.receivables(year).value : 0,
       stockMinor: business ? queries.stockValue(year).value : 0,
+      suppliersPaidMinor: business ? queries.paidToSuppliers(year).value : 0,
+      ownerInMinor: owner?.inMinor ?? 0,
+      ownerOutMinor: owner?.outMinor ?? 0,
     );
   }
 
@@ -271,6 +279,16 @@ class YearLedger {
 
   /// Stock on the books at the end of the stretch; business spaces only.
   final int stockMinor;
+
+  /// Cash paid to suppliers for what was bought on credit
+  /// ([LedgerQueries.paidToSuppliers]); business spaces only.
+  final int suppliersPaidMinor;
+
+  /// The owner's own money put in (Put money in) and taken out (Paid
+  /// yourself) over the stretch ([LedgerQueries.ownerMoney]); business
+  /// spaces only. Neither is revenue, a cost, cash in or cash out.
+  final int ownerInMinor;
+  final int ownerOutMinor;
 
   /// Money out: spending and charges, as Home counts it.
   int get moneyOutMinor => totals.spendingMinor + totals.feesMinor;

@@ -497,8 +497,8 @@ String _changeWords(int change) =>
 
 /// Personal's income and spending balance (money received less money out,
 /// as Home's difference) with the savings rate beside it, or a business's
-/// net cash flow: figures worked out apart. Debt borrowed and repaid and
-/// tax are shown, never netted in.
+/// net cash flow: figures worked out apart. Debt borrowed and repaid, tax
+/// and the owner's own money are shown, never netted in.
 WrapCardView cashFlowCard(YearReview r) {
   final money = _moneyOf(r);
   final f = r.now;
@@ -513,6 +513,10 @@ WrapCardView cashFlowCard(YearReview r) {
     (b == null ? 'Money out' : 'Cash out', outMinor),
     if (b == null && f.debtRepaidMinor > 0) ('Debt repaid', f.debtRepaidMinor),
     if (b == null && f.taxMinor > 0) ('Tax paid', f.taxMinor),
+    if (b != null && b.ownerMoneyInMinor != 0)
+      ('Owner money in', b.ownerMoneyInMinor),
+    if (b != null && b.ownerMoneyOutMinor != 0)
+      ('Owner money out', b.ownerMoneyOutMinor),
   ];
   final title = b == null ? 'Income and spending balance' : 'Net cash flow';
   final how = b == null

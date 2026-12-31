@@ -161,6 +161,10 @@ class BusinessYear {
     required this.profitBeforeMinor,
     required this.cashInMinor,
     required this.cashOutMinor,
+    this.suppliersPaidMinor = 0,
+    this.taxPaidMinor = 0,
+    this.ownerMoneyInMinor = 0,
+    this.ownerMoneyOutMinor = 0,
     required this.receivablesMinor,
     required this.stockMinor,
     required this.daysWorked,
@@ -216,7 +220,20 @@ class BusinessYear {
       costsMinor: pnl?.costsMinor ?? 0,
       profitBeforeMinor: before?.profitAndLoss?.profitMinor,
       cashInMinor: cash?.moneyInMinor ?? 0,
-      cashOutMinor: cash == null ? 0 : cash.spendingMinor + cash.feesMinor,
+      // Everything the business paid out on a cash basis: spending
+      // (stock bought for cash included), charges, tax and what settled
+      // supplier bills (stock and costs bought on credit). The owner's
+      // own money is apart ([ownerMoneyOutMinor]).
+      cashOutMinor: cash == null
+          ? 0
+          : cash.spendingMinor +
+                cash.feesMinor +
+                cash.taxMinor +
+                ledger.suppliersPaidMinor,
+      suppliersPaidMinor: ledger.suppliersPaidMinor,
+      taxPaidMinor: cash?.taxMinor ?? 0,
+      ownerMoneyInMinor: ledger.ownerInMinor,
+      ownerMoneyOutMinor: ledger.ownerOutMinor,
       receivablesMinor: ledger.receivablesMinor,
       stockMinor: ledger.stockMinor,
       daysWorked: days.length,
@@ -244,8 +261,23 @@ class BusinessYear {
   /// Money received, on a cash basis.
   final int cashInMinor;
 
-  /// Money out, on a cash basis.
+  /// Money out, on a cash basis: spending, charges, tax paid and what was
+  /// paid to suppliers. Never the owner's own money ([ownerMoneyOutMinor]).
   final int cashOutMinor;
+
+  /// Of [cashOutMinor], what settled supplier bills (stock and costs
+  /// bought on credit).
+  final int suppliersPaidMinor;
+
+  /// Of [cashOutMinor], tax paid.
+  final int taxPaidMinor;
+
+  /// The owner's own money put in (Put money in): never revenue or cash in.
+  final int ownerMoneyInMinor;
+
+  /// The owner's own money taken out (Paid yourself): never a cost or cash
+  /// out.
+  final int ownerMoneyOutMinor;
 
   /// What customers owed at the end of the stretch.
   final int receivablesMinor;
@@ -277,6 +309,8 @@ class BusinessYear {
       costsMinor != 0 ||
       cashInMinor != 0 ||
       cashOutMinor != 0 ||
+      ownerMoneyInMinor != 0 ||
+      ownerMoneyOutMinor != 0 ||
       daysWorked > 0 ||
       timing.issued > 0 ||
       sales > 0;
@@ -464,7 +498,11 @@ class YearReview {
         WrapCard.intro,
         if (now.quizInMonths != null) WrapCard.quiz,
         if (b.revenueMinor != 0 || b.costsMinor != 0) WrapCard.profit,
-        if (b.cashInMinor != 0 || b.cashOutMinor != 0) WrapCard.cashFlow,
+        if (b.cashInMinor != 0 ||
+            b.cashOutMinor != 0 ||
+            b.ownerMoneyInMinor != 0 ||
+            b.ownerMoneyOutMinor != 0)
+          WrapCard.cashFlow,
         if (b.hasWork) WrapCard.work,
         if (b.timing.issued > 0) WrapCard.invoices,
         if (now.financialCostsMinor > 0) WrapCard.costs,
