@@ -91,24 +91,16 @@ void main() {
     expect(await arrives(_bare('99.00')), isTrue, reason: 'still waits');
   });
 
-  test('a rule kept to a line is refused when messages from another '
-      'sender fit it; for the whole institution it is still made', () async {
+  test("another institution's messages that fit never refuse a rule, and "
+      'a rule never reaches them', () async {
     await lines(2);
     await arrives(_offer(1), line: '1');
     await arrives(_offer(2), line: '2');
     // The same words from another sender and institution.
     await arrives(_offer(3), institutionId: 'airtel', sender: 'AIRTEL');
     final first = (await inbox.pending()).first;
-    expect(
-      await inbox.ruleRefusal(first, onLine: true),
-      RuleRefusal.manySenders,
-    );
-    expect(await inbox.countLike(first, onLine: true), 0);
-    await expectLater(
-      inbox.ignoreAll(first, onLine: true),
-      throwsA(isA<RuleRefused>()),
-    );
-    expect(await db.select(db.messageRules).get(), isEmpty);
+    expect(await inbox.ruleRefusal(first, onLine: true), isNull);
+    expect(await inbox.countLike(first, onLine: true), 1);
 
     // For the whole institution, only its own messages fit, as before.
     expect(await inbox.ruleRefusal(first), isNull);

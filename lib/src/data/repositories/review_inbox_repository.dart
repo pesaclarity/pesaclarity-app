@@ -299,8 +299,10 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
         (i.institutionId, i.sender.trim().toUpperCase());
     final senders = {
       who(item),
+      // Only the institution's messages: a rule never reaches another's.
       for (final other in await pending())
-        if (_unread(other.reason) &&
+        if (other.institutionId == item.institutionId &&
+            _unread(other.reason) &&
             other.body != null &&
             pattern.fits(other.body!))
           who(other),
