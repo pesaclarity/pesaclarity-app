@@ -3,7 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/accounts/mpesa_lines.dart';
-import '../../domain/spaces/account_ownership.dart' show routeByUser;
+import '../../domain/spaces/account_ownership.dart'
+    show routeByAccount, routeByUser;
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
 import '../database/app_database.dart';
@@ -34,7 +35,8 @@ abstract interface class SpaceMoveRepository {
   ///   balance record turns back into the transaction where its account
   ///   lives, with the details this space held, and Held for is as it was.
   /// * A payment out of a business's own account switched to Personal is
-  ///   "This was for me" ([forMe]).
+  ///   "This was for me" ([forMe]), unless it follows its account's owner
+  ///   there (`account`, HX-4): then it is switched as any other.
   /// * A purchase in Personal paid with a business's money switched to that
   ///   business is "This was for the business" ([forTheBusiness]).
   /// * One typed by hand on an account no messages are read into moves
@@ -387,8 +389,12 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
       );
       return;
     }
+    // A payment out following its account's owner to Personal (HX-4) is
+    // Personal's own payment, on the owner's account there: never "This
+    // was for me".
     if (spaceId == personalSpaceId &&
         sourceSpaceId != personalSpaceId &&
+        routeSource != routeByAccount &&
         tx.direction == TransactionDirection.outflow) {
       await forMe(transactionId, personalCategoryId: toCategoryId);
       return;
