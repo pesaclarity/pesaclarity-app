@@ -43,6 +43,17 @@ void main() {
       ),
       const AccountIdentity(IdentityKind.product, 'mshwari'),
     );
+    // A savings product is its product and line (HX-20, D-31): line 2's
+    // M-Shwari is its own; the account with no line keeps `mshwari`.
+    expect(
+      identity(
+        null,
+        'mshwari:2',
+        product: 'mshwari',
+        type: AccountType.moneyMarket,
+      ),
+      const AccountIdentity(IdentityKind.product, 'mshwari:2'),
+    );
     expect(
       identity('equity', '4821', type: AccountType.bank),
       const AccountIdentity(IdentityKind.bankAccount, 'equity:4821'),
