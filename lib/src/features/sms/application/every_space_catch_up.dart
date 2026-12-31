@@ -93,10 +93,13 @@ Future<Map<String, SmsIngestSummary>> catchUpEverySpace(
   // so nothing is read twice or left in two spaces.
   try {
     await SpaceMoveRecovery(spaces.open, nameOf: spaces.nameOf).run(ids);
-    // Then owners whose payments had not all moved (HX-3).
-    await ref
-        .read(spaceAccountsServiceProvider)
-        .finishPending(await ref.read(mpesaLinesProvider.future));
+    // Then owners whose payments had not all moved (HX-3), and what
+    // arrived since on accounts a business keeps whose owner is another
+    // space (HX-4).
+    final mpesaLines = await ref.read(mpesaLinesProvider.future);
+    final accounts = ref.read(spaceAccountsServiceProvider);
+    await accounts.finishPending(mpesaLines);
+    await accounts.followOwners(mpesaLines);
   } on Object catch (e, s) {
     debugPrint('Finishing moves between spaces failed: $e\n$s');
   }
@@ -169,6 +172,16 @@ Future<Map<String, SmsIngestSummary>> catchUpEverySpace(
         }
       } finally {
         if (close) await db.close();
+      }
+      // And in a business, payments on an account whose owner is another
+      // space follow it there (HX-4), once its database is closed here.
+      if ((results[space.id]?.added ?? 0) > 0 && space.id != personalSpaceId) {
+        await ref
+            .read(spaceAccountsServiceProvider)
+            .followOwners(
+              await ref.read(mpesaLinesProvider.future),
+              from: space.id,
+            );
       }
     } on Object catch (error) {
       if (kDebugMode) debugPrint('Reading for ${space.id} failed: $error');
