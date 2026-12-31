@@ -185,6 +185,6 @@ Branch `feat/financial-integrity-hardening`.
 | HX-40 | Open | Needs a migration |
 | HX-50, 51, 52, 55, 60, 61, 62 | Done | Merged from `feat/hx-year-messages`. After review, suppliers paid from the owner's account count as cash out, and a rule's sender check looks only at its own institution |
 | HX-62 limits | Known | A friend's QR code carries covered days, not dates, so two stretches of equal length are compared. On the first days of a month with no record yet, the current year is not compared |
-| Fuliza repaid with no draw in the records | Defect, open | Found by HX-52. A repayment of Fuliza owed from before the records (871.12) counts in no total: not debt repaid, not fees, not spending. Needs a decision before the fix |
+| HX-63 | Done | Repayment of Fuliza owed from before the records counts as debt repaid (D-33); earlier messages read in later are walked. `fuliza_before_records_test.dart` |
 | Naming (27a) | Open | Last |
 
