@@ -176,10 +176,13 @@ Branch `feat/financial-integrity-hardening`.
 | HX-9 | Part | The listed columns are carried. `other_balance_minor` and `transfer_account_id` name the source space's accounts, so they are dropped. There is no single row copier yet, and no test that compares every column |
 | HX-3 | Done | `06f60d36`. Owner pending until its moves are verified; finished on the next catch-up |
 | HX-4, HX-11, HX-20 | Open | Next |
-| HX-30, 31, 32, 36, 37, 38, 39, 41, 42 | Done | Merged from `feat/hx-calculations` |
+| HX-30, 31, 32, 36, 37, 38, 39, 41 | Done | Merged from `feat/hx-calculations`. After review, goal dips and the make-it-last card also wait for a complete On hand |
+| HX-42 | Part | The interest kind and interval are saved. The guard against compounding interest that has already landed is not wired in: `savingsEstimate` never passes `interestLanded` |
+| HX-32 follow-up | Open | The space summary's In, Out and profit leave out records in other currencies without a note; only the balance has one |
 | HX-35 | Open | Loan interest is spending throughout the money_audit expected values. Moving it beside fees needs a decision |
 | HX-40 | Open | Needs a migration |
-| HX-50, 51, 52, 55, 60, 61, 62 | Done | Merged from `feat/hx-year-messages` |
+| HX-50, 51, 52, 55, 60, 61, 62 | Done | Merged from `feat/hx-year-messages`. After review, suppliers paid from the owner's account count as cash out, and a rule's sender check looks only at its own institution |
+| HX-62 limits | Known | A friend's QR code carries covered days, not dates, so two stretches of equal length are compared. On the first days of a month with no record yet, the current year is not compared |
 | Fuliza repaid with no draw in the records | Defect, open | Found by HX-52. A repayment of Fuliza owed from before the records (871.12) counts in no total: not debt repaid, not fees, not spending. Needs a decision before the fix |
 | Naming (27a) | Open | Last |
 
