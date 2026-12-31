@@ -16,7 +16,10 @@ final goalDipsProvider = FutureProvider<List<GoalDip>>((ref) async {
   final goals = await ref.watch(goalsAsideProvider.future);
   if (goals.isEmpty) return const [];
   final onHand = await ref.watch(onHandProvider.future);
-  if (onHand == null) return const [];
+  // A dip is judged only on the whole of On hand: with an account left
+  // out for want of a rate, goals would seem dipped into when the money is
+  // there (HX-30, D-30).
+  if (onHand == null || !onHand.complete) return const [];
   final dips = goals.dips(onHand.beforeGoalsMinor);
   final dipped = {for (final d in dips) d.goal.id};
   final controller = ref.read(keptAsideProvider.notifier);

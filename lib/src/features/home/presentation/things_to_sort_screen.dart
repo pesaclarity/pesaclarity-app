@@ -107,7 +107,9 @@ class ThingsToSortScreen extends ConsumerWidget {
         ),
         const AboutYouHomeCard(),
         SupportHomeCard(moneyTight: ref.watch(homeMoneyTightProvider)),
-        if (untilNext != null) ...[
+        // No figure (a balance unknown, or an account with no rate): no
+        // "a day" amount to make last, and nothing to pin (HX-30, D-30).
+        if (untilNext != null && !untilNext.noFigure) ...[
           MakeItLastCard(untilNext, today: today),
           const WeekByWeekCard(),
         ],
