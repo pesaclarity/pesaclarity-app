@@ -220,8 +220,9 @@ class YearFigures {
   int get savedMinor => totals.savingMinor;
   int get taxMinor => totals.taxMinor;
 
-  /// Net cash flow: money received less money out, as Home's difference.
-  /// Savings, debt repaid and tax are shown apart, never in it.
+  /// The income and spending balance: money received less money out
+  /// (spending and fees), as Home's difference. Savings, debt repaid and
+  /// tax are shown apart, never in it.
   int get netCashFlowMinor => moneyInMinor - moneyOutMinor;
 
   /// Savings rate: of income, the part put into savings, in whole percent

@@ -495,9 +495,10 @@ String _arrow(int change) => change >= 0 ? '▲ $change%' : '▼ ${change.abs()}
 String _changeWords(int change) =>
     change >= 0 ? 'up $change%' : 'down ${change.abs()}%';
 
-/// Net cash flow (money received less money out, as Home's difference)
-/// and, for Personal, the savings rate beside it: two figures worked out
-/// apart. Debt borrowed and repaid are shown, never netted in.
+/// Personal's income and spending balance (money received less money out,
+/// as Home's difference) with the savings rate beside it, or a business's
+/// net cash flow: figures worked out apart. Debt borrowed and repaid and
+/// tax are shown, never netted in.
 WrapCardView cashFlowCard(YearReview r) {
   final money = _moneyOf(r);
   final f = r.now;
@@ -513,8 +514,10 @@ WrapCardView cashFlowCard(YearReview r) {
     if (b == null && f.debtRepaidMinor > 0) ('Debt repaid', f.debtRepaidMinor),
     if (b == null && f.taxMinor > 0) ('Tax paid', f.taxMinor),
   ];
+  final title = b == null ? 'Income and spending balance' : 'Net cash flow';
   final how = b == null
-      ? 'Money received less money out.'
+      ? 'Income less spending and fees. Savings, loan repayments and tax '
+            'are not in it.'
       : 'Cash in less cash out, when the money moved.';
   final saving = switch (rate) {
     null => null,
@@ -533,11 +536,11 @@ WrapCardView cashFlowCard(YearReview r) {
   };
   return WrapCardView(
     summary:
-        'Net cash flow ${_signed(money, net)}. $how '
+        '$title ${_signed(money, net)}. $how '
         '${[for (final (l, v) in rows) '$l ${money(v)}'].join('. ')}. '
         '${saving ?? ''}',
     body: _column([
-      const WrapText('Net cash flow', size: 16),
+      WrapText(title, size: 16),
       CountUp(net, format: (v) => _signed(money, v), size: 48),
       const SizedBox(height: 4),
       WrapText(how, size: 16),

@@ -182,7 +182,9 @@ void main() {
     expect(moneyIn, contains('Not yet sorted KES 1,095,000'));
     expect(moneyIn, isNot(contains('kept')));
     final flow = cashFlowCard(r).summary;
-    expect(flow, contains('Net cash flow +KES 464,500'));
+    // HX-60: Personal's card is the income and spending balance.
+    expect(flow, contains('Income and spending balance +KES 464,500'));
+    expect(flow, isNot(contains('Net cash flow')));
     expect(flow, contains('Savings rate 60%'));
     final type = moneyTypeCard(r, open: true, onOpen: () {}).summary;
     expect(type, contains('The Steady Saver'));
