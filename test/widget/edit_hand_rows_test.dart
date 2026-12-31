@@ -390,6 +390,53 @@ void main() {
     expect((await _row(tester, db, into))!.transferPairId, out);
   });
 
+  testAppWidgets('HX-41: an own move deletes both sides by default; one '
+      'side only is still offered, and leaves the other unpaired', (
+    tester,
+  ) async {
+    final db = openTestDatabase();
+    final (out, into) = (await tester.runAsync(() async {
+      final transactions = DriftTransactionsRepository(db);
+      final out = await _typedIn(db);
+      final into = await transactions.add(
+        TransactionsCompanion.insert(
+          accountId: await _account(db, 'KCB', AccountType.bank),
+          occurredAt: DateTime.utc(2026, 11, 19, 5, 20),
+          amountMinor: 500000,
+          direction: TransactionDirection.inflow,
+          source: TransactionSource.manual,
+        ),
+      );
+      await transactions.match(out, into);
+      return (out, into);
+    }))!;
+    await _pump(tester, db, out);
+
+    await tester.tap(find.byKey(const Key('transaction-delete')));
+    await _settle(tester);
+    // The filled, first choice deletes both.
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('delete-impact-go')))
+          .child,
+      isA<Text>().having((t) => t.data, 'data', 'Delete both'),
+    );
+    expect(find.text('Delete this side only'), findsOneWidget);
+    expect(
+      find.textContaining('The side on KCB stays on its own'),
+      findsOneWidget,
+    );
+    await tester.ensureVisible(
+      find.byKey(const Key('delete-impact-this-only')),
+    );
+    await tester.tap(find.byKey(const Key('delete-impact-this-only')));
+    await _settle(tester);
+    expect(await _row(tester, db, out), isNull);
+    final left = await _row(tester, db, into);
+    expect(left, isNotNull);
+    expect(left!.transferPairId, isNull);
+  });
+
   testAppWidgets('D-13: one an invoice payment holds is refused, naming the '
       'invoice; nothing changes', (tester) async {
     final db = openTestDatabase();

@@ -95,6 +95,30 @@ abstract final class BalanceText {
       'Leaves out ${n == 1 ? '1 bank' : '$n banks'} with no balance yet';
   static String noRateLeftOut(int n) =>
       'Leaves out ${n == 1 ? '1 account' : '$n accounts'} with no exchange rate';
+
+  /// Under On hand while it leaves accounts out for want of a rate (D-30):
+  /// the figure is shown, never as the whole.
+  static String withoutNoRate(List<String> names) =>
+      'Without ${names.length == 1 ? names.single : '${names.length} accounts'}'
+      ': no exchange rate';
+
+  /// Safe to spend withheld while On hand leaves accounts out (D-30).
+  static const notShown = 'Not shown';
+  static String needsRateFor(List<String> names) =>
+      'Needs a rate for '
+      '${names.length == 1 ? names.single : '${names.length} accounts'}. '
+      'A part is never shown as the whole.';
+  static const addRate = 'Add rate';
+  static String leaveOut(String name) => 'Leave out $name';
+
+  /// On hand while it leaves accounts out: a part, named as one.
+  static String onHandWithout(List<String> names) =>
+      'On hand without '
+      '${names.length == 1 ? names.single : '${names.length} accounts'}';
+  static String noRateWaits(List<String> names) =>
+      '${names.join(', ')} ${names.length == 1 ? 'has' : 'have'} no exchange '
+      'rate, so Safe to spend waits. Add a rate or leave '
+      '${names.length == 1 ? 'it' : 'them'} out of On hand.';
   static const whatsInThese = "What's in these today?";
   static const whatsInTheseIntro =
       "These banks don't send a balance. Check your bank app and type what's "

@@ -92,19 +92,34 @@ class EarningsEstimate {
   /// Simple unless the day's rate says compound: then what has built up
   /// is added to what earns at the end of each compounding period. One
   /// rounding per amount added, so a long period does not drift.
+  ///
+  /// [interestLanded] are the days real interest was credited, so that
+  /// [balanceOn] already holds it from then on (HX-42). From such a day
+  /// the estimate stops adding its own interest to what earns: it would
+  /// otherwise earn twice, once as the real interest in the balance and
+  /// once as the estimate of it. What it estimated stays in the estimate.
   static EarningsEstimate over({
     required RateSchedule rates,
     required CalendarDate from,
     required CalendarDate until,
     required int Function(CalendarDate day) balanceOn,
+    Set<CalendarDate> interestLanded = const {},
   }) {
     const divisor = 10000 * daysInYear;
+    // Estimated interest added to what earns.
     var credited = 0;
+    // Estimated interest set aside once real interest landed: still in
+    // the estimate, no longer earning.
+    var setAside = 0;
     // Built up and not yet added, in minor units times [divisor].
     var pending = 0;
     var days = 0;
     for (var day = from; day.isBefore(until); day = day.addDays(1)) {
       days++;
+      if (interestLanded.contains(day)) {
+        setAside += credited;
+        credited = 0;
+      }
       final rate = rates.on(day);
       if (rate == null) continue;
       final earning = balanceOn(day) + credited;
@@ -116,7 +131,7 @@ class EarningsEstimate {
       }
     }
     return EarningsEstimate(
-      grossMinor: credited + (pending + divisor ~/ 2) ~/ divisor,
+      grossMinor: setAside + credited + (pending + divisor ~/ 2) ~/ divisor,
       from: from,
       days: days,
     );

@@ -219,6 +219,8 @@ class _AddRateSheetState extends ConsumerState<AddRateSheet> {
   final _form = GlobalKey<FormState>();
   final _rate = TextEditingController();
   CalendarDate? _from;
+  InterestKind _kind = InterestKind.simple;
+  Compounding _compounding = Compounding.daily;
   bool _busy = false;
 
   @override
@@ -235,7 +237,13 @@ class _AddRateSheetState extends ConsumerState<AddRateSheet> {
     final navigator = Navigator.of(context);
     await ref
         .read(accountRateActionsProvider)
-        .addRate(widget.accountId, rate, _from ?? today);
+        .addRate(
+          widget.accountId,
+          rate,
+          _from ?? today,
+          kind: _kind,
+          compounding: _compounding,
+        );
     navigator.pop();
   }
 
@@ -264,6 +272,13 @@ class _AddRateSheetState extends ConsumerState<AddRateSheet> {
               onChanged: (day) => setState(() => _from = day),
               firstDate: CalendarDate(2000, 1, 1),
               lastDate: today,
+            ),
+            const SizedBox(height: 16),
+            InterestKindFields(
+              kind: _kind,
+              compounding: _compounding,
+              onKind: (k) => setState(() => _kind = k),
+              onCompounding: (c) => setState(() => _compounding = c),
             ),
             const SizedBox(height: 24),
             FilledButton(

@@ -118,10 +118,14 @@ const _monthNames = [
 
 /// One line of profit and loss.
 class PnlLine {
-  const PnlLine(this.name, this.amountMinor);
+  const PnlLine(this.name, this.amountMinor, {this.kind});
 
   final String name;
   final int amountMinor;
+
+  /// The kind of book account the line sums, when known: what sets apart
+  /// cost of sales from other costs on Business Home (HX-38).
+  final BookAccountKind? kind;
 }
 
 /// Income less costs, line by line.
@@ -234,7 +238,8 @@ ProfitAndLoss profitAndLoss(
   }
   List<PnlLine> lines(Map<BookAccount, int> m) => [
     for (final MapEntry(:key, :value) in m.entries)
-      if (value != 0) PnlLine(bookAccountName(key, categoryNames), value),
+      if (value != 0)
+        PnlLine(bookAccountName(key, categoryNames), value, kind: key.kind),
   ]..sort((a, b) => b.amountMinor.compareTo(a.amountMinor));
   return ProfitAndLoss(income: lines(income), costs: lines(costs));
 }

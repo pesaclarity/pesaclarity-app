@@ -515,6 +515,27 @@ final onHandProvider = FutureProvider<OnHand?>((ref) async {
   );
 });
 
+/// The day-to-day accounts On hand leaves out for want of an exchange
+/// rate ([OnHand.leftOutAccountIds]), named, in id order: what Home's On
+/// hand says it is without, and what Safe to spend asks a rate for (D-30).
+/// Empty when nothing is left out.
+final onHandLeftOutProvider = FutureProvider<List<LeftOutAccount>>((ref) async {
+  final onHand = await ref.watch(onHandProvider.future);
+  if (onHand == null || onHand.leftOutAccountIds.isEmpty) return const [];
+  final byId = {
+    for (final a in await ref.watch(accountsRepositoryProvider).all()) a.id: a,
+  };
+  final ids = onHand.leftOutAccountIds.toList()..sort();
+  return [
+    for (final id in ids)
+      LeftOutAccount(
+        id: id,
+        name: byId[id]?.name ?? 'An account',
+        currency: byId[id]?.currency ?? '',
+      ),
+  ];
+});
+
 /// [read]'s value, or [instead] if it fails. The failure is reported
 /// (crash reports, when the person allows them), never silent.
 ///

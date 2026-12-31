@@ -1,3 +1,4 @@
+import '../../core/money/exchange_rates.dart';
 import '../ledger/balances.dart';
 import '../ledger/ledger_entry.dart';
 import 'adjustment_postings.dart';
@@ -450,6 +451,67 @@ class JournalBalances {
     required DateTime at,
     required bool Function(AccountOpening account) where,
   }) => accounts.where(where).fold(0, (sum, a) => sum + heldAt(a, at: at));
+
+  /// What the [accounts] that pass [where] are really worth just before
+  /// [at] ([heldAt]), in [base]: an account in another currency counts at
+  /// the [converter]'s rate for [at], and with no rate it is left out and
+  /// named in `leftOut`, never added as if its units were [base]'s (E3).
+  ({int minor, Set<int> leftOut}) totalHeldInBaseAt(
+    Iterable<AccountOpening> accounts, {
+    required DateTime at,
+    required String base,
+    CurrencyConverter? converter,
+    bool Function(AccountOpening account)? where,
+  }) => _totalInBaseAt(
+    accounts,
+    (a) => heldAt(a, at: at),
+    at: at,
+    base: base,
+    converter: converter,
+    where: where,
+  );
+
+  /// The money in the [accounts] that pass [where] just before [at]
+  /// ([walletAt]), in [base], as [totalHeldInBaseAt] converts it.
+  ({int minor, Set<int> leftOut}) totalWalletInBaseAt(
+    Iterable<AccountOpening> accounts, {
+    required DateTime at,
+    required String base,
+    CurrencyConverter? converter,
+    bool Function(AccountOpening account)? where,
+  }) => _totalInBaseAt(
+    accounts,
+    (a) => walletAt(a, at: at),
+    at: at,
+    base: base,
+    converter: converter,
+    where: where,
+  );
+
+  ({int minor, Set<int> leftOut}) _totalInBaseAt(
+    Iterable<AccountOpening> accounts,
+    int Function(AccountOpening account) of, {
+    required DateTime at,
+    required String base,
+    CurrencyConverter? converter,
+    bool Function(AccountOpening account)? where,
+  }) {
+    var total = 0;
+    final leftOut = <int>{};
+    for (final a in accounts) {
+      if (where != null && !where(a)) continue;
+      final own = of(a);
+      final inBase = a.currency == base
+          ? own
+          : converter?.convertTo(own, a.currency, base, at)?.minor;
+      if (inBase == null) {
+        leftOut.add(a.id);
+      } else {
+        total += inBase;
+      }
+    }
+    return (minor: total, leftOut: leftOut);
+  }
 }
 
 /// What [JournalBalances] reads, kept once for all its views.

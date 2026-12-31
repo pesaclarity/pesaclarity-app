@@ -54,12 +54,18 @@ class OnHandSheet extends ConsumerWidget {
     final missing = [
       for (final id in onHand.unknownAccountIds) accounts[id]?.name ?? 'A bank',
     ];
+    // Accounts with no rate: the total is a part, and says so (D-30).
+    final noRate = [
+      for (final id in onHand.leftOutAccountIds)
+        accounts[id]?.name ?? 'An account',
+    ];
+    final total = shownMoney(context, onHand.totalMinor, withCurrency: true);
     return SheetBody(
-      title: onHand.known
-          ? BalanceText.onHandTitle(
-              shownMoney(context, onHand.totalMinor, withCurrency: true),
-            )
-          : BalanceText.onHandNotKnown,
+      title: !onHand.known
+          ? BalanceText.onHandNotKnown
+          : onHand.partial
+          ? '${BalanceText.onHandWithout(noRate)}: $total'
+          : BalanceText.onHandTitle(total),
       subtitle: BalanceText.startOfToday,
       children: [
         for (final (id, minor) in [
@@ -101,7 +107,9 @@ class OnHandSheet extends ConsumerWidget {
         const Divider(),
         LabelValueRow(
           key: const Key('on-hand-total'),
-          label: BalanceText.onHand,
+          label: onHand.partial
+              ? BalanceText.onHandWithout(noRate)
+              : BalanceText.onHand,
           value: onHand.known ? money(onHand.totalMinor) : BalanceText.unknown,
           strong: true,
         ),
@@ -109,6 +117,7 @@ class OnHandSheet extends ConsumerWidget {
         Text(
           [
             if (missing.isNotEmpty) BalanceText.missingBalances(missing),
+            if (onHand.partial) BalanceText.noRateWaits(noRate),
             if (onHand.notRead.isNotEmpty) BalanceText.notRead(onHand.notRead),
             if (onHand.fulizaOwedMinor > 0)
               '${BalanceText.fulizaTakenOff(money(onHand.fulizaOwedMinor))}.',

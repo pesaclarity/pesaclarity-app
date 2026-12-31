@@ -11,7 +11,6 @@ import '../../../domain/enums.dart';
 import '../../../domain/hours/hours.dart';
 import '../../../domain/income/income_sources.dart';
 import '../../../domain/ledger/activity_feed.dart';
-import '../../../domain/people/people.dart';
 import '../../../domain/spaces/business_setup.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../domain/spaces/space_summary.dart';
@@ -20,7 +19,6 @@ import '../../../domain/time/calendar.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/format/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
-import '../../../shared/widgets/figures.dart';
 import '../../../shared/widgets/hero_figure_card.dart';
 import '../../../shared/widgets/ledger.dart';
 import '../../../shared/widgets/sections.dart';
@@ -35,7 +33,6 @@ import '../../hours/application/hours_providers.dart';
 import '../../hours/presentation/log_hours_sheet.dart';
 import '../../income/application/income_providers.dart';
 import '../../invoices/application/invoice_providers.dart';
-import '../../people/application/people_providers.dart';
 import '../../review/presentation/review_spike_card.dart';
 import '../../sales/application/sales_providers.dart';
 import '../../sales/presentation/pay_sheet.dart';
@@ -53,6 +50,7 @@ import '../application/health_index_provider.dart';
 import '../application/safe_to_spend_provider.dart';
 import '../application/upcoming_bills_provider.dart';
 import 'add_menu.dart';
+import 'business_month_cards.dart';
 import 'cash_below_zero_card.dart';
 import 'home_cards.dart';
 import 'ledger_header.dart';
@@ -143,6 +141,7 @@ class HomeScreen extends ConsumerWidget {
                         children: [
                           _SpaceSummaryCard(
                             ref.watch(spaceSummaryProvider).value,
+                            failed: ref.watch(spaceSummaryProvider).hasError,
                             kind: space.kind,
                             onTap: () => openActivity(thisMonth),
                           ),
@@ -596,9 +595,10 @@ class _Act extends StatelessWidget {
   }
 }
 
-/// This month on a shop's Today, as lines: sales with costs and profit
-/// under them, what makes them up and what was paid to the owner, the
-/// stock running low and what customers owe. Each opens its detail.
+/// This month on a shop's Today (HX-38, HX-39): revenue, the books'
+/// profit and loss, and the cash received and what customers owe on the
+/// books ([BusinessMonthCards]); then what was paid to the owner and the
+/// stock running low. Each opens its detail.
 class _ShopMonth extends ConsumerWidget {
   const _ShopMonth(this.summary, {required this.today, required this.onTap});
 
@@ -609,62 +609,26 @@ class _ShopMonth extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = PesaColors.of(context);
-    final onSurface = Theme.of(context).colorScheme.onSurface;
     final summary = this.summary;
     final low = [
       for (final i in ref.watch(itemsProvider).value ?? const <Item>[])
         if (i.isLow) i,
     ]..sort((a, b) => a.stockMilli.compareTo(b.stockMilli));
-    final owing = [
-      for (final c
-          in ref.watch(customersProvider).value ?? const <CustomerAccount>[])
-        if (c.owedMinor > 0) c,
-    ];
-    final owed = owing.fold(0, (sum, c) => sum + c.owedMinor);
     // Each line, and whether it has an icon (its hairline starts past it).
     final lines = <(Widget, bool)>[
-      if (summary != null) ...[
+      if (summary != null && summary.paidYourselfMinor > 0)
         (
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              LedgerRow(
-                key: const Key('space-summary'),
-                icon: Icons.account_balance_wallet_outlined,
-                title: monthName(today.yearMonth),
-                subtitle:
-                    'Costs ${_plain(context, summary.outMinor)} · '
-                    '${summary.figureMinor < 0 ? 'loss' : 'profit'} '
-                    '${_plain(context, summary.figureMinor.abs())}',
-                value: _plain(context, summary.inMinor),
-                onTap: onTap,
-              ),
-              // What makes it up, quieter, under the month's name.
-              for (final row in summary.rows)
-                _BreakdownLine(
-                  row.name,
-                  _plain(context, row.amountMinor),
-                  color: row.isIncome ? colors.successText : onSurface,
-                ),
-              if (summary.rows.isNotEmpty) const SizedBox(height: 8),
-            ],
+          LedgerRow(
+            key: const Key('space-paid-yourself'),
+            icon: Icons.person_outline,
+            title: 'Paid yourself',
+            subtitle:
+                'Moved to Personal. It counts as income there, not as a '
+                'cost here.',
+            value: _plain(context, summary.paidYourselfMinor),
           ),
           true,
         ),
-        if (summary.paidYourselfMinor > 0)
-          (
-            LedgerRow(
-              key: const Key('space-paid-yourself'),
-              icon: Icons.person_outline,
-              title: 'Paid yourself',
-              subtitle:
-                  'Moved to Personal. It counts as income there, not as a '
-                  'cost here.',
-              value: _plain(context, summary.paidYourselfMinor),
-            ),
-            true,
-          ),
-      ],
       if (low.isNotEmpty)
         (
           LedgerRow(
@@ -679,31 +643,23 @@ class _ShopMonth extends ConsumerWidget {
           ),
           true,
         ),
-      if (owing.isNotEmpty)
-        (
-          LedgerRow(
-            key: const Key('today-customers-owe'),
-            icon: Icons.people_outline,
-            title: 'Owed to you',
-            subtitle: owing.length == 1
-                ? '1 customer'
-                : '${owing.length} customers',
-            value: _plain(context, owed),
-            onTap: () => context.go(AppRoutes.people),
-          ),
-          true,
-        ),
     ];
-    if (lines.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const LedgerSection('This month'),
-        for (final (i, (line, _)) in lines.indexed) ...[
-          if (i > 0) LedgerHair(indent: lines[i - 1].$2 && lines[i].$2),
-          line,
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+          child: BusinessMonthCards(today: today, onTap: onTap),
+        ),
+        if (lines.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          for (final (i, (line, _)) in lines.indexed) ...[
+            if (i > 0) LedgerHair(indent: lines[i - 1].$2 && lines[i].$2),
+            line,
+          ],
+          const LedgerHair(),
         ],
-        const LedgerHair(),
       ],
     );
   }
@@ -718,6 +674,15 @@ String _compared(BuildContext context, int today, int usual, String weekday) {
   return 'A usual $weekday is ${_plain(context, usual)}';
 }
 
+/// What a space's Home says when its summary could not be read.
+const spaceSummaryNotRead = "Couldn't read this space. Nothing was changed.";
+
+/// The line under a space's balance naming the accounts it leaves out for
+/// want of an exchange rate.
+String spaceBalanceWithout(List<String> names) =>
+    'Without ${names.length == 1 ? names.single : '${names.length} accounts'}'
+    ': no exchange rate';
+
 /// The top of Home for a space that is not Personal: profit for a business,
 /// rental or farm, what is left for a household, a savings group's pot.
 class _SpaceSummaryCard extends StatelessWidget {
@@ -725,15 +690,28 @@ class _SpaceSummaryCard extends StatelessWidget {
     this.summary, {
     required this.kind,
     required this.onTap,
+    this.failed = false,
   });
 
   final SpaceSummary? summary;
   final SpaceKind kind;
   final VoidCallback onTap;
 
+  /// Whether the summary could not be read: said so, never shown as a
+  /// space with no transactions (HX-32).
+  final bool failed;
+
   @override
   Widget build(BuildContext context) {
     final summary = this.summary;
+    if (failed && summary == null) {
+      return HeroFigureCard(
+        key: const Key('space-summary-failed'),
+        label: kind.label,
+        caption: spaceSummaryNotRead,
+        showEye: false,
+      );
+    }
     if (summary == null) {
       return HeroFigureCard(
         label: kind.label,
@@ -773,6 +751,10 @@ class _SpaceSummaryCard extends StatelessWidget {
     final since = kind == SpaceKind.farm
         ? 'Since ${shortDate(summary.from)}'
         : null;
+    // The balance leaves out accounts with no rate: a part, said as one.
+    final without = summary.showsBalance && summary.balanceWithout.isNotEmpty
+        ? spaceBalanceWithout(summary.balanceWithout)
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -781,7 +763,7 @@ class _SpaceSummaryCard extends StatelessWidget {
           key: const Key('space-summary'),
           label: summary.headline,
           figure: _kes(context, summary.figureMinor),
-          caption: [detail, ?since].join('\n'),
+          caption: [detail, ?since, ?without].join('\n'),
           showEye: true,
           onTap: onTap,
         ),
@@ -927,42 +909,6 @@ class _HoursCards extends ConsumerWidget {
             ],
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// A line of what makes up the month, past the month's icon: the name
-/// muted and the amount at the end.
-class _BreakdownLine extends StatelessWidget {
-  const _BreakdownLine(this.name, this.amount, {required this.color});
-
-  final String name;
-  final String amount;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsetsDirectional.fromSTEB(70, 2, 44, 2),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              name,
-              style: theme.textTheme.bodyMedium!.copyWith(
-                color: PesaColors.of(context).textMuted,
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          FigureText(
-            amount,
-            style: AppTypography.rowAmount(color)
-                .copyWith(fontSize: theme.textTheme.bodyMedium!.fontSize),
-          ),
-        ],
       ),
     );
   }

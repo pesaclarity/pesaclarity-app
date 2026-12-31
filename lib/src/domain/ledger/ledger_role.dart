@@ -35,6 +35,10 @@ enum LedgerRole {
   /// A reversal or refund. Inflows reduce spending; outflows reduce income.
   reversal,
 
+  /// A bank or wallet charge given back (a charge coming in): it reduces
+  /// fees, as the charge it returns added to them, never spending (HX-36).
+  feeRefund,
+
   /// A balance correction the person recorded: it sets an account's balance
   /// right and is never income, spending or tax. A payment and the reversal
   /// that took it back count as this too: together they changed nothing.
@@ -173,7 +177,7 @@ LedgerRole roleOf(LedgerEntry entry) {
     case TransactionKind.fulizaRepayment || TransactionKind.loanRepayment:
       return LedgerRole.debtRepayment;
     case TransactionKind.charge:
-      return entry.isInflow ? LedgerRole.reversal : LedgerRole.fee;
+      return entry.isInflow ? LedgerRole.feeRefund : LedgerRole.fee;
     case TransactionKind.reversal when entry.unpairedReversal:
       return entry.isInflow ? LedgerRole.awaitingPayee : LedgerRole.reversal;
     case TransactionKind.reversal:
@@ -219,7 +223,10 @@ LedgerRole roleOf(LedgerEntry entry) {
     CategoryType.debt => LedgerRole.debtRepayment,
     CategoryType.savings => LedgerRole.saving,
     CategoryType.tax => LedgerRole.tax,
-    CategoryType.income ||
+    // Money out filed under an income category gives income back, as a
+    // reversal going out does: it reduces income, never counts as
+    // spending (HX-37).
+    CategoryType.income => LedgerRole.reversal,
     CategoryType.expense ||
     CategoryType.transfer ||
     null => LedgerRole.spending,

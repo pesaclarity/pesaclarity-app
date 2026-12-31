@@ -287,19 +287,22 @@ class _RatesCardState extends ConsumerState<_RatesCard> {
   }
 }
 
-/// Asks for a currency and how much of it one base unit buys.
+/// Asks for a currency and how much of it one base unit buys; with
+/// [currency], that currency is filled in.
 Future<void> showOwnRateDialog(
   BuildContext context,
-  CurrencySettings settings,
-) => showAdaptiveDialog<void>(
+  CurrencySettings settings, {
+  String? currency,
+}) => showAdaptiveDialog<void>(
   context: context,
-  builder: (context) => _OwnRateDialog(settings),
+  builder: (context) => _OwnRateDialog(settings, currency: currency),
 );
 
 class _OwnRateDialog extends ConsumerStatefulWidget {
-  const _OwnRateDialog(this.settings);
+  const _OwnRateDialog(this.settings, {this.currency});
 
   final CurrencySettings settings;
+  final String? currency;
 
   @override
   ConsumerState<_OwnRateDialog> createState() => _OwnRateDialogState();
@@ -307,7 +310,7 @@ class _OwnRateDialog extends ConsumerStatefulWidget {
 
 class _OwnRateDialogState extends ConsumerState<_OwnRateDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _code = TextEditingController();
+  late final _code = TextEditingController(text: widget.currency ?? '');
   final _rate = TextEditingController();
 
   @override

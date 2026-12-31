@@ -1,3 +1,4 @@
+import '../ledger/on_hand.dart';
 import '../time/calendar.dart';
 
 /// Days a rolling plan covers when money has no fixed day: business, gigs.
@@ -67,6 +68,7 @@ class UntilNextMoney {
     this.protectedMinor = 0,
     this.pickedLastDay = false,
     this.balanceUnknown = false,
+    this.withoutRate = const [],
   });
 
   /// Works out today's amount.
@@ -85,6 +87,10 @@ class UntilNextMoney {
   /// before the next money. [protectedDailyMinor] is the usual daily spend
   /// of the categories the person protects: that much for each day of the
   /// plan is set aside before the daily amount, as bills are.
+  ///
+  /// [withoutRate] are the day-to-day accounts On hand left out for want
+  /// of a rate: [onHandMinor] is then only part of the money, so no daily
+  /// amount is worked out from it (D-30).
   factory UntilNextMoney.calculate({
     required CalendarDate today,
     required NextMoneyBasis basis,
@@ -101,6 +107,7 @@ class UntilNextMoney {
     CalendarDate? lastDay,
     int protectedDailyMinor = 0,
     bool balanceUnknown = false,
+    List<LeftOutAccount> withoutRate = const [],
   }) {
     final onHand = onHandAtStartMinor < 0 ? 0 : onHandAtStartMinor;
     final buffer = onHand * nextMoneyBufferPercent ~/ 100;
@@ -135,8 +142,10 @@ class UntilNextMoney {
     // amount, rather than one from part of the money.
     // A chosen amount is held to what the money allows (Phase 1, SB-10):
     // never more a day than bills and the buffer leave over the days.
+    // So does On hand that leaves an account out for want of a rate.
+    final noFigure = balanceUnknown || withoutRate.isNotEmpty;
     final heldDown = pinnedDailyMinor != null && pinnedDailyMinor > affordable;
-    final daily = balanceUnknown || usable <= 0
+    final daily = noFigure || usable <= 0
         ? 0
         : pinnedDailyMinor == null
         ? worked
@@ -161,12 +170,13 @@ class UntilNextMoney {
           : today.addDays(lastsDays < 0 ? 0 : lastsDays),
       bills: bills,
       pinned: pinnedDailyMinor != null && usable > 0,
-      pinHeldDown: heldDown && usable > 0 && !balanceUnknown,
+      pinHeldDown: heldDown && usable > 0 && !noFigure,
       fromUsualDay: pinnedDailyMinor == null && fromUsualDay,
       fulizaOwedMinor: fulizaOwedMinor,
       protectedMinor: protected,
       pickedLastDay: lastDay != null,
       balanceUnknown: balanceUnknown,
+      withoutRate: withoutRate,
     );
   }
 
@@ -191,6 +201,16 @@ class UntilNextMoney {
   /// [onHandMinor] nor the daily amount can be trusted: Home asks for the
   /// balance instead of showing a figure.
   final bool balanceUnknown;
+
+  /// The day-to-day accounts On hand left out for want of an exchange
+  /// rate: [onHandMinor] is then a part, shown only with what it leaves
+  /// out, and there is no daily amount (D-30).
+  final List<LeftOutAccount> withoutRate;
+
+  /// Whether there is no Safe to spend figure: a balance is unknown, or an
+  /// account is left out for want of a rate. A part is never shown as the
+  /// whole.
+  bool get noFigure => balanceUnknown || withoutRate.isNotEmpty;
 
   /// Whether the plan ends on a day the person picked.
   final bool pickedLastDay;

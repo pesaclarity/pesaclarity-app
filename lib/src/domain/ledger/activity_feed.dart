@@ -43,6 +43,7 @@ enum ActivityType {
       dayToDay => entry.isDailySpending && role == LedgerRole.spending,
       fees =>
         role == LedgerRole.fee ||
+            role == LedgerRole.feeRefund ||
             feeOf(entry) > 0 ||
             (entry.exchangeCostMinor ?? 0) != 0,
       moneyIn =>

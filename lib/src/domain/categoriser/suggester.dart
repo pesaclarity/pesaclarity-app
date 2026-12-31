@@ -91,6 +91,7 @@ const _noCategoryRoles = {
   LedgerRole.borrowing,
   LedgerRole.awaitingPayee,
   LedgerRole.reversal,
+  LedgerRole.feeRefund,
   LedgerRole.correction,
   LedgerRole.betweenSpaces,
   LedgerRole.lending,

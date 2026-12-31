@@ -172,6 +172,7 @@ const _hideableRoles = {
   LedgerRole.spending,
   LedgerRole.income,
   LedgerRole.fee,
+  LedgerRole.feeRefund,
   LedgerRole.tax,
   LedgerRole.saving,
   LedgerRole.awaitingPayee,

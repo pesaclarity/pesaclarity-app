@@ -10,6 +10,7 @@ import '../../../data/repositories/sales_repository.dart';
 import '../../../data/repositories/stock_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/book_account.dart';
+import '../../../domain/books/business_month.dart';
 import '../../../domain/books/business_report.dart';
 import '../../../domain/books/cash_book.dart';
 import '../../../domain/enums.dart';
@@ -78,6 +79,33 @@ final businessProfitProvider =
         currency: BaseCurrency.code,
       );
     });
+
+/// This month on Business Home (HX-38, HX-39): revenue, cost of sales,
+/// expenses and profit from the books' profit and loss, the one Home's
+/// totals read ([businessProfitProvider]), so they add up exactly; and
+/// beside them the cash received this month and what customers owe on the
+/// books (Owed to you), not the lending register.
+final businessMonthProvider = FutureProvider<BusinessMonth>((ref) async {
+  final today = CalendarDate.local(ref.watch(clockProvider)());
+  final period = ReportPeriod.thisMonth(today);
+  final pnl = await ref.watch(businessProfitProvider(period).future);
+  final books = await ref.watch(booksProvider.future);
+  final currency = BaseCurrency.code;
+  return BusinessMonth.of(
+    pnl,
+    cashReceivedMinor: cashReceived(
+      books,
+      from: period.from.startInstant,
+      to: period.to.startInstant,
+      currency: currency,
+    ),
+    owedToYouMinor: books.balanceOf(
+      BookAccount.owedToYou,
+      currency: currency,
+      to: period.to.startInstant,
+    ),
+  );
+});
 
 final businessReportProvider =
     FutureProvider.family<BusinessReport, ReportPeriod>((ref, period) async {

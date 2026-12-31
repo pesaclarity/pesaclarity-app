@@ -84,7 +84,13 @@ class AccountDetail extends ConsumerWidget {
     final feesMinor = charged.fold(
       0,
       (sum, e) =>
-          sum + (roleOf(e) == LedgerRole.fee ? e.amountMinor : feeOf(e)),
+          sum +
+          switch (roleOf(e)) {
+            LedgerRole.fee => e.amountMinor,
+            // A charge given back takes off fees (HX-36).
+            LedgerRole.feeRefund => feeOf(e) - e.amountMinor,
+            _ => feeOf(e),
+          },
     );
 
     // Closes the sheet first when shown in one.

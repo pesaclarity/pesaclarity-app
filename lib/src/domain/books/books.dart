@@ -541,6 +541,9 @@ JournalEntry postEntry(
           : inFrom(spendingAccount(), amount);
     case LedgerRole.fee:
       outTo(BookAccount.fees, amount);
+    case LedgerRole.feeRefund:
+      // A charge given back takes off fees, as the charge added to them.
+      inFrom(BookAccount.fees, amount);
     case LedgerRole.tax:
       e.isInflow
           ? inFrom(BookAccount.tax, amount)
