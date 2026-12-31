@@ -684,7 +684,13 @@ class LedgerQueries {
       if (e.currency != scope.currency ||
           e.at.isBefore(scope.from) ||
           !e.at.isBefore(scope.to) ||
-          !e.lines.any((l) => l.account.kind == BookAccountKind.money)) {
+          // Paid from the business's money, its own or held on the
+          // owner's account (decision 0027).
+          !e.lines.any(
+            (l) =>
+                l.account.kind == BookAccountKind.money ||
+                l.account.kind == BookAccountKind.ownersAccount,
+          )) {
         continue;
       }
       for (final l in e.lines) {

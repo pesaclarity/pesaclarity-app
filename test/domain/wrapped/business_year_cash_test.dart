@@ -6,6 +6,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
+import 'package:pesaclarity/src/domain/ledger/balances.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/spaces/space_categories.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
@@ -136,6 +137,36 @@ void main() {
       expect(card, contains('Cash out KES 230,600'));
       expect(card, contains('Owner money in KES 50,000'));
       expect(card, contains('Owner money out KES 40,000'));
+    });
+
+    test("a supplier paid from the owner's M-Pesa is cash out too", () {
+      // The business's money held on the owner's account posts to that
+      // account, not to a wallet of its own (decision 0027).
+      final owners = AccountOpening(
+        id: 2,
+        type: AccountType.ownersAccount,
+        openingBalanceMinor: 0,
+        openingDate: DateTime.utc(2000),
+      );
+      final paid = LedgerEntry(
+        id: ++_id,
+        accountId: 2,
+        occurredAt: CalendarDate(2026, 5, 4).startInstant,
+        amountMinor: _kes(10000),
+        direction: TransactionDirection.outflow,
+        kind: TransactionKind.paybill,
+        categoryId: _supplier,
+        categoryType: CategoryType.debt,
+      );
+      final r = wrapReview(
+        [paid],
+        year: 2026,
+        today: CalendarDate(2027, 1, 10),
+        space: wrapStudio,
+        categories: _categories,
+        accounts: [wrapMpesa, owners],
+      );
+      expect(r.business!.suppliersPaidMinor, _kes(10000));
     });
 
     test('a year with only owner money still shows the card; no owner '
