@@ -22,7 +22,7 @@ Date: 2026-12-23. Completion record for the owner's brief of 23 Dec 2026 (financ
 | SACCO check-off writes no inferred repayment (DB-2, L6) | `48c68d4` | `test/data/personal_loans_audit_test.dart`, `test/data/sacco_and_account_edits_test.dart`, `test/widget/account_edit_sacco_test.dart` |
 | A bill paid outside the app is spending (DB-18) | `cec22ed` | `test/features/plan/outside_payment_test.dart` |
 | E9: Plan and Safe to spend keep today's fee difference | `98aa279` | `test/domain/budget/plan_vs_safe_to_spend_fee_test.dart` |
-| Your year keeps the #588 ledger-level rule (DB-24) | `9ac1f6f` | `test/features/wrapped/year_ledger_level_test.dart` |
+| Your year keeps the #588 ledger-level rule (DB-24); superseded on 31 Dec 2026, see section 4 | `9ac1f6f` | `test/features/wrapped/year_ledger_level_test.dart` |
 | D12 split and the 3-month Fuliza rule | `d949d80`, `dcac10d` | `test/features/balances/fuliza_visibility_lineage_test.dart`, `test_audit/d_loans_test.dart` |
 | Raw-SQL share apply notifies the stream (DB-14, first case) | before `ae9ffb9` | `share_repository.dart` already called `notifyUpdates` |
 
@@ -79,7 +79,7 @@ I did not re-run the tests against the base commit. "Fails without it" is taken 
 | DB-22 | Budget actuals worked out four ways (notifications, Health) | Partly fixed | `6cf7ae3`, `a220067`, `c083d0e`, `8d2ae46` | `test/features/reminders/budget_alert_inputs_test.dart` "a bill marked paid counts in the notification as in Plan"; `health_layer_test.dart` "a split payment counts by its parts against the plan"; `cross_feature_agreement_test.dart`. **Missing:** which bills a bill reminder says are due is read from entries and marked-paid bills, not the journal. `8d2ae46` went back to that because a journal sync on each reminder sync wrote a second settings row |
 | DB-23 | A category merge moved an archived budget's lines into the target | Fixed | `6bc8601` | `test/data/category_merge_archive_test.dart` "a merge leaves the retired Snacks budget retired: December plans Food 8,000, not 18,000" |
 | — (review) | Deleting a subcategory deleted its frozen month-end snapshots | Fixed | `655b1c6` | `test/data/subcategory_delete_snapshots_test.dart` "October frozen with Rides 3,000 of 4,000: after the delete, the row and its name are kept" |
-| DB-24 | Your year counts at ledger level | Policy | `9ac1f6f` (#643); `0bb430c` (comment) | `test/features/wrapped/year_ledger_level_test.dart` |
+| DB-24 | Your year counts at ledger level | Superseded: Your year now equals Home's months | `9ac1f6f` (#643); `0bb430c` (comment); `3140d32`, `8b8360a` (#664) | `test/features/wrapped/year_ledger_level_test.dart`, `year_kept_test.dart`, `wrapped_agreement_test.dart` |
 | DB-25 | Savings interest held twice (readings settlement and a transaction row) | Partly fixed | `5f92763`, `adbf731`, `4f7fa8a` (group D5) | `test/data/phase_d_savings_test.dart` "one item per gap: 150 interest by the person, 100 open", "a version-101 file gets the items; every figure is as before (expected difference: none)". **Missing:** the interest and correction transactions still carry the postings. Moving them onto the reconciliation items is not done |
 | E1, E2 | A savings rise nobody explained was booked as interest | Fixed (owner decision) | `5f92763`, `adbf731` | `test/data/savings_unexplained_rise_test.dart` "unanswered, the 150 is no interest and no income: one correction, and a question for +150", "Yes makes the 150 interest income; the correction goes", "No leaves the 150 a correction, never income, and asks no more"; `test/widget/savings_test.dart` "a rise nobody explained is asked about: Yes makes it interest (E1, owner decision 23 Dec 2026)" |
 | DB-26 | Insights' money-in chart used `incomeOf`; patterns used `spendingOf` | Fixed | `72dee99`, `ccf3f93` | `test/domain/insights/money_in_from_journal_test.dart` "the chart, breakdown, look back and findings show the same 17,000"; `test/domain/insights/patterns_from_journal_test.dart` "On repeat totals the posted spending", "Your week reads the posted spending" |
@@ -163,7 +163,7 @@ The markers in `personal_loans_audit_test`, `sacco_and_account_edits_test`, `acc
 |---|---|---|
 | 3-month Fuliza rule | Fuliza is tracked only with a draw or repayment in the last 3 months. Kept again on 23 Dec 2026. The window counts back from the newest record, not from today | #643; `fuliza_visibility_lineage_test` |
 | D12 split | Net worth and Debts always count recent Fuliza owed. On hand, Balances and Safe to spend follow Track Fuliza. Debts lists active Fuliza even with tracking off | #643 |
-| Your year #588 | Your year keeps its ledger-level rule and need not add up to Home's months. It is not read from `LedgerQueries` | `9ac1f6f`, `0bb430c`; `year_ledger_level_test` |
+| Your year matches Home | Your year is read from the shared ledger and equals Home's months, Insights' totals and the query layer's. Accepted on 31 Dec 2026; it replaces the 23 Dec decision to keep the #588 ledger-level rule | `3140d32`, `8b8360a` (#664); `year_ledger_level_test`, `year_kept_test`, `wrapped_agreement_test` |
 | E9 | Plan and Safe to spend keep today's behaviour. Safe to spend's formula is unchanged; `safe_to_spend_guessed_duplicate_test` checks it after DB-20 | `98aa279`; `plan_vs_safe_to_spend_fee_test` |
 | Outside payments counted | A bill paid outside the app is spending against "Paid from outside the app" (`BookAccount.outsideTheApp`) | `cec22ed`; `outside_payment_test` |
 | SACCO check-off | No inferred repayment is written from the schedule | `48c68d4` |
@@ -257,11 +257,11 @@ The backup cases start from v1, 50, 79 and 86. No backup case starts from v100 o
 | Books, Tax, business profit and report (journal snapshot) | `4e7101b` |
 | Exports' category and tag totals (journal snapshot) | `6345fe5` |
 | Agreement matrix over one month (Home, Activity, Insights, Plan, alert, Ask, Debts, Goals, Books, exports, Health) | `dad6d65` |
+| Your year (#664) | `3140d32` |
 
 | Still on an older path | Why |
 |---|---|
 | Debts per-loan balances; debts and lending in net worth (`LoanRegisters`) | Loans do not post per loan yet. Moves with group D2 (owner decision). Totals agree |
-| Your year | #588 policy |
 | Bill reminders: which bills are due | Entries and marked-paid bills (`8d2ae46`). Syncing the journal on each reminder sync wrote a second settings row. Budget alerts read the layer |
 | Insights charts, breakdowns and patterns | Read entries (`categoryEntries`) by their posted parts |
 | Export tables | Sum entries by posted parts; totals read the snapshot |

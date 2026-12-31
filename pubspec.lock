@@ -333,10 +333,10 @@ packages:
     dependency: "direct main"
     description:
       name: drift
-      sha256: "3eafa443c385724806a8648129583b4b140b7472f3feb6d1f321bdcf0fc853d4"
+      sha256: "3b39fd2295fde089c0f7d7d5798ff53b75eea8155c808d9b37a345a1c0123f8d"
       url: "https://pub.dev"
     source: hosted
-    version: "2.35.4"
+    version: "2.36.0"
   drift_dev:
     dependency: "direct dev"
     description:
@@ -824,10 +824,10 @@ packages:
     dependency: "direct main"
     description:
       name: local_auth
-      sha256: ecf24edf2283c509ecd217e3595f6f71034b68888d28ad1dae6bfa0857b816ac
+      sha256: "7086d17207bf055ffeccaa2877683507b9a240556aed26993a35461f233bb5fe"
       url: "https://pub.dev"
     source: hosted
-    version: "3.0.2"
+    version: "3.0.4"
   local_auth_android:
     dependency: "direct main"
     description:
@@ -1032,10 +1032,10 @@ packages:
     dependency: "direct main"
     description:
       name: pdfrx_engine
-      sha256: "5ddceeebc1bc77a5c7f4723aae83ba87837b1a4080dfe73f4a684227bb60624c"
+      sha256: "56dc15dfae0b12c95b696b26f978b2a33ebf745ad607e9e45a31248688f26298"
       url: "https://pub.dev"
     source: hosted
-    version: "0.9.6"
+    version: "0.10.8"
   petitparser:
     dependency: transitive
     description:
@@ -1222,10 +1222,10 @@ packages:
     dependency: "direct main"
     description:
       name: sqlite3
-      sha256: "8765980411f9b6733534efe9d014fad0750fa649590598772c04692deb34886b"
+      sha256: ee2510857ac90734df2daed5cf662f75214f5261fb7d18bdc78239e8ec6578d3
       url: "https://pub.dev"
     source: hosted
-    version: "3.9.1"
+    version: "3.9.5"
   sqlparser:
     dependency: transitive
     description:
@@ -1326,8 +1326,8 @@ packages:
     dependency: "direct main"
     description:
       path: "."
-      ref: "43feb8c85cb9a87605f261797181564ab7dad372"
-      resolved-ref: "43feb8c85cb9a87605f261797181564ab7dad372"
+      ref: "776d9d8cdd713528fa7be2d520c23595019c1457"
+      resolved-ref: "776d9d8cdd713528fa7be2d520c23595019c1457"
       url: "https://github.com/pesaclarity/ujumbe-parsers.git"
     source: git
     version: "0.7.0"

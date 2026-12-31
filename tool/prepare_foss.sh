@@ -66,13 +66,13 @@ hooks="$(mktemp)"
   echo "      additional_flags:"
   echo "        - -ffile-prefix-map=$(pwd)/="
   # package:sqlite3's defaults plus what its SQLCipher build adds
-  # (tool/build_sqlite.dart in sqlite3.dart 3.8.0), with LibTomCrypt as
-  # the crypto provider instead of OpenSSL.
+  # (tool/compile/build_sqlite.dart in sqlite3.dart 3.9.5), with LibTomCrypt
+  # as the crypto provider instead of OpenSSL.
   echo "      defines:"
   echo "        defines:"
   for define in SQLITE_HAS_CODEC SQLITE_TEMP_STORE=2 \
-    SQLITE_EXTRA_INIT=sqlcipher_extra_init SQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown \
-    HAVE_USLEEP SQLITE_USE_URI SQLITE_ENABLE_MEMORY_MANAGEMENT \
+    SQLITE_EXTRA_INIT=sqlcipher_extra_init SQLITE_EXTRA_INIT_MUTEXED=sqlcipher_extra_init \
+    SQLITE_EXTRA_SHUTDOWN=sqlcipher_extra_shutdown HAVE_USLEEP SQLITE_USE_URI \
     SQLCIPHER_CRYPTO_LIBTOMCRYPT LTC_SOURCE; do
     echo "          - $define"
   done
