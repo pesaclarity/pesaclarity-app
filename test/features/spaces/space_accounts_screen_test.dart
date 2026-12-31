@@ -153,8 +153,8 @@ void main() {
     await tester.tap(preview);
     await settleFrames(tester);
 
-    expect(find.text('Move preview'), findsOneWidget);
-    expect(find.text('Pochi la Biashara to Duka'), findsOneWidget);
+    expect(find.text('Move to Duka'), findsOneWidget);
+    expect(find.text('From Personal'), findsOneWidget);
     expect(find.text('Transactions'), findsOneWidget);
     expect(find.text('1,200.00'), findsOneWidget);
     expect(find.text('-300.00'), findsOneWidget);
@@ -166,7 +166,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('preview-move')));
     await _until(tester, () => find.text('Undo').evaluate().isNotEmpty);
-    expect(find.text('Move preview'), findsNothing);
+    expect(find.text('Move to Duka'), findsNothing);
     expect(find.text('Pochi la Biashara now counts in Duka.'), findsOneWidget);
     final moved = await tester.runAsync(
       () => s.duka.select(s.duka.transactions).get(),
@@ -233,7 +233,8 @@ void main() {
     await tester.tap(find.byKey(const Key('space-sheet-preview')));
     await settleFrames(tester);
 
-    expect(find.text('KCB to Personal'), findsOneWidget);
+    expect(find.text('Move to Personal'), findsOneWidget);
+    expect(find.text('From Duka'), findsOneWidget);
     expect(find.text('Transactions'), findsOneWidget);
     expect(find.text('2,500.00'), findsOneWidget);
     expect(find.text('-400.00'), findsOneWidget);
@@ -387,6 +388,39 @@ void main() {
     await _until(tester, () => false);
 
     expect(find.text('Owner not confirmed'), findsNothing);
+  });
+
+  group('Move preview wording', () {
+    test('what holds a payment, and Unlink only where the person can', () {
+      expect(
+        heldNote(['an invoice payment']),
+        'Held by an invoice. Unlink it first.',
+      );
+      expect(
+        heldNote([
+          'an invoice payment',
+          "a client's receipt",
+          'an invoice payment',
+        ]),
+        "Held by an invoice or a client's receipt. Unlink them first.",
+      );
+      expect(heldNote(['a savings account']), 'Held by a savings account.');
+    });
+
+    test('categories not in the space, by name up to three', () {
+      expect(
+        missingCategoryNote(['Stall rent', 'Stall rent'], 'Duka'),
+        'Your category Stall rent is not in Duka',
+      );
+      expect(
+        missingCategoryNote(['A', 'B', 'C'], 'Duka'),
+        'Your categories A, B and C are not in Duka',
+      );
+      expect(
+        missingCategoryNote(['A', 'B', 'C', 'D'], 'Duka'),
+        '4 of your categories are not in Duka',
+      );
+    });
   });
 }
 

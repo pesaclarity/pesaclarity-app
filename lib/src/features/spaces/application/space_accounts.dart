@@ -123,10 +123,24 @@ class MovePreview {
     this.balanceMinor,
     this.putIn = MoneyTotals.none,
     this.paidYourself = MoneyTotals.none,
+    this.held = const [],
+    this.needsCategory = const [],
+    this.noCategoryIn = 0,
   });
 
-  /// The payments that move, and their money in and out.
+  /// The payments that move, and their money in and out. Those [held]
+  /// are not among them.
   final MoneyTotals moving;
+
+  /// Why each payment that stays where it is is held ([MoveBreakdown]).
+  final List<String> held;
+
+  /// The names of moving payments' categories that are not where they go,
+  /// one for each payment.
+  final List<String> needsCategory;
+
+  /// Money in that arrives with no category, to wait for review.
+  final int noCategoryIn;
 
   /// Payments the person placed themselves, which stay where they are.
   final int kept;
@@ -303,25 +317,38 @@ class SpaceAccounts {
       );
     }
     var moving = MoneyTotals.of(outcome.moving);
+    // How the payments arrive where they go, and those held where they
+    // are, which the move leaves (the Move preview).
+    final keysThere = await _with(to, categoryKeys);
+    var breakdown = MoveBreakdown.none;
     for (final space in await _others(home)) {
       if (space == to) continue;
       final skip = outcome.skipElsewhere[space] ?? const {};
-      moving += await _with(space, (db) async {
+      final (totals, b) = await _with(space, (db) async {
         final ids = await routedByOwnerFrom(
           db,
           fromSpaceId: home,
           accountId: id,
         );
-        return totalsOf(db, await withoutKeys(db, ids, skip));
+        final b = await breakdownOf(
+          db,
+          await withoutKeys(db, ids, skip),
+          keysThere,
+        );
+        return (await totalsOf(db, b.moving), b);
       });
+      moving += totals;
+      breakdown += b;
     }
     return _with(home, (db) async {
       if (to != home) {
         final ids = await movableOnAccounts(db, [id]);
-        moving += await totalsOf(db, [
+        final b = await breakdownOf(db, [
           for (final i in ids)
             if (!outcome.skipPersonal.contains(i)) i,
-        ]);
+        ], keysThere);
+        moving += await totalsOf(db, b.moving);
+        breakdown += b;
       }
       return MovePreview(
         moving: moving,
@@ -329,6 +356,9 @@ class SpaceAccounts {
         balanceMinor: await lastBalanceOn(db, id),
         putIn: MoneyTotals.of(outcome.putIn),
         paidYourself: MoneyTotals.of(outcome.paidYourself),
+        held: breakdown.held,
+        needsCategory: breakdown.needsCategory,
+        noCategoryIn: breakdown.noCategoryIn,
       );
     });
   }

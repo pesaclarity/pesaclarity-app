@@ -212,14 +212,6 @@ class _SpaceSheetState extends State<_SpaceSheet> {
   }
 }
 
-/// Where [choice] puts the account, in words: "Duka", "Shared".
-String _choiceName(OwnerChoice choice, List<Space> spaces) =>
-    switch (choice.state) {
-      OwnerState.exclusive => _nameOf(spaces, choice.spaceId!),
-      OwnerState.shared => 'Shared',
-      OwnerState.unassigned => 'No space',
-    };
-
 /// What is said once the change is made, beside its Undo.
 String _madeNote(SpaceAccount account, OwnerChoice choice, List<Space> s) =>
     switch (choice.state) {
@@ -315,9 +307,11 @@ class _MovePreviewState extends ConsumerState<MovePreviewScreen> {
   @override
   Widget build(BuildContext context) {
     final account = widget.account;
-    final to = _choiceName(widget.choice, widget.spaces);
+    final target = widget.choice.countsIn;
+    final to = _nameOf(widget.spaces, target);
+    final from = _nameOf(widget.spaces, account.homeSpaceId ?? target);
     return Scaffold(
-      appBar: AppBar(title: const Text('Move preview')),
+      appBar: AppBar(title: Text('Move to $to')),
       body: FutureBuilder<MovePreview>(
         future: _preview,
         builder: (context, snap) {
@@ -331,24 +325,68 @@ class _MovePreviewState extends ConsumerState<MovePreviewScreen> {
             lazy: false,
             top: 0,
             children: [
-              LedgerNote('${account.name} to $to'),
-              if (moving.count > 0)
-                ...ledgerGroup(title: 'Moving', [
-                  ValueTile(
-                    key: const Key('preview-count'),
-                    title: const Text('Transactions'),
-                    trailing: Text('${moving.count}'),
-                  ),
-                  ValueTile(
-                    title: const Text('Money in'),
-                    trailing: Text(_amount(moving.inMinor)),
-                  ),
-                  ValueTile(
-                    title: const Text('Money out'),
-                    trailing: Text(_amount(moving.outMinor, out: true)),
-                  ),
-                ])
-              else if (p.total == 0)
+              ...ledgerGroup(title: account.name, [
+                ValueTile(
+                  key: const Key('preview-count'),
+                  title: const Text('Transactions'),
+                  subtitle: Text('From $from'),
+                  trailing: Text('${p.total + p.held.length}'),
+                ),
+              ]),
+              if (moving.count > 0 ||
+                  p.held.isNotEmpty ||
+                  p.needsCategory.isNotEmpty ||
+                  p.noCategoryIn > 0)
+                ...ledgerGroup([
+                  if (moving.count > 0) ...[
+                    ValueTile(
+                      key: const Key('preview-moving'),
+                      title: Text(
+                        '${moving.count} ${moving.count == 1 ? 'moves' : 'move'}',
+                      ),
+                      subtitle: const Text(
+                        'With tags, splits and edit history',
+                      ),
+                    ),
+                    ValueTile(
+                      title: const Text('Money in'),
+                      trailing: Text(_amount(moving.inMinor)),
+                    ),
+                    ValueTile(
+                      title: const Text('Money out'),
+                      trailing: Text(_amount(moving.outMinor, out: true)),
+                    ),
+                  ],
+                  if (p.held.isNotEmpty)
+                    ValueTile(
+                      key: const Key('preview-held'),
+                      title: Text(
+                        '${p.held.length} '
+                        '${p.held.length == 1 ? 'stays' : 'stay'}',
+                      ),
+                      subtitle: Text(heldNote(p.held)),
+                    ),
+                  if (p.needsCategory.isNotEmpty)
+                    ValueTile(
+                      key: const Key('preview-needs-category'),
+                      title: Text(
+                        '${p.needsCategory.length} '
+                        '${p.needsCategory.length == 1 ? 'needs' : 'need'} '
+                        'a category',
+                      ),
+                      subtitle: Text(missingCategoryNote(p.needsCategory, to)),
+                    ),
+                  if (p.noCategoryIn > 0)
+                    ValueTile(
+                      key: const Key('preview-no-category-in'),
+                      title: Text('${p.noCategoryIn} money in, no category'),
+                      subtitle: Text(
+                        'Wait for review in $to. Not counted as '
+                        '${target == personalSpaceId ? 'income' : 'revenue'}.',
+                      ),
+                    ),
+                ], title: 'What happens'),
+              if (p.total == 0 && p.held.isEmpty)
                 const LedgerNote('No transactions move.'),
               if (p.putIn.count > 0 || p.paidYourself.count > 0)
                 ...ledgerGroup(title: 'Between spaces', [
@@ -504,4 +542,37 @@ class OwnerNotConfirmed extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Why the payments that stay are held, for the Move preview: what holds
+/// them, and that a link the person made is undone first. One kept with a
+/// savings account the app keeps cannot be unlinked.
+@visibleForTesting
+String heldNote(List<String> held) {
+  final why = {
+    for (final h in held) h == 'an invoice payment' ? 'an invoice' : h,
+  }.toList();
+  final by = why.length == 1
+      ? why.single
+      : '${why.sublist(0, why.length - 1).join(', ')} or ${why.last}';
+  final unlink = why.contains('a savings account')
+      ? ''
+      : ' Unlink ${held.length == 1 ? 'it' : 'them'} first.';
+  return 'Held by $by.$unlink';
+}
+
+/// Which of the person's categories are not in [space], for the Move
+/// preview: by name, up to three.
+@visibleForTesting
+String missingCategoryNote(List<String> names, String space) {
+  final distinct = names.toSet().toList();
+  if (distinct.length == 1) {
+    return 'Your category ${distinct.single} is not in $space';
+  }
+  if (distinct.length <= 3) {
+    return 'Your categories '
+        '${distinct.sublist(0, distinct.length - 1).join(', ')} and '
+        '${distinct.last} are not in $space';
+  }
+  return '${distinct.length} of your categories are not in $space';
 }

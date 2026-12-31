@@ -521,4 +521,64 @@ void main() {
       expect(shared, isEmpty);
     });
   });
+
+  test('the Move preview says what stays, what needs a category and money '
+      'in with none, as the move then does', () async {
+    final id = await account(
+      personal,
+      'Pochi la Biashara',
+      reference: 'pochi',
+      type: AccountType.other,
+    );
+    Future<int> category(AppDatabase db, String name, {String? key}) => db
+        .into(db.categories)
+        .insert(
+          CategoriesCompanion.insert(
+            name: name,
+            type: CategoryType.expense,
+            key: Value(key),
+          ),
+        );
+    final stallRent = await category(personal, 'Stall rent');
+    final mine = await category(personal, 'Stock', key: 'hx_stock');
+    await category(duka, 'Stock', key: 'hx_stock');
+
+    await pay(personal, id, shillings: 1000);
+    final rent = await pay(personal, id, shillings: 300, inflow: false);
+    final stock = await pay(personal, id, shillings: 200, inflow: false);
+    final held = await pay(personal, id, shillings: 50, inflow: false);
+    for (final (row, c) in [(rent, stallRent), (stock, mine)]) {
+      await (personal.update(personal.transactions)
+            ..where((t) => t.id.equals(row)))
+          .write(TransactionsCompanion(categoryOverrideId: Value(c)));
+    }
+    await personal.customStatement(
+      'INSERT INTO reimbursable_expenses (supplier, spent_on, amount_minor, '
+      'created_at, '
+      "currency, transaction_id) VALUES ('TEST SUPPLIER', 20261220, 5000, 0, "
+      "'KES', $held)",
+    );
+
+    final pochiAccount = await listed(pochi);
+    const choice = OwnerChoice.space('duka');
+    final p = await accounts.preview(pochiAccount, choice);
+
+    expect(p.moving.count, 3);
+    expect(p.held, ['a reimbursable expense']);
+    expect(p.needsCategory, ['Stall rent']);
+    expect(p.noCategoryIn, 1);
+    expect(p.total, 3);
+
+    await accounts.apply(pochiAccount, choice);
+
+    expect((await rows(personal)).map((r) => r.id), [held]);
+    final there = {for (final r in await rows(duka)) r.amountMinor: r};
+    expect(there.keys.toSet(), {kes(1000), kes(300), kes(200)});
+    expect(there[kes(1000)]!.categoryOverrideId, isNull);
+    expect(there[kes(300)]!.categoryOverrideId, isNull);
+    final stockThere = await (duka.select(
+      duka.categories,
+    )..where((c) => c.key.equals('hx_stock'))).getSingle();
+    expect(there[kes(200)]!.categoryOverrideId, stockThere.id);
+  });
 }
