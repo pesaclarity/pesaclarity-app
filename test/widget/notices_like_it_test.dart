@@ -310,6 +310,65 @@ void main() {
     expect(await waiting(tester), [_payment(102, '250.00')]);
   });
 
+  testAppWidgets('a message with no fixed word: "all like this" is not '
+      'offered, and the sheet says why (HX-55)', (tester) async {
+    await tester.runAsync(
+      () => seed([
+        '12/12/26 9:14 AM 4,500.00 #0042 *234*1#',
+        '13/12/26 9:15 AM 120.00 #0043 *234*1#',
+      ]),
+    );
+
+    await openSheet(tester, ids.first);
+    expect(find.text(NotMoneyText.noFixedWords), findsOneWidget);
+    expect(find.text(NotMoneyText.notOffered), findsNothing);
+    await tester.tap(find.byKey(const Key('not-money-all')));
+    await tester.pump();
+    expect(find.text(NotMoneyText.setAside), findsOneWidget);
+    expect(
+      await tester.runAsync(() => db.select(db.messageRules).get()),
+      isEmpty,
+    );
+  });
+
+  testAppWidgets('kept to its line, a rule another sender\'s messages fit '
+      'is not offered, and the sheet says why (HX-55)', (tester) async {
+    await tester.runAsync(() async {
+      await mpesaAccounts(2);
+      for (final (i, sender) in ['MPESA', 'SAFARICOM'].indexed) {
+        await db
+            .into(db.reviewItems)
+            .insert(
+              ReviewItemsCompanion.insert(
+                institutionId: 'mpesa',
+                sender: sender,
+                receivedAt: eat(2026, 11, 14, 8, i),
+                messageHash: 'line-notice-$i',
+                body: Value(_offer(100 + i)),
+                reason: 'no rule matched',
+                accountId: const Value(1),
+              ),
+            );
+      }
+    });
+    final first = (await tester.runAsync(
+      () => DriftReviewInboxRepository(db).pending(),
+    ))!.first;
+
+    await openSheet(tester, first.id);
+    await tester.tap(find.byKey(const Key('not-money-all')));
+    await tester.pump();
+    final line = find.byKey(const Key('not-money-line'));
+    expect(line, findsOneWidget);
+    expect(
+      find.descendant(of: line, matching: find.text(NotMoneyText.manySenders)),
+      findsOneWidget,
+    );
+    expect(tester.widget<CheckboxListTile>(line).enabled, isFalse);
+    // For the whole institution it is offered: both are its messages.
+    expect(find.text(NotMoneyText.setAsideN(2)), findsOneWidget);
+  });
+
   group('money in any form is never ruled out with others', () {
     for (final MapEntry(key: form, value: message) in _moneyForms.entries) {
       test(form, () async {

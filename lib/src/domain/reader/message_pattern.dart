@@ -165,6 +165,20 @@ class MessagePattern {
   /// word for word.
   bool get hasFields => parts.any((p) => p.field != null);
 
+  /// Whether any of its words stay fixed: a word of letters that a later
+  /// message must have as it is. One made only of amounts, dates, times,
+  /// codes and punctuation fits almost any message of its length, so no
+  /// rule is made from it (HX-55).
+  bool get hasFixedWords => parts.any(
+    (p) => switch (p.text) {
+      final text? => switch (shapeOf(text)) {
+        TokenShape.upper || TokenShape.lower || TokenShape.title => true,
+        _ => false,
+      },
+      null => false,
+    },
+  );
+
   /// The pattern to show (screen 2): its words, and each field by name,
   /// with the text between as in the message.
   List<(String text, PatternField? field)> get shown => [
@@ -257,6 +271,31 @@ PatternField? _fieldOf(String text) => switch (shapeOf(text)) {
   TokenShape.mixed || TokenShape.mask => PatternField.code,
   _ => null,
 };
+
+/// Why "Ignore all like this" makes no rule from a message (HX-55).
+enum RuleRefusal {
+  /// It says money moved ([movesMoney]), or it waits for an answer about
+  /// its line: it is cleared on its own.
+  movesMoney,
+
+  /// Nothing but amounts, dates, times and codes: no word stays fixed
+  /// ([MessagePattern.hasFixedWords]).
+  noFixedWords,
+
+  /// Kept to a line, but the line it came on is not known.
+  lineNotKnown,
+
+  /// Kept to a line, but messages from more than one sender or institution
+  /// fit it, so it is not about one sender's notices.
+  manySenders,
+}
+
+/// A rule "Ignore all like this" refused to make, and why.
+class RuleRefused extends StateError {
+  RuleRefused(this.reason) : super('No rule is made: ${reason.name}');
+
+  final RuleRefusal reason;
+}
 
 /// Whether [message] says money moved: one no reader read that does is
 /// cleared on its own, never by a rule, so a payment is never set aside

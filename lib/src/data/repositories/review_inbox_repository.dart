@@ -60,8 +60,14 @@ abstract interface class ReviewInboxRepository {
 
   /// How many messages waiting to be checked "Ignore all like this" on
   /// [item] would set aside, [item] among them. None for a message a rule
-  /// cannot be made from ([ruleOffered]).
+  /// cannot be made from ([ruleRefusal]).
   Future<int> countLike(ReviewItem item, {bool onLine = false});
+
+  /// Why "Ignore all like this" on [item] would make no rule, or null when
+  /// it would (HX-55): never from a message that moves money, nor from one
+  /// with no fixed word; kept to a line ([onLine]), never when the line is
+  /// not known or messages from more than one sender or institution fit it.
+  Future<RuleRefusal?> ruleRefusal(ReviewItem item, {bool onLine = false});
 
   /// The name of the line [item] came on, when its institution has more
   /// than one account and the line is known (L-8, D-17): "Ignore all like
@@ -80,7 +86,8 @@ abstract interface class ReviewInboxRepository {
   /// and sets aside every message waiting to be checked that fits it,
   /// [item] among them, and later ones. With [keepBalance] the rule keeps
   /// each one's balance as evidence. Says how many others it set aside,
-  /// and how to undo the rule. Refused for a message that moves money.
+  /// and how to undo the rule. Refused, with [RuleRefused], whenever
+  /// [ruleRefusal] gives a reason.
   ///
   /// With [onLine], the rule is for the line [item] came on only
   /// ([lineName]), and fits only messages known to be from it.
@@ -267,14 +274,38 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
 
   @override
   Future<int> countLike(ReviewItem item, {bool onLine = false}) async {
-    final body = item.body;
-    if (!_unread(item.reason) || !ruleOffered(body)) return 0;
-    if (onLine && item.accountId == null) return 0;
+    if (await ruleRefusal(item, onLine: onLine) != null) return 0;
     return (await _like(
       item,
-      MessagePattern.of(body!),
+      MessagePattern.of(item.body!),
       accountId: onLine ? item.accountId : null,
     )).length;
+  }
+
+  @override
+  Future<RuleRefusal?> ruleRefusal(
+    ReviewItem item, {
+    bool onLine = false,
+  }) async {
+    final body = item.body;
+    if (!_unread(item.reason) || !ruleOffered(body)) {
+      return RuleRefusal.movesMoney;
+    }
+    final pattern = MessagePattern.of(body!);
+    if (!pattern.hasFixedWords) return RuleRefusal.noFixedWords;
+    if (!onLine) return null;
+    if (item.accountId == null) return RuleRefusal.lineNotKnown;
+    (String, String) who(ReviewItem i) =>
+        (i.institutionId, i.sender.trim().toUpperCase());
+    final senders = {
+      who(item),
+      for (final other in await pending())
+        if (_unread(other.reason) &&
+            other.body != null &&
+            pattern.fits(other.body!))
+          who(other),
+    };
+    return senders.length > 1 ? RuleRefusal.manySenders : null;
   }
 
   @override
@@ -339,15 +370,11 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
     bool keepBalance = false,
     bool onLine = false,
   }) => _db.transaction(() async {
-    final body = item.body;
-    if (!_unread(item.reason) || !ruleOffered(body)) {
-      throw StateError('No rule is made from a message that moves money');
-    }
-    if (onLine && item.accountId == null) {
-      throw StateError('The line of this message is not known');
-    }
+    final refusal = await ruleRefusal(item, onLine: onLine);
+    if (refusal != null) throw RuleRefused(refusal);
+    final body = item.body!;
     final line = onLine ? item.accountId : null;
-    final pattern = MessagePattern.of(body!);
+    final pattern = MessagePattern.of(body);
     final like = await _like(item, pattern, accountId: line);
     final rule = await _db
         .into(_db.messageRules)
