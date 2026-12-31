@@ -20,6 +20,7 @@ import 'functional_minor_schema_test.dart' as v106;
 import 'fx_rate_exact_schema_test.dart' as v105;
 import 'fx_snapshot_inverse_schema_test.dart' as v107;
 import 'gap_answer_item_schema_test.dart' as v98;
+import 'hardening_schema_test.dart' as v114;
 import 'intelligence_schema_test.dart' as v92;
 import 'interest_screens_migration_test.dart' as v66;
 import 'journal_guard_migration_test.dart' as guard;
@@ -39,6 +40,7 @@ import 'work_times_test.dart' as v90;
 
 /// The statements that take the current schema back to [version].
 List<String> downgradesTo(int version) => [
+  if (version < 114) ...v114.v114Downgrades,
   if (version < 113) ...v113.v113Downgrades,
   if (version < 112) ...v112.v112Downgrades,
   if (version < 111) ...v111.v111Downgrades,

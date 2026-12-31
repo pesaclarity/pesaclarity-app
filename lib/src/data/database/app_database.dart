@@ -185,13 +185,14 @@ part 'app_database.g.dart';
     BillAllocations,
     TransactionVersions,
     MessageRules,
+    SpaceMoves,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 113;
+  static const latestSchemaVersion = 114;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1156,6 +1157,13 @@ class AppDatabase extends _$AppDatabase {
           if (from < 113 && _at(113)) {
             await transaction(() => _phase3Schema(m));
           }
+          // Hardening (D-29): a record of each move between spaces, and
+          // whether an account's transactions are all where its owner
+          // says. Table and column added; every row kept, every owner
+          // `placed`.
+          if (from < 114 && _at(114)) {
+            await transaction(() => _hardeningSchema(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1234,6 +1242,16 @@ class AppDatabase extends _$AppDatabase {
       if (await _exists('table', table.actualTableName)) {
         await _addColumnIfMissing(m, table, column);
       }
+    }
+  }
+
+  /// Version 114 (D-29). Safe to run more than once: [spaceMoves] created
+  /// and [accountOwners] gains `placement` (`placed` on every row).
+  Future<void> _hardeningSchema(Migrator m) async {
+    await _createTablesIfMissing(m, [spaceMoves]);
+    await _createIndexIfMissing(m, spaceMovesState);
+    if (await _exists('table', accountOwners.actualTableName)) {
+      await _addColumnIfMissing(m, accountOwners, accountOwners.placement);
     }
   }
 
