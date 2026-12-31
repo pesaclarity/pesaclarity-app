@@ -32,7 +32,7 @@ would fail without it.
 
 | ID | Finding | Status | Evidence | Fix |
 |---|---|---|---|---|
-| HX-20 | Savings products (Ziidi, M-Shwari) are identified by product name only, so two lines share one account | Open | `account_ownership.dart` 75-77 `AccountIdentity(product, product)`; `savings_links.dart` 317-321 takes the first account with that product; `accounts.familyOf` exists but is unused for identity | Identity = product + line (`familyOf`), never merged automatically (S-3) |
+| HX-20 | Savings products (Ziidi, M-Shwari) are identified by product name only, so two lines share one account | Fixed (D-31) | `account_ownership.dart` 75-77 `AccountIdentity(product, product)`; `savings_links.dart` 317-321 takes the first account with that product; `accounts.familyOf` exists but is unused for identity | Identity = product + line (`familyOf`), never merged automatically (S-3) |
 | HX-21 | Till and paybill identity | Fixed | By number (`account_ownership.dart` 203-224) | — |
 | HX-22 | Pochi per line | Fixed | D-27 (`account_ownership.dart` 77-80) | — |
 | HX-23 | Ownership states | Part | `OwnerState {exclusive, shared, unassigned}`. The brief's Personal / Business / Consulting are exclusive owners with a space kind, so no new state is needed | Show the space kind in labels |
@@ -186,5 +186,6 @@ Branch `feat/financial-integrity-hardening`.
 | HX-50, 51, 52, 55, 60, 61, 62 | Done | Merged from `feat/hx-year-messages`. After review, suppliers paid from the owner's account count as cash out, and a rule's sender check looks only at its own institution |
 | HX-62 limits | Known | A friend's QR code carries covered days, not dates, so two stretches of equal length are compared. On the first days of a month with no record yet, the current year is not compared |
 | HX-63 | Done | Repayment of Fuliza owed from before the records counts as debt repaid (D-33); earlier messages read in later are walked. `fuliza_before_records_test.dart` |
+| HX-20 | Done | D-31. Identity is product and line: the account with no reference keeps `ziidi`, line N's is `ziidi:N` in its reference, under its line's wallet (`family_of`); nothing kept is rewritten. Add makes one account per line; a later move on a line with none opens that line's. One account already holding two lines asks on My accounts (Keep two, Same account), answer in settings `savings.lineAnswers`. Keep two opens the other line's account from the answer on; earlier moves stay where they are. `savings_per_line_test.dart`, `savings_lines_question_test.dart` |
 | Naming (27a) | Open | Last |
 
