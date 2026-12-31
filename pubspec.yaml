@@ -31,10 +31,9 @@ dependencies:
   # Shorebird's official code push client, for play builds only.
   # tool/prepare_foss.sh deletes this comment and the next line for F-Droid.
   shorebird_code_push: ^2.0.7
-  # Held at 3.9.2: 3.9.3 moves the bundled SQLCipher past 4.20.0, which
-  # tool/foss/build_sqlcipher_sources.sh pins for the foss build
-  # (test/data/sqlcipher_format_test.dart). Move both together.
-  sqlite3: 3.9.2
+  # Moves with the SQLCipher pin in tool/foss/build_sqlcipher_sources.sh
+  # (test/data/sqlcipher_format_test.dart checks they agree).
+  sqlite3: ^3.9.5
   cryptography: ^2.9.0
   # Pinned to a commit on main for reproducible builds (v0.7.0).
   ujumbe:
