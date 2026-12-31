@@ -66,6 +66,7 @@ would fail without it.
 | HX-53 | Balance enquiries make no transaction | Fixed | `balance_observation_test.dart`; `balance_observations.kind/measure` | — |
 | HX-54 | No bundled pack produces balance observations yet | Open | ujumbe 43feb8c: "No pack uses either yet" | Needs genuine enquiry samples |
 | HX-55 | Message rules do not reach transactions already recorded, and have no breadth guard beyond "moves money" | Part | `review_inbox_repository.dart:344` | Preview against history; refuse a pattern with no fixed words |
+| HX-63 | A Fuliza repayment whose borrowing is older than the records counted in no total (found by HX-52: 871.12). Earlier messages read in later stayed outside the wallet's walk, leaving the draw as debt still owed | Fixed | `test/money_audit/fuliza_before_records_test.dart` (500 in, 213 repaid, 287 left; then the earlier send and draw read in) | Owed from before the records is repaid when it is paid; an account its messages opened moves its opening back to its earliest message |
 | HX-56 | Genuine samples missing | Open | Only the 29 Dec sequence is genuine (D-26) | See section 4 |
 
 ### 1.5 Your year (workstream 5)
@@ -145,6 +146,7 @@ messages". Firefly's "Not yet sorted" category name stays, as it is sync output.
 | D-30 | Safe to spend is withheld when an account in it has no rate, with Add rate or Leave out this account. On hand shows its figure with "Without …" |
 | D-31 | Savings identity is product plus line; two lines are never merged without the person's answer |
 | D-32 | The naming matrix (27a) and the before/after screens are approved |
+| D-33 | A Fuliza repayment counts even when its borrowing is older than the records. It settles a liability: debt repaid, a cash outflow, never income, spending or a cost. No borrowing is made up. Interest and fees count as costs only where a message shows them; with no breakdown it stays one amount owed from before the records. Missing history affects how complete the records are, never the M-Pesa balance. Earlier messages read in later update the figures without counting the repayment twice |
 
 ## 4. Genuine samples needed
 
