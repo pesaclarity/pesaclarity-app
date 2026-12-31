@@ -147,6 +147,7 @@ messages". Firefly's "Not yet sorted" category name stays, as it is sync output.
 | D-31 | Savings identity is product plus line; two lines are never merged without the person's answer |
 | D-32 | The naming matrix (27a) and the before/after screens are approved |
 | D-33 | A Fuliza repayment counts even when its borrowing is older than the records. It settles a liability: debt repaid, a cash outflow, never income, spending or a cost. No borrowing is made up. Interest and fees count as costs only where a message shows them; with no breakdown it stays one amount owed from before the records. Missing history affects how complete the records are, never the M-Pesa balance. Earlier messages read in later update the figures without counting the repayment twice |
+| D-34 | Savings on two lines: after "Keep two", earlier history stays in the shared account and only new moves go to each line's own account. A Ziidi line with no balance in its messages shows "No balance in its messages" |
 
 ## 4. Genuine samples needed
 
