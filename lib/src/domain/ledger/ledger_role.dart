@@ -223,7 +223,10 @@ LedgerRole roleOf(LedgerEntry entry) {
     CategoryType.debt => LedgerRole.debtRepayment,
     CategoryType.savings => LedgerRole.saving,
     CategoryType.tax => LedgerRole.tax,
-    CategoryType.income ||
+    // Money out filed under an income category gives income back, as a
+    // reversal going out does: it reduces income, never counts as
+    // spending (HX-37).
+    CategoryType.income => LedgerRole.reversal,
     CategoryType.expense ||
     CategoryType.transfer ||
     null => LedgerRole.spending,
