@@ -159,6 +159,8 @@ abstract final class FinancialTables {
         "unpaid bills a closed month carried into Plan, and each one's cap",
     'kept_aside_goals':
         'what goals keep aside lowers On hand and Safe to spend',
+    // Version 114 (D-29): written with the copy of each move between spaces.
+    'space_moves': 'moves between spaces, and whether each finished',
   };
 
   /// What no money view reads, with why.
@@ -193,9 +195,6 @@ abstract final class FinancialTables {
     'message_rules': 'which unread messages are set aside (S5)',
     'account_owners':
         'which space each account belongs to (D-22); moving its money '
-        'writes the transactions',
-    'space_moves':
-        'the record of a move between spaces (D-29); the move itself '
         'writes the transactions',
     'reader_templates': 'how to read messages',
     'parser_packs': 'how to read messages; retiring (DB-40): never read',
