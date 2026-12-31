@@ -39,6 +39,7 @@ import 'mpesa_family_card.dart';
 import 'mpesa_lines_screen.dart';
 import 'mpesa_lines_sheet.dart';
 import 'sacco_screens.dart';
+import 'savings_lines_question.dart';
 
 /// Profile › My accounts: each account and the currency it counts in, the
 /// savings apps the app keeps, such as Chumz, and the way to add or remove
@@ -128,6 +129,8 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
                 ),
                 if (readsMpesa && lines.offersSplit && !lines.offerHidden)
                   const _SplitOffer(),
+                // One savings account holding two lines' moves (D-31).
+                const SavingsLinesQuestions(),
                 if (families.isNotEmpty || accounts.isNotEmpty) ...[
                   const LedgerSection('Read'),
                   for (final f in families)

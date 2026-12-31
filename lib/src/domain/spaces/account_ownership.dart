@@ -1,6 +1,7 @@
 import '../accounts/mpesa_family.dart';
 import '../accounts/mpesa_lines.dart';
 import '../enums.dart';
+import '../savings/savings_lines.dart';
 import 'space.dart';
 
 /// Why a transaction is in the space it is (`transactions.route_source`):
@@ -64,7 +65,8 @@ class AccountIdentity {
 /// An M-Pesa line's account is the line; one not yet split into lines is
 /// the wallet. A Pochi la Biashara is its line's: the old `pochi` reference
 /// is line 1's (D-27), `pochi:N` line N's. A savings product is the
-/// product. Any other account is its institution and, when it has one, its
+/// product and its line (D-31): `ziidi` for the account with no line in its
+/// reference, as before, `ziidi:N` for line N's. Any other account is its institution and, when it has one, its
 /// reference: a bank's as a bank account, any other as a wallet.
 AccountIdentity? identityOfAccount({
   required String? institutionId,
@@ -73,7 +75,10 @@ AccountIdentity? identityOfAccount({
   required AccountType type,
 }) {
   if (product != null && product.isNotEmpty) {
-    return AccountIdentity(IdentityKind.product, product);
+    return AccountIdentity(
+      IdentityKind.product,
+      savingsIdentityValue(product, reference),
+    );
   }
   if (institutionId == null || institutionId.isEmpty) return null;
   if (pochiLineOf(reference) case final line?) {
