@@ -251,11 +251,11 @@ void main() {
       expect(p.spendingMinor, dec29.kes(400));
       expect(p.debtRepaymentMinor, 0, reason: 'not repaid in Personal');
 
-      // The business: the repayment is never its spending or borrowing,
-      // and leaves nothing owed there. (Which figure it counts in, with no
-      // draw in the business's records, is reported apart: HX-52 found it
-      // counts in none.)
+      // The business: the repayment is debt repaid, owed from before its
+      // records (HX-63, D-33), never its spending or borrowing, and leaves
+      // nothing owed there.
       final b = LedgerTotals.of(await _entries(business), from: _from, to: _to);
+      expect(b.debtRepaymentMinor, dec29.kes(871, 12));
       expect(await _fulizaOwed(business), 0);
       expect(b.spendingMinor, 0);
       expect(b.borrowingMinor, 0);
