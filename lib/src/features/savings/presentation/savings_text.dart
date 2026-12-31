@@ -47,6 +47,27 @@ abstract final class SavingsText {
             '${read == 1 ? 'payment' : 'payments'} read';
   static const pochiPaidThrough = 'Payments into your Pochi wait to be added';
 
+  // One savings account holding two M-Pesa lines' moves (D-31), on My
+  // accounts. Nothing is merged or split until the person answers.
+  static String linesTitle(String product, List<String> lines) =>
+      '$product messages came from ${_listed(lines)}';
+  static const linesBody = 'Are they two accounts?';
+  static const keepTwo = 'Keep two';
+  static const sameAccount = 'Same account';
+  static const linesSection = 'Savings';
+  static String onLine(String product, String line) => '$product · $line';
+  static String reportedBalance(String amount) => 'Reported balance: $amount';
+  static const noReportedBalance = 'No balance in its messages';
+  static const linesNote = 'Nothing is merged without your answer.';
+  static String linesApart(String product) =>
+      '$product on each line is its own account from now on. Earlier '
+      'payments stay where they are.';
+  static String linesTogether(String product) => '$product stays one account.';
+
+  static String _listed(List<String> items) => items.length < 2
+      ? items.join()
+      : '${items.sublist(0, items.length - 1).join(', ')} and ${items.last}';
+
   /// The line shown once under the payment after adding.
   static String added(String name, int updated) => updated == 0
       ? '$name added'
