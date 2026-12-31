@@ -98,6 +98,39 @@ matrix in section 3.
 All three are additive and backward compatible. Migration v114 with tests from
 113, on every space kind.
 
+### 2a. As built (v114)
+
+This differs from S-1 and S-2 above in three ways. Each keeps the same
+guarantee.
+
+- `space_moves` is kept in the database of the space the transaction moved
+  **to**. It is written in the same SQLite transaction as the copy, so a row
+  exists exactly when the copy does.
+  - A record in Personal would sit in a different file from the copy, so the
+    two writes could not be one transaction.
+- The states are `copied`, `verified` and `failed`.
+  - There is no `planned` state: nothing exists before the copy.
+  - There is no `removed` state: removal is checked as part of `verified`.
+- The owner column is `account_owners.placement` (`pending` or `placed`), not
+  `state`. `state` already holds exclusive, shared or unassigned.
+
+How a move runs:
+1. Copy the row and write its record, in one transaction in the target space.
+2. Finish the source side: remove the row (with its balance record), unpair
+   it, or link it.
+3. Check both sides, then mark the record `verified`.
+
+How recovery works:
+- On every catch-up, each space's `copied` records are finished from the
+  space they came from (`SpaceMoveRecovery`).
+- An original whose amount or time changed since the copy is never deleted.
+- After five tries a record is `failed`, and both rows stay for the person.
+- Then owners still `pending` are placed again
+  (`SpaceAccounts.finishPending`). Nothing moves twice: every path finds its
+  earlier copy, by link key or by its record.
+
+Moves out of one database run one at a time (`MoveLock`).
+
 ## 3. Naming matrix
 
 See `27a-naming-matrix.md`. Approved 31 Dec 2026, including "Account
@@ -127,3 +160,26 @@ Real wording and amounts, with every name, number, reference and link replaced.
 4. Messages and Fuliza tests (HX-50 to HX-55).
 5. Your year (HX-60 to HX-62).
 6. Naming, last, in one pass with the test updates.
+
+## 6. Progress (31 Dec 2026)
+
+Branch `feat/financial-integrity-hardening`.
+
+| Item | State | Commit / note |
+|---|---|---|
+| v114 schema | Done | `f1164cdf`. Tests from 113: rows kept, runs again safely, values outside their lists refused |
+| HX-1, HX-2, HX-12 | Done | `003a46e0`. Journal, recovery, lock |
+| HX-5 | Done | `003a46e0`. On to a third space moves the row it became at home |
+| HX-6, HX-10 | Done | `003a46e0`. Never Sales by default. Tests that asserted Sales were changed to the new rule |
+| HX-7 | Done | `003a46e0`. A payment an invoice, receipt, credit or reimbursable expense holds does not move |
+| HX-8 | Part | Tags and edit history move with it. Balance observations do not, and still go when the row leaves |
+| HX-9 | Part | The listed columns are carried. `other_balance_minor` and `transfer_account_id` name the source space's accounts, so they are dropped. There is no single row copier yet, and no test that compares every column |
+| HX-3 | Done | `06f60d36`. Owner pending until its moves are verified; finished on the next catch-up |
+| HX-4, HX-11, HX-20 | Open | Next |
+| HX-30, 31, 32, 36, 37, 38, 39, 41, 42 | Done | Merged from `feat/hx-calculations` |
+| HX-35 | Open | Loan interest is spending throughout the money_audit expected values. Moving it beside fees needs a decision |
+| HX-40 | Open | Needs a migration |
+| HX-50, 51, 52, 55, 60, 61, 62 | Done | Merged from `feat/hx-year-messages` |
+| Fuliza repaid with no draw in the records | Defect, open | Found by HX-52. A repayment of Fuliza owed from before the records (871.12) counts in no total: not debt repaid, not fees, not spending. Needs a decision before the fix |
+| Naming (27a) | Open | Last |
+
