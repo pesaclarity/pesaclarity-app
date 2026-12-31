@@ -389,7 +389,8 @@ void main() {
     // From today (21 Nov 2026): nothing is estimated yet.
     expect(find.text('7.35%'), findsOneWidget);
     expect(find.text('From 21 Nov 2026'), findsOneWidget);
-    expect(find.text('Simple, daily · not confirmed'), findsOneWidget);
+    // Simple unless said otherwise, and now kept as said (HX-42).
+    expect(find.text('Simple, daily'), findsOneWidget);
     expect(find.byKey(const Key('savings-earnings')), findsNothing);
 
     // An earlier rate: the days since are estimated at each day's rate.
@@ -408,6 +409,39 @@ void main() {
         matching: find.textContaining("at each day's rate"),
       ),
       findsOneWidget,
+    );
+  });
+
+  testAppWidgets('HX-42: Add rate asks how interest is counted, simple by '
+      'default, and keeps compound with its interval', (tester) async {
+    final db = openTestDatabase();
+    final id = await _added(tester, db, balances: false);
+    await _pump(tester, db, SavingsAccountScreen(accountId: id));
+    await scrollTo(tester, find.byKey(const Key('savings-add-rate')));
+    await tester.tap(find.byKey(const Key('savings-add-rate')));
+    await _settle(tester);
+    expect(find.byKey(const Key('rate-kind')), findsOneWidget);
+    expect(find.byKey(const Key('rate-compounding')), findsNothing);
+
+    await tester.enterText(find.byKey(const Key('add-rate-percent')), '9.5');
+    await tester.tap(find.byKey(const Key('rate-kind')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('rate-kind-compound')).last);
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('rate-compounding')));
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('rate-compounding-monthly')).last);
+    await _settle(tester);
+    await tester.tap(find.byKey(const Key('add-rate-save')));
+    await _settle(tester);
+
+    expect(find.text('Compound, monthly'), findsOneWidget);
+    final row = (await tester.runAsync(
+      () => db.select(db.accountRateHistory).getSingle(),
+    ))!;
+    expect(
+      (row.rateBasisPoints, row.interestKind, row.compounding),
+      (950, 'compound', 'monthly'),
     );
   });
 }
