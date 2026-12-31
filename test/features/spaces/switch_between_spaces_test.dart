@@ -187,18 +187,18 @@ void main() {
       expect(await _held(personal), _kes(37454));
     });
 
-    test("gives the business KES 650 on the owner's account, as a sale, "
-        "not the owner's whole M-Pesa balance", () async {
+    test("gives the business KES 650 on the owner's account, waiting for "
+        "a category, not the owner's whole M-Pesa balance", () async {
       await _forTheBusiness(router, 'GRACE WAMBUI');
 
       final moved = await business.select(business.transactions).getSingle();
       expect(moved.amountMinor, _kes(650));
       expect(moved.balanceAfterMinor, isNull);
       expect(moved.counterpartyName, 'GRACE WAMBUI');
-      final sales = await (business.select(
-        business.categories,
-      )..where((c) => c.key.equals('sales'))).getSingle();
-      expect(moved.categoryOverrideId, sales.id, reason: 'B8: a sale');
+      // HX-6 (doc 27, replacing approved screens choice 5): money in with
+      // no category is never filed as Sales by default; it waits for
+      // review in the business (D15).
+      expect(moved.categoryOverrideId, isNull, reason: 'HX-6: not a sale');
       final account = await business.select(business.accounts).getSingle();
       expect(account.type, AccountType.ownersAccount);
       expect(account.name, 'Your M-Pesa');
@@ -209,17 +209,23 @@ void main() {
         between.onAccountsOf(personalSpaceId),
         _kes(650),
         reason:
-            'the business was given one KES 650.00 sale; it shows KES '
+            'the business was given KES 650.00; it shows KES '
             '${_sh(between.onAccountsOf(personalSpaceId))}',
       );
-      final income = await JournalRepository(business).read();
-      expect(
-        income.balanceOf(
-          BookAccount.category(sales.id, income: true),
-          currency: 'KES',
-        ),
-        _kes(650),
-      );
+      final sales = await (business.select(
+        business.categories,
+      )..where((c) => c.key.equals('sales'))).getSingleOrNull();
+      if (sales != null) {
+        final income = await JournalRepository(business).read();
+        expect(
+          income.balanceOf(
+            BookAccount.category(sales.id, income: true),
+            currency: 'KES',
+          ),
+          0,
+          reason: 'HX-6: no sale until the owner says it is one',
+        );
+      }
     });
 
     test('leaves Personal whole: what the wallet holds, KES 650 of it the '

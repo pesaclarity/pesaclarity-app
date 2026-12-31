@@ -11,6 +11,7 @@ import '../../../data/repositories/institutions_repository.dart';
 import '../../../data/repositories/message_reads_repository.dart';
 import '../../../data/repositories/review_inbox_repository.dart';
 import '../../../data/repositories/sms_scan_marks_repository.dart';
+import '../../../data/repositories/space_move_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/spaces/space.dart';
 import '../../accounts/application/institution_catalogue.dart';
@@ -87,6 +88,13 @@ Future<Map<String, SmsIngestSummary>> catchUpEverySpace(
   ];
   if (others.isEmpty) return const {};
   final ids = {for (final space in listed) space.id};
+  // Moves between spaces cut short last time are finished first (D-29),
+  // so nothing is read twice or left in two spaces.
+  try {
+    await SpaceMoveRecovery(spaces.open, nameOf: spaces.nameOf).run(ids);
+  } on Object catch (e, s) {
+    debugPrint('Finishing moves between spaces failed: $e\n$s');
+  }
   final catalogue = ref.read(institutionCatalogueProvider);
   final source = ref.read(smsSourceProvider);
   final parse = ref.read(smsParseBatchProvider);

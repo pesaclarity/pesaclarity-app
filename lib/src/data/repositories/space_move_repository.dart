@@ -14,6 +14,7 @@ import 'firefly_triggers.dart';
 import 'message_links.dart';
 import 'message_reads_repository.dart';
 import 'savings_links.dart';
+import 'space_move_journal.dart';
 
 /// Switches a transaction from the open space to another (decision 0027,
 /// section 2): from then on it shows only in that space, in its Activity,
@@ -41,8 +42,10 @@ abstract interface class SpaceMoveRepository {
   ///   nothing behind.
   ///
   /// Its category comes along when [spaceId] has one with the same key, or
-  /// is [toCategoryId]; money in switched to a business with neither is
-  /// filed as Sales (approved screens, choice 5). A payment into or out of
+  /// is [toCategoryId]; with neither it waits for review there (HX-6, D15),
+  /// money in included: never filed as Sales by default. A payment held by
+  /// an invoice, a client's receipt or credit, or a reimbursable expense
+  /// stays where it is ([heldFromMove]). A payment into or out of
   /// a savings account the app keeps stays where it is (see
   /// `isSavingsLinked`).
   ///
@@ -299,9 +302,25 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     String spaceId, {
     int? toCategoryId,
     String? routeSource = routeByUser,
+  }) => MoveLock.run(
+    _source,
+    () => _move(
+      transactionId,
+      spaceId,
+      toCategoryId: toCategoryId,
+      routeSource: routeSource,
+    ),
+  );
+
+  Future<void> _move(
+    int transactionId,
+    String spaceId, {
+    int? toCategoryId,
+    String? routeSource = routeByUser,
   }) async {
     if (spaceId == sourceSpaceId) return;
     if (await isSavingsLinked(_source, transactionId)) return;
+    if (await heldFromMove(_source, transactionId) != null) return;
     final tx = await (_source.select(
       _source.transactions,
     )..where((t) => t.id.equals(transactionId))).getSingleOrNull();
@@ -311,28 +330,23 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     switch (account.type) {
       case AccountType.ownersAccount:
         final home = account.linkedSpaceId!;
-        await _switchBack(
+        final backId = await _switchBack(
           tx,
           account,
           toCategoryId: toCategoryId,
           routeSource: routeSource,
         );
-        if (home != spaceId) {
-          // On to a third space, from the space the account lives in.
+        if (home != spaceId && backId != null) {
+          // On to a third space, from the space the account lives in, as
+          // the row it became there (HX-5).
           await _with(home, (db) async {
-            final back =
-                await (db.select(db.transactions)
-                      ..where((t) => t.linkId.equals(tx.linkId ?? ''))
-                      ..limit(1))
-                    .getSingleOrNull();
-            if (back == null) return;
             await DriftSpaceMoveRepository(
               db,
               _openTarget,
               sourceSpaceId: home,
               nameOf: _nameOf,
             ).move(
-              back.id,
+              backId,
               spaceId,
               toCategoryId: toCategoryId,
               routeSource: routeSource,
@@ -429,8 +443,8 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     required String? routeSource,
   }) async {
     final link = _linkOf(tx);
-    await _with(spaceId, (target) async {
-      await target.transaction(() async {
+    final operation = await _with(spaceId, (target) async {
+      return target.transaction(() async {
         final owners = await ensureOwnersAccount(
           target,
           spaceId: sourceSpaceId,
@@ -440,16 +454,20 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
         final done = await (target.select(
           target.transactions,
         )..where((t) => t.linkId.equals(link))).getSingleOrNull();
-        if (done != null) return;
-        final inflow = tx.direction == TransactionDirection.inflow;
-        final isBusiness = await target.spaceKind() == SpaceKind.business;
-        final category =
-            toCategoryId ??
-            await _sameCategory(target, tx) ??
-            (inflow && isBusiness
-                ? await ensureCategory(target, salesSeed)
-                : null);
-        await target
+        if (done != null) {
+          return await _recordedId(target, tx.id) ??
+              await recordMove(
+                target,
+                kind: MoveKind.switchAway,
+                sourceSpaceId: sourceSpaceId,
+                original: tx,
+                targetTransactionId: done.id,
+                linkId: link,
+              );
+        }
+        // No Sales by default (HX-6): with no category it waits for review.
+        final category = toCategoryId ?? await _sameCategory(target, tx);
+        final copyId = await target
             .into(target.transactions)
             .insert(
               TransactionsCompanion.insert(
@@ -476,11 +494,40 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                 linkId: Value(link),
                 linkedSpaceId: Value(sourceSpaceId),
                 routeSource: Value(routeSource),
+                // Carried whole (HX-9).
+                hiddenFromTotals: Value(tx.hiddenFromTotals),
+                interestPartMinor: Value(tx.interestPartMinor),
+                taxKesAmountMinor: Value(tx.taxKesAmountMinor),
+                taxKesRateMicros: Value(tx.taxKesRateMicros),
+                taxKesRateSource: Value(tx.taxKesRateSource),
+                linkedReceiptNo: Value(tx.linkedReceiptNo),
+                shareUid: Value(tx.shareUid),
+                addedBy: Value(tx.addedBy),
+                recordedBy: Value(tx.recordedBy),
               ),
             );
+        await _carryAlong(target, tx.id, copyId);
+        return recordMove(
+          target,
+          kind: MoveKind.switchAway,
+          sourceSpaceId: sourceSpaceId,
+          original: tx,
+          targetTransactionId: copyId,
+          linkId: link,
+        );
       });
     });
+    await _finish(spaceId, operation, () => _finishAway(tx, account, spaceId, link));
+  }
 
+  /// The source side of [_switchAway]: a balance record here, the
+  /// transaction gone. Safe to run again.
+  Future<void> _finishAway(
+    TransactionRecord tx,
+    Account account,
+    String spaceId,
+    String link,
+  ) async {
     await _source.transaction(() async {
       await ensureHeldForAccount(
         _source,
@@ -580,7 +627,9 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
 
   /// [tx], on the owner's account [account], back to the space its account
   /// lives in: the balance record there turns back into the transaction.
-  Future<void> _switchBack(
+  /// Returns its id there, or null when there was nowhere to put it back,
+  /// when [tx] stays where it is (never deleted with no copy).
+  Future<int?> _switchBack(
     TransactionRecord tx,
     Account account, {
     int? toCategoryId,
@@ -588,8 +637,8 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
   }) async {
     final home = account.linkedSpaceId!;
     final link = tx.linkId;
-    await _with(home, (db) async {
-      await db.transaction(() async {
+    final moved = await _with(home, (db) async {
+      return db.transaction<(int, String)?>(() async {
         final record = link == null
             ? null
             : await (db.select(
@@ -601,7 +650,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                   db.accounts,
                 )..where((a) => a.id.equals(accountId))).getSingleOrNull() ==
                 null) {
-          return;
+          return null;
         }
         final category = toCategoryId ?? await _sameCategory(db, tx);
         final key = record?.dedupeKey ?? tx.dedupeKey;
@@ -612,8 +661,13 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                         t.accountId.equals(accountId) & t.dedupeKey.equals(key),
                   ))
                   .getSingleOrNull();
-        if (already == null) {
-          await db
+        // A copy put back before, by its move record, when it has no key.
+        final putBack = already == null
+            ? await _recordedCopy(db, tx.id)
+            : null;
+        var backId = already?.id ?? putBack;
+        if (backId == null) {
+          backId = await db
               .into(db.transactions)
               .insert(
                 TransactionsCompanion.insert(
@@ -645,8 +699,18 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                   owedDueAt: Value(record?.owedDueAt),
                   readBy: Value(tx.readBy),
                   routeSource: Value(routeSource),
+                  hiddenFromTotals: Value(tx.hiddenFromTotals),
+                  interestPartMinor: Value(tx.interestPartMinor),
+                  taxKesAmountMinor: Value(tx.taxKesAmountMinor),
+                  taxKesRateMicros: Value(tx.taxKesRateMicros),
+                  taxKesRateSource: Value(tx.taxKesRateSource),
+                  linkedReceiptNo: Value(tx.linkedReceiptNo),
+                  shareUid: Value(tx.shareUid),
+                  addedBy: Value(tx.addedBy),
+                  recordedBy: Value(tx.recordedBy),
                 ),
               );
+          await _carryAlong(db, tx.id, backId);
         }
         final hashes = [?record?.messageHash, ?record?.twinMessageHash];
         if (hashes.isNotEmpty) {
@@ -665,16 +729,37 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
             db.balanceRecords,
           )..where((r) => r.id.equals(record.id))).go();
         }
+        final operation =
+            await _recordedId(db, tx.id) ??
+            await recordMove(
+              db,
+              kind: MoveKind.switchBack,
+              sourceSpaceId: sourceSpaceId,
+              original: tx,
+              targetTransactionId: backId,
+              linkId: link,
+            );
+        return (backId, operation);
       });
     });
-    // An own transfer's other half stays here, now on its own.
-    await (_source.update(_source.transactions)
-          ..where((t) => t.transferPairId.equals(tx.id)))
-        .write(const TransactionsCompanion(transferPairId: Value(null)));
-    await (_source.delete(
-      _source.transactions,
-    )..where((t) => t.id.equals(tx.id))).go();
+    if (moved == null) return null;
+    await _finish(home, moved.$2, () => _finishBack(tx));
+    return moved.$1;
   }
+
+  /// The source side of [_switchBack]: [tx] gone from here. Safe to run
+  /// again.
+  Future<void> _finishBack(TransactionRecord tx) => _source.transaction(
+    () async {
+      // An own transfer's other half stays here, now on its own.
+      await (_source.update(_source.transactions)
+            ..where((t) => t.transferPairId.equals(tx.id)))
+          .write(const TransactionsCompanion(transferPairId: Value(null)));
+      await (_source.delete(
+        _source.transactions,
+      )..where((t) => t.id.equals(tx.id))).go();
+    },
+  );
 
   /// Whether [db]'s space reads [account]: has its institution switched on
   /// (each account is read in one space only), or, for an M-Pesa line's
@@ -703,8 +788,8 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
   }) async {
     final sent = await _sentToFirefly(tx.id);
     var keptInFirefly = false;
-    await _with(spaceId, (target) async {
-      await target.transaction(() async {
+    final operation = await _with(spaceId, (target) async {
+      return target.transaction(() async {
         final match =
             await (target.select(target.accounts)
                   ..where(
@@ -732,15 +817,23 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                   ),
                 );
         final key = tx.dedupeKey;
-        if (key != null &&
-            await (target.select(target.transactions)..where(
-                      (t) =>
-                          t.accountId.equals(accountId) &
-                          t.dedupeKey.equals(key),
-                    ))
-                    .getSingleOrNull() !=
-                null) {
-          return;
+        final there = key == null
+            ? null
+            : await (target.select(target.transactions)..where(
+                    (t) =>
+                        t.accountId.equals(accountId) & t.dedupeKey.equals(key),
+                  ))
+                  .getSingleOrNull();
+        final earlier = await _recordedId(target, tx.id);
+        if (there != null || earlier != null) {
+          return earlier ??
+              await recordMove(
+                target,
+                kind: MoveKind.moveHome,
+                sourceSpaceId: sourceSpaceId,
+                original: tx,
+                targetTransactionId: there!.id,
+              );
         }
         final movedId = await target
             .into(target.transactions)
@@ -778,9 +871,24 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
               ))
               .go();
         }
+        await _carryAlong(target, tx.id, movedId);
+        return recordMove(
+          target,
+          kind: MoveKind.moveHome,
+          sourceSpaceId: sourceSpaceId,
+          original: tx,
+          targetTransactionId: movedId,
+          keptInFirefly: keptInFirefly,
+        );
       });
     });
-    await _source.transaction(() => _remove(tx, keptInFirefly: keptInFirefly));
+    await _finish(
+      spaceId,
+      operation,
+      () => _source.transaction(
+        () => _remove(tx, keptInFirefly: keptInFirefly),
+      ),
+    );
   }
 
   /// One typed by hand on an account no messages are read into: it moves
@@ -794,8 +902,12 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
   }) async {
     final sent = await _sentToFirefly(tx.id);
     var keptInFirefly = false;
-    await _with(spaceId, (target) async {
-      await target.transaction(() async {
+    final operation = await _with(spaceId, (target) async {
+      return target.transaction(() async {
+        // Copied before, and the app stopped before it left here (HX-2).
+        if (await _recordedId(target, tx.id) case final earlier?) {
+          return earlier;
+        }
         final existing =
             await (target.select(target.accounts)..where(
                   (a) =>
@@ -841,9 +953,24 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                   ),
             );
         keptInFirefly = await _keepInFirefly(target, sent, movedId);
+        await _carryAlong(target, tx.id, movedId);
+        return recordMove(
+          target,
+          kind: MoveKind.moveOutright,
+          sourceSpaceId: sourceSpaceId,
+          original: tx,
+          targetTransactionId: movedId,
+          keptInFirefly: keptInFirefly,
+        );
       });
     });
-    await _source.transaction(() => _remove(tx, keptInFirefly: keptInFirefly));
+    await _finish(
+      spaceId,
+      operation,
+      () => _source.transaction(
+        () => _remove(tx, keptInFirefly: keptInFirefly),
+      ),
+    );
   }
 
   @override
@@ -854,8 +981,8 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     if (tx == null || tx.direction != TransactionDirection.outflow) return;
     if (sourceSpaceId == personalSpaceId) return;
     final link = 'forMe:$sourceSpaceId:${tx.id}';
-    await _with(personalSpaceId, (personal) async {
-      await personal.transaction(() async {
+    final operation = await _with(personalSpaceId, (personal) async {
+      return personal.transaction(() async {
         final paidBy = await ensurePaidByAccount(
           personal,
           spaceId: sourceSpaceId,
@@ -864,8 +991,18 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
         final done = await (personal.select(
           personal.transactions,
         )..where((t) => t.linkId.equals(link))).getSingleOrNull();
-        if (done != null) return;
-        await personal
+        if (done != null) {
+          return await _recordedId(personal, tx.id) ??
+              await recordMove(
+                personal,
+                kind: MoveKind.forMe,
+                sourceSpaceId: sourceSpaceId,
+                original: tx,
+                targetTransactionId: done.id,
+                linkId: link,
+              );
+        }
+        final purchaseId = await personal
             .into(personal.transactions)
             .insert(
               TransactionsCompanion.insert(
@@ -891,8 +1028,22 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                 linkedSpaceId: Value(sourceSpaceId),
               ),
             );
+        return recordMove(
+          personal,
+          kind: MoveKind.forMe,
+          sourceSpaceId: sourceSpaceId,
+          original: tx,
+          targetTransactionId: purchaseId,
+          linkId: link,
+        );
       });
     });
+    await _finish(personalSpaceId, operation, () => _finishForMe(tx, link));
+  }
+
+  /// The business side of [forMe]: Paid yourself, linked to Personal's
+  /// purchase. Safe to run again.
+  Future<void> _finishForMe(TransactionRecord tx, String link) async {
     await (_source.update(
       _source.transactions,
     )..where((t) => t.id.equals(tx.id))).write(
@@ -913,40 +1064,327 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     final other = tx?.linkedSpaceId;
     if (tx == null || link == null || other == null) return;
     final account = await _accountOf(_source, tx.accountId);
+    await MoveLock.run(_source, () async {
+      final operation = await _with(other, (db) async {
+        return db.transaction(() async {
+          if (account.type == AccountType.paidBySpace) {
+            // From Personal: the business's Paid yourself becomes a cost.
+            await (db.update(
+              db.transactions,
+            )..where((t) => t.linkId.equals(link))).write(
+              TransactionsCompanion(
+                categoryOverrideId: Value(costCategoryId),
+                linkId: const Value(null),
+                linkedSpaceId: const Value(null),
+              ),
+            );
+          } else {
+            // From the business: Personal's purchase goes.
+            await (db.delete(
+              db.transactions,
+            )..where((t) => t.linkId.equals(link))).go();
+          }
+          return await _recordedId(db, tx.id) ??
+              await recordMove(
+                db,
+                kind: MoveKind.forBusiness,
+                sourceSpaceId: sourceSpaceId,
+                original: tx,
+                linkId: link,
+              );
+        });
+      });
+      await _finish(
+        other,
+        operation,
+        () => _finishForBusiness(tx, link, costCategoryId: costCategoryId),
+      );
+    });
+  }
+
+  /// This space's side of [forTheBusiness]: Personal's purchase gone, or
+  /// the business's payment a cost under [costCategoryId] (not yet sorted
+  /// when finished after a restart). Safe to run again.
+  Future<void> _finishForBusiness(
+    TransactionRecord tx,
+    String link, {
+    int? costCategoryId,
+  }) async {
+    final account = await _accountOf(_source, tx.accountId);
     if (account.type == AccountType.paidBySpace) {
-      // From Personal: the purchase goes, the business's Paid yourself
-      // becomes a cost.
-      await _with(other, (business) async {
-        await (business.update(
-          business.transactions,
-        )..where((t) => t.linkId.equals(link))).write(
+      await (_source.delete(
+        _source.transactions,
+      )..where((t) => t.id.equals(tx.id))).go();
+      return;
+    }
+    await (_source.update(_source.transactions)
+          ..where((t) => t.id.equals(tx.id) & t.linkId.equals(link)))
+        .write(
           TransactionsCompanion(
             categoryOverrideId: Value(costCategoryId),
             linkId: const Value(null),
             linkedSpaceId: const Value(null),
           ),
         );
-      });
-      await (_source.delete(
-        _source.transactions,
-      )..where((t) => t.id.equals(tx.id))).go();
+  }
+
+  /// The unfinished move record in [db] for this space's original
+  /// [sourceTransactionId], if any.
+  Future<String?> _recordedId(AppDatabase db, int sourceTransactionId) async =>
+      (await _unfinishedRecord(db, sourceTransactionId))?.operationId;
+
+  Future<SpaceMoveRow?> _unfinishedRecord(
+    AppDatabase db,
+    int sourceTransactionId,
+  ) =>
+      (db.select(db.spaceMoves)
+            ..where(
+              (m) =>
+                  m.sourceSpaceId.equals(sourceSpaceId) &
+                  m.sourceTransactionId.equals(sourceTransactionId) &
+                  m.state.isNotValue('verified'),
+            )
+            ..limit(1))
+          .getSingleOrNull();
+
+  /// The copy in [db] that an unfinished move of [sourceTransactionId]
+  /// made, if it is still there.
+  Future<int?> _recordedCopy(AppDatabase db, int sourceTransactionId) async {
+    final id = (await _unfinishedRecord(
+      db,
+      sourceTransactionId,
+    ))?.targetTransactionId;
+    if (id == null) return null;
+    return (await (db.select(
+      db.transactions,
+    )..where((t) => t.id.equals(id))).getSingleOrNull())?.id;
+  }
+
+  /// Carries [fromId]'s tags (by name) and edit history over to [toId] in
+  /// [target] (HX-7, HX-8): what the person added or changed moves with it.
+  Future<void> _carryAlong(AppDatabase target, int fromId, int toId) async {
+    final tags = await _source
+        .customSelect(
+          'SELECT t.name FROM transaction_tags x JOIN tags t ON t.id = '
+          'x.tag_id WHERE x.transaction_id = ?1',
+          variables: [Variable.withInt(fromId)],
+        )
+        .map((r) => r.read<String>('name'))
+        .get();
+    for (final name in tags) {
+      await target.customStatement(
+        'INSERT OR IGNORE INTO tags (name) VALUES (?1)',
+        [name],
+      );
+      await target.customStatement(
+        'INSERT OR IGNORE INTO transaction_tags (transaction_id, tag_id) '
+        'SELECT ?1, id FROM tags WHERE name = ?2',
+        [toId, name],
+      );
+    }
+    final versions = await (_source.select(
+      _source.transactionVersions,
+    )..where((v) => v.transactionId.equals(fromId))).get();
+    for (final v in versions) {
+      await target
+          .into(target.transactionVersions)
+          .insert(
+            v
+                .toCompanion(false)
+                .copyWith(id: const Value.absent(), transactionId: Value(toId)),
+          );
+    }
+  }
+
+  /// Runs [finish], this space's side of move [operation] into [spaceId],
+  /// then checks both sides and marks the record (D-29). A failure is
+  /// counted on the record, to be finished on the next start, and rethrown.
+  Future<void> _finish(
+    String spaceId,
+    String operation,
+    Future<void> Function() finish,
+  ) async {
+    try {
+      await finish();
+    } on Object catch (e) {
+      await _with(spaceId, (db) => markMoveAttemptFailed(db, operation, e));
+      rethrow;
+    }
+    await _with(spaceId, (db) async {
+      final row = await (db.select(
+        db.spaceMoves,
+      )..where((m) => m.operationId.equals(operation))).getSingleOrNull();
+      if (row == null) return;
+      final problem = await _problemWith(row, db);
+      if (problem == null) {
+        await markMoveVerified(db, operation);
+      } else {
+        await markMoveAttemptFailed(db, operation, problem);
+      }
+    });
+  }
+
+  /// What is wrong with move [row] into [target] once its source side ran,
+  /// or null when both sides are as they should be.
+  Future<String?> _problemWith(SpaceMoveRow row, AppDatabase target) async {
+    final original = await (_source.select(
+      _source.transactions,
+    )..where((t) => t.id.equals(row.sourceTransactionId))).getSingleOrNull();
+    if (row.targetTransactionId case final copy?) {
+      final there = await (target.select(
+        target.transactions,
+      )..where((t) => t.id.equals(copy))).getSingleOrNull();
+      if (there == null) return 'the copy is missing';
+    }
+    switch (row.kind) {
+      case MoveKind.forMe:
+        if (original == null) return 'the original is missing';
+        return original.linkId == row.linkId ? null : 'not linked yet';
+      case MoveKind.forBusiness:
+        if (original == null) return null;
+        return original.linkId == null ? null : 'still linked';
+      default:
+        return original == null ? null : 'the original is still here';
+    }
+  }
+
+  /// Finishes move [row] into [target], the space [targetSpaceId], from
+  /// this space's side after the app stopped part way (D-29). Nothing is
+  /// copied again: the copy is already there.
+  Future<void> finishRecorded(
+    SpaceMoveRow row,
+    AppDatabase target,
+    String targetSpaceId,
+  ) async {
+    final tx = await (_source.select(
+      _source.transactions,
+    )..where((t) => t.id.equals(row.sourceTransactionId))).getSingleOrNull();
+    if (tx != null && !isOriginalOf(row, tx)) {
+      await markMoveAttemptFailed(
+        target,
+        row.operationId,
+        'the original changed since it was copied',
+      );
       return;
     }
-    // From the business: Personal's purchase goes.
-    await _with(other, (personal) async {
-      await (personal.delete(
-        personal.transactions,
-      )..where((t) => t.linkId.equals(link))).go();
-    });
-    await (_source.update(
-      _source.transactions,
-    )..where((t) => t.id.equals(tx.id))).write(
-      TransactionsCompanion(
-        categoryOverrideId: Value(costCategoryId),
-        linkId: const Value(null),
-        linkedSpaceId: const Value(null),
-      ),
-    );
+    try {
+      if (tx != null) {
+        switch (row.kind) {
+          case MoveKind.switchAway:
+            await _finishAway(
+              tx,
+              await _accountOf(_source, tx.accountId),
+              targetSpaceId,
+              row.linkId!,
+            );
+          case MoveKind.switchBack:
+            await _finishBack(tx);
+          case MoveKind.moveHome || MoveKind.moveOutright:
+            await _source.transaction(
+              () => _remove(tx, keptInFirefly: row.keptInFirefly),
+            );
+          case MoveKind.forMe:
+            await _finishForMe(tx, row.linkId!);
+          case MoveKind.forBusiness:
+            await _finishForBusiness(tx, row.linkId!);
+        }
+      }
+    } on Object catch (e) {
+      await markMoveAttemptFailed(target, row.operationId, e);
+      return;
+    }
+    final problem = await _problemWith(row, target);
+    if (problem == null) {
+      await markMoveVerified(target, row.operationId);
+    } else {
+      await markMoveAttemptFailed(target, row.operationId, problem);
+    }
+  }
+}
+
+/// What holds [transactionId] in [db] where it is (as the delete hold,
+/// D-13): a live payment on an invoice, a client's receipt or credit, or a
+/// reimbursable expense. Such a payment never moves (HX-7): its record
+/// would point at nothing. Null when nothing holds it.
+Future<String?> heldFromMove(AppDatabase db, int transactionId) async {
+  const checks = [
+    (
+      'an invoice payment',
+      'SELECT 1 FROM invoice_payments p WHERE p.transaction_id = ?1 AND '
+          'p.reverses_id IS NULL AND NOT EXISTS (SELECT 1 FROM '
+          'invoice_payments r WHERE r.reverses_id = p.id) LIMIT 1',
+    ),
+    (
+      "a client's receipt",
+      'SELECT 1 FROM client_receipts WHERE transaction_id = ?1 LIMIT 1',
+    ),
+    (
+      "a client's credit",
+      'SELECT 1 FROM client_credits k WHERE k.transaction_id = ?1 AND '
+          'k.reverses_id IS NULL AND NOT EXISTS (SELECT 1 FROM client_credits '
+          'r WHERE r.reverses_id = k.id) LIMIT 1',
+    ),
+    (
+      'a reimbursable expense',
+      'SELECT 1 FROM reimbursable_expenses WHERE transaction_id = ?1 LIMIT 1',
+    ),
+  ];
+  for (final (what, sql) in checks) {
+    final hit = await db
+        .customSelect(sql, variables: [Variable.withInt(transactionId)])
+        .getSingleOrNull();
+    if (hit != null) return what;
+  }
+  return null;
+}
+
+/// Finishes every move between spaces that the app stopped part way
+/// through (D-29), on start: each space's unfinished records, from the
+/// space each move came from. A space that will not open is tried again
+/// next time; after [moveAttemptLimit] tries the move shows as failed.
+class SpaceMoveRecovery {
+  SpaceMoveRecovery(this._open, {this.nameOf});
+
+  final Future<(AppDatabase, bool)> Function(String spaceId) _open;
+  /// A space's name, for the owner's account a move makes there.
+  final Future<String> Function(String)? nameOf;
+
+  /// Finishes what it can in [spaceIds]; returns how many moves it
+  /// finished and checked.
+  Future<int> run(Iterable<String> spaceIds) async {
+    var finished = 0;
+    for (final spaceId in spaceIds) {
+      final (target, closeTarget) = await _open(spaceId);
+      try {
+        for (final row in await unfinishedMoves(target)) {
+          try {
+            final (source, closeSource) = await _open(row.sourceSpaceId);
+            try {
+              await MoveLock.run(
+                source,
+                () => DriftSpaceMoveRepository(
+                  source,
+                  _open,
+                  sourceSpaceId: row.sourceSpaceId,
+                  nameOf: nameOf,
+                ).finishRecorded(row, target, spaceId),
+              );
+            } finally {
+              if (closeSource) await source.close();
+            }
+          } on Object catch (e) {
+            await markMoveAttemptFailed(target, row.operationId, e);
+          }
+          final after = await (target.select(
+            target.spaceMoves,
+          )..where((m) => m.id.equals(row.id))).getSingle();
+          if (after.state == 'verified') finished++;
+        }
+      } finally {
+        if (closeTarget) await target.close();
+      }
+    }
+    return finished;
   }
 }
 

@@ -109,8 +109,8 @@ void main() {
     expect(other, 1);
   });
 
-  test('money in switched to a business, with a category it lacks, is '
-      'filed as Sales', () async {
+  test('money in switched to a business, with a category it lacks, waits '
+      'for one there: never filed as Sales (HX-6, HX-10)', () async {
     final id = await DriftTransactionsRepository(personal).add(sale(mpesa));
     final betting = await (personal.select(
       personal.categories,
@@ -121,10 +121,7 @@ void main() {
 
     await moves.move(id, 'abc123');
     final moved = await business.select(business.transactions).getSingle();
-    final category = await (business.select(
-      business.categories,
-    )..where((c) => c.id.equals(moved.categoryOverrideId!))).getSingle();
-    expect(category.key, 'sales');
+    expect(moved.categoryOverrideId, isNull);
   });
 
   // The balance a message reported is the balance of the space that reads
