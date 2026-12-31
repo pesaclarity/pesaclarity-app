@@ -18,6 +18,10 @@ abstract final class DeleteImpactText {
   static const refused = 'Can’t delete this';
 
   static const deleteBoth = 'Delete both';
+  static const deleteThisOnly = 'Delete this side only';
+  static String otherStays(String account) =>
+      'Only this side goes. The side on $account stays on its own and '
+      'counts as money in or out. $kept';
   static const delete = 'Delete';
   static const cancel = 'Cancel';
   static const close = 'Close';
@@ -81,21 +85,33 @@ typedef DeletedThing = ({
   bool outflow,
 });
 
-/// Opens the sheet for deleting a linked transaction. Returns true when
-/// the person chose to delete; false on Cancel, or when it is refused
-/// (D-13).
-Future<bool> confirmLinkedDelete(
+/// What the person chose on the delete sheet for a linked transaction.
+enum LinkedDelete {
+  /// Cancelled, closed, or refused (D-13): nothing goes.
+  none,
+
+  /// It goes, and with an own move both sides go together: the default
+  /// (HX-41), so the side left behind never counts as spending.
+  all,
+
+  /// Only this side of an own move goes; the other stays, unpaired.
+  thisSideOnly,
+}
+
+/// Opens the sheet for deleting a linked transaction and returns what the
+/// person chose ([LinkedDelete.none] on Cancel, or when it is refused).
+Future<LinkedDelete> confirmLinkedDelete(
   BuildContext context, {
   required DeleteImpact impact,
   required DeletedThing thing,
   String? loan,
 }) async =>
-    await showAppSheet<bool>(
+    await showAppSheet<LinkedDelete>(
       context: context,
       builder: (_) =>
           DeleteImpactSheet(impact: impact, thing: thing, loan: loan),
     ) ??
-    false;
+    LinkedDelete.none;
 
 class DeleteImpactSheet extends ConsumerWidget {
   const DeleteImpactSheet({
@@ -135,7 +151,7 @@ class DeleteImpactSheet extends ConsumerWidget {
               key: const Key('delete-held-open'),
               onPressed: () {
                 final router = GoRouter.of(context);
-                navigator.pop(false);
+                navigator.pop(LinkedDelete.none);
                 router.push(AppRoutes.consultingInvoice(hold.recordId));
               },
               child: Text(DeleteImpactText.open(hold.label ?? '')),
@@ -149,7 +165,7 @@ class DeleteImpactSheet extends ConsumerWidget {
                 await ref
                     .read(transactionEditorProvider)
                     .unlinkExpense(hold.recordId);
-                navigator.pop(false);
+                navigator.pop(LinkedDelete.none);
                 showNoteOn(messenger, DeleteImpactText.unlinked);
               },
               child: const Text(DeleteImpactText.unlink),
@@ -157,7 +173,7 @@ class DeleteImpactSheet extends ConsumerWidget {
             const SizedBox(height: 8),
           ],
           OutlinedButton(
-            onPressed: () => navigator.pop(false),
+            onPressed: () => navigator.pop(LinkedDelete.none),
             child: const Text(DeleteImpactText.close),
           ),
         ],
@@ -232,16 +248,30 @@ class DeleteImpactSheet extends ConsumerWidget {
             backgroundColor: theme.colorScheme.error,
             foregroundColor: theme.colorScheme.onError,
           ),
-          onPressed: () => navigator.pop(true),
+          onPressed: () => navigator.pop(LinkedDelete.all),
           child: Text(
             side != null
                 ? DeleteImpactText.deleteBoth
                 : DeleteImpactText.delete,
           ),
         ),
+        if (side != null) ...[
+          const SizedBox(height: 8),
+          OutlinedButton(
+            key: const Key('delete-impact-this-only'),
+            onPressed: () => navigator.pop(LinkedDelete.thisSideOnly),
+            child: const Text(DeleteImpactText.deleteThisOnly),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            DeleteImpactText.otherStays(side.accountName),
+            key: const Key('delete-impact-this-only-note'),
+            style: note,
+          ),
+        ],
         const SizedBox(height: 8),
         OutlinedButton(
-          onPressed: () => navigator.pop(false),
+          onPressed: () => navigator.pop(LinkedDelete.none),
           child: const Text(DeleteImpactText.cancel),
         ),
       ],
