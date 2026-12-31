@@ -494,17 +494,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                 linkId: Value(link),
                 linkedSpaceId: Value(sourceSpaceId),
                 routeSource: Value(routeSource),
-                // Carried whole (HX-9).
-                hiddenFromTotals: Value(tx.hiddenFromTotals),
-                interestPartMinor: Value(tx.interestPartMinor),
-                taxKesAmountMinor: Value(tx.taxKesAmountMinor),
-                taxKesRateMicros: Value(tx.taxKesRateMicros),
-                taxKesRateSource: Value(tx.taxKesRateSource),
-                linkedReceiptNo: Value(tx.linkedReceiptNo),
-                shareUid: Value(tx.shareUid),
-                addedBy: Value(tx.addedBy),
-                recordedBy: Value(tx.recordedBy),
-              ),
+              ).carriedFrom(tx),
             );
         await _carryAlong(target, tx.id, copyId);
         return recordMove(
@@ -701,16 +691,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                   owedDueAt: Value(record?.owedDueAt),
                   readBy: Value(tx.readBy),
                   routeSource: Value(routeSource),
-                  hiddenFromTotals: Value(tx.hiddenFromTotals),
-                  interestPartMinor: Value(tx.interestPartMinor),
-                  taxKesAmountMinor: Value(tx.taxKesAmountMinor),
-                  taxKesRateMicros: Value(tx.taxKesRateMicros),
-                  taxKesRateSource: Value(tx.taxKesRateSource),
-                  linkedReceiptNo: Value(tx.linkedReceiptNo),
-                  shareUid: Value(tx.shareUid),
-                  addedBy: Value(tx.addedBy),
-                  recordedBy: Value(tx.recordedBy),
-                ),
+                ).carriedFrom(tx),
               );
           await _carryAlong(db, tx.id, backId);
         }
@@ -1492,3 +1473,21 @@ final spaceMoveRepositoryProvider = Provider<SpaceMoveRepository>((ref) {
     nameOf: spaces.nameOf,
   );
 });
+
+extension on TransactionsCompanion {
+  /// With what else [tx] holds carried whole (HX-9): hidden from totals,
+  /// the interest part, the tax in KES, the linked receipt and who added
+  /// and recorded it. Its balances and other account name the source
+  /// space's accounts, so they stay behind.
+  TransactionsCompanion carriedFrom(TransactionRecord tx) => copyWith(
+    hiddenFromTotals: Value(tx.hiddenFromTotals),
+    interestPartMinor: Value(tx.interestPartMinor),
+    taxKesAmountMinor: Value(tx.taxKesAmountMinor),
+    taxKesRateMicros: Value(tx.taxKesRateMicros),
+    taxKesRateSource: Value(tx.taxKesRateSource),
+    linkedReceiptNo: Value(tx.linkedReceiptNo),
+    shareUid: Value(tx.shareUid),
+    addedBy: Value(tx.addedBy),
+    recordedBy: Value(tx.recordedBy),
+  );
+}
