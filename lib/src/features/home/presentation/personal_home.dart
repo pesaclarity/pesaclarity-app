@@ -35,6 +35,7 @@ import 'home_cards.dart';
 import 'needs_you_card.dart';
 import 'pattern_cards.dart';
 import 'reported_issues_screens.dart';
+import 'safe_withheld_card.dart';
 
 /// Text sizes from which Home's three figures stack, label then amount,
 /// so none is cut. They stack at any size when one is too wide for its
@@ -366,6 +367,13 @@ class _SafeTodayState extends ConsumerState<_SafeToday> {
       below = usual.belowZero;
       amount = below ? usual.onHandMinor : usual.leftTodayMinor;
       line = below ? BalanceText.belowZero : 'Based on your usual spending';
+    } else if (untilNext != null && untilNext.withoutRate.isNotEmpty) {
+      // On hand leaves an account out for want of a rate: no figure from
+      // part of the money (D-30).
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+        child: SafeWithheldCard(withoutRate: untilNext.withoutRate),
+      );
     } else if (untilNext != null && untilNext.balanceUnknown) {
       return const Padding(
         padding: EdgeInsets.symmetric(horizontal: ledgerGutter),

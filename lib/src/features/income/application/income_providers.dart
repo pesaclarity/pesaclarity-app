@@ -24,6 +24,7 @@ import '../../../domain/income/week_by_week.dart';
 import '../../../domain/ledger/balances.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/ledger/ledger_role.dart';
+import '../../../domain/ledger/on_hand.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
@@ -471,6 +472,11 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
   // kept aside are not counted.
   final onHand = await ref.watch(onHandProvider.future);
   if (onHand == null) return null;
+  // An account with no rate is left out of On hand: no daily amount from
+  // part of the money, and the accounts named (D-30).
+  final withoutRate = onHand.partial
+      ? await ref.watch(onHandLeftOutProvider.future)
+      : const <LeftOutAccount>[];
   final pace = settings.paceFrom(history.learntPace);
 
   final result = UntilNextMoney.calculate(
@@ -496,6 +502,7 @@ final untilNextMoneyProvider = FutureProvider<UntilNextMoney?>((ref) async {
         ? pin.dailyMinor
         : null,
     balanceUnknown: !onHand.known,
+    withoutRate: withoutRate,
   );
   // Today's daily amount is kept by `keepTodaysDailyAmount`, a job:
   // reading this writes nothing (DB-17).

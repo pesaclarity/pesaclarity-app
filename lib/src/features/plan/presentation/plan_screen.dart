@@ -209,7 +209,7 @@ class _MyPlanEntry extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final plan = ref.watch(untilNextMoneyProvider).value;
     final unit = Money.major(1).minorUnits;
-    final summary = plan == null
+    final summary = plan == null || plan.noFigure
         ? null
         : 'Lasts to ${dayLabel(plan.lastDay)} · '
               '${shownMoney(context, (plan.dailyMinor + unit ~/ 2) ~/ unit * unit)}/day';
