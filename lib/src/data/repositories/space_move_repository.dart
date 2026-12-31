@@ -485,19 +485,10 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                 kind: Value(tx.kind),
                 feeMinor: Value(tx.feeMinor),
                 currency: Value(tx.currency),
-                fxRateMicros: Value(tx.fxRateMicros),
-                fxRateNum: Value(tx.fxRateNum),
-                fxRateDen: Value(tx.fxRateDen),
-                fxRateCurrency: Value(tx.fxRateCurrency),
-                counterpartyKind: Value(tx.counterpartyKind),
-                counterpartyValue: Value(tx.counterpartyValue),
-                counterpartyName: Value(tx.counterpartyName),
-                item: Value(tx.item),
                 categoryOverrideId: Value(category),
                 receiptNo: Value(tx.receiptNo),
                 source: tx.source,
                 dedupeKey: Value(tx.dedupeKey),
-                readBy: Value(tx.readBy),
                 linkId: Value(link),
                 linkedSpaceId: Value(sourceSpaceId),
                 routeSource: Value(routeSource),
@@ -690,14 +681,6 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                   kind: Value(record?.kind ?? tx.kind),
                   feeMinor: Value(record?.feeMinor ?? tx.feeMinor),
                   currency: Value(record?.currency ?? tx.currency),
-                  fxRateMicros: Value(tx.fxRateMicros),
-                  fxRateNum: Value(tx.fxRateNum),
-                  fxRateDen: Value(tx.fxRateDen),
-                  fxRateCurrency: Value(tx.fxRateCurrency),
-                  counterpartyKind: Value(tx.counterpartyKind),
-                  counterpartyValue: Value(tx.counterpartyValue),
-                  counterpartyName: Value(tx.counterpartyName),
-                  item: Value(tx.item),
                   categoryOverrideId: Value(category),
                   receiptNo: Value(record?.receiptNo ?? tx.receiptNo),
                   source: tx.source,
@@ -709,7 +692,6 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                   availableBalanceMinor: Value(record?.availableBalanceMinor),
                   owedAfterMinor: Value(record?.owedAfterMinor),
                   owedDueAt: Value(record?.owedDueAt),
-                  readBy: Value(tx.readBy),
                   routeSource: Value(routeSource),
                 ).carriedFrom(tx),
               );
@@ -1495,11 +1477,21 @@ final spaceMoveRepositoryProvider = Provider<SpaceMoveRepository>((ref) {
 });
 
 extension on TransactionsCompanion {
-  /// With what else [tx] holds carried whole (HX-9): hidden from totals,
-  /// the interest part, the tax in KES, the linked receipt and who added
-  /// and recorded it. Its balances and other account name the source
+  /// With what else [tx] holds carried whole (HX-9): its rate, who it was
+  /// with, what it was for, the line that read it, hidden from totals, the
+  /// interest part, the tax in KES, the linked receipt and who added and
+  /// recorded it. Its balances and other account name the source
   /// space's accounts, so they stay behind.
   TransactionsCompanion carriedFrom(TransactionRecord tx) => copyWith(
+    fxRateMicros: Value(tx.fxRateMicros),
+    fxRateNum: Value(tx.fxRateNum),
+    fxRateDen: Value(tx.fxRateDen),
+    fxRateCurrency: Value(tx.fxRateCurrency),
+    counterpartyKind: Value(tx.counterpartyKind),
+    counterpartyValue: Value(tx.counterpartyValue),
+    counterpartyName: Value(tx.counterpartyName),
+    item: Value(tx.item),
+    readBy: Value(tx.readBy),
     hiddenFromTotals: Value(tx.hiddenFromTotals),
     interestPartMinor: Value(tx.interestPartMinor),
     taxKesAmountMinor: Value(tx.taxKesAmountMinor),

@@ -94,13 +94,10 @@ Future<List<int>> movableOnAccounts(
 /// [MoneyTotals].
 Future<MoneyTotals> totalsOf(AppDatabase db, List<int> ids) async {
   if (ids.isEmpty) return MoneyTotals.none;
-  final t = db.transactions;
   var inMinor = 0;
   var outMinor = 0;
-  for (var i = 0; i < ids.length; i += 500) {
-    final chunk = ids.sublist(i, i + 500 > ids.length ? ids.length : i + 500);
-    final rows = await (db.select(t)..where((r) => r.id.isIn(chunk))).get();
-    for (final r in rows) {
+  for (final chunk in _chunks(ids)) {
+    for (final r in await _rowsOf(db, chunk)) {
       if (r.direction == TransactionDirection.inflow) {
         inMinor += r.amountMinor;
       } else {
@@ -305,11 +302,8 @@ Future<List<int>> withoutKeys(
 ) async {
   if (keys.isEmpty || ids.isEmpty) return ids;
   final out = <int>[];
-  for (var i = 0; i < ids.length; i += 500) {
-    final chunk = ids.sublist(i, (i + 500).clamp(0, ids.length));
-    for (final r in await (db.select(
-      db.transactions,
-    )..where((t) => t.id.isIn(chunk))).get()) {
+  for (final chunk in _chunks(ids)) {
+    for (final r in await _rowsOf(db, chunk)) {
       if (!keys.contains(r.dedupeKey ?? r.messageHash)) out.add(r.id);
     }
   }
@@ -369,11 +363,8 @@ Future<MoveBreakdown> breakdownOf(
   final held = <String>[];
   final needs = <String>[];
   var noCategoryIn = 0;
-  for (var i = 0; i < ids.length; i += 500) {
-    final chunk = ids.sublist(i, (i + 500).clamp(0, ids.length));
-    for (final r in await (db.select(
-      db.transactions,
-    )..where((t) => t.id.isIn(chunk))).get()) {
+  for (final chunk in _chunks(ids)) {
+    for (final r in await _rowsOf(db, chunk)) {
       final why =
           await heldFromMove(db, r.id) ??
           (await isSavingsLinked(db, r.id) ? 'a savings account' : null);
@@ -407,3 +398,14 @@ Future<Set<String>> categoryKeys(AppDatabase db) async => {
   )..where((c) => c.key.isNotNull())).get())
     c.key!,
 };
+
+/// [ids] in runs of at most 500, within SQLite's limit on variables.
+Iterable<List<int>> _chunks(List<int> ids) sync* {
+  for (var i = 0; i < ids.length; i += 500) {
+    yield ids.sublist(i, (i + 500).clamp(0, ids.length));
+  }
+}
+
+/// The transactions in [db] with the [ids].
+Future<List<TransactionRecord>> _rowsOf(AppDatabase db, List<int> ids) =>
+    (db.select(db.transactions)..where((t) => t.id.isIn(ids))).get();
