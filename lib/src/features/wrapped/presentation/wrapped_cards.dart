@@ -7,6 +7,7 @@ import '../../../core/money/money_format.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../domain/wrapped/money_type.dart';
 import '../../../domain/wrapped/year_figures.dart';
+import '../../../domain/wrapped/year_ledger.dart';
 import '../../../domain/wrapped/year_review.dart';
 import '../../../theme/brand_tokens.dart';
 
@@ -349,10 +350,39 @@ List<String> coverageNotes(YearReview r) {
         in r.now.ledger.unconverted.entries)
       '${_plural(n, 'transaction')} in $code ${n == 1 ? 'is' : 'are'} in no '
           'total: there is no exchange rate.',
-    if (r.beforeUncovered)
-      "${r.year - 1}'s records don't cover the same days, so nothing is "
-          'compared with it.',
+    if (r.beforeUncovered) notComparedNote(r),
   ];
+}
+
+/// Why the year before is not compared (HX-62), with the dates each
+/// stretch's records cover: "Covers 1 Jan to 30 Dec. 2025 covers 3 Mar to
+/// 30 Dec, so the two are not compared."
+String notComparedNote(YearReview r) {
+  String? covers(YearCoverage? c) {
+    if (c == null) return null;
+    CalendarDate? first, last;
+    for (var d = c.from; d.isBefore(c.to); d = d.addDays(1)) {
+      if (!c.covers(d)) continue;
+      first ??= d;
+      last = d;
+    }
+    if (first == null || last == null) return null;
+    final gaps = [
+      for (final m in c.emptyMonths)
+        if (m.firstDay.isAfter(first) && m.lastDay.isBefore(last))
+          _monthNames[m.month - 1],
+    ];
+    String day(CalendarDate d) =>
+        '${d.day} ${_monthNames[d.month - 1].substring(0, 3)}';
+    return '${day(first)} to ${day(last)}'
+        '${gaps.isEmpty ? '' : ', with no records for ${_list(gaps)}'}';
+  }
+
+  final now = covers(r.now.coverage);
+  final before = covers(r.beforeCoverage);
+  return 'Covers ${now ?? 'no days'}. '
+      '${r.year - 1} covers ${before ?? 'other days'}, '
+      'so the two are not compared.';
 }
 
 WrapCardView introCard(YearReview r) {

@@ -138,11 +138,12 @@ void main() {
     for (final l in compareLines(_planner, short)) {
       expect(l, isNot(contains('%')));
     }
-    // A week apart is the same stretch.
-    const nearly = YearCompareCard(
+    // HX-62: covered days must match exactly. Six days apart was once
+    // "the same stretch"; now it is not compared, with a one-line reason.
+    YearCompareCard friend(int days) => YearCompareCard(
       type: MoneyType.provider,
       year: 2026,
-      days: 333,
+      days: days,
       savingsPercent: 32,
       familyPercent: 5,
       billPercent: 20,
@@ -150,9 +151,17 @@ void main() {
       cashPercent: 10,
       quietDays: 58,
     );
-    expect(_planner.comparableWith(nearly), isTrue);
+    for (final days in [333, 338, 340]) {
+      expect(_planner.comparableWith(friend(days)), isFalse, reason: '$days');
+      expect(compareLines(_planner, friend(days)), [
+        "Your records cover 339 days and your friend's $days, so nothing "
+            'else is compared.',
+      ]);
+    }
+    // The same days covered: compared.
+    expect(_planner.comparableWith(friend(339)), isTrue);
     expect(
-      compareLines(_planner, nearly),
+      compareLines(_planner, friend(339)),
       contains('You both saved about 31% of income.'),
     );
   });

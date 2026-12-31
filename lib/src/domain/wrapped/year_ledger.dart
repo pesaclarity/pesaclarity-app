@@ -74,18 +74,12 @@ class YearCoverage {
     _ => from,
   };
 
-  /// Whether records reach back to the stretch's start, give or take
-  /// [startSlackDays], and no month in it is empty: only such a stretch is
-  /// compared with another. A first record a few days in is a quiet start
-  /// to the year; one weeks in is history the app never read.
+  /// Whether the records cover every day of the stretch: they reach back
+  /// to its first day and no month in it is empty. Only two such stretches
+  /// are compared, so both cover the same dates (HX-62): a first record
+  /// even a day in leaves days the other stretch has.
   bool get complete =>
-      firstRecord != null &&
-      !firstRecord!.isAfter(from.addDays(startSlackDays)) &&
-      emptyMonths.isEmpty;
-
-  /// How many days after a stretch starts its records may begin, for the
-  /// stretch to count as covered from its start ([complete]).
-  static const startSlackDays = 7;
+      firstRecord != null && !firstRecord!.isAfter(from) && emptyMonths.isEmpty;
 
   /// Whether [day] is a day the records cover: inside the stretch, on or
   /// after the first record and not in an empty month.

@@ -356,7 +356,7 @@ CalendarDate yearBefore(CalendarDate day) =>
 
 /// "Your year" for one space: from January 1 to today (or the whole year
 /// once it is over), against the same days the year before only when the
-/// records cover all of them, with the business figures of a space that
+/// records cover every day of both, with the business figures of a space that
 /// makes a profit and, for Personal, its other spaces' profit each apart.
 class YearReview {
   const YearReview({
@@ -365,6 +365,7 @@ class YearReview {
     required this.now,
     this.before,
     this.beforeUncovered = false,
+    this.beforeCoverage,
     this.business,
     this.businesses = const [],
     this.name,
@@ -428,17 +429,16 @@ class YearReview {
       );
     }
 
-    final now = read(
-      from,
-      to,
-      YearCoverage.of(records, from: from, to: to),
-      businessIncomeMinor.now,
-    );
+    final nowCoverage = YearCoverage.of(records, from: from, to: to);
+    final now = read(from, to, nowCoverage, businessIncomeMinor.now);
     final lastFrom = yearBefore(from);
     final lastTo = yearBefore(to);
     final lastCoverage = YearCoverage.of(records, from: lastFrom, to: lastTo);
     final had = lastCoverage.monthsWithRecords > 0;
-    final last = lastCoverage.complete
+    // Compared only when both stretches are complete, so both cover the
+    // same dates (HX-62): an incomplete year so far is not set against a
+    // whole one, nor a whole one against part of the year before.
+    final last = nowCoverage.complete && lastCoverage.complete
         ? read(lastFrom, lastTo, lastCoverage, businessIncomeMinor.before)
         : null;
     return YearReview(
@@ -448,6 +448,7 @@ class YearReview {
       now: now.figures,
       before: last?.figures,
       beforeUncovered: had && last == null,
+      beforeCoverage: had && last == null ? lastCoverage : null,
       business: business
           ? BusinessYear.of(
               space.name,
@@ -469,13 +470,17 @@ class YearReview {
   final WrapSpace space;
   final YearFigures now;
 
-  /// The same days a year before; null when the records do not cover all
-  /// of them (see [beforeUncovered]).
+  /// The same days a year before; null unless the records cover every day
+  /// of both stretches (see [beforeUncovered]).
   final YearFigures? before;
 
-  /// Whether there are records the year before that do not cover the same
-  /// days, so nothing is compared with them.
+  /// Whether there are records the year before but the two stretches do
+  /// not both cover every day, so nothing is compared with them.
   final bool beforeUncovered;
+
+  /// What the records cover of the same days a year before, when they are
+  /// not compared ([beforeUncovered]): for the note that says why.
+  final YearCoverage? beforeCoverage;
 
   /// The space's business figures, when it makes a profit.
   final BusinessYear? business;
