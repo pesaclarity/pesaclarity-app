@@ -292,6 +292,8 @@ List<(SliceKey, int)> spendingPartsOf(
       parts.add((category, entry.amountMinor));
     case LedgerRole.fee:
       parts.add((const FeesSlice(), entry.amountMinor));
+    case LedgerRole.feeRefund:
+      parts.add((const FeesSlice(), -entry.amountMinor));
     case LedgerRole.debtRepayment:
       final fee = fuliza.feeOf(entry);
       if (fee > 0) parts.add((const FeesSlice(), fee));

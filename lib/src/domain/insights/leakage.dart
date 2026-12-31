@@ -76,6 +76,8 @@ class LeakageBreakdown {
       switch (roleOf(entry)) {
         case LedgerRole.fee:
           fees += entry.amountMinor;
+        case LedgerRole.feeRefund:
+          fees -= entry.amountMinor;
         case LedgerRole.debtRepayment:
           if (journal == null) fulizaFees += ledger.feeOf(entry);
         case LedgerRole.spending ||

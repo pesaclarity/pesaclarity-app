@@ -310,6 +310,9 @@ class _Tally {
         spending += amount;
       case LedgerRole.fee:
         fees += amount;
+      // A charge given back takes off fees (HX-36).
+      case LedgerRole.feeRefund:
+        fees -= amount;
       // Money back from savings, or a tax refund, takes off (E6, E7).
       case LedgerRole.tax:
         tax += entry.isInflow ? -amount : amount;

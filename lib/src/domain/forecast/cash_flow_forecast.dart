@@ -78,6 +78,7 @@ int paceSpendOf(LedgerEntry entry, Set<int> scheduledCategoryIds) {
   var amount = feeOf(entry);
   final role = roleOf(entry);
   if (role == LedgerRole.fee) return amount + entry.amountMinor;
+  if (role == LedgerRole.feeRefund) return amount - entry.amountMinor;
   if (scheduledCategoryIds.contains(entry.categoryId)) return amount;
   if (role == LedgerRole.spending) amount += entry.amountMinor;
   if (role == LedgerRole.reversal && entry.isInflow) {
