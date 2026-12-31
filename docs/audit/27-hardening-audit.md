@@ -1,0 +1,129 @@
+# 27. Final hardening: audit matrix and plan
+
+Audited against `dev` at `6ece7cf` (schema 113), which is the commit the brief
+names. Nothing merged to `dev` since then, so every status below holds for the
+branch base. Status: **Open** (still true), **Part** (partly fixed), **Fixed**
+(already fixed, with evidence), **N/A**.
+
+Passing tests do not make any of this "achieved". Each fix lists the test that
+would fail without it.
+
+## 1. Audit matrix
+
+### 1.1 Moves between spaces (workstream 1)
+
+| ID | Finding | Status | Evidence | Fix |
+|---|---|---|---|---|
+| HX-1 | A move writes two databases in two separate transactions, with no record of the move | Open | `space_move_repository.dart`: `_switchAway` insert 432-482, then remove 484-522; `_switchBack` deletes outside a transaction 671-676; `_moveHome` 706-783 and `_moveOutright` 797-846 follow the same pattern. No journal table | Move journal (S-1), replayed at startup |
+| HX-2 | Not every path is idempotent | Part | `_switchAway` skips if the target has the `linkId` (440-443). `_switchBack` and `_moveHome` dedupe only on `accountId+dedupeKey`, so a row without a key duplicates. `_moveOutright` has no check | Every target insert gets a deterministic link key from the operation id |
+| HX-3 | Ownership is saved before the transactions move, and nobody checks they did | Open | `space_accounts.dart` `apply`: `owners.set` 348, `_rules` 358, `_place` 363; `undo` 375-389. `_place` does not survive a space that fails to open | Owner saved as pending, confirmed only after a check that nothing is left behind (S-2) |
+| HX-4 | Ownership changes work only for accounts whose home is Personal | Open | `space_accounts.dart:66` (`movable => homeSpaceId == personal`), preview 275-281, `_place` 411; `applyOwners` reads only Personal accounts (`routing_providers.dart:367`) | Source is the account's home space, not Personal |
+| HX-5 | Moving to a third space silently does nothing | Open | `space_move_repository.dart` 320-341 looks the row up in the home space by `linkId`, but `_switchBack`'s insert never sets `linkId`. Business A to business B leaves the row in Personal. No test | Carry the link key; test A to B |
+| HX-6 | Uncategorised money in, moved to a business, becomes Sales | Open | `space_move_repository.dart` 446-451 (`salesSeed`), bypassing D15 (unfiled money in waits for review, `ledger_role.dart:204`) | Leave it waiting unless the person chose a category |
+| HX-7 | Linked records are lost or left dangling on a move | Open | Cascades delete tags, split parts, bill and tax allocations; goal/debt/loan links nulled (753-756, 827-831); `invoice_payments.transaction_id` has no FK and dangles (`tables.dart:2184`); `move()` never calls `_holdOf` (`transaction_edits.dart:853`), so a transaction paying an invoice moves | Refuse a move that `_holdOf` refuses; carry tags and parts; list the rest in the move preview |
+| HX-8 | Edit history and the balance from the message are lost on a move | Open | `transaction_versions` not copied (`tables.dart` 4019-4021); trigger `balance_observations_transaction_gone` deletes the message balance (`integrity_triggers.dart` 644-650); `messageHash` stays in the source `balance_records` | Copy versions and observations with the row |
+| HX-9 | Columns dropped on a move | Open | `_switchAway`/`_switchBack` omit `hiddenFromTotals`, `interestPartMinor`, `taxKes*`, `otherBalanceMinor`, `transferAccountId`, `linkedReceiptNo`, `shareUid`, `addedBy`/`recordedBy`. A hidden transaction starts counting in the business | One row copier used by every path, with a test that compares every column |
+| HX-10 | The person's own category is dropped when the other space has no category with the same key | Open | `space_move_repository.dart` 406-420; custom categories have a null key (`tables.dart:122`); RouteMemory restores `route_source` only | Ask for the category in the target, never fall back to Sales |
+| HX-11 | Owner contributions and withdrawals are written in an order that a crash can split | Open | `between_own_spaces.dart` `infer` 413-459 moves the business side before Personal's category and the saved entry; `keepTogether` 476-478; `forTheBusiness`/`forMe` write two databases (896-904, 919-949) | Same journal as HX-1 |
+| HX-12 | Two runs of the routing rules can overlap | Open | `applyRules` from `sms_capture_providers.dart:320` and `every_space_catch_up.dart:155`, no lock | One lock around routing and moves |
+| HX-13 | Transfers between own spaces never count as income or spending | Fixed | Put money in / Paid yourself are transfer types, posted as own transfers (`space_categories.dart` 102-115, `ledger_role.dart` 156-159). Except HX-6 | — |
+
+### 1.2 Account identity (workstream 2)
+
+| ID | Finding | Status | Evidence | Fix |
+|---|---|---|---|---|
+| HX-20 | Savings products (Ziidi, M-Shwari) are identified by product name only, so two lines share one account | Open | `account_ownership.dart` 75-77 `AccountIdentity(product, product)`; `savings_links.dart` 317-321 takes the first account with that product; `accounts.familyOf` exists but is unused for identity | Identity = product + line (`familyOf`), never merged automatically (S-3) |
+| HX-21 | Till and paybill identity | Fixed | By number (`account_ownership.dart` 203-224) | — |
+| HX-22 | Pochi per line | Fixed | D-27 (`account_ownership.dart` 77-80) | — |
+| HX-23 | Ownership states | Part | `OwnerState {exclusive, shared, unassigned}`. The brief's Personal / Business / Consulting are exclusive owners with a space kind, so no new state is needed | Show the space kind in labels |
+| HX-24 | The person's choice beats inferred routing | Fixed | `route_source = user` excluded (`space_queries.dart` 83-84). Except HX-10 | — |
+
+### 1.3 Calculations (workstream 3)
+
+| ID | Finding | Status | Evidence | Fix |
+|---|---|---|---|---|
+| HX-30 | Safe to spend and Home On hand look complete when a foreign-currency account has no rate | Open | `on_hand.dart:156` `known` ignores `leftOutAccountIds`; Safe to spend (`safe_to_spend_provider.dart:106`), Until next money (`income_providers.dart:498`) go on; Home tile has no note (`your_month_section.dart` 101-113) | A `partial` state; Home and Safe to spend say "without …" |
+| HX-31 | Financial health adds savings across currencies and counts unanchored accounts as zero | Open | `health_index_provider.dart` 73-77 → `journal_balances.dart` 440-444; non-base entries dropped (`health_inputs.dart:78`) | Convert; leave unanchored out and say so |
+| HX-32 | Space summaries mix currencies and show a failed read as "no transactions" | Open | `spaces_providers.dart` 254-260; `home_screen.dart` 738-743 | Convert or flag; own error message |
+| HX-33 | Net worth, Money tab | Fixed | `ledger_queries.dart` 416-419; `balances_screen.dart` 133-136 | — |
+| HX-34 | Borrowing, principal, transfers, savings, owner equity, receivables | Fixed | `books.dart` 521-596; `books_journal.dart` 156-191 | — |
+| HX-35 | Loan interest counts in Spending, and missing interest is read as all principal | Part | `books.dart` 568-570; `ledger_role.dart:244`; `ledger_entry.dart` 299-301 | Interest beside fees as a financial cost; unknown split asked for |
+| HX-36 | An unpaired refund and a fee refund do not reverse the original | Part | `books.dart` 606-609; `ledger_role.dart` 175-176 | Reverse against the original's account; fee refunds to Fees |
+| HX-37 | Money out filed under an income category counts as spending | Open (minor) | `ledger_role.dart` 222-226 | Reduce income instead |
+| HX-38 | Business Home puts accrual totals beside cash rows | Open | Totals from books (`spaces_providers.dart` 262-268), rows from raw entries (`space_summary.dart` 88-99, 177-185); "Payments from customers" shown as income; no basis label | Rows from the P&L; label the basis |
+| HX-39 | Business Home "Owed to you" reads the lending register, not the books | Open | `home_screen.dart` 619-624 vs `ledger_queries.dart:619` | Read the books |
+| HX-40 | Goals kept aside and carried arrears are written twice (table and settings JSON) | Open | `tables.dart` 3845-3850 | Stop the JSON write after a checked migration |
+| HX-41 | Staged deletion and restore | Fixed (one caveat) | `transaction_edits.dart` 1046-1196, 1365-1475. Deleting one side of a transfer unpairs the other, which then counts as spending (1145-1147) | Default to both sides |
+| HX-42 | Rate kind and compounding are never saved; the estimate can compound real interest | Part | `account_rates_repository.dart` 39-46, 61; `rate_history.dart:110` | Kind and interval on Add rate; stop compounding once interest lands |
+
+### 1.4 Messages, Fuliza, interest (workstream 4)
+
+| ID | Finding | Status | Evidence | Fix |
+|---|---|---|---|---|
+| HX-50 | The 29 Dec sequence: 2,900 in, 871.12 repaid, 2,028.88 left, no false gap | Fixed | `test/money_audit/fuliza_sequence_test.dart`: unexplained 0, owed 0 | Add a direct check on 2,028.88 |
+| HX-51 | Fuliza credit limit never read as debt or cash | Fixed | No reader of `limitMinor`; the sequence test reads the limit message | Add an app-level check |
+| HX-52 | Fuliza repaid from savings, and across spaces | Open (tests) | No tests | Add tests |
+| HX-53 | Balance enquiries make no transaction | Fixed | `balance_observation_test.dart`; `balance_observations.kind/measure` | — |
+| HX-54 | No bundled pack produces balance observations yet | Open | ujumbe 43feb8c: "No pack uses either yet" | Needs genuine enquiry samples |
+| HX-55 | Message rules do not reach transactions already recorded, and have no breadth guard beyond "moves money" | Part | `review_inbox_repository.dart:344` | Preview against history; refuse a pattern with no fixed words |
+| HX-56 | Genuine samples missing | Open | Only the 29 Dec sequence is genuine (D-26) | See section 4 |
+
+### 1.5 Your year (workstream 5)
+
+| ID | Finding | Status | Evidence | Fix |
+|---|---|---|---|---|
+| HX-60 | "Net cash flow" is income less spending and fees; savings, principal, tax and borrowing are left out | Open (label) | `year_figures.dart` 223-225; `wrapped_cards.dart` 505-536. The card serves Business too | Personal: "Income and spending balance" |
+| HX-61 | Business cash out leaves out supplier payments, tax and stock; no owner money in or out | Open | `year_review.dart` ~219, ~236-255 | Add them |
+| HX-62 | The current year need not be complete; the friend comparison allows covered days 7 apart | Part | `year_review.dart` 403-409; `year_compare.dart` 69-71 | Say when either side is incomplete; match days exactly |
+| HX-63 | No-spend days and savings rate over 100% | Fixed | `year_figures.dart` 174-177; `wrapped_cards.dart` 525-550 | — |
+| HX-64 | Shared query layer | Fixed | Your year reads LedgerQueries (#664, `3140d32`) | — |
+
+### 1.6 Naming (workstream 6)
+
+Every "current" label in the brief is still in the app except "Said KES",
+which is built as `Said <amount> · <when>` (`balance_text.dart:27`). There are
+no l10n files; strings are inline or in small per-feature text classes, and the
+settings search keywords are a separate list (`profile_screen.dart:140+`).
+About 200 quoted strings in about 120 test files assert these labels. Full
+matrix in section 3.
+
+## 2. Schema (approved 31 Dec 2026)
+
+| # | Change | Where | Why |
+|---|---|---|---|
+| S-1 | New table `space_moves`: operation id (UUID), transaction key, from space, to space, kind, state (`planned`, `copied`, `removed`, `verified`, `failed`), attempts, error, timestamps | Personal database (it already holds `account_owners`) | Durable record written before either database changes; replayed at startup until `verified` |
+| S-2 | `account_owners.state`: `pending` or `confirmed` (existing rows become `confirmed`) | Personal | Ownership complete only after the check |
+| S-3 | No new column for identity: `accounts.family_of` already exists | Every space | Use it for savings identity; a one-off check lists any product held on two lines for the person to separate, nothing merged |
+
+All three are additive and backward compatible. Migration v114 with tests from
+113, on every space kind.
+
+## 3. Naming matrix
+
+See `27a-naming-matrix.md`. Approved 31 Dec 2026, including "Account
+ownership" (replacing the earlier "Space accounts") and "Unrecognised
+messages". Firefly's "Not yet sorted" category name stays, as it is sync output.
+
+## 3a. Decisions (31 Dec 2026)
+
+| # | Decision |
+|---|---|
+| D-29 | Schema v114: `space_moves` and `account_owners.state`, as section 2 |
+| D-30 | Safe to spend is withheld when an account in it has no rate, with Add rate or Leave out this account. On hand shows its figure with "Without …" |
+| D-31 | Savings identity is product plus line; two lines are never merged without the person's answer |
+| D-32 | The naming matrix (27a) and the before/after screens are approved |
+
+## 4. Genuine samples needed
+
+Partial Fuliza repayment with debt still owed; Fuliza, Ziidi and M-Shwari
+balance enquiries; KCB M-Pesa; money received through your own Till or Paybill.
+Real wording and amounts, with every name, number, reference and link replaced.
+
+## 5. Order of work
+
+1. Moves (HX-1 to HX-12) behind S-1 and S-2.
+2. Identity (HX-20).
+3. Calculations (HX-30 to HX-42).
+4. Messages and Fuliza tests (HX-50 to HX-55).
+5. Your year (HX-60 to HX-62).
+6. Naming, last, in one pass with the test updates.
