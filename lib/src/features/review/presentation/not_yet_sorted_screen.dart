@@ -13,6 +13,7 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../activity/application/transaction_edit.dart';
 import '../../payees/presentation/transaction_sheet.dart';
+import '../../spaces/presentation/space_accounts_screen.dart';
 import '../application/skip_providers.dart';
 import 'skip_widgets.dart';
 import 'sort_from_widgets.dart';
@@ -114,6 +115,8 @@ class _NotYetSortedState extends ConsumerState<NotYetSortedScreen> {
                 ),
                 const SizedBox(height: 12),
                 const StartFromCard(),
+                const NewAccountsAsk(),
+                const SizedBox(height: 12),
                 Wrap(
                   spacing: 8,
                   children: [

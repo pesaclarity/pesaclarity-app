@@ -5,9 +5,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/money/balance_visibility.dart';
 import 'package:pesaclarity/src/domain/ledger/not_yet_sorted.dart';
+import 'package:pesaclarity/src/domain/spaces/account_ownership.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/home/application/not_yet_sorted_provider.dart';
 import 'package:pesaclarity/src/features/home/presentation/not_yet_sorted_card.dart';
+import 'package:pesaclarity/src/features/spaces/application/space_accounts.dart';
 import 'package:pesaclarity/src/routing/app_routes.dart';
 import 'package:pesaclarity/src/shared/widgets/amounts_hidden.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
@@ -22,6 +24,7 @@ Future<GoRouter> _pump(
   WidgetTester tester,
   NotYetSorted sorted, {
   bool hidden = false,
+  List<SpaceAccount> accounts = const [],
 }) async {
   final router = GoRouter(
     routes: [
@@ -47,7 +50,10 @@ Future<GoRouter> _pump(
   addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [notYetSortedProvider.overrideWith((ref) async => sorted)],
+      overrides: [
+        notYetSortedProvider.overrideWith((ref) async => sorted),
+        unsortedAccountsProvider.overrideWith((ref) async => accounts),
+      ],
       child: MaterialApp.router(theme: AppTheme.light, routerConfig: router),
     ),
   );
@@ -96,6 +102,26 @@ void main() {
     );
     expect(find.text('KES 4,500 not yet sorted'), findsOneWidget);
     expect(find.text('1 person not named'), findsOneWidget);
+    await tester.tap(_card);
+    await tester.pumpAndSettle();
+    expect(find.text('not yet sorted screen'), findsOneWidget);
+  });
+
+  testWidgets('a new account alone shows the card and opens Not yet sorted', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const NotYetSorted(),
+      accounts: const [
+        SpaceAccount(
+          identity: AccountIdentity(IdentityKind.paybill, '400007'),
+          name: 'Paybill 400 *** 7',
+          currency: 'KES',
+        ),
+      ],
+    );
+    expect(find.text('1 new account'), findsOneWidget);
     await tester.tap(_card);
     await tester.pumpAndSettle();
     expect(find.text('not yet sorted screen'), findsOneWidget);

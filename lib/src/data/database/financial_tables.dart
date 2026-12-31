@@ -93,6 +93,9 @@ abstract final class FinancialTables {
     'savings_entries': 'savings held',
     'savings_readings': 'savings balances read from statements',
     'account_rates': 'what savings are estimated to earn',
+    'account_rate_history':
+        'the rate in force on each day, for what savings are estimated to '
+        'earn',
     'daily_amounts': "each day's daily amount, which days are judged by",
     'imports': 'statement opening and closing balances, and their gaps',
     'moved_transactions':
@@ -188,6 +191,9 @@ abstract final class FinancialTables {
     'set_aside_messages': 'message identities only',
     'review_items': 'messages no reader could read',
     'message_rules': 'which unread messages are set aside (S5)',
+    'account_owners':
+        'which space each account belongs to (D-22); moving its money '
+        'writes the transactions',
     'reader_templates': 'how to read messages',
     'parser_packs': 'how to read messages; retiring (DB-40): never read',
     'selected_institutions': 'which senders to read',

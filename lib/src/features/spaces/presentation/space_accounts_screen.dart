@@ -1,0 +1,515 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/money/balance_visibility.dart' show maskedDigits;
+import '../../../core/money/money.dart';
+import '../../../core/money/money_format.dart';
+import '../../../domain/spaces/account_ownership.dart';
+import '../../../domain/spaces/space.dart';
+import '../../../shared/widgets/amounts_hidden.dart';
+import '../../../shared/widgets/app_sheet.dart';
+import '../../../shared/widgets/ledger_page.dart';
+import '../../../shared/widgets/marks.dart';
+import '../../../shared/widgets/states.dart';
+import '../../../shared/widgets/value_tile.dart';
+import '../application/space_accounts.dart';
+import '../application/spaces_providers.dart';
+
+/// Space accounts (D-22): every account and the space it counts in, grouped
+/// by space, with those nobody owns yet first. Personal keeps it.
+class SpaceAccountsScreen extends ConsumerWidget {
+  const SpaceAccountsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(spaceAccountsProvider);
+    final spaces = ref.watch(spacesProvider).value ?? const <Space>[];
+    return Scaffold(
+      appBar: AppBar(title: const Text('Space accounts')),
+      body: switch (async) {
+        AsyncData(:final value) => _Groups(value, spaces),
+        AsyncError() => const EmptyNote('Space accounts could not be read.'),
+        _ => const LoadingView(),
+      },
+    );
+  }
+}
+
+class _Groups extends StatelessWidget {
+  const _Groups(this.accounts, this.spaces);
+
+  final List<SpaceAccount> accounts;
+  final List<Space> spaces;
+
+  @override
+  Widget build(BuildContext context) {
+    final ids = {for (final s in spaces) s.id};
+    final businesses = spaces.where((s) => s.id != personalSpaceId).length;
+    final noSpace = <SpaceAccount>[];
+    final shared = <SpaceAccount>[];
+    final bySpace = <String, List<SpaceAccount>>{};
+    for (final a in accounts) {
+      if (a.state == OwnerState.shared) {
+        shared.add(a);
+      } else if (a.state == OwnerState.unassigned || !ids.contains(a.spaceId)) {
+        noSpace.add(a);
+      } else {
+        bySpace.putIfAbsent(a.spaceId!, () => []).add(a);
+      }
+    }
+    Widget row(SpaceAccount a, {String? detail}) => ValueTile(
+      key: Key('space-account-${a.identity}'),
+      leading: InitialsBadge(a.name.characters.first.toUpperCase()),
+      title: Text(a.name),
+      subtitle: (detail ?? a.detail) == null ? null : Text(detail ?? a.detail!),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => changeOwner(context, a, spaces),
+    );
+    List<Widget> group(String title, List<SpaceAccount> rows) => rows.isEmpty
+        ? const []
+        : ledgerGroup(title: title, note: '${rows.length}', [
+            for (final a in rows)
+              row(
+                a,
+                detail:
+                    a.state == OwnerState.unassigned && a.paymentsIn.count > 0
+                    ? [?a.detail, _paymentsIn(a.paymentsIn.count)].join(' · ')
+                    : null,
+              ),
+          ]);
+    String sharedDetail(SpaceAccount a) => [
+      ?a.detail,
+      if (businesses > 1)
+        'with ${_nameOf(spaces, a.spaceId!)} by your rules'
+      else
+        'by your rules',
+    ].join(' · ');
+    if (accounts.isEmpty) {
+      return const EmptyNote('No accounts read from messages yet.');
+    }
+    return LedgerPageList(
+      lazy: false,
+      top: 0,
+      children: [
+        ...group('No space', noSpace),
+        for (final s in spaces) ...group(s.name, bySpace[s.id] ?? const []),
+        if (shared.isNotEmpty)
+          ...ledgerGroup(title: 'Shared', note: '${shared.length}', [
+            for (final a in shared) row(a, detail: sharedDetail(a)),
+          ]),
+      ],
+    );
+  }
+}
+
+/// An amount as Move preview and Not yet sorted show it: "48,600.00",
+/// masked while amounts are hidden.
+String _plain(BuildContext context, int minor, String currency) =>
+    AmountsHidden.of(context)
+    ? maskedDigits
+    : formatMoney(
+        Money(minor, currency: currency),
+        withCurrency: false,
+        alwaysShowMinorUnits: true,
+      );
+
+String _paymentsIn(int count) =>
+    count == 1 ? '1 payment in' : '$count payments in';
+
+String _nameOf(List<Space> spaces, String id) =>
+    spaces.where((s) => s.id == id).firstOrNull?.name ?? 'a deleted space';
+
+/// Asks which space [account] belongs to, then previews the change.
+Future<void> changeOwner(
+  BuildContext context,
+  SpaceAccount account,
+  List<Space> spaces,
+) async {
+  final choice = await showAppSheet<OwnerChoice>(
+    context: context,
+    builder: (_) => _SpaceSheet(account, spaces),
+  );
+  if (choice == null || !context.mounted) return;
+  await Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) =>
+          MovePreviewScreen(account: account, choice: choice, spaces: spaces),
+    ),
+  );
+}
+
+class _SpaceSheet extends StatefulWidget {
+  const _SpaceSheet(this.account, this.spaces);
+
+  final SpaceAccount account;
+  final List<Space> spaces;
+
+  @override
+  State<_SpaceSheet> createState() => _SpaceSheetState();
+}
+
+class _SpaceSheetState extends State<_SpaceSheet> {
+  late final OwnerChoice _was = OwnerChoice.of(widget.account);
+  late OwnerChoice _choice = _was;
+
+  @override
+  Widget build(BuildContext context) {
+    final account = widget.account;
+    final businesses = [
+      for (final s in widget.spaces)
+        if (s.id != personalSpaceId) s,
+    ];
+    final options = <(OwnerChoice, String, String?)>[
+      for (final s in widget.spaces)
+        (
+          OwnerChoice.space(s.id),
+          s.name,
+          s.id == personalSpaceId ? null : s.kind.label,
+        ),
+      // A line or an institution can be shared by the rules; a till, a
+      // paybill, a Pochi or a product is one space's.
+      if (account.ruleKey != null)
+        for (final b in businesses)
+          (
+            OwnerChoice.shared(b.id),
+            businesses.length == 1 ? 'Shared' : 'Shared with ${b.name}',
+            'By your rules',
+          ),
+      (const OwnerChoice.noSpace(), 'No space yet', 'Counts in Personal'),
+    ];
+    return SheetBody(
+      title: 'Space',
+      subtitle: [account.name, ?account.detail].join(' · '),
+      children: [
+        RadioGroup<OwnerChoice>(
+          groupValue: _choice,
+          onChanged: (v) => setState(() => _choice = v ?? _choice),
+          child: Column(
+            children: [
+              for (final (choice, title, subtitle) in options)
+                RadioListTile<OwnerChoice>(
+                  key: Key(
+                    'space-choice-${choice.state.name}-${choice.spaceId}',
+                  ),
+                  value: choice,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(title),
+                  subtitle: subtitle == null ? null : Text(subtitle),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        FilledButton(
+          key: const Key('space-sheet-preview'),
+          onPressed: _choice == _was
+              ? null
+              : () => Navigator.of(context).pop(_choice),
+          child: const Text('Preview'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Where [choice] puts the account, in words: "Duka", "Shared".
+String _choiceName(OwnerChoice choice, List<Space> spaces) =>
+    switch (choice.state) {
+      OwnerState.exclusive => _nameOf(spaces, choice.spaceId!),
+      OwnerState.shared => 'Shared',
+      OwnerState.unassigned => 'No space',
+    };
+
+/// What is said once the change is made, beside its Undo.
+String _madeNote(SpaceAccount account, OwnerChoice choice, List<Space> s) =>
+    switch (choice.state) {
+      OwnerState.exclusive =>
+        '${account.name} now counts in ${_nameOf(s, choice.spaceId!)}.',
+      OwnerState.shared =>
+        '${account.name} is now shared with ${_nameOf(s, choice.spaceId!)}.',
+      OwnerState.unassigned => '${account.name} now has no space.',
+    };
+
+/// Makes [choice] [account]'s owner, then offers Undo for a few seconds.
+Future<void> makeOwnerChange(
+  BuildContext context,
+  SpaceAccount account,
+  OwnerChoice choice,
+  List<Space> spaces,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  // Undo outlives the screen that asked: the app's providers, not the
+  // screen's ref.
+  final container = ProviderScope.containerOf(context, listen: false);
+  final service = container.read(spaceAccountsServiceProvider);
+  void refresh() {
+    container
+      ..invalidate(spaceAccountsProvider)
+      ..invalidate(unsortedAccountsProvider);
+  }
+
+  final AccountOwner? previous;
+  try {
+    previous = await service.apply(account, choice);
+  } on Object {
+    showNoteOn(messenger, 'That could not be changed. Nothing moved.');
+    return;
+  }
+  refresh();
+  showNoteOn(
+    messenger,
+    _madeNote(account, choice, spaces),
+    action: 'Undo',
+    onAction: () async {
+      try {
+        await service.undo(account, choice, previous);
+      } on Object {
+        showNoteOn(messenger, 'That could not be undone.');
+      }
+      refresh();
+    },
+  );
+}
+
+/// Move preview (R-15): what a change of owner moves, before it is made.
+class MovePreviewScreen extends ConsumerStatefulWidget {
+  const MovePreviewScreen({
+    required this.account,
+    required this.choice,
+    required this.spaces,
+    super.key,
+  });
+
+  final SpaceAccount account;
+  final OwnerChoice choice;
+  final List<Space> spaces;
+
+  @override
+  ConsumerState<MovePreviewScreen> createState() => _MovePreviewState();
+}
+
+class _MovePreviewState extends ConsumerState<MovePreviewScreen> {
+  late final Future<MovePreview> _preview = ref
+      .read(spaceAccountsServiceProvider)
+      .preview(widget.account, widget.choice);
+  var _moving = false;
+
+  String _amount(int minor, {bool out = false}) =>
+      _plain(context, out ? -minor : minor, widget.account.currency);
+
+  static String _sends(int n, String way) =>
+      '$n ${n == 1 ? 'send' : 'sends'} $way Personal';
+
+  Future<void> _move() async {
+    setState(() => _moving = true);
+    final navigator = Navigator.of(context);
+    await makeOwnerChange(
+      context,
+      widget.account,
+      widget.choice,
+      widget.spaces,
+    );
+    if (mounted) navigator.pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final account = widget.account;
+    final to = _choiceName(widget.choice, widget.spaces);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Move preview')),
+      body: FutureBuilder<MovePreview>(
+        future: _preview,
+        builder: (context, snap) {
+          if (snap.hasError) {
+            return const EmptyNote('The preview could not be worked out.');
+          }
+          final p = snap.data;
+          if (p == null) return const LoadingView();
+          final moving = p.moving;
+          final home = account.homeSpaceId == null
+              ? null
+              : _nameOf(widget.spaces, account.homeSpaceId!);
+          return LedgerPageList(
+            lazy: false,
+            top: 0,
+            children: [
+              LedgerNote('${account.name} to $to'),
+              if (moving.count > 0)
+                ...ledgerGroup(title: 'Moving', [
+                  ValueTile(
+                    key: const Key('preview-count'),
+                    title: const Text('Transactions'),
+                    trailing: Text('${moving.count}'),
+                  ),
+                  ValueTile(
+                    title: const Text('Money in'),
+                    trailing: Text(_amount(moving.inMinor)),
+                  ),
+                  ValueTile(
+                    title: const Text('Money out'),
+                    trailing: Text(_amount(moving.outMinor, out: true)),
+                  ),
+                ])
+              else if (p.total == 0)
+                LedgerNote(
+                  p.staying > 0 && home != null
+                      ? 'Its ${p.staying} transactions stay in $home. Only '
+                            'the space it counts in changes.'
+                      : 'No transactions move.',
+                ),
+              if (p.putIn.count > 0 || p.paidYourself.count > 0)
+                ...ledgerGroup(title: 'Between spaces', [
+                  if (p.putIn.count > 0)
+                    ValueTile(
+                      key: const Key('preview-put-in'),
+                      title: const Text('Put money in'),
+                      subtitle: Text(_sends(p.putIn.count, 'from')),
+                      trailing: Text(_amount(p.putIn.inMinor)),
+                    ),
+                  if (p.paidYourself.count > 0)
+                    ValueTile(
+                      key: const Key('preview-pay-yourself'),
+                      title: const Text('Pay yourself'),
+                      subtitle: Text(_sends(p.paidYourself.count, 'to')),
+                      trailing: Text(
+                        _amount(p.paidYourself.inMinor, out: true),
+                      ),
+                    ),
+                ]),
+              if (p.kept > 0)
+                ...ledgerGroup(title: 'Kept', [
+                  ValueTile(
+                    key: const Key('preview-kept'),
+                    title: const Text('Your earlier choices'),
+                    subtitle: const Text('Stay where you put them'),
+                    trailing: Text('${p.kept}'),
+                  ),
+                ]),
+              if (p.balanceMinor case final balance?)
+                ...ledgerGroup(title: 'Balance', [
+                  ValueTile(
+                    title: const Text('Last balance read'),
+                    trailing: Text(
+                      AmountsHidden.of(context)
+                          ? '${account.currency} $maskedDigits'
+                          : formatMoney(
+                              Money(balance, currency: account.currency),
+                              alwaysShowMinorUnits: true,
+                            ),
+                    ),
+                  ),
+                ]),
+              LedgerActions(
+                top: 18,
+                children: [
+                  FilledButton(
+                    key: const Key('preview-move'),
+                    onPressed: _moving ? null : _move,
+                    child: Text(p.total > 0 ? 'Move ${p.total}' : 'Save'),
+                  ),
+                  OutlinedButton(
+                    onPressed: _moving
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Not yet sorted's question for each account found in Personal that
+/// nobody owns yet (D-23): its first business, Personal, or another space
+/// on the Space sheet. Asked once: an answer makes it the person's.
+class NewAccountsAsk extends ConsumerWidget {
+  const NewAccountsAsk({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final accounts = ref.watch(unsortedAccountsProvider).value ?? const [];
+    final spaces = ref.watch(spacesProvider).value ?? const <Space>[];
+    final business = spaces.where((s) => s.id != personalSpaceId).firstOrNull;
+    if (accounts.isEmpty || business == null) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final a in accounts)
+          ...ledgerGroup(title: ['New account', ?a.number].join(' · '), [
+            ValueTile(
+              key: Key('new-account-${a.identity}'),
+              leading: InitialsBadge(a.name.characters.first.toUpperCase()),
+              title: Text(a.name),
+              subtitle: a.paymentsIn.count == 0
+                  ? null
+                  : Text(_paymentsIn(a.paymentsIn.count)),
+              trailing: a.paymentsIn.count == 0
+                  ? null
+                  : Text(_plain(context, a.paymentsIn.inMinor, a.currency)),
+            ),
+            LedgerActions(
+              children: [
+                FilledButton(
+                  key: Key('new-account-${a.identity}-business'),
+                  onPressed: () => makeOwnerChange(
+                    context,
+                    a,
+                    OwnerChoice.space(business.id),
+                    spaces,
+                  ),
+                  child: Text(business.name),
+                ),
+                OutlinedButton(
+                  key: Key('new-account-${a.identity}-personal'),
+                  onPressed: () => makeOwnerChange(
+                    context,
+                    a,
+                    const OwnerChoice.space(personalSpaceId),
+                    spaces,
+                  ),
+                  child: const Text('Personal'),
+                ),
+                TextButton(
+                  key: Key('new-account-${a.identity}-other'),
+                  onPressed: () => changeOwner(context, a, spaces),
+                  child: const Text('Other'),
+                ),
+              ],
+            ),
+          ]),
+      ],
+    );
+  }
+}
+
+/// On a payment whose account has no space yet (D-24): its money counts in
+/// Personal until the person chooses, once for the whole account, never
+/// one payment at a time.
+class OwnerNotConfirmed extends ConsumerWidget {
+  const OwnerNotConfirmed({required this.accountId, super.key});
+
+  final int accountId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final account = (ref.watch(unsortedAccountsProvider).value ?? const [])
+        .where((a) => a.accountId == accountId)
+        .firstOrNull;
+    if (account == null) return const SizedBox.shrink();
+    final spaces = ref.watch(spacesProvider).value ?? const <Space>[];
+    return Card(
+      child: ListTile(
+        key: const Key('owner-not-confirmed'),
+        title: const Text('Owner not confirmed'),
+        subtitle: Text('${account.name} counts in Personal for now'),
+        trailing: const TrailingLink('Choose'),
+        onTap: () => changeOwner(context, account, spaces),
+      ),
+    );
+  }
+}

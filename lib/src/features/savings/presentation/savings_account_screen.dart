@@ -24,6 +24,7 @@ import '../../../theme/pesa_colors.dart';
 import '../../activity/application/activity_providers.dart';
 import '../../debts/presentation/due_line.dart' show IconLine;
 import '../application/savings_providers.dart';
+import 'savings_earnings.dart';
 import 'savings_pocket_sheet.dart';
 import 'savings_text.dart';
 import 'update_savings_balance_sheet.dart';
@@ -159,6 +160,7 @@ class _BodyState extends ConsumerState<_Body> {
         ],
         const SizedBox(height: Layout.cardGap),
         _TotalsCard(account, today: today),
+        SavingsEarnings(account: account, today: today),
         if ((account.product?.goalsByCode ?? true) &&
             (account.pockets.isNotEmpty ||
                 account.ignoredPockets.isNotEmpty)) ...[

@@ -77,6 +77,8 @@ void main() {
   test('estimates are never read by income, the ledger or the books', () {
     final allowed = {
       'lib/src/domain/savings/account_rate.dart',
+      // Estimates at each day's rate (R-10, D-25): estimate code itself.
+      'lib/src/domain/savings/rate_history.dart',
       'lib/src/features/savings/presentation/rate_fields.dart',
     };
     final users = <String>[];
@@ -89,5 +91,19 @@ void main() {
       }
     }
     expect(users.toSet(), allowed);
+  });
+
+  test("a savings account's estimate is read only by its Earnings", () {
+    final users = <String>[];
+    for (final f in Directory('lib').listSync(recursive: true)) {
+      if (f is! File || !f.path.endsWith('.dart')) continue;
+      if (f.path.endsWith('savings_estimate.dart')) continue;
+      if (f.readAsStringSync().contains('savings_estimate.dart')) {
+        users.add(f.path);
+      }
+    }
+    expect(users, [
+      'lib/src/features/savings/presentation/savings_earnings.dart',
+    ]);
   });
 }

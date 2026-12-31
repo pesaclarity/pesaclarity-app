@@ -5,16 +5,22 @@ import '../../../core/time/clock.dart';
 import '../../../data/database/app_database.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/database/space_databases.dart';
+import '../../../data/repositories/account_owners_repository.dart'
+    show identityOfRow;
 import '../../../data/repositories/app_settings_repository.dart';
+import '../../../data/repositories/between_own_spaces.dart';
 import '../../../data/repositories/institutions_repository.dart';
+import '../../../data/repositories/route_memory.dart';
 import '../../../data/repositories/space_move_repository.dart';
 import '../../../domain/accounts/mpesa_family.dart';
 import '../../../domain/accounts/mpesa_lines.dart';
+import '../../../domain/spaces/account_ownership.dart';
 import '../../../domain/spaces/kept_data.dart';
 import '../../../domain/spaces/line_routing.dart';
 import '../../../domain/spaces/money_markers.dart';
 import '../../../domain/spaces/space.dart';
 import '../data/space_queries.dart';
+import 'ownership_providers.dart' show accountOwnersRepositoryProvider;
 import 'space_manager.dart';
 import 'spaces_providers.dart';
 
@@ -276,6 +282,8 @@ class SharedLineRouter {
     this.saveChannels,
     this.spaces,
     this.saveMarker,
+    this.owners,
+    this.between,
   }) : _personal = personal,
        _move = moveFromPersonal,
        _kept = DriftAppSettingsRepository(personal);
@@ -304,6 +312,14 @@ class SharedLineRouter {
   final DateTime Function() now;
   final AppSettingsRepository _kept;
 
+  /// Who owns each account (D-22): money on one owned outright by another
+  /// space follows it there.
+  final Future<Map<AccountIdentity, AccountOwner>> Function()? owners;
+
+  /// Money between Personal and a business, worked out from who owns each
+  /// side of an own transfer (R-17).
+  final BetweenOwnSpaces? between;
+
   Future<List<Space>> _spaces() async => await spaces?.call() ?? const [];
 
   Future<List<int>> _keptIds() async {
@@ -315,19 +331,73 @@ class SharedLineRouter {
     ];
   }
 
-  Future<void> _keep(int transactionId) async {
-    final ids = [...await _keptIds(), transactionId];
-    final trimmed = ids.length > keptPersonalLimit
-        ? ids.sublist(ids.length - keptPersonalLimit)
-        : ids;
-    await _kept.writeJson(keptKey, {'ids': trimmed});
+  /// Keeps [transactionId] in Personal, saying why on the transaction
+  /// (`route_source`, D-22): [routeByUser] for an answer, which no rule
+  /// moves again, or [routeByRule]. The capped list of earlier answers is
+  /// still read, never written.
+  Future<void> _keep(int transactionId, String why) =>
+      keepWhere(_personal, transactionId, why: why);
+
+  Future<void> _moveAll(List<int> ids, String to, String? why) async {
+    if (ids.isEmpty) return;
+    if (_move case final DriftSpaceMoveRepository many) {
+      await many.moveMany(ids, to, routeSource: why);
+      return;
+    }
+    for (final id in ids) {
+      await _move.move(id, to, routeSource: why);
+    }
   }
+
+  /// Moves the money on each Personal account owned outright by another
+  /// space there (D-28), however old, but transfers between Personal's own
+  /// accounts and what the person placed. Returns how many moved.
+  Future<int> applyOwners() async {
+    final owned = await owners?.call();
+    if (owned == null || owned.isEmpty) return 0;
+    final listed = {for (final s in await _spaces()) s.id};
+    String countsIn(Account a) => countsInOf(a, owned, listed);
+    // A move worked out before whose owners changed goes back to being the
+    // transfer it was, then every transfer that now crosses owners is
+    // worked out.
+    await between?.undoStale(countsIn);
+    var moved = await between?.infer(countsIn) ?? 0;
+    moved += await between?.keepTogether(countsIn) ?? 0;
+    final byTarget = <String, List<int>>{};
+    for (final a in await _personal.select(_personal.accounts).get()) {
+      if (_betweenSpaces.contains(a.type)) continue;
+      final owner = owned[identityOfRow(a)];
+      if (owner == null || owner.state != OwnerState.exclusive) continue;
+      final to = owner.spaceId!;
+      if (to == personalSpaceId || !listed.contains(to)) continue;
+      (byTarget[to] ??= []).add(a.id);
+    }
+    for (final MapEntry(key: to, value: accounts) in byTarget.entries) {
+      final ids = await movableOnAccounts(_personal, accounts);
+      // A rule's or a line's answer comes back with the payment.
+      await RouteMemory(_personal).remember(ids);
+      await _moveAll(ids, to, routeByAccount);
+      moved += ids.length;
+    }
+    return moved;
+  }
+
+  /// Accounts that keep money between spaces: never an owner's.
+  static const _betweenSpaces = {
+    AccountType.ownersAccount,
+    AccountType.heldForSpace,
+    AccountType.paidBySpace,
+  };
 
   /// Recent payments in Personal on any line shared with a business, newest
   /// first, that are not own transfers and not yet kept in Personal.
-  Future<List<(SharedLineQuestion, String)>> _recent(RoutingRules rules) async {
+  ///
+  /// [since] null reads them all, however old.
+  Future<List<(SharedLineQuestion, String)>> _recent(
+    RoutingRules rules, {
+    required DateTime? since,
+  }) async {
     if (rules.sharedLines.isEmpty) return const [];
-    final since = now().subtract(sharedLineLookback);
     // A shared M-Pesa line is its own account.
     final lines = [
       for (final key in rules.sharedLines.keys)
@@ -344,7 +414,7 @@ class SharedLineRouter {
       institutions: rules.sharedLines.keys,
       lines: lines,
       withPochi: mpesaShared.isNotEmpty,
-      since: since,
+      since: since ?? DateTime.utc(1970),
     );
     String? ruleOf(Account account) {
       if (isPochiReference(account.reference)) {
@@ -401,17 +471,20 @@ class SharedLineRouter {
   /// Moves or keeps every recent payment whose person the owner already
   /// taught the app about. Returns how many it sorted.
   Future<int> applyRules() async {
+    // Who owns the account decides first (D-28).
+    var sorted = await applyOwners();
     final current = await rules();
     final all = await _spaces();
-    var sorted = 0;
-    for (final (q, business) in await _recent(current)) {
-      // The channel decides first (decision 0027, section 4).
+    // What was taught applies however old the payment is (R-14): what it
+    // decided is kept on the payment, so it is not read again.
+    for (final (q, business) in await _recent(current, since: null)) {
+      // The channel decides next (decision 0027, section 4).
       final route = current.routeOf(q.line, q.through, spaces: all);
       if (route.spaceId case final to?) {
         if (to == personalSpaceId) {
-          await _keep(q.transactionId);
+          await _keep(q.transactionId, routeByRule);
         } else {
-          await _move.move(q.transactionId, to);
+          await _move.move(q.transactionId, to, routeSource: routeByRule);
         }
         sorted++;
         continue;
@@ -420,9 +493,9 @@ class SharedLineRouter {
       final target = q.personKey == null ? null : current.people[q.personKey];
       if (target == null) continue;
       if (target == personalSpaceId) {
-        await _keep(q.transactionId);
+        await _keep(q.transactionId, routeByRule);
       } else if (target == business) {
-        await _move.move(q.transactionId, business);
+        await _move.move(q.transactionId, business, routeSource: routeByRule);
       } else {
         continue;
       }
@@ -437,7 +510,10 @@ class SharedLineRouter {
     final current = await rules();
     final all = await _spaces();
     return [
-      for (final (q, business) in await _recent(current))
+      for (final (q, business) in await _recent(
+        current,
+        since: now().subtract(sharedLineLookback),
+      ))
         if (business == businessId)
           if (current.routeOf(q.line, q.through, spaces: all).asksNumber)
             q.asNumber()
@@ -471,7 +547,9 @@ class SharedLineRouter {
             : line.withNotOurs(kind, number),
       );
     }
-    if (ours) await _move.move(question.transactionId, businessId);
+    if (ours) {
+      await _move.move(question.transactionId, businessId);
+    }
   }
 
   /// Answers [question]: moves it to [businessId] or keeps it in Personal,
@@ -485,7 +563,7 @@ class SharedLineRouter {
     if (forBusiness) {
       await _move.move(question.transactionId, businessId);
     } else {
-      await _keep(question.transactionId);
+      await _keep(question.transactionId, routeByUser);
     }
     final key = question.personKey;
     if (always && key != null) {
@@ -515,6 +593,12 @@ final sharedLineRouterProvider = Provider<SharedLineRouter>((ref) {
     spaces: () => ref.read(spacesProvider.future),
     saveMarker: (spaceId, kind, number) =>
         ref.read(spacesProvider.notifier).addMarker(spaceId, kind, number),
+    owners: () => ref.read(accountOwnersRepositoryProvider).all(),
+    between: BetweenOwnSpaces(
+      personal,
+      open: spaces.open,
+      nameOf: spaces.nameOf,
+    ),
     now: ref.watch(clockProvider),
   );
 });
@@ -531,6 +615,7 @@ class OwnAccountAsker {
     required this.rules,
     required this.remember,
     required this.now,
+    this.owners,
   }) : _db = business,
        _kept = DriftAppSettingsRepository(business);
 
@@ -545,6 +630,15 @@ class OwnAccountAsker {
   final Future<void> Function(String key, String spaceId) remember;
   final DateTime Function() now;
   final AppSettingsRepository _kept;
+
+  /// Who owns each account (D-22): a payment out of one the business owns
+  /// outright is its own, and never asked about (R-16).
+  final Future<Map<AccountIdentity, AccountOwner>> Function()? owners;
+
+  bool _ownedHere(Account a, Map<AccountIdentity, AccountOwner> owned) {
+    final owner = owned[identityOfRow(a)];
+    return owner?.state == OwnerState.exclusive && owner?.spaceId == businessId;
+  }
 
   Future<Set<int>> _keptIds() async {
     final raw = (await _kept.readJson(keptKey))?['ids'];
@@ -567,9 +661,11 @@ class OwnAccountAsker {
     final since = now().subtract(sharedLineLookback);
     final rows = await recentUnsortedOutflows(_db, since: since);
     final kept = await _keptIds();
+    final owned = await owners?.call() ?? const {};
     return [
       for (final (tx, account) in rows)
         if (!kept.contains(tx.id) &&
+            !_ownedHere(account, owned) &&
             tx.kind != TransactionKind.charge &&
             tx.kind != TransactionKind.fulizaRepayment &&
             tx.kind != TransactionKind.loanRepayment &&
@@ -636,6 +732,7 @@ final ownAccountAskerProvider = Provider<OwnAccountAsker>(
     rules: () => ref.read(routingRulesProvider.future),
     remember: (key, spaceId) =>
         ref.read(routingRulesProvider.notifier).rememberPerson(key, spaceId),
+    owners: () => ref.read(accountOwnersRepositoryProvider).all(),
     now: ref.watch(clockProvider),
   ),
 );

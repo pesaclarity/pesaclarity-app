@@ -125,6 +125,8 @@ part 'app_database.g.dart';
     SplitRules,
     BillParts,
     AccountRates,
+    AccountRateHistory,
+    AccountOwners,
     Clients,
     ClientMerges,
     ClientMergeMoves,
@@ -189,7 +191,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 112;
+  static const latestSchemaVersion = 113;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -251,6 +253,26 @@ class AppDatabase extends _$AppDatabase {
           if (from < 105 && _at(105)) {
             await _addColumnIfMissing(m, transactions, transactions.fxRateNum);
             await _addColumnIfMissing(m, transactions, transactions.fxRateDen);
+          }
+          // Phase 3 (D-22): why a row is in its space, and what a kept
+          // figure measures. Earlier steps read transactions and kept
+          // figures with every column, so these go first; the version 113
+          // step below adds the rest.
+          if (from < 113 && _at(113)) {
+            if (await _exists('table', transactions.actualTableName)) {
+              await _addColumnIfMissing(
+                m,
+                transactions,
+                transactions.routeSource,
+              );
+            }
+            if (await _exists('table', balanceObservations.actualTableName)) {
+              await _addColumnIfMissing(
+                m,
+                balanceObservations,
+                balanceObservations.measure,
+              );
+            }
           }
           // Phase 1, FX-3 (D-4): a consulting posting keeps its functional
           // value exactly. One column added; nothing stored changes. First,
@@ -1127,6 +1149,13 @@ class AppDatabase extends _$AppDatabase {
           if (from < 112 && _at(112)) {
             await transaction(() => _phase2Columns(m));
           }
+          // Phase 3 (D-22): who owns each account identity, why a row is
+          // in its space, each rate with the day it took effect (one from
+          // each rate kept before), and what a kept figure measures.
+          // Tables and columns added; every row kept.
+          if (from < 113 && _at(113)) {
+            await transaction(() => _phase3Schema(m));
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1208,6 +1237,37 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
+  /// Version 113 (Phase 3, D-22). Safe to run more than once:
+  /// [accountOwners] and [accountRateHistory] created, the history given
+  /// one `existing` row per [accountRates] row as of its `rate_set_at`
+  /// (once), [transactions] gains `route_source` (null on every row) and
+  /// [balanceObservations] `measure` (`balance` on every row).
+  Future<void> _phase3Schema(Migrator m) async {
+    await _createTablesIfMissing(m, [accountOwners, accountRateHistory]);
+    await _createIndexIfMissing(m, accountOwnersIdentity);
+    await _createIndexIfMissing(m, accountRateHistoryAccount);
+    if (await _exists('table', transactions.actualTableName)) {
+      await _addColumnIfMissing(m, transactions, transactions.routeSource);
+    }
+    if (await _exists('table', balanceObservations.actualTableName)) {
+      await _addColumnIfMissing(
+        m,
+        balanceObservations,
+        balanceObservations.measure,
+      );
+    }
+    if (await _exists('table', accountRates.actualTableName)) {
+      await customStatement(
+        'INSERT INTO account_rate_history (account_id, rate_basis_points, '
+        'effective_from, source, recorded_at) SELECT r.account_id, '
+        "r.rate_basis_points, r.rate_set_at, 'existing', r.rate_set_at FROM "
+        'account_rates r WHERE NOT EXISTS (SELECT 1 FROM '
+        'account_rate_history h WHERE h.account_id = r.account_id AND '
+        'h.effective_from = r.rate_set_at)',
+      );
+    }
+  }
+
   /// Version 111 (Phase 1, S5, S6). Safe to run more than once:
   /// [messageRules] created, each notice format in the
   /// `review_notice_formats` setting copied in as a rule once (the setting
@@ -1239,10 +1299,19 @@ class AppDatabase extends _$AppDatabase {
       "'balance_observations'",
     ).map((r) => r.read<String>('sql')).getSingleOrNull();
     if (sql == null || sql.contains("'enquiry'")) return;
+    // The table is rebuilt from today's definition: a column added after
+    // version 111 (measure, version 113) is new here too.
+    final hasMeasure = await customSelect(
+      "SELECT 1 FROM pragma_table_info('balance_observations') "
+      "WHERE name = 'measure'",
+    ).get();
     await m.alterTable(
       TableMigration(
         balanceObservations,
-        newColumns: [balanceObservations.messageHash],
+        newColumns: [
+          balanceObservations.messageHash,
+          if (hasMeasure.isEmpty) balanceObservations.measure,
+        ],
       ),
     );
   }

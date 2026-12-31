@@ -8,6 +8,7 @@ import '../../domain/reader/message_pattern.dart';
 import '../../domain/reader/notice_format.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'balance_records_repository.dart' show balanceMeasure;
 
 /// Messages from selected senders that no parser rule understood, and the
 /// message rules that set some of them aside (Phase 1, S5).
@@ -37,6 +38,20 @@ abstract interface class ReviewInboxRepository {
     required String messageHash,
     required String body,
     required String reason,
+    String? lineReference,
+  });
+
+  /// Keeps a balance a pack's observation read (D-21), such as a balance
+  /// enquiry's, as evidence on the account it is about: kind `enquiry`, by
+  /// its message [messageHash], with no transaction. The account is the
+  /// line [lineReference] names, else [institutionId]'s one account.
+  /// [balanceMinor] has two decimal digits, as the parser reads it.
+  Future<ObservedBalance> keepObservedBalance({
+    required String institutionId,
+    required String messageHash,
+    required DateTime at,
+    required int balanceMinor,
+    required String currency,
     String? lineReference,
   });
 
@@ -191,6 +206,54 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
       }
     }
     return true;
+  });
+
+  @override
+  Future<ObservedBalance> keepObservedBalance({
+    required String institutionId,
+    required String messageHash,
+    required DateTime at,
+    required int balanceMinor,
+    required String currency,
+    String? lineReference,
+  }) => _db.transaction(() async {
+    final before =
+        await (_db.select(_db.balanceObservations)..where(
+              (o) =>
+                  o.kind.equals(_enquiryKind) &
+                  o.measure.equals(balanceMeasure) &
+                  o.messageHash.equals(messageHash),
+            ))
+            .get();
+    if (before.isNotEmpty) return ObservedBalance.keptBefore;
+    final accounts = await _ownAccounts(institutionId);
+    final line = lineReference == null
+        ? null
+        : accounts.where((a) => a.reference == lineReference).firstOrNull;
+    final account = line ?? (accounts.length == 1 ? accounts.single : null);
+    // A balance in another currency is not this account's: it waits to be
+    // checked rather than being taken as one.
+    if (account == null || account.currency != currency) {
+      return ObservedBalance.noAccount;
+    }
+    await _db
+        .into(_db.balanceObservations)
+        .insert(
+          BalanceObservationsCompanion.insert(
+            accountId: Value(account.id),
+            at: at,
+            balanceMinor: rescaleMinor(
+              balanceMinor,
+              fromDigits: 2,
+              toDigits: minorUnitDigits(account.currency),
+            ),
+            currency: account.currency,
+            kind: _enquiryKind,
+            recordedAt: _clock(),
+            messageHash: Value(messageHash),
+          ),
+        );
+    return ObservedBalance.kept;
   });
 
   @override
@@ -416,6 +479,7 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
         await (_db.select(_db.balanceObservations)..where(
               (o) =>
                   o.kind.equals(_enquiryKind) &
+                  o.measure.equals(balanceMeasure) &
                   o.messageHash.equals(item.messageHash),
             ))
             .get();
@@ -496,6 +560,18 @@ class DriftReviewInboxRepository implements ReviewInboxRepository {
           resolvedAt: const Value(null),
         ),
       );
+}
+
+/// What [ReviewInboxRepository.keepObservedBalance] did.
+enum ObservedBalance {
+  /// Kept on its account.
+  kept,
+
+  /// Kept from the same message before; nothing changed.
+  keptBefore,
+
+  /// No single account it fits, or one in another currency: not kept.
+  noAccount,
 }
 
 const _setAsideAction = 'set_aside';

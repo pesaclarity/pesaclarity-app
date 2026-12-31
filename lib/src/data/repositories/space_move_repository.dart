@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/accounts/mpesa_lines.dart';
+import '../../domain/spaces/account_ownership.dart' show routeByUser;
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
 import '../database/app_database.dart';
@@ -44,7 +45,18 @@ abstract interface class SpaceMoveRepository {
   /// filed as Sales (approved screens, choice 5). A payment into or out of
   /// a savings account the app keeps stays where it is (see
   /// `isSavingsLinked`).
-  Future<void> move(int transactionId, String spaceId, {int? toCategoryId});
+  ///
+  /// [routeSource] says why it moved (`transactions.route_source`): the
+  /// person's own choice, `user`, unless the router moved it by a rule
+  /// (`rule`) or by who owns its account (`account`). A row the person
+  /// placed is never moved by the router again. Null puts one back as
+  /// nothing decided, as an Undo does.
+  Future<void> move(
+    int transactionId,
+    String spaceId, {
+    int? toCategoryId,
+    String? routeSource = routeByUser,
+  });
 
   /// "This was for me" on [transactionId], a payment out of a business's
   /// own account (decision 0027, section 6): in the business it becomes
@@ -108,7 +120,11 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
 
   /// Moves each of [transactionIds] to [spaceId], as [move] does, opening
   /// that space's database once.
-  Future<void> moveMany(Iterable<int> transactionIds, String spaceId) async {
+  Future<void> moveMany(
+    Iterable<int> transactionIds,
+    String spaceId, {
+    String? routeSource = routeByUser,
+  }) async {
     final (target, close) = await _openTarget(spaceId);
     try {
       final once = DriftSpaceMoveRepository(
@@ -118,7 +134,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
         nameOf: _nameOf,
       );
       for (final id in transactionIds) {
-        await once.move(id, spaceId);
+        await once.move(id, spaceId, routeSource: routeSource);
       }
     } finally {
       if (close) await target.close();
@@ -282,6 +298,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     int transactionId,
     String spaceId, {
     int? toCategoryId,
+    String? routeSource = routeByUser,
   }) async {
     if (spaceId == sourceSpaceId) return;
     if (await isSavingsLinked(_source, transactionId)) return;
@@ -294,7 +311,12 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     switch (account.type) {
       case AccountType.ownersAccount:
         final home = account.linkedSpaceId!;
-        await _switchBack(tx, account, toCategoryId: toCategoryId);
+        await _switchBack(
+          tx,
+          account,
+          toCategoryId: toCategoryId,
+          routeSource: routeSource,
+        );
         if (home != spaceId) {
           // On to a third space, from the space the account lives in.
           await _with(home, (db) async {
@@ -309,7 +331,12 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
               _openTarget,
               sourceSpaceId: home,
               nameOf: _nameOf,
-            ).move(back.id, spaceId, toCategoryId: toCategoryId);
+            ).move(
+              back.id,
+              spaceId,
+              toCategoryId: toCategoryId,
+              routeSource: routeSource,
+            );
           });
         }
         return;
@@ -337,7 +364,13 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
       // money between spaces going back, or an M-Pesa line's payments
       // following the line to the space it was given to. It takes its
       // balance with it, and is never "This was for me".
-      await _moveHome(tx, account, spaceId, toCategoryId: toCategoryId);
+      await _moveHome(
+        tx,
+        account,
+        spaceId,
+        toCategoryId: toCategoryId,
+        routeSource: routeSource,
+      );
       return;
     }
     if (spaceId == personalSpaceId &&
@@ -351,7 +384,13 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
       await _moveOutright(tx, account, spaceId, toCategoryId: toCategoryId);
       return;
     }
-    await _switchAway(tx, account, spaceId, toCategoryId: toCategoryId);
+    await _switchAway(
+      tx,
+      account,
+      spaceId,
+      toCategoryId: toCategoryId,
+      routeSource: routeSource,
+    );
   }
 
   static Future<Account> _accountOf(AppDatabase db, int id) =>
@@ -387,6 +426,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     Account account,
     String spaceId, {
     int? toCategoryId,
+    required String? routeSource,
   }) async {
     final link = _linkOf(tx);
     await _with(spaceId, (target) async {
@@ -435,6 +475,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                 readBy: Value(tx.readBy),
                 linkId: Value(link),
                 linkedSpaceId: Value(sourceSpaceId),
+                routeSource: Value(routeSource),
               ),
             );
       });
@@ -543,6 +584,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     TransactionRecord tx,
     Account account, {
     int? toCategoryId,
+    required String? routeSource,
   }) async {
     final home = account.linkedSpaceId!;
     final link = tx.linkId;
@@ -602,6 +644,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                   owedAfterMinor: Value(record?.owedAfterMinor),
                   owedDueAt: Value(record?.owedDueAt),
                   readBy: Value(tx.readBy),
+                  routeSource: Value(routeSource),
                 ),
               );
         }
@@ -624,6 +667,10 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
         }
       });
     });
+    // An own transfer's other half stays here, now on its own.
+    await (_source.update(_source.transactions)
+          ..where((t) => t.transferPairId.equals(tx.id)))
+        .write(const TransactionsCompanion(transferPairId: Value(null)));
     await (_source.delete(
       _source.transactions,
     )..where((t) => t.id.equals(tx.id))).go();
@@ -652,6 +699,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
     Account account,
     String spaceId, {
     int? toCategoryId,
+    required String? routeSource,
   }) async {
     final sent = await _sentToFirefly(tx.id);
     var keptInFirefly = false;
@@ -714,6 +762,7 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
                     autoCategoryId: const Value(null),
                     autoCategorySource: const Value(null),
                     autoCategoryConfidence: const Value(null),
+                    routeSource: Value(routeSource),
                   ),
             );
         keptInFirefly = await _keepInFirefly(target, sent, movedId);
