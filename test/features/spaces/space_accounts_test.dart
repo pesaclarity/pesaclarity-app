@@ -346,6 +346,37 @@ void main() {
       expect(stay.total, 0);
     });
 
+    test('Shared or with no space yet, its payments stay in Duka (owner '
+        'decision)', () async {
+      await seedKcb();
+      final listedKcb = await listed(kcbIdentity);
+      for (final choice in const [
+        OwnerChoice.shared('duka'),
+        OwnerChoice.noSpace(),
+      ]) {
+        expect(paymentsGoTo(listedKcb, choice.state, choice.countsIn), 'duka');
+        expect((await accounts.preview(listedKcb, choice)).total, 0);
+      }
+
+      await accounts.apply(listedKcb, const OwnerChoice.shared('duka'));
+      expect(await rows(duka), hasLength(4));
+      expect(await rows(personal), isEmpty);
+      expect(await owners.pending(), isEmpty);
+
+      // Moved to Personal first, then Shared: they come back to Duka.
+      await accounts.apply(
+        await listed(kcbIdentity),
+        const OwnerChoice.space(personalSpaceId),
+      );
+      expect(await rows(duka), hasLength(1), reason: 'only the one placed');
+      await accounts.apply(
+        await listed(kcbIdentity),
+        const OwnerChoice.noSpace(),
+      );
+      expect(await rows(duka), hasLength(4));
+      expect(await rows(personal), isEmpty);
+    });
+
     test('to Personal: its payments move from Duka, money out included, '
         'and Undo puts them back', () async {
       await seedKcb();

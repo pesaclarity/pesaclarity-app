@@ -115,6 +115,20 @@ class OwnerChoice {
   int get hashCode => Object.hash(state, spaceId);
 }
 
+/// Where [account]'s payments go when its owner is [state] and it counts
+/// in [countsIn]. One a business keeps stays there when Shared or with no
+/// space yet: only a business of its own, or Personal chosen as its own,
+/// moves them (the owner's decision on HX-4).
+String paymentsGoTo(SpaceAccount account, OwnerState state, String countsIn) {
+  final home = account.homeSpaceId;
+  if (home != null &&
+      home != personalSpaceId &&
+      state != OwnerState.exclusive) {
+    return home;
+  }
+  return countsIn;
+}
+
 /// What a change of owner moves, before it is made (R-15).
 class MovePreview {
   const MovePreview({
@@ -295,7 +309,7 @@ class SpaceAccounts {
     if (id == null || home == null) {
       return const MovePreview(moving: MoneyTotals.none, kept: 0);
     }
-    final to = choice.countsIn;
+    final to = paymentsGoTo(account, choice.state, choice.countsIn);
     // Own transfers first: they are counted as what they become (R-17),
     // and left out of the ordinary counts below. Only Personal works them
     // out.
@@ -410,11 +424,16 @@ class SpaceAccounts {
     });
   }
 
-  /// Where [account]'s payments go when its owner says it [countsIn]:
-  /// there, or, for one another space keeps whose payments do not follow
-  /// its owner, that space.
-  static String _target(SpaceAccount account, String countsIn) =>
-      account.followsOwner ? countsIn : account.homeSpaceId ?? personalSpaceId;
+  /// Where [account]'s payments go when its owner is [state] and says it
+  /// [countsIn]: as [paymentsGoTo], or, for one another space keeps whose
+  /// payments do not follow its owner, that space.
+  static String _target(
+    SpaceAccount account,
+    OwnerState state,
+    String countsIn,
+  ) => account.followsOwner
+      ? paymentsGoTo(account, state, countsIn)
+      : account.homeSpaceId ?? personalSpaceId;
 
   /// Makes [choice] [account]'s owner, as the person's answer, and moves
   /// its payments to where they now count, from the space that keeps the
@@ -442,7 +461,10 @@ class SpaceAccounts {
       sharedWith: choice.state == OwnerState.shared ? choice.spaceId : null,
       wasShared: previous?.state == OwnerState.shared,
     );
-    await _placeConfirmed(account, choice.countsIn);
+    await _placeConfirmed(
+      account,
+      paymentsGoTo(account, choice.state, choice.countsIn),
+    );
     return previous;
   }
 
@@ -500,7 +522,7 @@ class SpaceAccounts {
         account,
         owner == null
             ? account.homeSpaceId ?? personalSpaceId
-            : _target(account, owner.countsIn),
+            : _target(account, owner.state, owner.countsIn),
       );
     }
   }
@@ -517,7 +539,7 @@ class SpaceAccounts {
       if (home == null || home == personalSpaceId || owner == null) continue;
       if (from != null && home != from) continue;
       if (!account.followsOwner) continue;
-      final to = owner.countsIn;
+      final to = paymentsGoTo(account, owner.state, owner.countsIn);
       if (to == home) continue;
       await _place(account, to);
     }
@@ -550,7 +572,10 @@ class SpaceAccounts {
       wasShared: choice.state == OwnerState.shared,
     );
     if (previous != null) {
-      await _placeConfirmed(account, _target(account, previous.countsIn));
+      await _placeConfirmed(
+        account,
+        _target(account, previous.state, previous.countsIn),
+      );
     } else {
       await _place(account, account.homeSpaceId ?? personalSpaceId);
     }

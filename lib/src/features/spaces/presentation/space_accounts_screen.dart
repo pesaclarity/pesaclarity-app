@@ -307,11 +307,16 @@ class _MovePreviewState extends ConsumerState<MovePreviewScreen> {
   @override
   Widget build(BuildContext context) {
     final account = widget.account;
-    final target = widget.choice.countsIn;
+    final choice = widget.choice;
+    final target = paymentsGoTo(account, choice.state, choice.countsIn);
     final to = _nameOf(widget.spaces, target);
     final from = _nameOf(widget.spaces, account.homeSpaceId ?? target);
     return Scaffold(
-      appBar: AppBar(title: Text('Move to $to')),
+      appBar: AppBar(
+        title: Text(
+          target == account.homeSpaceId ? 'Stays in $to' : 'Move to $to',
+        ),
+      ),
       body: FutureBuilder<MovePreview>(
         future: _preview,
         builder: (context, snap) {
