@@ -161,6 +161,10 @@ class BusinessYear {
     required this.profitBeforeMinor,
     required this.cashInMinor,
     required this.cashOutMinor,
+    this.suppliersPaidMinor = 0,
+    this.taxPaidMinor = 0,
+    this.ownerMoneyInMinor = 0,
+    this.ownerMoneyOutMinor = 0,
     required this.receivablesMinor,
     required this.stockMinor,
     required this.daysWorked,
@@ -216,7 +220,20 @@ class BusinessYear {
       costsMinor: pnl?.costsMinor ?? 0,
       profitBeforeMinor: before?.profitAndLoss?.profitMinor,
       cashInMinor: cash?.moneyInMinor ?? 0,
-      cashOutMinor: cash == null ? 0 : cash.spendingMinor + cash.feesMinor,
+      // Everything the business paid out on a cash basis: spending
+      // (stock bought for cash included), charges, tax and what settled
+      // supplier bills (stock and costs bought on credit). The owner's
+      // own money is apart ([ownerMoneyOutMinor]).
+      cashOutMinor: cash == null
+          ? 0
+          : cash.spendingMinor +
+                cash.feesMinor +
+                cash.taxMinor +
+                ledger.suppliersPaidMinor,
+      suppliersPaidMinor: ledger.suppliersPaidMinor,
+      taxPaidMinor: cash?.taxMinor ?? 0,
+      ownerMoneyInMinor: ledger.ownerInMinor,
+      ownerMoneyOutMinor: ledger.ownerOutMinor,
       receivablesMinor: ledger.receivablesMinor,
       stockMinor: ledger.stockMinor,
       daysWorked: days.length,
@@ -244,8 +261,23 @@ class BusinessYear {
   /// Money received, on a cash basis.
   final int cashInMinor;
 
-  /// Money out, on a cash basis.
+  /// Money out, on a cash basis: spending, charges, tax paid and what was
+  /// paid to suppliers. Never the owner's own money ([ownerMoneyOutMinor]).
   final int cashOutMinor;
+
+  /// Of [cashOutMinor], what settled supplier bills (stock and costs
+  /// bought on credit).
+  final int suppliersPaidMinor;
+
+  /// Of [cashOutMinor], tax paid.
+  final int taxPaidMinor;
+
+  /// The owner's own money put in (Put money in): never revenue or cash in.
+  final int ownerMoneyInMinor;
+
+  /// The owner's own money taken out (Paid yourself): never a cost or cash
+  /// out.
+  final int ownerMoneyOutMinor;
 
   /// What customers owed at the end of the stretch.
   final int receivablesMinor;
@@ -277,6 +309,8 @@ class BusinessYear {
       costsMinor != 0 ||
       cashInMinor != 0 ||
       cashOutMinor != 0 ||
+      ownerMoneyInMinor != 0 ||
+      ownerMoneyOutMinor != 0 ||
       daysWorked > 0 ||
       timing.issued > 0 ||
       sales > 0;
@@ -322,7 +356,7 @@ CalendarDate yearBefore(CalendarDate day) =>
 
 /// "Your year" for one space: from January 1 to today (or the whole year
 /// once it is over), against the same days the year before only when the
-/// records cover all of them, with the business figures of a space that
+/// records cover every day of both, with the business figures of a space that
 /// makes a profit and, for Personal, its other spaces' profit each apart.
 class YearReview {
   const YearReview({
@@ -331,6 +365,7 @@ class YearReview {
     required this.now,
     this.before,
     this.beforeUncovered = false,
+    this.beforeCoverage,
     this.business,
     this.businesses = const [],
     this.name,
@@ -394,17 +429,16 @@ class YearReview {
       );
     }
 
-    final now = read(
-      from,
-      to,
-      YearCoverage.of(records, from: from, to: to),
-      businessIncomeMinor.now,
-    );
+    final nowCoverage = YearCoverage.of(records, from: from, to: to);
+    final now = read(from, to, nowCoverage, businessIncomeMinor.now);
     final lastFrom = yearBefore(from);
     final lastTo = yearBefore(to);
     final lastCoverage = YearCoverage.of(records, from: lastFrom, to: lastTo);
     final had = lastCoverage.monthsWithRecords > 0;
-    final last = lastCoverage.complete
+    // Compared only when both stretches are complete, so both cover the
+    // same dates (HX-62): an incomplete year so far is not set against a
+    // whole one, nor a whole one against part of the year before.
+    final last = nowCoverage.complete && lastCoverage.complete
         ? read(lastFrom, lastTo, lastCoverage, businessIncomeMinor.before)
         : null;
     return YearReview(
@@ -414,6 +448,7 @@ class YearReview {
       now: now.figures,
       before: last?.figures,
       beforeUncovered: had && last == null,
+      beforeCoverage: had && last == null ? lastCoverage : null,
       business: business
           ? BusinessYear.of(
               space.name,
@@ -435,13 +470,17 @@ class YearReview {
   final WrapSpace space;
   final YearFigures now;
 
-  /// The same days a year before; null when the records do not cover all
-  /// of them (see [beforeUncovered]).
+  /// The same days a year before; null unless the records cover every day
+  /// of both stretches (see [beforeUncovered]).
   final YearFigures? before;
 
-  /// Whether there are records the year before that do not cover the same
-  /// days, so nothing is compared with them.
+  /// Whether there are records the year before but the two stretches do
+  /// not both cover every day, so nothing is compared with them.
   final bool beforeUncovered;
+
+  /// What the records cover of the same days a year before, when they are
+  /// not compared ([beforeUncovered]): for the note that says why.
+  final YearCoverage? beforeCoverage;
 
   /// The space's business figures, when it makes a profit.
   final BusinessYear? business;
@@ -464,7 +503,11 @@ class YearReview {
         WrapCard.intro,
         if (now.quizInMonths != null) WrapCard.quiz,
         if (b.revenueMinor != 0 || b.costsMinor != 0) WrapCard.profit,
-        if (b.cashInMinor != 0 || b.cashOutMinor != 0) WrapCard.cashFlow,
+        if (b.cashInMinor != 0 ||
+            b.cashOutMinor != 0 ||
+            b.ownerMoneyInMinor != 0 ||
+            b.ownerMoneyOutMinor != 0)
+          WrapCard.cashFlow,
         if (b.hasWork) WrapCard.work,
         if (b.timing.issued > 0) WrapCard.invoices,
         if (now.financialCostsMinor > 0) WrapCard.costs,

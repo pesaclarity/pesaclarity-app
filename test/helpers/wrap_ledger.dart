@@ -1,3 +1,4 @@
+import 'package:pesaclarity/src/domain/books/books.dart' show BookCategory;
 import 'package:pesaclarity/src/domain/books/journal.dart';
 import 'package:pesaclarity/src/domain/books/journal_balances.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
@@ -38,6 +39,7 @@ const wrapStudio = (
 LedgerQueries wrapQueries(
   List<LedgerEntry> history, {
   List<AccountOpening>? accounts,
+  Map<int, BookCategory> categories = const {},
 }) {
   final opened = accounts ?? [wrapMpesa];
   final sorted = [...history]
@@ -45,7 +47,7 @@ LedgerQueries wrapQueries(
   final journal = postJournal(
     accounts: opened,
     history: sorted,
-    categories: const {},
+    categories: categories,
   );
   return LedgerQueries(
     LedgerSnapshot(
@@ -101,11 +103,12 @@ YearReview wrapReview(
   List<WrapBusinessLine> businesses = const [],
   ({int now, int before}) businessIncomeMinor = (now: 0, before: 0),
   String? name,
+  Map<int, BookCategory> categories = const {},
 }) {
   final sorted = [...history]
     ..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
   return YearReview.read(
-    wrapQueries(sorted, accounts: accounts),
+    wrapQueries(sorted, accounts: accounts, categories: categories),
     history: sorted,
     space: space,
     year: year,
