@@ -10,6 +10,7 @@ import '../../domain/spaces/space_categories.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
 import '../database/space_databases.dart';
+import 'account_items.dart' show accountSubject;
 import 'category_seeds.dart';
 import 'firefly_triggers.dart';
 import 'message_links.dart';
@@ -611,6 +612,19 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
   }) async {
     await setAsideMessagesOf(_source, [tx.id]);
     await unlinkLoanRepayment(_source, tx);
+    // A balance the person typed on it goes with its row (the trigger
+    // `balance_observations_transaction_gone`): an open item that ends at
+    // it keeps the figure as what they said (HX-8). What its message
+    // printed stays on the balance record left here.
+    await _source.customUpdate(
+      'UPDATE reconciliation_items SET stated_minor = (SELECT o.balance_minor '
+      'FROM balance_observations o WHERE o.id = to_observation_id) WHERE '
+      'stated_minor IS NULL AND subject_kind = ? AND to_observation_id IN '
+      '(SELECT id FROM balance_observations WHERE transaction_id = ? AND '
+      "kind = 'typed' AND account_id IS NOT NULL)",
+      variables: [const Variable(accountSubject), Variable(tx.id)],
+      updates: {_source.reconciliationItems},
+    );
     // An own transfer's other half stays here, now on its own.
     await (_source.update(_source.transactions)
           ..where((t) => t.transferPairId.equals(tx.id)))

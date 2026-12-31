@@ -630,4 +630,38 @@ void main() {
       }
     });
   });
+
+  test('a balance the person typed on it stays on its open item when it '
+      'moves (HX-8)', () async {
+    final id = await DriftTransactionsRepository(personal).add(sale(mpesa));
+    await (personal.update(personal.transactions)
+          ..where((t) => t.id.equals(id)))
+        .write(const TransactionsCompanion(claimedBalanceMinor: Value(420000)));
+    final typed =
+        await (personal.select(personal.balanceObservations)..where(
+              (o) => o.transactionId.equals(id) & o.kind.equals('typed'),
+            ))
+            .getSingle();
+    final item = await personal
+        .into(personal.reconciliationItems)
+        .insert(
+          ReconciliationItemsCompanion.insert(
+            subjectKind: 'account',
+            subjectId: mpesa,
+            toAt: typed.at,
+            amountMinor: 5000,
+            currency: 'KES',
+            toObservationId: Value(typed.id),
+            createdAt: typed.at,
+          ),
+        );
+
+    await moves.move(id, 'shop1');
+
+    final kept = await (personal.select(
+      personal.reconciliationItems,
+    )..where((r) => r.id.equals(item))).getSingle();
+    expect(kept.toObservationId, isNull, reason: 'its observation went');
+    expect(kept.statedMinor, 420000, reason: 'what the person typed stays');
+  });
 }
