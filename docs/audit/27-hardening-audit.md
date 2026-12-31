@@ -177,7 +177,8 @@ Branch `feat/financial-integrity-hardening`.
 | HX-8 | Part | Tags and edit history move with it. Balance observations do not, and still go when the row leaves |
 | HX-9 | Part | The listed columns are carried. `other_balance_minor` and `transfer_account_id` name the source space's accounts, so they are dropped. There is no single row copier yet, and no test that compares every column |
 | HX-3 | Done | `06f60d36`. Owner pending until its moves are verified; finished on the next catch-up |
-| HX-4, HX-11, HX-20 | Open | Next |
+| HX-11 | Done | Put money in and Pay yourself: Personal's side and the saved move are written in one transaction before the business's side moves, which the journal makes recoverable; a run that stopped is found again and finished once. A transfer one business owns is saved before either side moves, and a run that stopped between the sides moves the other and pairs them there. "For the business" and "for me" were journaled earlier (kinds `for_business`, `for_me`). Tests in `between_own_spaces_test.dart` group "a stop part way (HX-11)" |
+| HX-4, HX-20 | In progress | Separate branches `feat/hx-4`, `feat/hx-20`, merged when done |
 | HX-30, 31, 32, 36, 37, 38, 39, 41 | Done | Merged from `feat/hx-calculations`. After review, goal dips and the make-it-last card also wait for a complete On hand |
 | HX-42 | Part | The interest kind and interval are saved. The guard against compounding interest that has already landed is not wired in: `savingsEstimate` never passes `interestLanded` |
 | HX-32 follow-up | Open | The space summary's In, Out and profit leave out records in other currencies without a note; only the balance has one |
