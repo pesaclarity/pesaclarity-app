@@ -18,7 +18,7 @@ import '../application/timesheet_providers.dart' show consultingClientsProvider;
 
 /// What mockup 20 says.
 abstract final class NewEngagementText {
-  static const title = 'New engagement';
+  static const title = 'Create engagement';
   static const step1 = 'Step 1 of 2 · Client and terms';
   static const step2 = 'Step 2 of 2 · Rate and retainer';
   static const client = 'Client';
@@ -74,7 +74,7 @@ abstract final class NewEngagementText {
 
 const _currencies = ['KES', 'EUR', 'USD', 'GBP'];
 
-/// "New engagement" (mockup 20): client and terms, then the billing basis,
+/// "Create engagement" (mockup 20): client and terms, then the billing basis,
 /// rate and an optional monthly retainer. Uses the engagement, billing
 /// rate and retainer schedule the app already keeps.
 class NewEngagementScreen extends ConsumerStatefulWidget {

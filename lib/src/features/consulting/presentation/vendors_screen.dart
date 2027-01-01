@@ -192,7 +192,7 @@ class _VendorFormState extends ConsumerState<_VendorForm> {
   @override
   Widget build(BuildContext context) {
     return SheetBody(
-      title: widget.vendor == null ? 'New vendor' : 'Vendor',
+      title: widget.vendor == null ? 'Create vendor' : 'Vendor',
       children: [
         SheetTextField('vendor-form', 'name', 'Name', _name),
         Wrap(

@@ -922,7 +922,7 @@ void main() {
     await tester.tap(find.byKey(const Key('plan-empty-new')));
     await tester.pumpAndSettle();
 
-    expect(find.text('New budget'), findsWidgets);
+    expect(find.text('Create budget'), findsWidgets);
     expect(find.text('Repeats'), findsNothing);
     expect(find.text('How often'), findsNothing);
     expect(find.text('First due date'), findsNothing);
