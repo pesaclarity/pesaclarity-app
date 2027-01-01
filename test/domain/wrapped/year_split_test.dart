@@ -26,6 +26,7 @@ void main() {
       subcategoryId: null,
       type: CategoryType.expense,
       isDailySpending: false,
+      isLoanInterest: false,
     );
     final parts = splitIntoParts(
       [payment],

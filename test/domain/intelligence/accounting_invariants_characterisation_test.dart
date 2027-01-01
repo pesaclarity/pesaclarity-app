@@ -117,7 +117,9 @@ void main() {
       expect(incomeOf(draw), 0);
     });
 
-    test('loan repayment: only the interest part is spending', () {
+    // HX-35 (owner, 1 Jan 2027): loan interest is a financial cost, never
+    // ordinary spending. Was: the interest part is spending.
+    test('loan repayment: only the interest part is a financial cost', () {
       final r = _e(
         amount: 1200000,
         kind: TransactionKind.loanRepayment,
@@ -125,7 +127,8 @@ void main() {
         interestPart: 150000,
       );
       expect(roleOf(r), LedgerRole.debtRepayment);
-      expect(spendingOf(r), 150000);
+      expect(spendingOf(r), 0);
+      expect(loanInterestOf(r), 150000);
     });
 
     test('loan repayment with no interest part reads as all principal', () {

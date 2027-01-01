@@ -299,6 +299,10 @@ List<(SliceKey, int)> spendingPartsOf(
       if (fee > 0) parts.add((const FeesSlice(), fee));
     case LedgerRole.reversal when entry.isInflow:
       parts.add((category, -entry.amountMinor));
+    // Loan interest, under its category: a financial cost, still money
+    // out (HX-35).
+    case LedgerRole.loanInterest:
+      parts.add((category, loanInterestOf(entry)));
     case _:
       break;
   }

@@ -262,6 +262,7 @@ typedef PartCategory = ({
   int? subcategoryId,
   CategoryType type,
   bool isDailySpending,
+  bool isLoanInterest,
 });
 
 /// [entries] with each split payment read as its parts: the one source
@@ -316,6 +317,7 @@ List<LedgerEntry> splitIntoParts(
           subcategoryId: category?.subcategoryId,
           categoryType: category?.type,
           isDailySpending: category?.isDailySpending ?? false,
+          isLoanInterest: category?.isLoanInterest ?? false,
           note: part.note ?? e.note,
           last: last,
           awayHeldForAccountId: part.spaceId == null

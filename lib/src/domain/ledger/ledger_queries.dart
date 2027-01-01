@@ -316,8 +316,8 @@ class LedgerQueries {
   LedgerFigure<int> spending(FinancialScope scope) =>
       totals(scope).map((t) => t.spendingMinor);
 
-  /// Charges: transaction costs, Fuliza's charges and what exchanges cost.
-  /// Loan interest is spending ([spending]), so money out counts it once.
+  /// Financial costs: transaction costs, Fuliza's charges, what exchanges
+  /// cost and loan interest (HX-35), which money out counts once.
   LedgerFigure<int> charges(FinancialScope scope) =>
       totals(scope).map((t) => t.feesMinor);
 

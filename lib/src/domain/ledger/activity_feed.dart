@@ -41,9 +41,11 @@ enum ActivityType {
       all => true,
       spending => role == LedgerRole.spending || role == LedgerRole.fee,
       dayToDay => entry.isDailySpending && role == LedgerRole.spending,
+      // Financial costs: loan interest is one, never spending (HX-35).
       fees =>
         role == LedgerRole.fee ||
             role == LedgerRole.feeRefund ||
+            loanInterestOf(entry) != 0 ||
             feeOf(entry) > 0 ||
             (entry.exchangeCostMinor ?? 0) != 0,
       moneyIn =>

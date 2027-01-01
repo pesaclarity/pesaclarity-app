@@ -50,7 +50,9 @@ List<RecurringCharge> detectRecurringCharges(
     if (!entry.isOutflow || !_chargeKinds.contains(entry.kind)) continue;
     if (entry.isDailySpending) continue;
     final role = roleOf(entry);
-    if (role != LedgerRole.spending && role != LedgerRole.debtRepayment) {
+    if (role != LedgerRole.spending &&
+        role != LedgerRole.loanInterest &&
+        role != LedgerRole.debtRepayment) {
       continue;
     }
     final key = entry.payeeId != null

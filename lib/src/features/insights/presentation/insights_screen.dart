@@ -263,7 +263,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
           caption: filter.moneyIn
               ? null
               : '${shownMoney(context, totals.incomeMinor)} in · '
-                    '${shownMoney(context, totals.feesMinor)} in fees',
+                    '${shownMoney(context, totals.feesOnlyMinor)} in fees',
           showEye: false,
         ),
       if (!summary.hasData)

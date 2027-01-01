@@ -1,5 +1,6 @@
 import '../../core/money/money.dart';
 import '../books/book_account.dart';
+import '../books/books.dart';
 import '../books/journal_balances.dart';
 import '../enums.dart';
 import '../ledger/fuliza.dart';
@@ -25,6 +26,7 @@ class LeakageBreakdown {
   const LeakageBreakdown({
     this.feesMinor = 0,
     this.fulizaMinor = 0,
+    this.loanInterestMinor = 0,
     this.fulizaShown = true,
     this.confirmedMinor = 0,
     this.confirmedByCategoryMinor = 0,
@@ -61,6 +63,7 @@ class LeakageBreakdown {
     final ledger = fuliza ?? FulizaLedger.of(all);
     var fees = 0;
     var fulizaFees = 0;
+    var interest = 0;
     for (final entry in all) {
       if (entry.occurredAt.isBefore(from) || !entry.occurredAt.isBefore(to)) {
         continue;
@@ -73,6 +76,8 @@ class LeakageBreakdown {
       }
       // What an own transfer across currencies cost to exchange.
       fees += entry.exchangeCostMinor ?? 0;
+      // Loan interest, however it was recorded (HX-35).
+      interest += loanInterestOf(entry);
       switch (roleOf(entry)) {
         case LedgerRole.fee:
           fees += entry.amountMinor;
@@ -86,6 +91,7 @@ class LeakageBreakdown {
             LedgerRole.ownTransfer ||
             LedgerRole.borrowing ||
             LedgerRole.saving ||
+            LedgerRole.loanInterest ||
             LedgerRole.awaitingPayee ||
             LedgerRole.correction ||
             LedgerRole.betweenSpaces ||
@@ -123,12 +129,12 @@ class LeakageBreakdown {
             !entry.occurredAt.isBefore(from) &&
             entry.occurredAt.isBefore(to) &&
             !assessedWhole.contains(entry.id) &&
-            spendingOf(entry) > 0)
+            _outlayOf(entry) > 0)
           LeakageAssessment(
             transactionId: entry.id,
             component: LeakageComponent.whole,
-            amountMinor: spendingOf(entry),
-            recognisedMinor: spendingOf(entry),
+            amountMinor: _outlayOf(entry),
+            recognisedMinor: _outlayOf(entry),
             state: LeakageState.confirmed,
             occurredAt: entry.occurredAt,
             currency: currency,
@@ -155,10 +161,22 @@ class LeakageBreakdown {
           dismissed++;
       }
     }
+    // Interest paid by hand, from money outside the books.
+    interest +=
+        journal
+            ?.adjustmentsIn(
+              currency: currency,
+              from: from,
+              to: to,
+              sources: const {JournalSource.handPayment},
+            )
+            .loanInterestMinor ??
+        0;
     final shown = journal?.fulizaShown ?? true;
     return LeakageBreakdown(
       feesMinor: shown ? fees : fees + fulizaFees,
       fulizaMinor: shown ? fulizaFees : 0,
+      loanInterestMinor: interest,
       fulizaShown: shown,
       confirmedMinor: confirmed,
       confirmedByCategoryMinor: byCategory,
@@ -196,8 +214,13 @@ class LeakageBreakdown {
   /// Leakage that counts: confirmed only.
   int get totalMinor => confirmedMinor;
 
-  /// Financial costs in the period: fees plus Fuliza fees.
-  int get costsMinor => feesMinor + fulizaMinor;
+  /// Loan interest in the period, however it was recorded (HX-35): a
+  /// financial cost, never ordinary spending, and never leakage unless the
+  /// person files it under a leakage category.
+  final int loanInterestMinor;
+
+  /// Financial costs in the period: fees, Fuliza fees and loan interest.
+  int get costsMinor => feesMinor + fulizaMinor + loanInterestMinor;
 
   /// Leakage by state, in the order Insights lists them.
   List<LeakageGroup> get groups => [
@@ -209,8 +232,15 @@ class LeakageBreakdown {
   List<LeakageGroup> get costGroups => [
     LeakageGroup('Fees', feesMinor),
     if (fulizaShown) LeakageGroup('Fuliza fees', fulizaMinor),
+    if (loanInterestMinor != 0)
+      LeakageGroup('Loan interest', loanInterestMinor),
   ];
 }
+
+/// What [entry] cost as leakage would count it: its spending, or its loan
+/// interest, which is leakage only when the person deems it avoidable by
+/// filing it under a leakage category (HX-35).
+int _outlayOf(LedgerEntry entry) => spendingOf(entry) + loanInterestOf(entry);
 
 /// Why spending filed under Begging is confirmed leakage without review:
 /// the person's established choice of that category (owner, 2026-12-16).

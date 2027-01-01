@@ -187,7 +187,7 @@ class YearLedger {
       from: from.startInstant,
       to: to.startInstant,
     );
-    var exchange = 0, interest = 0;
+    var exchange = 0;
     final unconverted = <String, int>{};
     for (final e in inStretch) {
       if (e.currency != code) {
@@ -202,7 +202,6 @@ class YearLedger {
               ?.fulizaChargesMinor ??
           0;
       exchange += e.exchangeCostMinor ?? 0;
-      interest += interestOf(e);
     }
     return YearLedger(
       currency: code,
@@ -214,7 +213,7 @@ class YearLedger {
       },
       fulizaChargesMinor: fuliza,
       exchangeMinor: exchange,
-      interestMinor: interest,
+      interestMinor: figure.value.loanInterestMinor,
       unconverted: unconverted,
       incomplete: figure.incomplete.toSet(),
       profitAndLoss: business ? queries.profitAndLossOf(year).value : null,
@@ -251,8 +250,8 @@ class YearLedger {
   /// of [LedgerTotals.feesMinor].
   final int exchangeMinor;
 
-  /// Interest paid on loans other than Fuliza: spending, filed under Loan
-  /// interest ([interestOf]).
+  /// Loan interest other than Fuliza's, however it was recorded: a
+  /// financial cost, part of [LedgerTotals.feesMinor] (HX-35).
   final int interestMinor;
 
   /// Records in another currency with no rate to convert them, by
@@ -287,10 +286,13 @@ class YearLedger {
   /// Money out: spending and charges, as Home counts it.
   int get moneyOutMinor => totals.spendingMinor + totals.feesMinor;
 
-  /// Charges other than Fuliza's and exchange: transaction costs and bank
-  /// charges. The three parts add up to [LedgerTotals.feesMinor].
-  int get chargesMinor => totals.feesMinor - fulizaChargesMinor - exchangeMinor;
+  /// Charges other than Fuliza's, exchange and loan interest: transaction
+  /// costs and bank charges. The four parts add up to
+  /// [LedgerTotals.feesMinor].
+  int get chargesMinor =>
+      totals.feesMinor - fulizaChargesMinor - exchangeMinor - interestMinor;
 
-  /// Financial costs: every fee and charge, and loan interest.
-  int get financialCostsMinor => totals.feesMinor + interestMinor;
+  /// Financial costs: every fee and charge, and loan interest, counted once
+  /// in [LedgerTotals.feesMinor] (HX-35).
+  int get financialCostsMinor => totals.feesMinor;
 }

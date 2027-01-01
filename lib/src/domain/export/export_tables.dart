@@ -167,7 +167,13 @@ ExportTable tagTotalsTable(
     );
   return ExportTable(
     title: 'Tags',
-    columns: const ['Tag', 'Transactions', 'Spending', 'Income', 'Fees'],
+    columns: const [
+      'Tag',
+      'Transactions',
+      'Spending',
+      'Income',
+      'Financial costs',
+    ],
     rows: [
       for (final s in sorted)
         [

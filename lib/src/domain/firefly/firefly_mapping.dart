@@ -567,6 +567,7 @@ List<FireflyPart> fireflyParts(
       // moved, like any correction.
       break;
     case LedgerRole.spending ||
+        LedgerRole.loanInterest ||
         LedgerRole.fee ||
         LedgerRole.feeRefund ||
         LedgerRole.tax:
