@@ -408,7 +408,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Compare with a friend'), findsNothing);
+    expect(find.text('Annual comparison'), findsNothing);
     final sheet = find.byType(WrapShareSheet);
     Finder inSheet(String text) =>
         find.descendant(of: sheet, matching: find.text(text));
