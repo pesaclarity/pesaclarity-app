@@ -165,7 +165,7 @@ abstract final class BalanceText {
       "happened between them. Where they don't agree, here is the likely "
       'reason.';
   static const alreadyRight = 'Already right';
-  static const earlierDifferences = 'LINEAGE GAPS';
+  static const earlierDifferences = 'HISTORICAL BALANCE DIFFERENCES';
   static const everyMessageAgrees = 'Every message agrees';
   static String fixAll(int n) => n == 1 ? 'Fix it' : 'Fix all $n';
   static String gapHeader(String account, String amount, bool more) =>

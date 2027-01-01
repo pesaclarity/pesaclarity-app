@@ -308,7 +308,8 @@ void main() {
     final before = (await tester.runAsync(
       () => c.read(balancesOverviewProvider.future),
     ))!.byId(ids.mpesa)!;
-    // The gap is listed under Lineage gaps, which pushes the button down.
+    // The gap is listed under Historical balance differences, which pushes
+    // the button down.
     expect(find.byKey(const Key('balance-check-earlier')), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('balance-check-fix-all')));
     await settle(tester);
