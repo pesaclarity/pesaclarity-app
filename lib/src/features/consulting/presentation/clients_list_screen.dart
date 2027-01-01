@@ -211,7 +211,7 @@ class _ClientTile extends ConsumerWidget {
   }
 }
 
-/// New client, or Edit for [client] (mockup 03 B). Returns the saved id.
+/// Create client, or Edit for [client] (mockup 03 B). Returns the saved id.
 Future<int?> showClientForm(BuildContext context, {ClientRow? client}) =>
     showAppSheet<int>(
       context: context,
@@ -282,7 +282,7 @@ class _ClientFormState extends ConsumerState<_ClientForm> {
   @override
   Widget build(BuildContext context) {
     return SheetBody(
-      title: widget.client == null ? 'New client' : 'Client',
+      title: widget.client == null ? 'Create client' : 'Client',
       children: [
         SheetTextField('client-form', 'name', 'Name', _name),
         SheetTextField('client-form', 'pin', 'KRA PIN (optional)', _pin),

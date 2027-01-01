@@ -72,7 +72,7 @@ class ConsultingHomeScreen extends ConsumerWidget {
           ]
         : <Widget>[
             ..._outstanding(v),
-            const LedgerSection('Do next'),
+            const LedgerSection('Pending actions'),
             LedgerRow(
               key: const Key('home-unbilled'),
               icon: Icons.schedule_outlined,
@@ -89,7 +89,7 @@ class ConsultingHomeScreen extends ConsumerWidget {
                   ? Icons.check_rounded
                   : Icons.warning_amber_rounded,
               tone: v.late.isEmpty ? null : Theme.of(context).colorScheme.error,
-              title: 'Late invoices',
+              title: 'Overdue invoices',
               subtitle: v.late.isEmpty
                   ? 'None late'
                   : '${v.late.length} late · oldest '
@@ -100,7 +100,7 @@ class ConsultingHomeScreen extends ConsumerWidget {
             LedgerRow(
               key: const Key('home-unmatched'),
               icon: Icons.swap_horiz_rounded,
-              title: 'Money in to match',
+              title: 'Payment reconciliation',
               subtitle: v.unmatched + v.reported == 0
                   ? 'All matched'
                   : '${v.unmatched} not matched · '
@@ -108,7 +108,7 @@ class ConsultingHomeScreen extends ConsumerWidget {
               onTap: () => context.push(AppRoutes.consultingReconciliation),
             ),
             LedgerSection(
-              'Owed by',
+              'Outstanding receivables',
               action: 'Clients',
               actionKey: const Key('home-clients'),
               onAction: () => context.go(AppRoutes.people),

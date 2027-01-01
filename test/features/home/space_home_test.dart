@@ -165,7 +165,12 @@ void main() {
       find.text('November · counted when sold or invoiced'),
       findsOneWidget,
     );
-    for (final quick in ['Bought', 'Got paid', 'Paid', 'Close day']) {
+    for (final quick in [
+      'Record purchase',
+      'Record payment received',
+      'Paid',
+      'Close day',
+    ]) {
       expect(find.text(quick), findsOneWidget);
     }
     expect(find.byKey(const Key('quick-money')), findsNothing);
