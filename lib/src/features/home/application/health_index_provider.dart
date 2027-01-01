@@ -27,8 +27,9 @@ class HealthOnHome {
   final int? change;
 
   /// What the score could not count, named for the card's "without …":
-  /// savings accounts with no rate or no known balance, and records in a
-  /// currency with no rate. Empty when nothing is left out (HX-31).
+  /// savings accounts with no rate or no known balance, and records in
+  /// another currency, which it does not convert. Empty when nothing is
+  /// left out (HX-31).
   final List<String> leftOut;
 }
 
@@ -96,7 +97,7 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
       where: (a) => a.isSavings && !unanchored.contains(a.id),
     );
     leftOutIds.addAll(savings.leftOut);
-    // Records with no rate stay in their own currency, which the score
+    // Records in another currency stay in it, rate or not: the score
     // cannot count: said, not dropped silently.
     otherCurrency += entries
         .where((e) => plan.month.contains(e.date) && e.currency != base)
@@ -127,9 +128,9 @@ final healthIndexProvider = FutureProvider<HealthOnHome?>((ref) async {
   final leftOut = [
     for (final id in (leftOutIds.toList()..sort())) names[id] ?? 'An account',
     if (otherCurrency == 1)
-      '1 record with no rate'
+      '1 record in another currency'
     else if (otherCurrency > 1)
-      '$otherCurrency records with no rate',
+      '$otherCurrency records in another currency',
   ];
   return HealthOnHome(
     current,
