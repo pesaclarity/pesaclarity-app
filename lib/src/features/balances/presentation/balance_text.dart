@@ -211,7 +211,7 @@ abstract final class BalanceText {
   // The gap sheet.
   static const likelyTheMissingOne = 'LIKELY THE MISSING ONE';
   static const otherLeads = 'COULD ALSO BE';
-  static const waitingToCheck = 'WAITING IN MESSAGES TO CHECK';
+  static const waitingToCheck = 'WAITING IN MESSAGE REVIEW';
   static String everythingOn(String account) => 'EVERYTHING ON $account';
   static const fulizaWorkedOut = 'FULIZA, FROM THE BALANCES';
   static const checkThisMessage = 'Check this message';
@@ -363,7 +363,7 @@ abstract final class BalanceText {
   static const seeAllBalances = 'See all balances';
   static String fulizaTakenOff(String amount) => 'Includes $amount Fuliza owed';
 
-  // Home and Messages to check.
+  // Home and Message review.
   static String doesNotAddUp(String account) => "$account doesn't add up";
   static String unaccounted(String amount, String since) =>
       '$amount unaccounted for since $since';

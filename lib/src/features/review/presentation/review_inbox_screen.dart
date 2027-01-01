@@ -75,12 +75,12 @@ class _ReviewInboxState extends ConsumerState<ReviewInboxScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Messages to check'),
+        title: const Text('Message review'),
         actions: const [AmountsEye(), SizedBox(width: 8)],
       ),
       body: switch (pending) {
         AsyncValue(hasValue: false, hasError: true) => ErrorView(
-          'Messages to check could not load.',
+          'Message review could not load.',
           onRetry: () => ref.invalidate(pendingReviewProvider),
         ),
         AsyncValue(hasValue: false) => const LoadingView(),

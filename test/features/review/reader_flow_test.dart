@@ -232,7 +232,7 @@ void main() {
     await openThingsToSort(tester);
     await tester.tap(find.byKey(const Key('home-review')));
     await tester.pumpAndSettle();
-    expect(find.text('Messages to check'), findsOneWidget);
+    expect(find.text('Message review'), findsOneWidget);
     expect(find.textContaining('Suggested: Money out · 1,250'), findsOneWidget);
 
     await tester.tap(find.textContaining('Dear Customer'));

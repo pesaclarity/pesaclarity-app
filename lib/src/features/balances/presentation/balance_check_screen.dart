@@ -660,7 +660,7 @@ void _openMessage(BuildContext context, int id) {
   router.push(AppRoutes.reviewMessage(id));
 }
 
-/// Messages from [accountId]'s institution waiting in Messages to check,
+/// Messages from [accountId]'s institution waiting in Message review,
 /// with the reader's suggested amount and direction.
 final gapWaitingProvider = Provider.family<List<WaitingMessage>, int>((
   ref,

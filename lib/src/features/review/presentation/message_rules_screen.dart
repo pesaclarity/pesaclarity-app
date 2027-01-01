@@ -50,15 +50,15 @@ abstract final class RuleText {
       '$institution messages on $line';
 
   static String offNote(int n) =>
-      'Off: new messages like this go to Messages to check. '
+      'Off: new messages like this go to Message review. '
       'The ${messages(n)} already set aside stay set aside.';
 
   static String undoNote(int n) =>
-      'Undo puts its ${messages(n)} back in Messages to check.';
+      'Undo puts its ${messages(n)} back in Message review.';
 
   static String undone(int n) =>
       'Undone. ${n == 1 ? '1 message is' : '$n messages are'} back in '
-      'Messages to check.';
+      'Message review.';
 }
 
 String _institutionName(WidgetRef ref, String id) {

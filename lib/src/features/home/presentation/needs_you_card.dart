@@ -189,7 +189,7 @@ class FinancialHealthCard extends ConsumerWidget {
           title: 'Money in to sort ($count)',
           detail: sorted.amountMinor > 0
               ? money(sorted.amountMinor)
-              : 'Messages to check',
+              : 'Message review',
           action: 'Sort',
           onTap: (c) => c.push(AppRoutes.thingsToSort),
         ),
