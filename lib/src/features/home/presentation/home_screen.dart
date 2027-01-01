@@ -179,10 +179,10 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-/// A services business's quick records on Today, two by two: Got paid,
-/// Spent, Log hours, Billed. Below them, its cash book and More ways to
-/// record: cash in or out, pay yourself and statements. A shop has the
-/// round actions of [_Acts] instead.
+/// A services business's quick records on Today, two by two: Record
+/// payment received, Spent, Log hours, Billed. Below them, its cash book
+/// and More ways to record: cash in or out, pay yourself and statements. A
+/// shop has the round actions of [_Acts] instead.
 class _QuickButtons extends StatelessWidget {
   const _QuickButtons();
 
@@ -191,7 +191,7 @@ class _QuickButtons extends StatelessWidget {
     final colors = PesaColors.of(context);
     final buttons = [
       _QuickButton(
-        'Got paid',
+        'Record payment received',
         'A client pays what they owe',
         () => showGotPaidSheet(context),
       ),
@@ -440,8 +440,9 @@ class _SalesWays extends StatelessWidget {
   }
 }
 
-/// A shop's round actions on Today (Ledger): Bought, Got paid, Paid and
-/// Close day, then More for the other ways to record.
+/// A shop's round actions on Today (Ledger): Record purchase, Record
+/// payment received, Paid and Close day, then More for the other ways to
+/// record.
 class _Acts extends StatelessWidget {
   const _Acts();
 
@@ -450,13 +451,13 @@ class _Acts extends StatelessWidget {
     final acts = [
       (
         'quick-bought',
-        'Bought',
+        'Record purchase',
         Icons.shopping_cart_outlined,
         () => showBoughtSheet(context),
       ),
       (
         'quick-got-paid',
-        'Got paid',
+        'Record payment received',
         Icons.south_west,
         () => showGotPaidSheet(context),
       ),
