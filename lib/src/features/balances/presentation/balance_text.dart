@@ -33,7 +33,7 @@ abstract final class BalanceText {
   static String openSavings(String name) => 'Open $name';
   static const inTheWallet = 'In the wallet';
   static const fulizaOwedLabel = 'Fuliza owed';
-  static const worth = 'Worth';
+  static const worth = 'Net account balance';
   static const fulizaIsPaid = 'Fuliza is paid';
   static const fulizaMarkedPaid =
       'Fuliza marked as paid. It shows in Activity as a balance correction.';
