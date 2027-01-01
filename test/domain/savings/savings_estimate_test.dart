@@ -64,6 +64,34 @@ void main() {
     );
   });
 
+  test('interest from a reading is in what it held from that day, and '
+      'marks the day real interest landed (HX-42)', () {
+    // KES 73,000 paid in on 1 Dec; read KES 73,001 on 3 Dec (KES 1.00
+    // interest); KES 36,500 taken out on 4 Dec. 3 Dec on KES 73,001, 4 and
+    // 5 Dec on KES 36,501, at 10% simple:
+    // (7,300,100 + 2 x 3,650,100) x 1,000 / 3,650,000 = 4000.05: KES 40.00.
+    final a = account(
+      [
+        move(1, 1, 7300000),
+        SavingsEntry(
+          transactionId: 2,
+          kind: SavingsEntryKind.interest,
+          at: on(3),
+          amountMinor: 100,
+          pocketId: 1,
+        ),
+        move(3, 4, -3650000),
+      ],
+      [PocketReading(at: on(3), balanceMinor: 7300100)],
+    );
+    expect(a.balanceMinor, 3650100);
+    final e = savingsEstimate(a, tenPercent, CalendarDate(2026, 12, 6))!;
+    expect(
+      (e.grossMinor, e.from, e.days),
+      (4000, CalendarDate(2026, 12, 3), 3),
+    );
+  });
+
   test('from the first rate when it began later', () {
     final a = account([move(1, 1, 3650000)]);
     final e = savingsEstimate(
