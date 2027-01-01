@@ -184,7 +184,8 @@ Branch `feat/financial-integrity-hardening`.
 | HX-4 | Done | The source of an owner change is the account's home space: preview, apply, Undo and finishing after a stop all read and move from there, journaled. A payment following its account's owner to Personal is copied, not filed as This was for me. Owners recorded before this keep their payments where they are until changed again (`ownership.followingOwner`); later payments follow at catch-up. Tests in `space_accounts_test.dart` group HX-4 |
 | HX-30, 31, 32, 36, 37, 38, 39, 41 | Done | Merged from `feat/hx-calculations`. After review, goal dips and the make-it-last card also wait for a complete On hand |
 | HX-42 | Part | The interest kind and interval are saved. The guard against compounding interest that has already landed is not wired in: `savingsEstimate` never passes `interestLanded` |
-| HX-32 follow-up | Open | The space summary's In, Out and profit leave out records in other currencies without a note; only the balance has one |
+| HX-32 follow-up | Done | The space summary counts the month's records in another currency (own transfers aside), which In, out and profit leave out as the books do, and Home says "Without N records in another currency". `space_summary_test.dart` |
+| Review, low | Done | Financial health names what it leaves out as "records in another currency": it converts none, rate or not. The Personal Your year card reads "Money in less spending and fees", as its money in includes payments not yet classified |
 | HX-35 | Open | Loan interest is spending throughout the money_audit expected values. Moving it beside fees needs a decision |
 | HX-40 | Open | Needs a migration |
 | HX-50, 51, 52, 55, 60, 61, 62 | Done | Merged from `feat/hx-year-messages`. After review, suppliers paid from the owner's account count as cash out, and a rule's sender check looks only at its own institution |
