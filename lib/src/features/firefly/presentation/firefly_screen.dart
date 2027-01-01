@@ -335,7 +335,7 @@ class _FireflyScreenState extends ConsumerState<FireflyScreen> {
   }) {
     final today = CalendarDate.local(ref.watch(clockProvider)());
     return [
-      ...ledgerGroup(title: 'What to send', [
+      ...ledgerGroup(title: 'Sync settings', [
         for (final choice in view.spaces)
           SwitchListTile.adaptive(
             key: Key('firefly-space-${choice.space.id}'),
