@@ -2514,7 +2514,7 @@ class DailyAmounts extends Table {
   Set<Column> get primaryKey => {day};
 }
 
-/// What the person skipped in Things to sort, Not yet sorted and Messages
+/// What the person skipped in Review centre, Not yet sorted and Messages
 /// to check: it leaves those lists and their counts but stays in totals
 /// and Activity, and waits in Profile › Sorting › Skipped to be sorted
 /// later. Nothing learns from a skipped item.

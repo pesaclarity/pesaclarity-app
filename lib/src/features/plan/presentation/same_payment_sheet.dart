@@ -193,7 +193,7 @@ class _Side extends StatelessWidget {
   );
 }
 
-/// "Rent: same payment?" in Things to sort, one for each bill a guessed
+/// "Rent: same payment?" in Review centre, one for each bill a guessed
 /// payment may have paid this month (SB-6).
 class SamePaymentCards extends ConsumerWidget {
   const SamePaymentCards({super.key});

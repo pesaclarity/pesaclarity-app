@@ -149,7 +149,7 @@ void main() {
         SortThing(SortGroup.whenYouHaveTime, 'support'),
       ],
     );
-    expect(find.text('Things to sort (4)'), findsOneWidget);
+    expect(find.text('Review centre (4)'), findsOneWidget);
     expect(
       find.text('3 not yet sorted, Food at 80% and 2 more'),
       findsOneWidget,

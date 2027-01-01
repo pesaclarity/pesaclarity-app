@@ -201,7 +201,7 @@ void main() {
     expect(find.byKey(const Key('update-required')), findsNothing);
   });
 
-  testWidgets('the card is in Things to sort, under When you have time', (
+  testWidgets('the card is in Review centre, under When you have time', (
     tester,
   ) async {
     final db = openTestDatabase();

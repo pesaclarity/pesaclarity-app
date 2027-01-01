@@ -139,7 +139,7 @@ void main() {
   });
 
   testAppWidgets(
-    'skipped at setup, it is offered once more in Things to sort, then '
+    'skipped at setup, it is offered once more in Review centre, then '
     'only in Settings',
     (tester) async {
       await toYourMoney(tester);

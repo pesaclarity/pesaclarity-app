@@ -84,7 +84,7 @@ class SkippedScreen extends ConsumerWidget {
       } else if (kind == 'message' && id != null) {
         await context.push(AppRoutes.reviewMessage(id));
       } else {
-        showNote(context, '${s.title} is back in Things to sort.');
+        showNote(context, '${s.title} is back in Review centre.');
       }
     }
 

@@ -57,7 +57,7 @@ abstract final class StillOwedText {
 String? _day(CalendarDate? d) =>
     d == null ? null : '${d.day} ${monthLabel(d.yearMonth).split(' ').first}';
 
-/// "Fuliza: still owed?" in Things to sort, while the question is open.
+/// "Fuliza: still owed?" in Review centre, while the question is open.
 class FulizaStillOwedCard extends ConsumerWidget {
   const FulizaStillOwedCard({super.key});
 
