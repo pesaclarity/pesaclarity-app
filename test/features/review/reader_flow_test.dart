@@ -286,7 +286,7 @@ void main() {
     expect(find.textContaining('Suggested: A notice'), findsOneWidget);
     await tester.tap(find.textContaining('verification code'));
     await tester.pumpAndSettle();
-    await tapText(tester, "It's not money");
+    await tapText(tester, 'Not a transaction');
     // D-14: it opens the Not money sheet; "Ignore this message" is chosen.
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),

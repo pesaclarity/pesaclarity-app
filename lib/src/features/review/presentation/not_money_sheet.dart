@@ -10,7 +10,7 @@ import '../application/review_providers.dart';
 /// What the "Not money" sheet says (Phase 1, screen 1; mockup approved as
 /// D-14).
 abstract final class NotMoneyText {
-  static const open = "It's not money";
+  static const open = 'Not a transaction';
   static const title = 'Not money';
   static const one = 'Ignore this message';
   static const all = 'Ignore all like this';

@@ -26,7 +26,7 @@ import '../features/balances/balances_harness.dart';
 import '../helpers/app_fonts.dart';
 import '../helpers/test_app.dart';
 
-// "It's not money" opens the Not money sheet (Phase 1, screen 1, S5).
+// "Not a transaction" opens the Not money sheet (Phase 1, screen 1, S5).
 // D-14 changed what it does: before, clearing a notice remembered its
 // format at once and set the others like it aside; now "Ignore this
 // message" clears it alone, and "Ignore all like this" makes a rule at
@@ -142,7 +142,7 @@ void main() {
     await settle(tester);
   }
 
-  /// "It's not money" on message [id]: this one, or all like it.
+  /// "Not a transaction" on message [id]: this one, or all like it.
   Future<void> notMoney(
     WidgetTester tester,
     int id, {
