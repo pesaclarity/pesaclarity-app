@@ -131,7 +131,7 @@ class _SpacesScreenState extends ConsumerState<SpacesScreen> {
             ListTile(
               key: const Key('spaces-open-in'),
               leading: const Icon(Icons.login_outlined),
-              title: const Text('Opens in'),
+              title: const Text('Default space'),
               subtitle: Text(
                 openChoiceLabel(ref.watch(openSpaceSettingProvider), spaces),
               ),
