@@ -326,7 +326,7 @@ class DocumentSettingsScreen extends ConsumerWidget {
               ),
             ),
           ]),
-          ...ledgerGroup(title: 'Look', [
+          ...ledgerGroup(title: 'Appearance', [
             ListTile(
               key: const Key('documents-numbering'),
               title: const Text('Numbering'),

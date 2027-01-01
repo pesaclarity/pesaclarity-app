@@ -58,7 +58,7 @@ class _InvoiceTemplateScreenState extends ConsumerState<InvoiceTemplateScreen> {
                 : const LoadingView()
           : LedgerPageList(
               children: [
-                ...ledgerGroup(title: 'Look', [
+                ...ledgerGroup(title: 'Appearance', [
                   ListTile(
                     key: const Key('template-look'),
                     title: const Text('Invoice look'),
