@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
-import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/data/repositories/goals_repository.dart';
 import 'package:pesaclarity/src/data/repositories/ledger_answers.dart';
 import 'package:pesaclarity/src/domain/goals/goals_aside.dart';
@@ -117,12 +116,9 @@ void main() {
     await tester.scrollUntilVisible(find.text('School fees'), 200);
     expect(find.byKey(Key('goal-kept-aside-$id')), findsOneWidget);
     expect(find.text('Kept aside'), findsOneWidget);
-    final saved = await tester.runAsync(
-      () =>
-          DriftAppSettingsRepository(db)
-              .readJson(KeptAsideController.settingsKey),
-    );
-    expect(KeptAsideSettings.fromJson(saved).isKept(id!), isTrue);
+    // Kept in its table (HX-40; was: read back from the setting).
+    final saved = await tester.runAsync(() => LedgerAnswers.keptAside(db));
+    expect(saved!.isKept(id!), isTrue);
   });
 
   test('a goal kept aside comes off On hand; a dip shows once free money '

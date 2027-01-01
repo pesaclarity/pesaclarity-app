@@ -4,7 +4,8 @@
 // exact integer ratios, own-move answers, Plan's carried arrears, goals
 // kept aside, and the likely matches the person turned down. The settings
 // stay and are still written for one release, so a file taken back to
-// version 101 reads what it always read. Synthetic data.
+// version 101 reads what it always read; version 115 (HX-40) stops that for
+// carried arrears and goals kept aside. Synthetic data.
 import 'dart:convert';
 import 'dart:io';
 
@@ -272,31 +273,24 @@ void main() {
         ['20:21', '4:9', '6:12'],
       );
 
+      // Carried arrears and goals kept aside are written to their tables
+      // alone since version 115 (HX-40; were: written to the settings too).
       final arrear = CarriedArrear.fromJson(_arrears.first)!;
       await DriftPlanRepository(db).saveCarriedArrears([arrear]);
       expect(await DriftPlanRepository(db).carriedArrears(), hasLength(1));
-      expect(
-        await settings.readJson(DriftPlanRepository.carriedArrearsKey),
-        isNull,
-        reason: 'a list, not an object',
-      );
-      final saved =
+      final arrearsSetting =
           await (db.select(db.appSettings)..where(
                 (s) => s.key.equals(DriftPlanRepository.carriedArrearsKey),
               ))
-              .getSingle();
-      expect(jsonDecode(saved.value), [arrear.toJson()]);
+              .getSingleOrNull();
+      expect(arrearsSetting, isNull);
 
       await LedgerAnswers.saveKeptAside(
         db,
         KeptAsideSettings({3: KeptAside(gapMinor: 700000)}),
       );
       expect((await LedgerAnswers.keptAside(db)).byGoal.keys, [3]);
-      expect(await settings.readJson(LedgerAnswers.keptAsideKey), {
-        'goals': {
-          '3': {'gap': 700000, 'seenDip': 0},
-        },
-      });
+      expect(await settings.readJson(LedgerAnswers.keptAsideKey), isNull);
 
       final rates = ExchangeRates.fromSaved({
         ..._latest,

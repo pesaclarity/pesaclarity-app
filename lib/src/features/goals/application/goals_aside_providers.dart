@@ -10,8 +10,8 @@ import '../../currency/application/currency_controller.dart';
 /// person answered after a dip. Kept in the space's settings: a note in the
 /// app, never a bank lock.
 class KeptAsideController extends AsyncNotifier<KeptAsideSettings> {
-  /// Where they were kept before version 102; still written for one
-  /// release, read from `kept_aside_goals` (DB-43).
+  /// Where they were kept before version 102; read from
+  /// `kept_aside_goals` (DB-43), and no longer written (HX-40).
   static const settingsKey = LedgerAnswers.keptAsideKey;
 
   @override
