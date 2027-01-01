@@ -194,3 +194,15 @@ Branch `feat/financial-integrity-hardening`.
 | Account ownership screen | Done | Approved mockup. Titled Account ownership (27a); group "Unassigned accounts"; other spaces headed with their kind ("Duka · Business"). An owner change not confirmed shows "Not confirmed" and "Moving X of Y transactions", Y counted when the move starts (settings `ownership.moving`) and kept across a stop, with the note on when ownership is confirmed; the note shows only while one is not confirmed. Tests in `space_accounts_test.dart`, `space_accounts_screen_test.dart`; shot `account-ownership-not-confirmed` |
 | Naming (27a) | Done | Every row applied, display text only: no field, route, setting key, Firefly name or id changed. "Where it stays" uses kept (real sales, stock and statement columns, supplier payable, Money lent category, Ask Fuliza reply, Firefly "Not yet sorted"). The Not a transaction sheet is titled so. Also applied where the same figure shows under the old label: the Health owed card, the open Fuliza item sheet and the balance check heading. Invoice package no longer cut off on narrow phones (buttons stack). Open wording questions are listed under Unresolved |
 
+
+## 7. Unresolved
+
+Naming questions for the owner, left as they were:
+
+- Buttons still say "New client", "New engagement", "New vendor", "New budget" and "New goal" while the screens they open are titled "Create …". The matrix covers the Plus menu and titles only.
+- "New bill" sits beside "Create budget" in the same Plan sheet.
+- The consulting Plus menu keeps "Record expense": it opens business expenses, not money out.
+- The Needs you card says "Unrecognised messages" while its detail reads "Recognised, but the amount or balance could not be read".
+- "Invoice look" (row and screen) keeps its name; only the "Look" group headings became "Appearance".
+- The cash book's empty note "Sales and costs show here…" and "What you owe Fuliza shows as a debt on M-Pesa" (My accounts settings) are prose, not labels.
+- The privacy policy (`assets/policy/privacy_policy.md`) still says "Messages to check": it is versioned legal text.
