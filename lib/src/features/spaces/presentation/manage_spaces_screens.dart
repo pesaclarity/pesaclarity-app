@@ -116,7 +116,7 @@ class _SpacesScreenState extends ConsumerState<SpacesScreen> {
               ),
             ],
           ),
-          ...ledgerGroup(title: 'Also', [
+          ...ledgerGroup(title: 'Additional settings', [
             // Owners are kept in Personal, which reads every shared
             // account (D-22).
             if (activeId == personalSpaceId)

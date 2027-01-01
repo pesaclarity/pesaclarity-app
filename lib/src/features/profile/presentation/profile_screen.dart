@@ -305,7 +305,7 @@ class SettingsSpaceScreen extends ConsumerWidget {
             r.sells == BusinessSells.services ? 'Documents' : 'Selling',
             r.businessRows,
           ),
-        ..._group('Also', [subscriptions, sorting]),
+        ..._group('Additional settings', [subscriptions, sorting]),
         // Tax computation, in every space (D-1).
         const _Padded(TaxOptInCard()),
       ],
