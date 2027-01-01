@@ -250,7 +250,7 @@ void main() {
     'Goals': AppRoutes.goals,
     'Insights': AppRoutes.insights,
     'Balances': AppRoutes.balances,
-    'My accounts': AppRoutes.myAccounts,
+    'Accounts': AppRoutes.myAccounts,
     'Support': AppRoutes.support,
     'Profile': AppRoutes.profile,
     'Messages to check': AppRoutes.review,

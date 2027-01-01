@@ -251,7 +251,7 @@ void main() {
               GoRoute(
                 path: '/home/profile/accounts/choose',
                 builder: (_, _) =>
-                    const Scaffold(body: Text('Add or remove accounts')),
+                    const Scaffold(body: Text('Manage accounts')),
               ),
             ],
           ),

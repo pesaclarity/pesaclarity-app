@@ -85,7 +85,7 @@ class BusinessOrPersonalScreen extends ConsumerWidget {
                 const LedgerSection('Accounts'),
                 if (lines.isEmpty)
                   const LedgerNote(
-                    'Add accounts in My accounts, then choose here.',
+                    'Add accounts in Accounts, then choose here.',
                   )
                 else
                   for (final (i, line) in lines.indexed) ...[
