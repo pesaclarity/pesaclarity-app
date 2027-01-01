@@ -1047,37 +1047,47 @@ class InvoicePaymentActions extends ConsumerWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(ledgerGutter, 18, ledgerGutter, 8),
-          child: Row(
-            children: [
-              if (row.outstandingMinor > 0) ...[
-                Expanded(
-                  child: SizedBox(
-                    height: Layout.minTouch,
-                    child: FilledButton(
-                      key: const Key('invoice-pay'),
-                      onPressed: () => showAppSheet<void>(
-                        context: context,
-                        builder: (_) => RecordPaymentSheet(row),
-                      ),
-                      child: const Text('Record payment', maxLines: 1),
-                    ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final pay = SizedBox(
+                height: Layout.minTouch,
+                child: FilledButton(
+                  key: const Key('invoice-pay'),
+                  onPressed: () => showAppSheet<void>(
+                    context: context,
+                    builder: (_) => RecordPaymentSheet(row),
                   ),
+                  child: const Text('Record payment', maxLines: 1),
                 ),
-                const SizedBox(width: 8),
-              ],
-              Expanded(
-                child: SizedBox(
-                  height: Layout.minTouch,
-                  child: OutlinedButton.icon(
-                    key: const Key('invoice-package'),
-                    onPressed: () =>
-                        context.push(AppRoutes.consultingPackage(invoiceId)),
-                    icon: const Icon(Icons.send_outlined, size: 18),
-                    label: const Text('Invoice package', maxLines: 1),
-                  ),
+              );
+              final package = SizedBox(
+                height: Layout.minTouch,
+                child: OutlinedButton.icon(
+                  key: const Key('invoice-package'),
+                  onPressed: () =>
+                      context.push(AppRoutes.consultingPackage(invoiceId)),
+                  icon: const Icon(Icons.send_outlined, size: 18),
+                  label: const Text('Invoice package', maxLines: 1),
                 ),
-              ),
-            ],
+              );
+              if (row.outstandingMinor <= 0) return package;
+              // Side by side only where both labels fit on one line at the
+              // person's text size; else one above the other.
+              final scale = MediaQuery.textScalerOf(context).scale(1);
+              if (constraints.maxWidth < 400 * scale) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [pay, const SizedBox(height: 8), package],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: pay),
+                  const SizedBox(width: 8),
+                  Expanded(child: package),
+                ],
+              );
+            },
           ),
         ),
         if (row.outstandingMinor > 0) ...[
