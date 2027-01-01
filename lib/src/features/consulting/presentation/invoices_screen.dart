@@ -1073,7 +1073,7 @@ class InvoicePaymentActions extends ConsumerWidget {
                     onPressed: () =>
                         context.push(AppRoutes.consultingPackage(invoiceId)),
                     icon: const Icon(Icons.send_outlined, size: 18),
-                    label: const Text('Package', maxLines: 1),
+                    label: const Text('Invoice package', maxLines: 1),
                   ),
                 ),
               ),

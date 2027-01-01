@@ -48,7 +48,7 @@ class _PackageScreenState extends ConsumerState<PackageScreen> {
     final muted = Theme.of(context).textTheme.bodySmall!
         .copyWith(color: PesaColors.of(context).textMuted);
     return Scaffold(
-      appBar: AppBar(title: const Text('Package')),
+      appBar: AppBar(title: const Text('Invoice package')),
       body: v == null || rows == null
           ? loaded.hasError
                 ? ErrorView(

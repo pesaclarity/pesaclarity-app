@@ -207,7 +207,7 @@ void main() {
     await settleFrames(tester);
     await settleFrames(tester);
 
-    // 4. Time to invoice: the whole client, both costs; preview drafts.
+    // 4. Invoice preparation: the whole client, both costs; preview drafts.
     expect(find.text('Preview · 176.0 h + 2 expenses'), findsOneWidget);
     await tester.tap(find.byKey(const Key('to-invoice-preview')));
     await settleFrames(tester);
