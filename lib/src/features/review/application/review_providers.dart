@@ -331,7 +331,7 @@ class ReviewController {
       _ref.read(reviewInboxRepositoryProvider).undoRule(id);
 }
 
-/// What the "Not money" sheet offers for a message: how many waiting
+/// What the "Not a transaction" sheet offers for a message: how many waiting
 /// "Ignore similar messages" would set aside (0: not offered), and whether
 /// its balance can be kept. [line] names the line it came on when the rule
 /// can be kept to it (L-8, D-17), and [likeOnLine] counts those it would

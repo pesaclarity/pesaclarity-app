@@ -155,6 +155,9 @@ void main() {
     if (all) await tester.tap(find.byKey(const Key('not-money-all')));
     if (keep) await tester.tap(find.byKey(const Key('not-money-keep')));
     await tester.pump();
+    // At large text the sheet scrolls to its button, as a person would.
+    await tester.ensureVisible(find.byKey(const Key('not-money-set-aside')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('not-money-set-aside')));
     await settle(tester);
   }
@@ -163,7 +166,7 @@ void main() {
 
   test('the note says in few words what was set aside', () {
     // Changed with D-14: a rule says how many it set aside, this one too.
-    expect(checkedMessage(0), 'Not money.');
+    expect(checkedMessage(0), 'Not a transaction.');
     expect(checkedMessage(1), '1 set aside, rule\u00a0made.');
     expect(checkedMessage(4), '4 set aside, rule\u00a0made.');
   });
@@ -306,7 +309,7 @@ void main() {
     expect(find.text(NotMoneyText.setAside), findsOneWidget);
     await tester.tap(find.byKey(const Key('not-money-set-aside')));
     await settle(tester);
-    expect(find.text('Not money.'), findsOneWidget);
+    expect(find.text('Not a transaction.'), findsOneWidget);
     expect(await waiting(tester), [_payment(102, '250.00')]);
   });
 

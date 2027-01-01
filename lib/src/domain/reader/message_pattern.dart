@@ -199,7 +199,7 @@ class MessagePattern {
   ];
 
   /// [message] in pieces, each field's text marked with its kind, as the
-  /// "Not money" sheet shows it (screen 1).
+  /// "Not a transaction" sheet shows it (screen 1).
   static List<(String text, PatternField? field)> marked(String message) {
     final pieces = <(String, PatternField?)>[];
     final tokens = tokenise(message);

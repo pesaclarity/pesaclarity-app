@@ -88,7 +88,7 @@ String addedMessage(int more, {int back = 0}) => [
 /// it fits beside its Undo on a narrow phone; "rule made" stays together,
 /// so no word is left alone on a line, even at the largest text.
 String checkedMessage(int setAside) => switch (setAside) {
-  0 => 'Not money.',
+  0 => 'Not a transaction.',
   _ => '$setAside set aside, rule\u00a0made.',
 };
 

@@ -7,11 +7,11 @@ import '../../../shared/widgets/app_sheet.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/review_providers.dart';
 
-/// What the "Not money" sheet says (Phase 1, screen 1; mockup approved as
+/// What the "Not a transaction" sheet says (Phase 1, screen 1; mockup approved as
 /// D-14).
 abstract final class NotMoneyText {
   static const open = 'Not a transaction';
-  static const title = 'Not money';
+  static const title = 'Not a transaction';
   static const one = 'Ignore this message';
   static const all = 'Ignore similar messages';
   static const notOffered = 'Not offered: this message moves money.';
@@ -48,11 +48,11 @@ abstract final class NotMoneyText {
   static String onlyOn(String line) => 'Only on $line';
 }
 
-/// What the person chose on the "Not money" sheet.
+/// What the person chose on the "Not a transaction" sheet.
 /// [onLine]: "Ignore similar messages" kept to the message's line (L-8).
 typedef NotMoneyChoice = ({bool all, bool keepBalance, bool onLine});
 
-/// Opens the "Not money" sheet for [item]; null when it is closed without
+/// Opens the "Not a transaction" sheet for [item]; null when it is closed without
 /// a choice.
 Future<NotMoneyChoice?> showNotMoneySheet(
   BuildContext context,
