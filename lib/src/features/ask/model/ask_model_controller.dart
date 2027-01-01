@@ -86,7 +86,7 @@ class AskModelState {
   /// Whether Ask shows the download card.
   bool get downloadVisible => phase != AskModelPhase.idle;
 
-  /// Whether Ask settings has the Answers section.
+  /// Whether AI assistant settings has the Answers section.
   bool get settingsVisible => capable.isNotEmpty || installed != null;
 
   /// The model Ask answers with, or null for Ask as it is without one.
@@ -278,7 +278,7 @@ class AskModelController extends Notifier<AskModelState> {
     'tooSlow': [for (final t in state.tooSlow) t.name],
   });
 
-  /// "Not now": the offer goes for good; Ask settings still has it.
+  /// "Not now": the offer goes for good; AI assistant settings still has it.
   Future<void> notNow() async {
     state = state.copyWith(offerDone: true);
     await _save();

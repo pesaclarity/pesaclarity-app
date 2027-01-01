@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../application/ask_bar_setting.dart';
 import 'ask_strings.dart';
 
-/// Settings › App settings › AI assistant: "Show Ask", the one app-wide
+/// Settings › General › AI assistant: "Show Ask", the one app-wide
 /// switch (D-2).
 class ShowAskBarTile extends ConsumerWidget {
   const ShowAskBarTile({super.key});

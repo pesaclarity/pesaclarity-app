@@ -368,7 +368,7 @@ class SettingsAppScreen extends ConsumerWidget {
     return _Page(
       title: 'General',
       children: [
-        ..._group('Ask', [
+        ..._group('AI assistant', [
           r.askRow,
           const ShowAskBarTile(),
           const ModelEngineTile(),
