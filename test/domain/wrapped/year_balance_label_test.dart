@@ -69,7 +69,7 @@ void main() {
       expect(
         card,
         startsWith(
-          'Income and spending balance +KES 360,000. Income less '
+          'Income and spending balance +KES 360,000. Money in less '
           'spending and fees. Savings, loan repayments and tax are not in '
           'it.',
         ),

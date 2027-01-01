@@ -550,7 +550,7 @@ WrapCardView cashFlowCard(YearReview r) {
   ];
   final title = b == null ? 'Income and spending balance' : 'Net cash flow';
   final how = b == null
-      ? 'Income less spending and fees. Savings, loan repayments and tax '
+      ? 'Money in less spending and fees. Savings, loan repayments and tax '
             'are not in it.'
       : 'Cash in less cash out, when the money moved.';
   final saving = switch (rate) {
