@@ -83,6 +83,53 @@ void main() {
     expect(s.rows.first.isIncome, isTrue);
   });
 
+  test('records in another currency are left out of money in, out and '
+      'profit, and counted to be said; own transfers are not (HX-32)', () {
+    final summary = SpaceSummary.of(
+      SpaceKind.business,
+      [
+        ...business,
+        inflow(
+          at: eat(2026, 11, 12),
+          amount: 20000,
+          currency: 'USD',
+          categoryId: 1,
+          categoryType: CategoryType.income,
+        ),
+        entry(
+          at: eat(2026, 11, 13),
+          amount: 5000,
+          currency: 'USD',
+          categoryId: 2,
+          categoryType: CategoryType.expense,
+        ),
+        // Last month's: not this month's to say.
+        entry(
+          at: eat(2026, 10, 13),
+          amount: 5000,
+          currency: 'USD',
+          categoryId: 2,
+          categoryType: CategoryType.expense,
+        ),
+      ],
+      today: today,
+      categories: categories,
+      balanceMinor: 0,
+    );
+    final kesOnly = SpaceSummary.of(
+      SpaceKind.business,
+      business,
+      today: today,
+      categories: categories,
+      balanceMinor: 0,
+    );
+    expect(summary.inMinor, kesOnly.inMinor);
+    expect(summary.outMinor, kesOnly.outMinor);
+    expect(summary.otherCurrencyCount, 2);
+    expect(kesOnly.otherCurrencyCount, 0);
+    expect(summary.withTotals(inMinor: 1, outMinor: 1).otherCurrencyCount, 2);
+  });
+
   test('a farm counts the season', () {
     final s = SpaceSummary.of(
       SpaceKind.farm,

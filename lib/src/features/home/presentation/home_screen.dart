@@ -680,6 +680,12 @@ const spaceSummaryNotRead = "Couldn't read this space. Nothing was changed.";
 
 /// The line under a space's balance naming the accounts it leaves out for
 /// want of an exchange rate.
+/// What a space's money in, money out and profit leave out: records in
+/// another currency (HX-32).
+String spaceTotalsWithout(int count) => count == 1
+    ? 'Without 1 record in another currency'
+    : 'Without $count records in another currency';
+
 String spaceBalanceWithout(List<String> names) =>
     'Without ${names.length == 1 ? names.single : '${names.length} accounts'}'
     ': no exchange rate';
@@ -756,6 +762,10 @@ class _SpaceSummaryCard extends StatelessWidget {
     final without = summary.showsBalance && summary.balanceWithout.isNotEmpty
         ? spaceBalanceWithout(summary.balanceWithout)
         : null;
+    // In, out and profit leave out other currencies: said as well.
+    final otherCurrency = summary.otherCurrencyCount == 0
+        ? null
+        : spaceTotalsWithout(summary.otherCurrencyCount);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -764,7 +774,7 @@ class _SpaceSummaryCard extends StatelessWidget {
           key: const Key('space-summary'),
           label: summary.headline,
           figure: _kes(context, summary.figureMinor),
-          caption: [detail, ?since, ?without].join('\n'),
+          caption: [detail, ?since, ?without, ?otherCurrency].join('\n'),
           showEye: true,
           onTap: onTap,
         ),
