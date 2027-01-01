@@ -980,7 +980,7 @@ WrapCardView businessesCard(YearReview r) {
   };
   const note =
       'Each on its own books, not added to Personal. Each has its own '
-      'story in Your years.';
+      'story in Annual reviews.';
   return WrapCardView(
     summary:
         'Your businesses. '
