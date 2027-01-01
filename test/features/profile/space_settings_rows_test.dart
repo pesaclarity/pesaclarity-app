@@ -77,7 +77,7 @@ void main() {
     );
     final to = hub.indexWhere((w) => w is LedgerSection, from + 1);
     final titles = [for (final w in hub.sublist(from + 1, to)) ?titleOf(w)];
-    // Then the rows of More for this space.
+    // Then the rows of Space settings.
     expect(find.byKey(const Key('settings-more-for-space')), findsOneWidget);
     await tester.pumpWidget(app(const SettingsSpaceScreen()));
     await settleFrames(tester);
@@ -90,7 +90,7 @@ void main() {
       'Categories',
       'Payees',
       'Currency',
-      'More for this space',
+      'Space settings',
       '›',
       'Income sources',
       'Payday',
@@ -110,7 +110,7 @@ void main() {
         'Categories',
         'Payees',
         'Currency',
-        'More for this space',
+        'Space settings',
         '›',
         'Billing',
         'Invoices',
@@ -129,7 +129,7 @@ void main() {
         'Categories',
         'Payees',
         'Currency',
-        'More for this space',
+        'Space settings',
         '›',
         'Sales',
         'Receipts',

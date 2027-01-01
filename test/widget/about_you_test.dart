@@ -160,10 +160,10 @@ void main() {
       await pump(tester);
       expect(find.byKey(const Key('home-about-you')), findsNothing);
 
-      // Settings › More for this space › About you.
+      // Settings › Space settings › About you.
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
-      await tapText(tester, 'More for this space');
+      await tapText(tester, 'Space settings');
       await tapText(tester, 'About you');
       expect(find.text('Which best describes you now?'), findsOneWidget);
       await tester.tap(find.byKey(const Key('about-skip-all')));

@@ -82,7 +82,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final moreForSpace = ListTile(
       key: const Key('settings-more-for-space'),
       leading: const RowIcon(Icons.tune_outlined),
-      title: const Text('More for this space'),
+      title: const Text('Space settings'),
       subtitle: Text(switch (r.sells) {
         _ when !r.business && space.kind == SpaceKind.personal =>
           'Income, payday, about you, priorities, habits, tax',
@@ -167,7 +167,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       ('Time zone', r.timezone),
       if (r.ios) ('Connect messages Shortcuts', r.connect),
       ('Firefly III', r.fireflyRow),
-      ('Tax computation habits subscriptions sorting', moreForSpace),
+      (
+        'Space settings tax computation habits subscriptions review sorting',
+        moreForSpace,
+      ),
       for (final row in r.supportRows) (_label(row), row),
     ];
     final q = _query.trim().toLowerCase();
@@ -261,7 +264,7 @@ String _label(Widget row) {
   };
 }
 
-/// Settings › More for this space: what belongs to this space alone.
+/// Settings › Space settings: what belongs to this space alone.
 class SettingsSpaceScreen extends ConsumerWidget {
   const SettingsSpaceScreen({super.key});
 
