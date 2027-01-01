@@ -293,7 +293,7 @@ class SettingsSpaceScreen extends ConsumerWidget {
       title: r.space.name,
       children: [
         if (r.paid)
-          ..._group('You', [
+          ..._group('Financial preferences', [
             r.income,
             r.payday,
             if (personal) ...[r.aboutYou, r.priorities],
