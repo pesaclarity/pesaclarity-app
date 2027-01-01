@@ -265,7 +265,7 @@ void main() {
   _shot(
     'new-account-ask',
     (_) => Scaffold(
-      appBar: AppBar(title: const Text('Not yet sorted')),
+      appBar: AppBar(title: const Text('Unclassified transactions')),
       body: ListView(children: const [NewAccountsAsk()]),
     ),
   );

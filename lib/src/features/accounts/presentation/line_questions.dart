@@ -218,7 +218,7 @@ class _WhichLineSheetState extends ConsumerState<WhichLineSheet> {
             if (stop && context.mounted) Navigator.of(context).pop();
           },
           title: const Text("Don't ask me again"),
-          subtitle: const Text('Unsure ones go to Not yet sorted'),
+          subtitle: const Text('Unsure ones go to Unclassified transactions'),
         ),
       ],
     );

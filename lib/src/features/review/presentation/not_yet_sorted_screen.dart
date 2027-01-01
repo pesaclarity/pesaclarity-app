@@ -18,9 +18,9 @@ import '../application/skip_providers.dart';
 import 'skip_widgets.dart';
 import 'sort_from_widgets.dart';
 
-/// Not yet sorted: spending with no category and money in with no name,
-/// each with Skip and a swipe. A likely duplicate is never skipped: it
-/// asks to keep both or remove one.
+/// Unclassified transactions: spending with no category and money in with
+/// no name, each with Skip and a swipe. A likely duplicate is never
+/// skipped: it asks to keep both or remove one.
 class NotYetSortedScreen extends ConsumerStatefulWidget {
   const NotYetSortedScreen({super.key});
 
@@ -100,7 +100,7 @@ class _NotYetSortedState extends ConsumerState<NotYetSortedScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Not yet sorted'),
+        title: const Text('Unclassified transactions'),
         actions: const [AmountsEye(), SizedBox(width: 8)],
       ),
       body: async.hasValue
@@ -202,7 +202,7 @@ class _NotYetSortedState extends ConsumerState<NotYetSortedScreen> {
             )
           : async.hasError
           ? ErrorView(
-              'Not yet sorted could not load.',
+              'Unclassified transactions could not load.',
               onRetry: () => ref.invalidate(unsortedItemsProvider),
             )
           : const LoadingView(),

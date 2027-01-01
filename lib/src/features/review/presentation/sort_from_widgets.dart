@@ -33,7 +33,7 @@ import '../application/sort_from_providers.dart';
   );
 }
 
-/// At the top of Things to sort, Not yet sorted and Messages to check
+/// At the top of Review centre, Unclassified transactions and Message review
 /// once [startFromAfter] or more wait: "412 waiting. Start from a recent
 /// date?"
 class StartFromCard extends ConsumerWidget {
