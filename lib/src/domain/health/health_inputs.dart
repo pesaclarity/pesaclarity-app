@@ -107,8 +107,9 @@ class HealthInputs {
             journal: journal,
             assessments: leakageAssessments,
           );
+    // Fees and charges alone, either way: loan interest is not a fee.
     final feesMinor = breakdown == null
-        ? totals.feesMinor
+        ? totals.feesOnlyMinor
         : breakdown.feesMinor + breakdown.fulizaMinor;
 
     final bills = _billsOnTime(

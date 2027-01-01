@@ -1472,6 +1472,7 @@ Future<List<LedgerEntry>> withSplitParts(
         subcategoryId: parent == null ? null : own.id,
         type: top.type,
         isDailySpending: top.isDailySpending,
+        isLoanInterest: top.key == loanInterestCategoryKey,
       );
     },
   );
@@ -1787,6 +1788,7 @@ LedgerEntry _toLedgerEntry(
     subcategoryId: parent == null ? null : own!.id,
     categoryType: held ? CategoryType.transfer : category?.type,
     isDailySpending: !held && (category?.isDailySpending ?? false),
+    isLoanInterest: !held && category?.key == loanInterestCategoryKey,
     categoryIsAuto: !saved && !held && applied.isCategoryAuto,
     needsPurpose: applied.needsPurpose,
     // An unconfirmed guess from before pairs kept their proof reads as

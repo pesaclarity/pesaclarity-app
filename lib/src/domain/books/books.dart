@@ -535,7 +535,9 @@ JournalEntry postEntry(
       e.isInflow
           ? inFrom(incomeAccount(), amount)
           : outTo(incomeAccount(), amount);
-    case LedgerRole.spending:
+    // Loan interest posts to its category as any expense does (HX-35):
+    // the books are unchanged; only totals read it as a financial cost.
+    case LedgerRole.spending || LedgerRole.loanInterest:
       e.isOutflow
           ? outTo(spendingAccount(), amount)
           : inFrom(spendingAccount(), amount);

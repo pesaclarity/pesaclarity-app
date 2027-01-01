@@ -57,7 +57,8 @@ class DateSpan {
 /// Money in and out for a stretch of days, from the shared money rules
 /// ([LedgerTotals]): own transfers, borrowing and corrections are neither
 /// in nor out. Money out is spending and fees, as Activity's week counts
-/// it; [feesMinor] is the part of it that was fees.
+/// it, loan interest included (HX-35); [feesMinor] is the part of it that
+/// was fees and charges, without loan interest.
 class InOut {
   const InOut({this.inMinor = 0, this.outMinor = 0, this.feesMinor = 0});
 
@@ -79,7 +80,7 @@ class InOut {
     return InOut(
       inMinor: totals.moneyInMinor,
       outMinor: totals.spendingMinor + totals.feesMinor,
-      feesMinor: totals.feesMinor,
+      feesMinor: totals.feesOnlyMinor,
     );
   }
 
@@ -87,7 +88,7 @@ class InOut {
   factory InOut.ofTotals(LedgerTotals totals) => InOut(
     inMinor: totals.moneyInMinor,
     outMinor: totals.spendingMinor + totals.feesMinor,
-    feesMinor: totals.feesMinor,
+    feesMinor: totals.feesOnlyMinor,
   );
 
   /// Money in ([LedgerTotals.moneyInMinor]).

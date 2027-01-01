@@ -141,6 +141,10 @@ Map<int, int> usualDailySpend(
     if (e.date.isBefore(start) || !e.date.isBefore(today)) continue;
     final role = roleOf(e);
     if (role == LedgerRole.spending) spent[id] = spent[id]! + e.amountMinor;
+    // A category's own plan counts what was paid in it, loan interest too.
+    if (role == LedgerRole.loanInterest) {
+      spent[id] = spent[id]! + loanInterestOf(e);
+    }
     if (role == LedgerRole.reversal && e.isInflow) {
       spent[id] = spent[id]! - e.amountMinor;
     }

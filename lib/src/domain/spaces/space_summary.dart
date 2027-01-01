@@ -96,7 +96,7 @@ class SpaceSummary {
       }
       final amount = role == LedgerRole.tax
           ? (e.isInflow ? -e.amountMinor : e.amountMinor)
-          : spendingOf(e) + incomeOf(e);
+          : spendingOf(e) + loanInterestOf(e) + incomeOf(e);
       if (category != null && amount != 0) {
         final income =
             role == LedgerRole.income ||
