@@ -129,7 +129,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       child: ListTile(
         key: const Key('settings-more-app'),
         leading: const RowIcon(Icons.settings_outlined),
-        title: const Text('More app settings'),
+        title: const Text('General'),
         subtitle: const Text('Ask, week, time zone, connections'),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => context.push(AppRoutes.settingsApp),
@@ -357,7 +357,7 @@ class SettingsDataScreen extends ConsumerWidget {
   }
 }
 
-/// Settings › More app settings.
+/// Settings › General.
 class SettingsAppScreen extends ConsumerWidget {
   const SettingsAppScreen({super.key});
 
@@ -365,7 +365,7 @@ class SettingsAppScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final r = SettingsRows(context, ref);
     return _Page(
-      title: 'More app settings',
+      title: 'General',
       children: [
         ..._group('Ask', [
           r.askRow,
