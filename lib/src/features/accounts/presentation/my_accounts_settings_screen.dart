@@ -192,7 +192,7 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
                     if (fuliza.seen) _TrackFulizaRow(tracked: fuliza.tracked),
                   ]),
                 ],
-                const LedgerSection('Change'),
+                const LedgerSection('Account management'),
                 ...ledgerLines([
                   Semantics(
                     identifier: SemanticIds.myAccountsChoose,
