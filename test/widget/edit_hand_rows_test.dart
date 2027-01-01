@@ -257,7 +257,7 @@ void main() {
     expect(
       find.text(
         "5,000 from Cash on 19 Nov. It leaves your totals and Cash's "
-        'balance. You can bring it back from Recently deleted for 30 days.',
+        'balance. You can bring it back from Deleted transactions for 30 days.',
       ),
       findsOneWidget,
     );
@@ -659,7 +659,7 @@ void main() {
     await _settle(tester);
     expect(find.byKey(const Key('correct-category')), findsNothing);
     expect(
-      find.textContaining('waits in Recently deleted for 30 days'),
+      find.textContaining('waits in Deleted transactions for 30 days'),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const Key('correct-save')));

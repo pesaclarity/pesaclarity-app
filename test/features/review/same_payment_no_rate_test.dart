@@ -116,7 +116,7 @@ void main() {
     expect(rows.single.fxRateCurrency, 'KES');
     expect(find.text('Same payment?'), findsNothing);
     expect(
-      find.text('One payment kept. The debit is in Recently deleted.'),
+      find.text('One payment kept. The debit is in Deleted transactions.'),
       findsOneWidget,
     );
   });

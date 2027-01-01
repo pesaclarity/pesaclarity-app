@@ -180,7 +180,7 @@ abstract final class BalanceText {
   static const whyDelete = 'Why delete this?';
   static String deletedBecause(String reason) => 'Balance check: $reason';
   static const deletedNote =
-      'Deleted. Kept 30 days in Recently deleted with your reason.';
+      'Deleted. Kept 30 days in Deleted transactions with your reason.';
   static String addMissingIntro(String account) =>
       'It goes in $account as a normal transaction, so your plan and '
       'insights count it.';

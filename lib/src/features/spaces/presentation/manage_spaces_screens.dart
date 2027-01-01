@@ -149,7 +149,7 @@ class _SpacesScreenState extends ConsumerState<SpacesScreen> {
             ListTile(
               key: const Key('spaces-recently-deleted'),
               leading: const Icon(Icons.archive_outlined),
-              title: const Text('Recently deleted'),
+              title: const Text('Deleted spaces'),
               subtitle: const Text('Kept for 30 days, then gone'),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -698,7 +698,7 @@ class _KeepOptions extends StatelessWidget {
       SwitchListTile.adaptive(
         key: const Key('keep-30-days'),
         title: const Text('Keep for 30 days'),
-        subtitle: const Text('Restore it from Recently deleted'),
+        subtitle: const Text('Restore it from Deleted spaces'),
         value: keep,
         onChanged: onKeep,
       ),
@@ -864,12 +864,12 @@ class _ClearSpaceScreenState extends ConsumerState<ClearSpaceScreen> {
                       context,
                       title: 'Clear ${space.name}?',
                       body: _keep
-                          ? 'You can restore it from Recently deleted for 30 '
+                          ? 'You can restore it from Deleted spaces for 30 '
                                 'days.'
                           : range != null
                           // Owner, 29 Dec 2026: a range's transactions
-                          // wait in Recently deleted transactions.
-                          ? 'Its transactions wait in Recently deleted for '
+                          // wait in Deleted transactions.
+                          ? 'Its transactions wait in Deleted transactions for '
                                 '30 days. The rest of the range goes for good.'
                           : 'Its records go for good.',
                       action: 'Clear',
@@ -915,7 +915,7 @@ class _ClearSpaceScreenState extends ConsumerState<ClearSpaceScreen> {
   }
 }
 
-/// Beside Recently deleted: the open space's transactions deleted by
+/// Beside Deleted spaces: the open space's transactions deleted by
 /// hand, kept for 30 days (decision 0036).
 class _DeletedTransactionsTile extends ConsumerWidget {
   const _DeletedTransactionsTile();
@@ -950,7 +950,7 @@ class RecentlyDeletedScreen extends ConsumerWidget {
     final today = CalendarDate.local(ref.watch(clockProvider)());
     final manager = ref.read(spaceManagerProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Recently deleted')),
+      appBar: AppBar(title: const Text('Deleted spaces')),
       body: ListView(
         padding: _pad(context),
         children: [
@@ -995,7 +995,7 @@ class RecentlyDeletedScreen extends ConsumerWidget {
               ],
             ),
             AsyncError() => ErrorView(
-              'Recently deleted could not load.',
+              'Deleted spaces could not load.',
               onRetry: () => ref.invalidate(keptDataProvider),
             ),
             _ => const LoadingView(inList: true),

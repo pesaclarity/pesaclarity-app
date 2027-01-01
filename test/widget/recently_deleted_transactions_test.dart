@@ -76,7 +76,7 @@ void main() {
 
     // Changed for Phase 1, screen 4 (D-14): days left, chosen with a
     // checkbox, and Restore N for one or several.
-    expect(find.text('Recently deleted'), findsOneWidget);
+    expect(find.text('Deleted transactions'), findsOneWidget);
     expect(find.text('Mama Mboga'), findsOneWidget);
     expect(find.text('-500'), findsOneWidget);
     expect(find.text('30 days left'), findsOneWidget);

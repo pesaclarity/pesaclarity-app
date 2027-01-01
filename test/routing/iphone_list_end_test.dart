@@ -256,7 +256,7 @@ void main() {
     'Message review': AppRoutes.review,
     'Review centre': AppRoutes.thingsToSort,
     'Spaces': AppRoutes.spaces,
-    'Recently deleted': AppRoutes.recentlyDeleted,
+    'Deleted spaces': AppRoutes.recentlyDeleted,
   };
   const business = {
     'Today': AppRoutes.home,

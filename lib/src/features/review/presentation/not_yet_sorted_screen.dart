@@ -259,7 +259,7 @@ class _DuplicateTile extends ConsumerWidget {
                       .delete(other);
                   showNoteOn(
                     messenger,
-                    'Removed one. It is in Recently deleted.',
+                    'Removed one. It is in Deleted transactions.',
                     action: undo == null ? null : 'Undo',
                     onAction: undo,
                   );
@@ -279,7 +279,7 @@ abstract final class SamePaymentText {
   static const title = 'Same payment?';
   static const same = 'Same payment';
   static const two = 'Two payments';
-  static const kept = 'One payment kept. The debit is in Recently deleted.';
+  static const kept = 'One payment kept. The debit is in Deleted transactions.';
 
   static String noRate(String day) =>
       'No rate for $day, so the two amounts cannot be checked against each '
