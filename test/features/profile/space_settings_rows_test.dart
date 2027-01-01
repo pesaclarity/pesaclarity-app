@@ -97,7 +97,7 @@ void main() {
       'About you',
       'Spending priorities',
       'Subscriptions',
-      'Sorting',
+      'Review settings',
     ]);
   });
 
@@ -115,7 +115,7 @@ void main() {
         'Billing',
         'Invoices',
         'Subscriptions',
-        'Sorting',
+        'Review settings',
       ],
     );
   });
@@ -135,7 +135,7 @@ void main() {
         'Receipts',
         'Business day',
         'Subscriptions',
-        'Sorting',
+        'Review settings',
       ],
     );
   });

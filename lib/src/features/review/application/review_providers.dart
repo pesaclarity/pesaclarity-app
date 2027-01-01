@@ -71,7 +71,8 @@ final messageReaderProvider = FutureProvider<MessageReader>(
 /// item 5), never here.
 final pendingReviewProvider = StreamProvider<List<ReviewItemInfo>>((ref) {
   final asking = ref.watch(askWhichLineProvider).value ?? true;
-  // Skipped messages wait in Profile › Sorting › Skipped instead.
+  // Skipped messages wait in Profile › Review settings › Deferred items
+  // instead.
   final skipped = ref.watch(skippedKeysProvider);
   // Older messages than where sorting starts are set aside, not deleted.
   final from = ref.watch(sortFromProvider).value ?? const SortFrom();

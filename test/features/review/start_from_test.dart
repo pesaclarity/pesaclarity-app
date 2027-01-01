@@ -101,7 +101,7 @@ void main() {
     );
   });
 
-  testAppWidgets('Profile › Sorting shows the day and sorts everything '
+  testAppWidgets('Profile › Review settings shows the day and sorts everything '
       'again', (tester) async {
     await tester.runAsync(() async {
       await _seed(db);

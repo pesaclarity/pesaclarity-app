@@ -1,4 +1,4 @@
-// Phase 1, screen 2 (S5; mockup approved as D-14): Profile › Sorting ›
+// Phase 1, screen 2 (S5; mockup approved as D-14): Profile › Review settings ›
 // Message rules lists each rule with what it does and how many messages it
 // matched; a rule can be turned off, or undone, which puts its messages
 // back in Message review. Synthetic messages.

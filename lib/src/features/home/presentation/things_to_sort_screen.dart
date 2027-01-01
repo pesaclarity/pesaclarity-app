@@ -55,7 +55,7 @@ class ThingsToSortScreen extends ConsumerWidget {
       children: [
         Text(
           'Everything that wants a moment from you, in one place. Done '
-          'items leave the list; skipped ones wait in Sorting below.',
+          'items leave the list; skipped ones wait in Review settings below.',
           style: theme.textTheme.bodyMedium!.copyWith(
             color: PesaColors.of(context).textMuted,
           ),
@@ -119,7 +119,7 @@ class ThingsToSortScreen extends ConsumerWidget {
         Card(
           child: ListTile(
             key: const Key('sort-sorting'),
-            title: const Text('Sorting'),
+            title: const Text('Review settings'),
             subtitle: const Text('What you skipped, and where sorting starts'),
             trailing: const Icon(Icons.chevron_right),
             onTap: () => context.push(AppRoutes.sorting),

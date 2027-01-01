@@ -27,7 +27,7 @@ final skippedKeysProvider = Provider<Set<String>>(
   },
 );
 
-/// One item to skip: its key and how the Skipped list names it.
+/// One item to skip: its key and how the Deferred items list names it.
 typedef ToSkip = ({String key, String title, String detail});
 
 /// Skips [items] now. They leave the lists and counts that ask about

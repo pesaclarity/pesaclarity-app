@@ -87,7 +87,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         _ when !r.business && space.kind == SpaceKind.personal =>
           'Income, payday, about you, priorities, habits, tax',
         _ when !r.business && r.paid => 'Income, payday, tax',
-        _ when !r.business => 'Tax, subscriptions, sorting',
+        _ when !r.business => 'Tax, subscriptions, review settings',
         BusinessSells.services => 'Billing, invoices, tax',
         _ => 'Sales, receipts, business day, tax',
       }),
@@ -284,8 +284,8 @@ class SettingsSpaceScreen extends ConsumerWidget {
     final sorting = ListTile(
       key: const Key('settings-sorting'),
       leading: const RowIcon(Icons.filter_list),
-      title: const Text('Sorting'),
-      subtitle: const Text('Skipped items'),
+      title: const Text('Review settings'),
+      subtitle: const Text('Deferred items'),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.sorting),
     );

@@ -117,7 +117,7 @@ class SkipThing extends ConsumerWidget {
   /// The thing's key, such as `check-in:2026-11-29`.
   final String name;
 
-  /// How the Skipped list names it.
+  /// How the Deferred items list names it.
   final String title;
   final Widget child;
 
@@ -139,7 +139,7 @@ class SkipThing extends ConsumerWidget {
             title: 'Skip $title?',
             body:
                 'This may be a real problem with your balances. Skipped, '
-                'it waits in Profile › Sorting › Skipped.',
+                'it waits in Profile › Review settings › Deferred items.',
           )) {
         return;
       }
