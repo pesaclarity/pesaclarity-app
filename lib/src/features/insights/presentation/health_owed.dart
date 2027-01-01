@@ -45,6 +45,12 @@ class HealthOwedRow extends ConsumerWidget {
     }
     final theme = Theme.of(context);
     final colors = PesaColors.of(context);
+    final amount = Text(
+      shownMoney(context, owed.totalMinor, withCurrency: true),
+      style: theme.textTheme.titleSmall,
+    );
+    // At large text the amount goes under the title, so neither is broken.
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.5;
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: MergeSemantics(
@@ -73,13 +79,11 @@ class HealthOwedRow extends ConsumerWidget {
                           color: colors.textMuted,
                         ),
                       ),
+                      if (stacked) amount,
                     ],
                   ),
                 ),
-                Text(
-                  shownMoney(context, owed.totalMinor, withCurrency: true),
-                  style: theme.textTheme.titleSmall,
-                ),
+                if (!stacked) amount,
                 Icon(Icons.chevron_right, color: colors.textMuted),
               ],
             ),
