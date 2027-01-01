@@ -4,6 +4,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/account_owners_repository.dart';
 import 'package:pesaclarity/src/data/repositories/space_move_repository.dart';
 import 'package:pesaclarity/src/domain/accounts/mpesa_lines.dart';
+import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/domain/spaces/account_ownership.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/features/spaces/application/space_accounts.dart';
@@ -344,6 +345,43 @@ void main() {
         const OwnerChoice.space('duka'),
       );
       expect(stay.total, 0);
+    });
+
+    test('not confirmed: how many have moved, of the count it started with, '
+        'until it finishes', () async {
+      await seedKcb();
+      await owners.set(
+        AccountOwner(
+          identity: kcbIdentity,
+          state: OwnerState.exclusive,
+          spaceId: personalSpaceId,
+          source: OwnerSource.user,
+          confirmedAt: DateTime.utc(2026),
+        ),
+        at: DateTime.utc(2026),
+      );
+      await owners.setPending(kcbIdentity, pending: true);
+      // Cut short after two of five moved: three are still in Duka.
+      await DriftAppSettingsRepository(personal).writeJson(movingKey, {
+        'accounts': [
+          {
+            'kind': kcbIdentity.kindName,
+            'value': kcbIdentity.value,
+            'to': personalSpaceId,
+            'total': 5,
+          },
+        ],
+      });
+      expect((await listed(kcbIdentity)).moving, (done: 2, total: 5));
+
+      await accounts.finishPending(MpesaLines.empty);
+      expect((await listed(kcbIdentity)).moving, isNull);
+      expect(await owners.pending(), isEmpty);
+      expect(
+        (await DriftAppSettingsRepository(personal)
+            .readJson(movingKey))?['accounts'],
+        isEmpty,
+      );
     });
 
     test('Shared or with no space yet, its payments stay in Duka (owner '

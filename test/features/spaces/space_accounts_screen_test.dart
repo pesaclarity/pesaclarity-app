@@ -136,7 +136,7 @@ void main() {
     await tester.runAsync(s.seed);
     await _show(tester, s, const SpaceAccountsScreen());
 
-    expect(find.text('Space accounts'), findsOneWidget);
+    expect(find.text('Account ownership'), findsOneWidget);
     expect(find.text('Personal'), findsOneWidget);
     expect(find.text('Pochi la Biashara'), findsOneWidget);
 
@@ -172,7 +172,7 @@ void main() {
       () => s.duka.select(s.duka.transactions).get(),
     );
     expect(moved, hasLength(3));
-    expect(find.text('Duka'), findsOneWidget);
+    expect(find.text('Duka · Business'), findsOneWidget);
 
     await tester.tap(find.text('Undo'));
     // Nothing on screen says it is done: give the work its time.
@@ -377,6 +377,62 @@ void main() {
     await settleFrames(tester);
     expect(find.text('No space yet'), findsOneWidget);
     expect(find.text('Duka'), findsOneWidget);
+  });
+
+  testAppWidgets('an owner change not confirmed says how far it got, with '
+      'the note', (tester) async {
+    final s = _Spaces();
+    addTearDown(s.close);
+    await tester.runAsync(() async {
+      await s.seed();
+      await s.owners.set(
+        AccountOwner(
+          identity: _pochi,
+          state: OwnerState.exclusive,
+          spaceId: 'duka',
+          source: OwnerSource.user,
+          confirmedAt: _now,
+        ),
+        at: _now,
+      );
+      await s.owners.setPending(_pochi, pending: true);
+      // Cut short after two of five moved: three are still in Personal.
+      await DriftAppSettingsRepository(s.personal).writeJson(movingKey, {
+        'accounts': [
+          {
+            'kind': _pochi.kindName,
+            'value': _pochi.value,
+            'to': 'duka',
+            'total': 5,
+          },
+        ],
+      });
+    });
+    await _show(tester, s, const SpaceAccountsScreen());
+    await _until(
+      tester,
+      () => find.text('Not confirmed').evaluate().isNotEmpty,
+    );
+
+    expect(find.text('Duka · Business'), findsOneWidget);
+    expect(find.text('Not confirmed'), findsOneWidget);
+    expect(find.text('Moving 2 of 5 transactions'), findsOneWidget);
+    expect(find.byKey(const Key('ownership-confirmed-note')), findsOneWidget);
+  });
+
+  testAppWidgets('with every owner confirmed there is no note', (tester) async {
+    final s = _Spaces();
+    addTearDown(s.close);
+    await tester.runAsync(s.seed);
+    await _show(tester, s, const SpaceAccountsScreen());
+    expect(find.text('Pochi la Biashara'), findsOneWidget);
+    expect(find.text('Not confirmed'), findsNothing);
+    expect(find.byKey(const Key('ownership-confirmed-note')), findsNothing);
+  });
+
+  test('how far a move got is said in full', () {
+    expect(movingNote(12, 40), 'Moving 12 of 40 transactions');
+    expect(movingNote(0, 1), 'Moving 0 of 1 transaction');
   });
 
   testAppWidgets('an account with its space says nothing', (tester) async {

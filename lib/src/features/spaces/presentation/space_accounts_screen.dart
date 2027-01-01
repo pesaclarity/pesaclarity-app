@@ -15,8 +15,9 @@ import '../../../shared/widgets/value_tile.dart';
 import '../application/space_accounts.dart';
 import '../application/spaces_providers.dart';
 
-/// Space accounts (D-22): every account and the space it counts in, grouped
-/// by space, with those nobody owns yet first. Personal keeps it.
+/// Account ownership (D-22, 27a): every account and the space it counts
+/// in, grouped by space, with those nobody owns yet first. Personal keeps
+/// it.
 class SpaceAccountsScreen extends ConsumerWidget {
   const SpaceAccountsScreen({super.key});
 
@@ -25,10 +26,10 @@ class SpaceAccountsScreen extends ConsumerWidget {
     final async = ref.watch(spaceAccountsProvider);
     final spaces = ref.watch(spacesProvider).value ?? const <Space>[];
     return Scaffold(
-      appBar: AppBar(title: const Text('Space accounts')),
+      appBar: AppBar(title: const Text('Account ownership')),
       body: switch (async) {
         AsyncData(:final value) => _Groups(value, spaces),
-        AsyncError() => const EmptyNote('Space accounts could not be read.'),
+        AsyncError() => const EmptyNote('Account ownership could not be read.'),
         _ => const LoadingView(),
       },
     );
@@ -57,14 +58,35 @@ class _Groups extends StatelessWidget {
         bySpace.putIfAbsent(a.spaceId!, () => []).add(a);
       }
     }
-    Widget row(SpaceAccount a, {String? detail}) => ValueTile(
-      key: Key('space-account-${a.identity}'),
-      leading: InitialsBadge(a.name.characters.first.toUpperCase()),
-      title: Text(a.name),
-      subtitle: (detail ?? a.detail) == null ? null : Text(detail ?? a.detail!),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => changeOwner(context, a, spaces),
-    );
+    Widget row(SpaceAccount a, {String? detail}) {
+      final moving = a.moving;
+      final subtitle = moving != null && moving.total > 0
+          ? movingNote(moving.done, moving.total)
+          : detail ?? a.detail;
+      final tile = ValueTile(
+        key: Key('space-account-${a.identity}'),
+        leading: InitialsBadge(a.name.characters.first.toUpperCase()),
+        title: Text(a.name),
+        subtitle: subtitle == null ? null : Text(subtitle),
+        trailing: moving == null
+            ? const Icon(Icons.chevron_right)
+            : Text(
+                'Not confirmed',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+        onTap: () => changeOwner(context, a, spaces),
+      );
+      if (moving == null) return tile;
+      // A light tint, as on the approved mockup, under the tile's own ink.
+      return Material(
+        color: Theme.of(context).colorScheme.error.withValues(alpha: 0.05),
+        child: tile,
+      );
+    }
+
     List<Widget> group(String title, List<SpaceAccount> rows) => rows.isEmpty
         ? const []
         : ledgerGroup(title: title, note: '${rows.length}', [
@@ -91,12 +113,23 @@ class _Groups extends StatelessWidget {
       lazy: false,
       top: 0,
       children: [
-        ...group('No space', noSpace),
-        for (final s in spaces) ...group(s.name, bySpace[s.id] ?? const []),
+        ...group('Unassigned accounts', noSpace),
+        for (final s in spaces)
+          ...group(
+            s.id == personalSpaceId ? s.name : '${s.name} · ${s.kind.label}',
+            bySpace[s.id] ?? const [],
+          ),
         if (shared.isNotEmpty)
           ...ledgerGroup(title: 'Shared', note: '${shared.length}', [
             for (final a in shared) row(a, detail: sharedDetail(a)),
           ]),
+        if (accounts.any((a) => a.moving != null))
+          const LedgerNote(
+            'Ownership is confirmed only after every transaction has moved '
+            'and been checked. If the app stops, it finishes on next open.',
+            icon: Icons.info_outline,
+            key: Key('ownership-confirmed-note'),
+          ),
       ],
     );
   }
@@ -581,3 +614,9 @@ String missingCategoryNote(List<String> names, String space) {
   }
   return '${distinct.length} of your categories are not in $space';
 }
+
+/// How far a change of owner not confirmed yet has got, on Account
+/// ownership: "Moving 12 of 40 transactions".
+@visibleForTesting
+String movingNote(int done, int total) =>
+    'Moving $done of $total ${total == 1 ? 'transaction' : 'transactions'}';

@@ -123,7 +123,7 @@ class _SpacesScreenState extends ConsumerState<SpacesScreen> {
               ListTile(
                 key: const Key('spaces-accounts'),
                 leading: const Icon(Icons.account_balance_wallet_outlined),
-                title: const Text('Space accounts'),
+                title: const Text('Account ownership'),
                 subtitle: const Text('Which space each account counts in'),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => context.push(AppRoutes.spaceAccounts),

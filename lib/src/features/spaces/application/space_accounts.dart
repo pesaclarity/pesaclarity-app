@@ -36,6 +36,7 @@ class SpaceAccount {
     this.owner,
     this.paymentsIn = MoneyTotals.none,
     this.followsOwner = true,
+    this.moving,
   });
 
   final AccountIdentity identity;
@@ -64,6 +65,10 @@ class SpaceAccount {
   /// made here moved them (HX-4). Before, a change of owner there kept its
   /// payments in its own space, and they stay there until the next change.
   final bool followsOwner;
+
+  /// While a change of owner is not confirmed (HX-3): how many of its
+  /// payments have moved, of all that move.
+  final ({int done, int total})? moving;
 
   OwnerState get state => owner?.state ?? OwnerState.exclusive;
 
@@ -268,7 +273,110 @@ class SpaceAccounts {
         owner: owner,
       );
     }
+    final pending = await owners.pending();
+    if (pending.isNotEmpty) {
+      final totals = await _movingTotals();
+      for (final identity in pending) {
+        final a = out[identity];
+        if (a == null) continue;
+        final (home, id) = (a.homeSpaceId, a.accountId);
+        final start = totals[identity];
+        var moving = (done: 0, total: 0);
+        if (home != null && id != null && start != null) {
+          final left = await _left(home, id, start.to);
+          final total = start.total < left ? left : start.total;
+          moving = (done: total - left, total: total);
+        }
+        out[identity] = SpaceAccount(
+          identity: a.identity,
+          name: a.name,
+          currency: a.currency,
+          detail: a.detail,
+          number: a.number,
+          homeSpaceId: a.homeSpaceId,
+          accountId: a.accountId,
+          owner: a.owner,
+          paymentsIn: a.paymentsIn,
+          followsOwner: a.followsOwner,
+          moving: moving,
+        );
+      }
+    }
     return out.values.toList();
+  }
+
+  /// How many of [home]'s account [accountId]'s payments are still to move
+  /// for it to count in [to]: those placed in another space by their owner,
+  /// and, unless [to] keeps it, those [home] keeps that are not held.
+  Future<int> _left(String home, int accountId, String to) async {
+    var left = 0;
+    for (final space in await _others(home)) {
+      if (space == to) continue;
+      left += await _with(space, (db) async {
+        final ids = await routedByOwnerFrom(
+          db,
+          fromSpaceId: home,
+          accountId: accountId,
+        );
+        return ids.length;
+      });
+    }
+    if (to != home) {
+      left += await _with(home, (db) async {
+        final ids = await movableOnAccounts(db, [accountId]);
+        return (await breakdownOf(db, ids, const {})).moving.length;
+      });
+    }
+    return left;
+  }
+
+  /// Each change of owner not confirmed yet, with where its payments go and
+  /// how many moved or were still to move when it started.
+  Future<Map<AccountIdentity, ({String to, int total})>> _movingTotals() =>
+      _with(personalSpaceId, (db) async {
+        final raw = (await DriftAppSettingsRepository(db)
+            .readJson(movingKey))?['accounts'];
+        return {
+          if (raw is List)
+            for (final entry in raw)
+              if (entry is Map)
+                if ((entry['kind'], entry['value'], entry['to'], entry['total'])
+                    case (
+                      final String kind,
+                      final String value,
+                      final String to,
+                      final int total,
+                    ))
+                  if (AccountIdentity.kindOf(kind) case final k?)
+                    AccountIdentity(k, value): (to: to, total: total),
+        };
+      });
+
+  /// Keeps [identity]'s move to [to] with its [total], or, with none,
+  /// forgets it.
+  Future<void> _setMoving(
+    AccountIdentity identity, {
+    ({String to, int total})? start,
+  }) async {
+    final all = await _movingTotals();
+    if (start == null) {
+      if (all.remove(identity) == null) return;
+    } else {
+      all[identity] = start;
+    }
+    await _with(personalSpaceId, (db) async {
+      await DriftAppSettingsRepository(db).writeJson(movingKey, {
+        'accounts': [
+          for (final MapEntry(key: i, value: m) in all.entries)
+            {
+              'kind': i.kindName,
+              'value': i.value,
+              'to': m.to,
+              'total': m.total,
+            },
+        ],
+      });
+    });
   }
 
   static String? _number(
@@ -474,14 +582,22 @@ class SpaceAccounts {
   /// [finishPending] carries on.
   Future<void> _placeConfirmed(SpaceAccount account, String to) async {
     await owners.setPending(account.identity, pending: true);
-    await _place(account, to);
-    if ((account.homeSpaceId, account.accountId) case (
-      final home?,
-      final id?,
-    )) {
-      if (await _unfinishedFor(home, id)) return;
+    final (home, id) = (account.homeSpaceId, account.accountId);
+    if (home != null && id != null) {
+      // Counted once, at the start: carried on after a stop, it keeps the
+      // count it started with.
+      final started = (await _movingTotals())[account.identity];
+      if (started?.to != to) {
+        await _setMoving(
+          account.identity,
+          start: (to: to, total: await _left(home, id, to)),
+        );
+      }
     }
+    await _place(account, to);
+    if (home != null && id != null && await _unfinishedFor(home, id)) return;
     await owners.setPending(account.identity, pending: false);
+    await _setMoving(account.identity);
   }
 
   /// Whether a move of a payment on [home]'s account [accountId] into any
@@ -671,6 +787,11 @@ class SpaceAccounts {
 /// Where Personal keeps the accounts another space keeps whose payments
 /// follow their owner (HX-4): `{"accounts": [{"kind", "value"}]}`.
 const followingOwnerKey = 'ownership.followingOwner';
+
+/// Where Personal keeps each change of owner not confirmed yet (HX-3):
+/// `{"accounts": [{"kind", "value", "to", "total"}]}`, for "Moving 12 of
+/// 40 transactions".
+const movingKey = 'ownership.moving';
 
 final spaceAccountsServiceProvider = Provider<SpaceAccounts>((ref) {
   final spaces = ref.watch(spaceDatabasesProvider);
