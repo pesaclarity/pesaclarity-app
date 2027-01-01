@@ -176,7 +176,7 @@ void main() {
     expect(await c.read(institutionsRepositoryProvider).selectedIds(), {'kcb'});
   });
 
-  group('Business or personal still moves an account', () {
+  group('Transaction routing still moves an account', () {
     Future<void> choose(ProviderContainer c, LineChoice choice) => c
         .read(routingRulesProvider.notifier)
         .setLine(
@@ -343,7 +343,7 @@ void main() {
     expect(find.text('Personal reads M-Pesa'), findsOneWidget);
     expect(
       find.text(
-        'Each account is read in one space. Choose in Business or personal '
+        'Each account is read in one space. Choose in Transaction routing '
         'whether its money is for Mama Njeri Shop, Personal or both.',
       ),
       findsOneWidget,

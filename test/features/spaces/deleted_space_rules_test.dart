@@ -1,4 +1,4 @@
-// A deleted space takes its "Business or personal" rules with it, and
+// A deleted space takes its "Transaction routing" rules with it, and
 // nothing moves money into, or makes a file for, a space that is not on
 // the list. The app's own providers, on real encrypted files where files
 // matter. Made-up data only.

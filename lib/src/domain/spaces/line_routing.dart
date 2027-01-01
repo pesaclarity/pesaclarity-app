@@ -153,7 +153,7 @@ class RoutingRules {
       );
 
   /// These rules with [institutionId] newly used for both by [businessId],
-  /// as the owner sets it in Business or personal: money sent to the
+  /// as the owner sets it in Transaction routing: money sent to the
   /// owner's number is personal until they say customers send to it too
   /// (owner's decision 15).
   RoutingRules withNewShare(String institutionId, String businessId) {

@@ -106,7 +106,7 @@ void main() {
       await rows(tester, SpaceKind.business, sells: BusinessSells.services),
       [
         'Accounts',
-        'Business or personal',
+        'Transaction routing',
         'Categories',
         'Payees',
         'Currency',
@@ -125,7 +125,7 @@ void main() {
       await rows(tester, SpaceKind.business, sells: BusinessSells.products),
       [
         'Accounts',
-        'Business or personal',
+        'Transaction routing',
         'Categories',
         'Payees',
         'Currency',

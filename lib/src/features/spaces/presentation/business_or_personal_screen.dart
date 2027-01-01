@@ -17,7 +17,7 @@ import '../application/space_actions.dart';
 import '../application/spaces_providers.dart';
 import 'till_sheet.dart';
 
-/// Business or personal: where each account's money goes, for the open
+/// Transaction routing: where each account's money goes, for the open
 /// business.
 class BusinessOrPersonalScreen extends ConsumerWidget {
   const BusinessOrPersonalScreen({super.key});
@@ -60,7 +60,7 @@ class BusinessOrPersonalScreen extends ConsumerWidget {
     ).then((_) => ref.invalidate(sharedLineQuestionsProvider));
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Business or personal')),
+      appBar: AppBar(title: const Text('Transaction routing')),
       body: failed
           ? ErrorView(
               'Your accounts could not load.',

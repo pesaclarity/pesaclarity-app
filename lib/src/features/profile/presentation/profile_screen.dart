@@ -141,7 +141,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       ('Switch space ${space.name}', r.switcher),
       ('Manage spaces create rename clear delete', r.spacesRow),
       ('Accounts choose whose messages are read', r.myAccounts),
-      if (r.business) ('Business or personal', r.businessRouting),
+      if (r.business)
+        ('Transaction routing business or personal', r.businessRouting),
       ('Categories names subcategories', r.categories),
       ('Payees names categories', r.payees),
       ('Currency', r.currency),
@@ -656,7 +657,7 @@ class SettingsRows {
     businessRouting = ListTile(
       key: const Key('profile-business-or-personal'),
       leading: const RowIcon(Icons.call_split_outlined),
-      title: const Text('Business or personal'),
+      title: const Text('Transaction routing'),
       subtitle: const Text("Where each account's money goes"),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.businessOrPersonal),
