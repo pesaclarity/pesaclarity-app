@@ -24,7 +24,8 @@ abstract final class BalanceText {
   /// the account holds more than the app shows, over when it holds less.
   static String gap(String amount, {required bool short}) =>
       short ? '$amount short' : '$amount over';
-  static String said(String amount, String when) => 'Said $amount · $when';
+  static String said(String amount, String when) =>
+      'Reported balance: $amount · $when';
   static String counted(String when) => 'Counted $when';
   static String fulizaOwed(String amount) => '$amount Fuliza owed';
   static String savingsNote(String name) =>
