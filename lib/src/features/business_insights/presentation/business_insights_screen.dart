@@ -204,7 +204,7 @@ class _Profit extends ConsumerWidget {
       currency: ref.watch(baseCurrencyProvider),
       belowZero: profit < 0,
       caption: [
-        '${onlySales ? 'Sales' : 'In'} ${plain(pnl.incomeMinor)}',
+        '${onlySales ? 'Sales' : 'Revenue'} ${plain(pnl.incomeMinor)}',
         'costs ${plain(pnl.costsMinor)}',
         ?compared,
       ].join(' · '),
