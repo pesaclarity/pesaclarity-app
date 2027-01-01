@@ -48,7 +48,7 @@ abstract final class TransactionEditText {
         LoanLink.borrowed => 'The loan from $person goes with it.',
         LoanLink.repaidLent => 'What $person owes you goes back up by $money.',
         LoanLink.repaidBorrowed =>
-          'What you owe $person goes back up by $money.',
+          'Outstanding debt to $person goes back up by $money.',
       };
 
   static String deleted(String name) => 'Deleted $name.';

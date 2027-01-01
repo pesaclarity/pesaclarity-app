@@ -10,9 +10,9 @@ import '../../../theme/layout.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../debts/application/debts_overview_provider.dart';
 
-/// Words of the Health card's "What you owe" row and sheet (L-5).
+/// Words of the Health card's "Outstanding debt" row and sheet (L-5).
 abstract final class HealthOwedText {
-  static const title = 'What you owe';
+  static const title = 'Outstanding debt';
   static const notScored = 'Not in the score';
   static const why =
       'Borrow scores what you repay against income, and days on Fuliza. '

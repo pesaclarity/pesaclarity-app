@@ -43,7 +43,7 @@ abstract final class StillOwedText {
   static const yes = 'Yes, still owed';
   static const findPayment = 'I paid it: find the payment';
   static const different = 'I owe a different amount';
-  static const owedNow = 'What you owe now';
+  static const owedNow = 'Outstanding debt now';
   static const save = 'Save';
   static const differentEffect =
       'Kept as an item to explain. Owed counts the records until a message '
