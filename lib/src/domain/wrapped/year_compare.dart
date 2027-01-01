@@ -1,7 +1,7 @@
 import 'money_type.dart';
 import 'year_figures.dart';
 
-/// What "Compare with a friend" swaps by QR code: the spending personality,
+/// What "Annual comparison" swaps by QR code: the spending personality,
 /// the year and how many days its records cover, and a few whole percents
 /// and a count, never an amount or a name. Two years are compared only
 /// when they cover the same number of days ([comparableWith]).

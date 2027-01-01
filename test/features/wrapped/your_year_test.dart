@@ -95,7 +95,7 @@ void main() {
     expect(find.text('Your 2026'), findsNothing);
   });
 
-  testAppWidgets('replays any past year from Your years', (tester) async {
+  testAppWidgets('replays any past year from Annual reviews', (tester) async {
     await pumpApp(
       tester,
       db: openTestDatabase(),
@@ -103,7 +103,7 @@ void main() {
     );
     await finishOnboarding(tester);
     await tapText(tester, 'Insights');
-    await tapText(tester, 'Your years');
+    await tapText(tester, 'Annual reviews');
     expect(find.text('Your 2026 so far'), findsOneWidget);
     await tapText(tester, 'Your 2025');
     expect(find.text('Your 2025.'), findsOneWidget);
@@ -124,7 +124,7 @@ void main() {
     );
     await finishOnboarding(tester);
     await tapText(tester, 'Insights');
-    await tapText(tester, 'Your years');
+    await tapText(tester, 'Annual reviews');
     // Both spaces, each named, and the space that could not be read.
     expect(find.text('Your 2025'), findsNWidgets(2));
     expect(find.text('Personal · Replay your story'), findsOneWidget);
@@ -408,7 +408,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Compare with a friend'), findsNothing);
+    expect(find.text('Annual comparison'), findsNothing);
     final sheet = find.byType(WrapShareSheet);
     Finder inSheet(String text) =>
         find.descendant(of: sheet, matching: find.text(text));

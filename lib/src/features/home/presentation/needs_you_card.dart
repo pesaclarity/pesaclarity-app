@@ -223,7 +223,7 @@ class FinancialHealthCard extends ConsumerWidget {
       items.add(
         NeedsYouItem(
           key: 'earlier',
-          title: 'Lineage gaps ($n)',
+          title: 'Historical balance differences ($n)',
           detail:
               '${shortDate(earlier.last.to.date)} · does not affect '
               "today's balance",

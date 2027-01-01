@@ -33,7 +33,7 @@ final wrapCompareScanProvider =
           ),
     );
 
-/// Compare with a friend: each phone shows its QR code, holding only the
+/// Annual comparison: each phone shows its QR code, holding only the
 /// spending personality, the days its year covers and a few percents, and
 /// scans the other's. Then "The X meets The Y" and what the two years have
 /// in common, when they cover the same days.
@@ -70,7 +70,7 @@ class _WrapCompareScreenState extends ConsumerState<WrapCompareScreen> {
     final muted = PesaColors.of(context).textMuted;
     final theirs = _theirs;
     return Scaffold(
-      appBar: AppBar(title: const Text('Compare with a friend')),
+      appBar: AppBar(title: const Text('Annual comparison')),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           Layout.gutter,

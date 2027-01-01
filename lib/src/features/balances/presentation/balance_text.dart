@@ -24,7 +24,8 @@ abstract final class BalanceText {
   /// the account holds more than the app shows, over when it holds less.
   static String gap(String amount, {required bool short}) =>
       short ? '$amount short' : '$amount over';
-  static String said(String amount, String when) => 'Said $amount · $when';
+  static String said(String amount, String when) =>
+      'Reported balance: $amount · $when';
   static String counted(String when) => 'Counted $when';
   static String fulizaOwed(String amount) => '$amount Fuliza owed';
   static String savingsNote(String name) =>
@@ -33,7 +34,7 @@ abstract final class BalanceText {
   static String openSavings(String name) => 'Open $name';
   static const inTheWallet = 'In the wallet';
   static const fulizaOwedLabel = 'Fuliza owed';
-  static const worth = 'Worth';
+  static const worth = 'Net account balance';
   static const fulizaIsPaid = 'Fuliza is paid';
   static const fulizaMarkedPaid =
       'Fuliza marked as paid. It shows in Activity as a balance correction.';
@@ -164,7 +165,7 @@ abstract final class BalanceText {
       "happened between them. Where they don't agree, here is the likely "
       'reason.';
   static const alreadyRight = 'Already right';
-  static const earlierDifferences = 'LINEAGE GAPS';
+  static const earlierDifferences = 'HISTORICAL BALANCE DIFFERENCES';
   static const everyMessageAgrees = 'Every message agrees';
   static String fixAll(int n) => n == 1 ? 'Fix it' : 'Fix all $n';
   static String gapHeader(String account, String amount, bool more) =>

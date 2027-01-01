@@ -18,7 +18,7 @@ import '../application/report_maker.dart';
 import 'business_insights_screen.dart';
 import 'report_preview_screen.dart';
 
-/// Make a report: who it is for, the period, what goes in, the cover, its
+/// Create report: who it is for, the period, what goes in, the cover, its
 /// style, and a name to make it again in one tap.
 class MakeReportScreen extends ConsumerStatefulWidget {
   const MakeReportScreen({super.key});
@@ -206,7 +206,7 @@ class _MakeReportScreenState extends ConsumerState<MakeReportScreen> {
         theme.textTheme.bodyMedium!.copyWith(color: colors.textMuted);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Make a report')),
+      appBar: AppBar(title: const Text('Create report')),
       body: settings == null
           ? loaded.hasError
                 ? ErrorView(

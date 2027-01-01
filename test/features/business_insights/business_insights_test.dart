@@ -492,11 +492,11 @@ void main() {
     expect(csv, contains('Otieno'));
   });
 
-  testAppWidgets('Make a report: who it is for, saved, previewed', (
+  testAppWidgets('Create report: who it is for, saved, previewed', (
     tester,
   ) async {
     final c = await pump(tester, path: AppRoutes.makeReport);
-    expect(find.text('Make a report'), findsOneWidget);
+    expect(find.text('Create report'), findsOneWidget);
     await tester.tap(find.byKey(const Key('range')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('range-dates')), findsOneWidget);
@@ -565,7 +565,7 @@ void main() {
     expect(sharer.files.single.fileName, endsWith('.csv'));
   });
 
-  testAppWidgets('Make a report: choose a style and keep it with the report', (
+  testAppWidgets('Create report: choose a style and keep it with the report', (
     tester,
   ) async {
     final c = await pump(tester, path: AppRoutes.makeReport);

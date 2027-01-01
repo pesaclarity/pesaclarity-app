@@ -173,7 +173,7 @@ class _RemainingCard extends StatelessWidget {
     ];
     return HeroFigureCard(
       key: const Key('debts-what-you-owe'),
-      label: 'What you owe',
+      label: 'Outstanding debt',
       figure: shownMoney(context, owed.totalMinor, withCurrency: true),
       caption: caption.isEmpty ? null : caption.join(' · '),
       // The app bar has the eye.

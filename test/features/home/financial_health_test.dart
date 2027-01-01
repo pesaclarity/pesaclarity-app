@@ -78,7 +78,7 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(find.text('Lineage gaps (1)'), findsOneWidget);
+    expect(find.text('Historical balance differences (1)'), findsOneWidget);
     expect(
       find.textContaining("does not affect today's balance"),
       findsOneWidget,
@@ -164,6 +164,6 @@ void main() {
     // The counted-twice gap ends before the latest M-Pesa balance, so it
     // is a lineage gap, not a current warning (H2, M1).
     expect(find.textContaining('latest balance is off'), findsNothing);
-    expect(find.text('Lineage gaps (1)'), findsOneWidget);
+    expect(find.text('Historical balance differences (1)'), findsOneWidget);
   });
 }

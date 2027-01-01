@@ -42,7 +42,7 @@ abstract final class DeleteImpactText {
       'Both sides go together. This removes the record only; the real '
       'transfer is not undone. $kept';
   static const owedNote =
-      'What you owe goes back up. The real payment is not undone. $kept';
+      'Outstanding debt goes back up. The real payment is not undone. $kept';
   static const plainNote = 'This removes the record only. $kept';
 
   static String held(DeleteHold hold) => switch (hold.by) {
