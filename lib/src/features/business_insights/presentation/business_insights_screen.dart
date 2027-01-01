@@ -25,7 +25,7 @@ import '../../tax/application/tax_providers.dart';
 import '../application/business_report_providers.dart';
 
 /// The period the business's Insights shows, kept while the app is open so
-/// Full records and Make a report start from it.
+/// Full records and Create report start from it.
 final insightsRangeProvider =
     NotifierProvider<InsightsRangeController, ReportRange>(
       InsightsRangeController.new,
