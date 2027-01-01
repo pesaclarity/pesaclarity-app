@@ -17,7 +17,7 @@ abstract final class RuleText {
   static const title = 'Message rules';
   static const tile = 'Message rules';
   static const tileNote = 'Messages set aside for you';
-  static const none = 'No rules yet. "Ignore all like this" makes one.';
+  static const none = 'No rules yet. "Ignore similar messages" makes one.';
   static const onPhone = 'Rules stay on the phone.';
   static const appliesTo = 'Applies to';
   static const pattern = 'Pattern';

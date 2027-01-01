@@ -1,4 +1,4 @@
-// HX-55 (doc 27 §1.4): "Ignore all like this" makes no rule broader than
+// HX-55 (doc 27 §1.4): "Ignore similar messages" makes no rule broader than
 // the notices it is about. A message with no fixed word left once its
 // amounts, dates, times and codes are fields would fit nearly any message,
 // and a rule kept to one line that messages from another sender or
@@ -68,7 +68,7 @@ void main() {
     expect(MessagePattern.of('Ref AB12 on 12/12/26').hasFixedWords, isTrue);
   });
 
-  test('"Ignore all like this" on a message with no fixed word is refused, '
+  test('"Ignore similar messages" on a message with no fixed word is refused, '
       'and nothing is set aside', () async {
     await arrives(_bare('4,500.00'));
     await arrives(_bare('120.00'));

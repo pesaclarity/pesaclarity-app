@@ -1332,7 +1332,7 @@ class ReviewItems extends Table {
   )();
 }
 
-/// Version 111 (Phase 1, S5; D-10, D-14): "Ignore all like this". Messages
+/// Version 111 (Phase 1, S5; D-10, D-14): "Ignore similar messages". Messages
 /// no reader read that fit [pattern] (or, for a format remembered before
 /// version 111, [fingerprint]) from [institutionId], and [sender] when
 /// set, are set aside: those waiting when it is made, and later ones.

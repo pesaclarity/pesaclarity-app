@@ -29,7 +29,7 @@ import '../helpers/test_app.dart';
 // "Not a transaction" opens the Not money sheet (Phase 1, screen 1, S5).
 // D-14 changed what it does: before, clearing a notice remembered its
 // format at once and set the others like it aside; now "Ignore this
-// message" clears it alone, and "Ignore all like this" makes a rule at
+// message" clears it alone, and "Ignore similar messages" makes a rule at
 // once, after showing how many it sets aside. Those set aside are kept
 // where the person can add one that is money; a message that moves money
 // is never ruled out with others like it.
@@ -190,7 +190,7 @@ void main() {
     );
   });
 
-  testAppWidgets('"Ignore all like this" shows the count, makes a rule at '
+  testAppWidgets('"Ignore similar messages" shows the count, makes a rule at '
       'once, and sets them aside where they can be seen', (tester) async {
     await tester.runAsync(
       () => seed([
@@ -628,7 +628,7 @@ void main() {
     }
   });
 
-  testAppWidgets('"Ignore all like this" can be kept to the line the '
+  testAppWidgets('"Ignore similar messages" can be kept to the line the '
       'message came on (L-8, D-17)', (tester) async {
     await tester.runAsync(() async {
       await mpesaAccounts(2);

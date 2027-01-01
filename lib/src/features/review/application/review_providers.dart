@@ -310,7 +310,7 @@ class ReviewController {
           .read(reviewInboxRepositoryProvider)
           .ignore(item.toRow(), keepBalance: keepBalance);
 
-  /// "Ignore all like this" (screen 1, D-14): makes a message rule from
+  /// "Ignore similar messages" (screen 1, D-14): makes a message rule from
   /// [item] at once and sets aside every message waiting that fits it, and
   /// later ones. Says how many others it set aside, and how to undo it.
   /// With [onLine], the rule is for the line [item] came on only (L-8).
@@ -332,7 +332,7 @@ class ReviewController {
 }
 
 /// What the "Not money" sheet offers for a message: how many waiting
-/// "Ignore all like this" would set aside (0: not offered), and whether
+/// "Ignore similar messages" would set aside (0: not offered), and whether
 /// its balance can be kept. [line] names the line it came on when the rule
 /// can be kept to it (L-8, D-17), and [likeOnLine] counts those it would
 /// set aside then. [refusal] and [refusalOnLine] say why no rule is made,
