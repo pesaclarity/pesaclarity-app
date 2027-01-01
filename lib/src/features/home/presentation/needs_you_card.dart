@@ -170,8 +170,8 @@ class FinancialHealthCard extends ConsumerWidget {
         NeedsYouItem(
           key: 'unread',
           title: unread == 1
-              ? 'Unread messages (1)'
-              : 'Unread messages ($unread)',
+              ? 'Unrecognised messages (1)'
+              : 'Unrecognised messages ($unread)',
           detail:
               'Recognised, but the amount or balance could not be read. '
               'Balances may be incomplete until checked.',
