@@ -1,4 +1,4 @@
-// Add a space, before a name is typed.
+// Create space, before a name is typed.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pesaclarity/src/features/spaces/presentation/add_space_screen.dart';
 

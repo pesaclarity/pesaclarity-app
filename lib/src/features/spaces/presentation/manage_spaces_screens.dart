@@ -112,7 +112,7 @@ class _SpacesScreenState extends ConsumerState<SpacesScreen> {
               FilledButton.icon(
                 onPressed: () => context.push(AppRoutes.addSpace),
                 icon: const Icon(Icons.add, size: 20),
-                label: const Text('Add a space'),
+                label: const Text('Create space'),
               ),
             ],
           ),

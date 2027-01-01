@@ -73,7 +73,7 @@ class _AddSpaceScreenState extends ConsumerState<AddSpaceScreen> {
       child: child,
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Add a space')),
+      appBar: AppBar(title: const Text('Create space')),
       body: SafeArea(
         child: LedgerPageList(
           lazy: false,
@@ -174,7 +174,7 @@ class _AddSpaceScreenState extends ConsumerState<AddSpaceScreen> {
                 FilledButton(
                   key: const Key('space-add'),
                   onPressed: canAdd ? _add : null,
-                  child: const Text('Add a space'),
+                  child: const Text('Create space'),
                 ),
               ],
             ),
