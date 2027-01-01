@@ -99,10 +99,10 @@ final usualSpendingSafeProvider = FutureProvider<UsualSpendingSafe?>((
 
 /// What Safe to spend starts from: Home's On hand less what the accounts
 /// hold for another space ([OnHand.spendableMinor]); null without
-/// day-to-day accounts, or while one's balance is unknown (never a part
-/// counted as the whole).
+/// day-to-day accounts, while one's balance is unknown, or while one is
+/// left out for want of a rate (never a part counted as the whole, D-30).
 Future<int?> _onHand(Ref ref) async {
   final onHand = await ref.watch(onHandProvider.future);
-  if (onHand == null || !onHand.known) return null;
+  if (onHand == null || !onHand.complete) return null;
   return onHand.spendableMinor;
 }

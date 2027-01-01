@@ -45,8 +45,8 @@ const _paidNow = [
 Future<bool?> _sheet(BuildContext context, Widget child) =>
     showAppSheet<bool>(context: context, builder: (_) => child);
 
-/// Bought: stock or a cost, paid now or later. With [costOnly], as for a
-/// services business, there is no stock to choose.
+/// Record purchase: stock or a cost, paid now or later. With [costOnly], as
+/// for a services business, there is no stock to choose.
 Future<bool?> showBoughtSheet(
   BuildContext context, {
   bool costOnly = false,
@@ -65,7 +65,7 @@ Future<bool?> showBoughtSheet(
   ),
 );
 
-/// Got paid: a customer pays some or all of what they owe.
+/// Record payment received: a customer pays some or all of what they owe.
 Future<bool?> showGotPaidSheet(BuildContext context, {String? customer}) =>
     _sheet(context, _GotPaidSheet(customer: customer));
 
@@ -78,7 +78,8 @@ Future<bool?> showPayYourselfSheet(BuildContext context) =>
 Future<bool?> showPutMoneyInSheet(BuildContext context) =>
     _sheet(context, const PutMoneyInSheet());
 
-/// Paid: the business pays a supplier some or all of what it owes.
+/// Record supplier payment: the business pays a supplier some or all of
+/// what it owes.
 Future<bool?> showPaidSheet(BuildContext context, {int? debtId}) =>
     _sheet(context, _PaidSheet(debtId: debtId));
 
@@ -268,7 +269,7 @@ class _BoughtSheetState extends ConsumerState<_BoughtSheet> {
     return Form(
       key: _form,
       child: SheetBody(
-        title: 'Bought',
+        title: 'Record purchase',
         children: [
           if (!widget.costOnly) ...[
             AdaptiveSegmented<bool>(
@@ -595,7 +596,7 @@ class _GotPaidSheetState extends ConsumerState<_GotPaidSheet> {
     return Form(
       key: _form,
       child: SheetBody(
-        title: 'Got paid',
+        title: 'Record payment received',
         children: [
           if (owing.isEmpty)
             Text(
@@ -740,12 +741,12 @@ class _PaidSheetState extends ConsumerState<_PaidSheet> {
     return Form(
       key: _form,
       child: SheetBody(
-        title: 'Paid a supplier',
+        title: 'Record supplier payment',
         children: [
           if (owed.isEmpty)
             Text(
-              'Suppliers you owe show here. Buy with Pay later in Bought, '
-              'and pay them from here.',
+              'Suppliers you owe show here. Buy with Pay later in Record '
+              'purchase, and pay them from here.',
               style: theme.textTheme.bodyMedium,
             )
           else ...[

@@ -152,7 +152,7 @@ class _WrapShareSheetState extends ConsumerState<WrapShareSheet> {
         if (!r.isBusiness)
           ListTile(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Compare with a friend'),
+            title: const Text('Annual comparison'),
             subtitle: Text(
               'Swap spending personalities by QR code. No amounts.',
               style: TextStyle(color: muted),

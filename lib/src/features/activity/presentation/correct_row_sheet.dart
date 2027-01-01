@@ -25,7 +25,7 @@ abstract final class CorrectRowText {
   static const moneyIn = 'Money in';
   static const notTransaction = notTransactionReason;
   static const notTransactionNote =
-      'It leaves your totals and waits in Recently deleted for 30 days. '
+      'It leaves your totals and waits in Deleted transactions for 30 days. '
       'The message stays; its balance is kept as evidence.';
   static const marked = 'Marked not a transaction.';
   static const category = 'Category';

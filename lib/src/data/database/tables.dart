@@ -1332,7 +1332,7 @@ class ReviewItems extends Table {
   )();
 }
 
-/// Version 111 (Phase 1, S5; D-10, D-14): "Ignore all like this". Messages
+/// Version 111 (Phase 1, S5; D-10, D-14): "Ignore similar messages". Messages
 /// no reader read that fit [pattern] (or, for a format remembered before
 /// version 111, [fingerprint]) from [institutionId], and [sender] when
 /// set, are set aside: those waiting when it is made, and later ones.
@@ -2514,7 +2514,7 @@ class DailyAmounts extends Table {
   Set<Column> get primaryKey => {day};
 }
 
-/// What the person skipped in Things to sort, Not yet sorted and Messages
+/// What the person skipped in Review centre, Not yet sorted and Messages
 /// to check: it leaves those lists and their counts but stays in totals
 /// and Activity, and waits in Profile › Sorting › Skipped to be sorted
 /// later. Nothing learns from a skipped item.
@@ -2732,12 +2732,83 @@ class AccountOwners extends Table {
   DateTimeColumn get confirmedAt => dateTime().nullable()();
   DateTimeColumn get createdAt => dateTime()();
 
+  /// Version 114 (D-29): whether every transaction of this identity is in
+  /// the space this row says. `pending` from the moment the owner is set
+  /// until the moves are checked; `placed` once nothing is left behind.
+  /// Rows from before version 114 are `placed`.
+  TextColumn get placement => text()
+      .withDefault(const Constant('placed'))
+      .check(
+        // ignore: recursive_getters
+        placement.isIn(const ['pending', 'placed']),
+      )();
+
   @override
   List<String> get customConstraints => [
     "CHECK (state <> 'exclusive' OR space_id IS NOT NULL)",
     "CHECK (state <> 'unassigned' OR space_id IS NULL)",
     "CHECK (source <> 'user' OR confirmed_at IS NOT NULL)",
   ];
+}
+
+/// Version 114 (D-29): one row per transaction moved into this space, kept
+/// in the space it moved TO and written in the same database transaction
+/// as the copy, so the copy never exists without its record. The space it
+/// came from still holds the original until that side is finished; a move
+/// cut short (the app closed, a database that would not open) is finished
+/// from this row on the next start ([SpaceMoveRecovery]). `copied` until
+/// the original is gone from [sourceSpaceId] and checked, then `verified`;
+/// `failed` after [attempts] reach the limit, for the person to see.
+@DataClassName('SpaceMoveRow')
+@TableIndex(name: 'space_moves_state', columns: {#state})
+class SpaceMoves extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// A random id for the move, the same in logs and on every retry.
+  TextColumn get operationId => text().withLength(min: 1).unique()();
+
+  /// How the move was made, which says how to finish it: `switch_away`,
+  /// `switch_back`, `move_home`, `move_outright`, `for_me`, `for_business`.
+  TextColumn get kind => text().check(
+    // ignore: recursive_getters
+    kind.isIn(const [
+      'switch_away',
+      'switch_back',
+      'move_home',
+      'move_outright',
+      'for_me',
+      'for_business',
+    ]),
+  )();
+  TextColumn get sourceSpaceId => text().withLength(min: 1)();
+
+  /// The original's id in [sourceSpaceId]. Ids there are never reused.
+  IntColumn get sourceTransactionId => integer()();
+
+  /// The copy here; null once the copy is deleted or moved on.
+  IntColumn get targetTransactionId => integer().nullable()();
+
+  /// What the original looked like, to know it again on a retry.
+  IntColumn get amountMinor => integer()();
+  DateTimeColumn get occurredAt => dateTime()();
+
+  /// The link both sides share, where the move keeps one.
+  TextColumn get linkId => text().nullable()();
+
+  /// Whether what was sent to Firefly III for the original came along.
+  BoolColumn get keptInFirefly =>
+      boolean().withDefault(const Constant(false))();
+
+  TextColumn get state => text().check(
+    // ignore: recursive_getters
+    state.isIn(const ['copied', 'verified', 'failed']),
+  )();
+  IntColumn get attempts => integer().withDefault(const Constant(0))();
+
+  /// Why the last attempt to finish stopped, for the person and support.
+  TextColumn get error => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
 }
 
 // ---------------------------------------------------------------------------

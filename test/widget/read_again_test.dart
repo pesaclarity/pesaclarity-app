@@ -303,7 +303,7 @@ void main() {
         expect(
           find.text(
             'M-Pesa is read in Personal. Open Personal to read its messages '
-            'again, or choose in Business or personal.',
+            'again, or choose in Transaction routing.',
           ),
           findsOneWidget,
         );

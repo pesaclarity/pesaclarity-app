@@ -94,7 +94,7 @@ Future<List<WrapSpace>> _wrapSpaces(SpaceDatabases databases) async {
   ];
 }
 
-/// Every year with a story in "Your years", by space (see [WrapYears]).
+/// Every year with a story in "Annual reviews", by space (see [WrapYears]).
 final yearsWithDataProvider = FutureProvider<WrapYears>((ref) async {
   ref.watch(ledgerChangesProvider);
   final databases = ref.watch(spaceDatabasesProvider);

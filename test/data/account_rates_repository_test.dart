@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/repositories/account_rates_repository.dart';
+import 'package:pesaclarity/src/domain/savings/rate_history.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 
 void main() {
@@ -85,6 +86,48 @@ void main() {
     await rates.addRate(account, 640, CalendarDate(2026, 12, 1));
     schedule = (await rates.watchHistory().first)[account]!;
     expect(schedule.periods.map((p) => p.basisPoints), [735, 700, 640]);
+  });
+
+  test('HX-42: a rate added keeps how its interest is counted; simple '
+      'unless said', () async {
+    await rates.addRate(account, 630, CalendarDate(2026, 6, 1));
+    await rates.addRate(
+      account,
+      700,
+      CalendarDate(2026, 9, 1),
+      kind: InterestKind.compound,
+      compounding: Compounding.monthly,
+    );
+    // Compound with no interval said: daily, as estimates assume.
+    await rates.addRate(
+      account,
+      720,
+      CalendarDate(2026, 12, 1),
+      kind: InterestKind.compound,
+    );
+    final periods = (await rates.watchHistory().first)[account]!.periods;
+    expect(
+      [for (final p in periods) (p.basisPoints, p.kind, p.compounding)],
+      [
+        (630, InterestKind.simple, null),
+        (700, InterestKind.compound, Compounding.monthly),
+        (720, InterestKind.compound, Compounding.daily),
+      ],
+    );
+
+    // Corrected for the same day as simple: the interval goes.
+    await rates.addRate(account, 710, CalendarDate(2026, 9, 1));
+    final again = (await rates.watchHistory().first)[account]!.periods;
+    expect(
+      (again[1].basisPoints, again[1].kind, again[1].compounding),
+      (710, InterestKind.simple, null),
+    );
+  });
+
+  test('a yield set says nothing of how interest is counted', () async {
+    await rates.setYield(account, 1120, DateTime.utc(2026, 12, 2));
+    final p = (await rates.watchHistory().first)[account]!.periods.single;
+    expect((p.kind, p.compounding), (null, null));
   });
 
   test('a rate added to a fixed deposit leaves its terms', () async {

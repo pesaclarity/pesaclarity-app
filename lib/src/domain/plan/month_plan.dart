@@ -573,7 +573,8 @@ class MonthReview {
 /// entry's postings, when the journal has it.
 int _actualOf(LedgerEntry entry, PostedParts? posted) {
   final role = roleOf(entry);
-  if (role == LedgerRole.reversal && entry.isInflow) {
+  if ((role == LedgerRole.reversal || role == LedgerRole.loanInterest) &&
+      entry.isInflow) {
     return posted?.spendingMinor ?? -entry.amountMinor;
   }
   if (!entry.isOutflow) return 0;
@@ -584,9 +585,11 @@ int _actualOf(LedgerEntry entry, PostedParts? posted) {
     if (role != LedgerRole.spending) return 0;
     return posted?.spendingMinor ?? entry.amountMinor;
   }
+  // A Plan line counts what was paid in its category: loan interest too,
+  // a financial cost rather than spending (HX-35).
   if (posted != null) {
     return switch (role) {
-      LedgerRole.spending => posted.spendingMinor,
+      LedgerRole.spending || LedgerRole.loanInterest => posted.spendingMinor,
       LedgerRole.tax => posted.taxMinor,
       LedgerRole.saving => posted.savingMinor,
       // What the person paid towards the debt, as its message says: the
@@ -601,6 +604,7 @@ int _actualOf(LedgerEntry entry, PostedParts? posted) {
   }
   return switch (role) {
     LedgerRole.spending ||
+    LedgerRole.loanInterest ||
     LedgerRole.tax ||
     LedgerRole.saving ||
     LedgerRole.debtRepayment => entry.amountMinor,

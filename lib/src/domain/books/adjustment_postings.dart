@@ -29,6 +29,16 @@ const adjustmentSources = {
 
 /// An adjustment entry's identity, in the style of the consulting ones:
 /// `<kind>/<id>/<event>/<currency>`, for example `creditSale/12/sale/KES`.
+/// Whether [entry] is an adjustment that posts loan interest: one a lender
+/// added (an interest adjustment), or interest paid by hand (HX-35).
+bool isLoanInterestAdjustment(JournalEntry entry) => switch (entry.source) {
+  JournalSource.interestAdjustment => true,
+  JournalSource.handPayment =>
+    entry.memo?.startsWith('${JournalSource.handPayment.name}/') == true &&
+        entry.memo!.contains('/interest/'),
+  _ => false,
+};
+
 String adjustmentIdentity(
   JournalSource source,
   int id,

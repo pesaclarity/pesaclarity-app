@@ -267,7 +267,7 @@ void main() {
     await tester.tap(find.byTooltip('Settings'));
     await tester.pumpAndSettle();
 
-    // Settings › Reminders, then back and into More for this space.
+    // Settings › Reminders, then back and into Space settings.
     await tapText(tester, 'Reminders');
     await tester.tap(find.widgetWithText(SwitchListTile, 'Reminders'));
     await settleFrames(tester);
@@ -281,11 +281,11 @@ void main() {
     await tester.pumpAndSettle();
     // Back on Settings, which is scrolled down to Reminders.
     await tester.scrollUntilVisible(
-      find.text('More for this space'),
+      find.text('Space settings'),
       -200,
       scrollable: find.byType(Scrollable).last,
     );
-    await tapText(tester, 'More for this space');
+    await tapText(tester, 'Space settings');
 
     await scrollTo(tester, find.text('Habits'));
     expect(find.text('Days within your daily amount on Home'), findsOneWidget);

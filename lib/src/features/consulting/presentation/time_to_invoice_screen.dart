@@ -15,7 +15,7 @@ import '../../../theme/pesa_colors.dart';
 import '../application/client_providers.dart';
 import 'ledger_parts.dart';
 
-/// Time to invoice (mockup 07 A): pick a client's unbilled hours and
+/// Invoice preparation (mockup 07 A): pick a client's unbilled hours and
 /// approved expenses. Preview makes a draft with no number; the draft
 /// screen shows it exactly and issues it in one step that numbers it and
 /// locks what was picked, or does nothing at all.
@@ -90,7 +90,7 @@ class _TimeToInvoiceScreenState extends ConsumerState<TimeToInvoiceScreen> {
       ),
     );
     return Scaffold(
-      appBar: AppBar(title: const Text('Time to invoice')),
+      appBar: AppBar(title: const Text('Invoice preparation')),
       body: v == null
           ? const LoadingView()
           : ListView(

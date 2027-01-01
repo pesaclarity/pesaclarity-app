@@ -17,7 +17,7 @@ abstract final class SavingsText {
   static const notMine = "It's not mine";
   static String declined(SavingsProduct product) =>
       'Payments to ${product.name} stay as they are. You can add it from '
-      'My accounts › Add or remove accounts.';
+      'Accounts › Manage accounts.';
 
   // The question about an M-Pesa family member (decision 0026 item 5),
   // under its newest move in Activity.
@@ -29,7 +29,7 @@ abstract final class SavingsText {
   static const notNow = 'Not now';
   static String familyDeclined(SavingsProduct product) =>
       'Money moved to and from ${product.name} counts as it did before. '
-      'You can add it from My accounts › Add or remove accounts.';
+      'You can add it from Accounts › Manage accounts.';
 
   // The question about Pochi la Biashara, at the top of Activity.
   static const pochiTitle = 'You have Pochi la Biashara. Add it?';
@@ -39,13 +39,34 @@ abstract final class SavingsText {
       '${payments == 1 ? 'payment waits' : 'payments wait'} until you add it.';
   static const addPochi = 'Add Pochi';
   static const pochiDeclined =
-      'Pochi la Biashara is not added. You can add it from My accounts › '
-      'Add or remove accounts.';
+      'Pochi la Biashara is not added. You can add it from Accounts › '
+      'Manage accounts.';
   static String pochiAdded(int read) => read == 0
       ? 'Pochi la Biashara added'
       : 'Pochi la Biashara added · $read '
             '${read == 1 ? 'payment' : 'payments'} read';
   static const pochiPaidThrough = 'Payments into your Pochi wait to be added';
+
+  // One savings account holding two M-Pesa lines' moves (D-31), on My
+  // accounts. Nothing is merged or split until the person answers.
+  static String linesTitle(String product, List<String> lines) =>
+      '$product messages came from ${_listed(lines)}';
+  static const linesBody = 'Are they two accounts?';
+  static const keepTwo = 'Keep two';
+  static const sameAccount = 'Same account';
+  static const linesSection = 'Savings';
+  static String onLine(String product, String line) => '$product · $line';
+  static String reportedBalance(String amount) => 'Reported balance: $amount';
+  static const noReportedBalance = 'No balance in its messages';
+  static const linesNote = 'Nothing is merged without your answer.';
+  static String linesApart(String product) =>
+      '$product on each line is its own account from now on. Earlier '
+      'payments stay where they are.';
+  static String linesTogether(String product) => '$product stays one account.';
+
+  static String _listed(List<String> items) => items.length < 2
+      ? items.join()
+      : '${items.sublist(0, items.length - 1).join(', ')} and ${items.last}';
 
   /// The line shown once under the payment after adding.
   static String added(String name, int updated) => updated == 0
@@ -133,8 +154,8 @@ abstract final class SavingsText {
   static String removeTitle(String name) => 'Remove $name?';
   static String removeBody(String name) =>
       'Payments to $name count as spending again, and its goals, balances '
-      'and interest go. You can add it again from My accounts › Add or '
-      'remove accounts.';
+      'and interest go. You can add it again from Accounts › Manage '
+      'accounts.';
   static const removeAction = 'Remove';
   static String removed(String name) => '$name removed.';
   static const undoUpdate = 'Undo this update';
@@ -163,7 +184,7 @@ abstract final class SavingsText {
   static const notMineNote =
       'Its payments then count as they did before, as spending.';
 
-  // My accounts and Add or remove accounts.
+  // Accounts and Manage accounts.
   static const savingsApps = 'Savings apps';
   static const mpesaFamily = 'M-Pesa';
   static String rowName(String name, SavingsProduct? product) =>

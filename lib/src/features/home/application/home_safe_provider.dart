@@ -34,7 +34,7 @@ class HomeSafe {
       (usual != null && (usual!.belowZero || usual!.leftTodayMinor <= 0)) ||
       (usual == null &&
           untilNext != null &&
-          !untilNext!.balanceUnknown &&
+          !untilNext!.noFigure &&
           (untilNext!.runsOutEarly || untilNext!.leftTodayMinor <= 0)) ||
       failingCharges;
 }
@@ -95,7 +95,7 @@ final homeSafeTodayProvider =
         );
       }
       final untilNext = await ref.watch(untilNextMoneyProvider.future);
-      if (untilNext == null || untilNext.balanceUnknown) return null;
+      if (untilNext == null || untilNext.noFigure) return null;
       return (
         leftTodayMinor: untilNext.leftTodayMinor,
         overTodayMinor: untilNext.overTodayMinor,
@@ -126,7 +126,7 @@ final monthlyDailyAmountProvider = FutureProvider<int?>((ref) async {
 /// Keeps today's daily amount, the one Home shows: the monthly figure's
 /// for someone on it ([monthlyDailyMinor]), else what is on hand spread
 /// until the next money ([untilNextMoneyProvider]), unless the balance is
-/// not known. The last value of the day wins, so days within the daily
+/// not known or an account is left out for want of a rate. The last value of the day wins, so days within the daily
 /// amount, freezes, reminders and the look-back judge each day by its own
 /// amount. Writes only when it changed.
 ///
@@ -154,7 +154,7 @@ Future<void> keepTodaysDailyAmount(ProviderReader read) async {
     final budget = await read(planRepositoryProvider)
         .dayToDayBudgetMinor(today.yearMonth);
     if (untilNext != null &&
-        !untilNext.balanceUnknown &&
+        !untilNext.noFigure &&
         !monthlyPlanFits(sources, hasBudget: budget > 0)) {
       daily = untilNext.dailyMinor;
     }

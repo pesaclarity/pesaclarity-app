@@ -38,7 +38,7 @@ abstract final class TransactionEditText {
     '$money ${outflow ? 'from' : 'into'} $account on $day.',
     "It leaves your totals and $account's balance.",
     ?loan,
-    'You can bring it back from Recently deleted for 30 days.',
+    'You can bring it back from Deleted transactions for 30 days.',
   ].join(' ');
 
   /// What deleting does to the loan it is linked to.
@@ -48,7 +48,7 @@ abstract final class TransactionEditText {
         LoanLink.borrowed => 'The loan from $person goes with it.',
         LoanLink.repaidLent => 'What $person owes you goes back up by $money.',
         LoanLink.repaidBorrowed =>
-          'What you owe $person goes back up by $money.',
+          'Outstanding debt to $person goes back up by $money.',
       };
 
   static String deleted(String name) => 'Deleted $name.';
@@ -133,7 +133,7 @@ class TransactionActions extends ConsumerWidget {
     final loanText = loan == null
         ? null
         : TransactionEditText.loanGoes(loan.link, loan.person, money);
-    final yes = linked
+    final choice = linked
         ? await confirmLinkedDelete(
             context,
             impact: impact,
@@ -156,13 +156,21 @@ class TransactionActions extends ConsumerWidget {
               day: shortDate(CalendarDate.local(occurredAt)),
               loan: loanText,
             ),
-          );
-    if (!yes || !context.mounted) return;
+          )
+        ? LinkedDelete.all
+        : LinkedDelete.none;
+    if (choice == LinkedDelete.none || !context.mounted) return;
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final undo = await ref
         .read(transactionEditorProvider)
-        .delete(id, otherSide: linked && impact.otherSide != null);
+        .delete(
+          id,
+          // Both sides of an own move unless the person chose this one
+          // only (HX-41).
+          otherSide:
+              linked && impact.otherSide != null && choice == LinkedDelete.all,
+        );
     // The sheet closes with it, so the note goes to the screen below.
     navigator.pop();
     if (undo == null) return;

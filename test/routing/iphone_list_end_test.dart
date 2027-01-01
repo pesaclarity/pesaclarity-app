@@ -250,13 +250,13 @@ void main() {
     'Goals': AppRoutes.goals,
     'Insights': AppRoutes.insights,
     'Balances': AppRoutes.balances,
-    'My accounts': AppRoutes.myAccounts,
+    'Accounts': AppRoutes.myAccounts,
     'Support': AppRoutes.support,
     'Profile': AppRoutes.profile,
-    'Messages to check': AppRoutes.review,
-    'Things to sort': AppRoutes.thingsToSort,
+    'Message review': AppRoutes.review,
+    'Review centre': AppRoutes.thingsToSort,
     'Spaces': AppRoutes.spaces,
-    'Recently deleted': AppRoutes.recentlyDeleted,
+    'Deleted spaces': AppRoutes.recentlyDeleted,
   };
   const business = {
     'Today': AppRoutes.home,

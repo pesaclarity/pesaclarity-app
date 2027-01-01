@@ -161,7 +161,7 @@ void main() {
           );
     });
     await _pump(tester, db, const SkippedScreen());
-    expect(find.text('Skipped (1)'), findsOneWidget);
+    expect(find.text('Deferred items (1)'), findsOneWidget);
     expect(find.text('Skipped today'), findsOneWidget);
     await tester.tap(find.text('Read your messages again'));
     await settleFrames(tester);

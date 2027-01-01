@@ -293,9 +293,10 @@ void main() {
     expect(review.inChangePercent, isNull);
     expect(
       coverageNotes(review),
+      // HX-62: the note gives the dates each stretch covers.
       contains(
-        "2025's records don't cover the same days, so nothing is "
-        'compared with it.',
+        'Covers 1 Jan to 31 Dec. 2025 covers 1 Sep to 31 Dec, so the two '
+        'are not compared.',
       ),
     );
   });

@@ -83,6 +83,24 @@ void main() {
     final repayment = own.singleWhere(
       (e) => e.amountMinor == dec29.kes(871, 12),
     );
+    // HX-50: 2,900.00 in, 871.12 repaid from it, 2,028.88 left, as the
+    // repayment message prints and as the walk works it out, with no gap
+    // between the money in and the repayment.
+    final moneyIn = own.singleWhere((e) => e.amountMinor == dec29.kes(2900));
+    expect(moneyIn.balanceAfterMinor, dec29.kes(2900));
+    expect(repayment.balanceAfterMinor, dec29.kes(2028, 88));
+    expect(
+      dec29.kes(2900) - repayment.amountMinor,
+      dec29.kes(2028, 88),
+      reason: '2,900.00 less 871.12',
+    );
+    final walk = WalletWalk.of(account, all);
+    expect(
+      walk.checkpoints[repayment.id],
+      dec29.kes(2028, 88),
+      reason: 'the wallet after the repayment',
+    );
+
     final split = FulizaLedger.of(all).splitOf(repayment)!;
     expect(split.draws.map((d) => (d.$1.id, d.$2)), [
       (draw.id, dec29.kes(407)),
@@ -102,6 +120,11 @@ void main() {
           'message shows, before S5',
     );
     expect(check.gaps.single.to.amountMinor, dec29.kes(800));
+    expect(
+      check.gaps.where((g) => g.to.id == repayment.id || g.to.id == moneyIn.id),
+      isEmpty,
+      reason: 'HX-50: no false gap at the money in or the repayment',
+    );
 
     final t = LedgerTotals.of(all, from: from, to: to);
     expect(t.incomeMinor, 0, reason: 'borrowing is never income');

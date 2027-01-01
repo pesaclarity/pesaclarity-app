@@ -159,6 +159,32 @@ void main() {
     );
   });
 
+  test('no dip is reported while On hand leaves out an account with no '
+      'rate (HX-30)', () async {
+    final db = openTestDatabase();
+    final id = await _seed(db, mpesa: 18500);
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => goalsTestNow),
+        // KES 18,500 known, and a USD account with no rate left out: the
+        // money may be there.
+        onHandProvider.overrideWith(
+          (ref) async => OnHand(
+            byAccount: {1: _kes(18500)},
+            rainyDayMinor: 0,
+            fulizaOwedMinor: 0,
+            leftOutAccountIds: const {2},
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(keptAsideProvider.notifier).setKept(id, kept: true);
+
+    expect(await container.read(goalDipsProvider.future), isEmpty);
+  });
+
   testAppWidgets('a goal in a savings app has no switch', (tester) async {
     final db = openTestDatabase();
     await _pumpOpener(

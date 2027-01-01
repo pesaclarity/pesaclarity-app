@@ -1,10 +1,10 @@
 import 'money_type.dart';
 import 'year_figures.dart';
 
-/// What "Compare with a friend" swaps by QR code: the spending personality,
+/// What "Annual comparison" swaps by QR code: the spending personality,
 /// the year and how many days its records cover, and a few whole percents
 /// and a count, never an amount or a name. Two years are compared only
-/// when they cover about the same days ([comparableWith]).
+/// when they cover the same number of days ([comparableWith]).
 class YearCompareCard {
   const YearCompareCard({
     required this.type,
@@ -65,10 +65,11 @@ class YearCompareCard {
   /// Days with no recorded spending.
   final int quietDays;
 
-  /// Whether the two years cover the same stretch, give or take a week:
-  /// the same year, and covered days no more than 7 apart.
+  /// Whether the two years cover the same stretch: the same year, and
+  /// exactly as many covered days (HX-62). A day apart is not the same
+  /// stretch.
   bool comparableWith(YearCompareCard other) =>
-      other.year == year && (other.days - days).abs() <= 7;
+      other.year == year && other.days == days;
 
   /// The QR code's text, e.g. `pcyear2:provider.2026.339.12.30.18.41.9.44`.
   /// A year with no income has `-` for savings.

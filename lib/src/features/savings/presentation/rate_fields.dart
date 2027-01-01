@@ -4,6 +4,7 @@ import '../../../core/money/rate_text.dart';
 import '../../../domain/enums.dart';
 import '../../../domain/savings/account_rate.dart';
 import '../../../domain/savings/interest_estimate.dart';
+import '../../../domain/savings/rate_history.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_labels.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
@@ -49,6 +50,16 @@ abstract final class RateText {
   static String fixed(String rate, String maturity) =>
       '$rate fixed · matures $maturity';
   static const locked = 'Locked until maturity · not in On hand';
+  static const interestKind = 'Interest';
+  static const simple = 'Simple';
+  static const compound = 'Compound';
+  static const addedEvery = 'Added to the balance';
+  static String every(Compounding c) => switch (c) {
+    Compounding.daily => 'Daily',
+    Compounding.monthly => 'Monthly',
+    Compounding.quarterly => 'Quarterly',
+    Compounding.yearly => 'Yearly',
+  };
 }
 
 /// Terms a fixed deposit is offered for, in months.
@@ -77,6 +88,62 @@ Widget rateField({
     },
   ),
 );
+
+/// How a rate's interest is counted (HX-42): simple, or compound and how
+/// often it is added to the balance. Simple is the default.
+class InterestKindFields extends StatelessWidget {
+  const InterestKindFields({
+    required this.kind,
+    required this.compounding,
+    required this.onKind,
+    required this.onCompounding,
+    super.key,
+  });
+
+  final InterestKind kind;
+  final Compounding compounding;
+  final ValueChanged<InterestKind> onKind;
+  final ValueChanged<Compounding> onCompounding;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      LabeledField(
+        label: RateText.interestKind,
+        child: ChoiceMenu<InterestKind>(
+          key: const Key('rate-kind'),
+          name: RateText.interestKind,
+          expand: true,
+          options: const [
+            (InterestKind.simple, RateText.simple),
+            (InterestKind.compound, RateText.compound),
+          ],
+          value: kind,
+          itemKey: (k) => Key('rate-kind-${k.name}'),
+          onChanged: onKind,
+        ),
+      ),
+      if (kind == InterestKind.compound) ...[
+        const SizedBox(height: Layout.cardGap),
+        LabeledField(
+          label: RateText.addedEvery,
+          child: ChoiceMenu<Compounding>(
+            key: const Key('rate-compounding'),
+            name: RateText.addedEvery,
+            expand: true,
+            options: [
+              for (final c in Compounding.values) (c, RateText.every(c)),
+            ],
+            value: compounding,
+            itemKey: (c) => Key('rate-compounding-${c.name}'),
+            onChanged: onCompounding,
+          ),
+        ),
+      ],
+    ],
+  );
+}
 
 /// A money market fund's current yield, when it was last set, and about a
 /// month's interest on [balanceMinor] before and after withholding tax.

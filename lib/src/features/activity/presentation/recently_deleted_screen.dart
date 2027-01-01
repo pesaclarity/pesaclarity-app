@@ -10,20 +10,20 @@ import '../../../theme/pesa_colors.dart';
 import '../application/transaction_edit.dart';
 import 'transaction_actions.dart';
 
-/// What Recently deleted says (decision 0036; Phase 1, screen 4, approved
+/// What Deleted transactions says (decision 0036; Phase 1, screen 4, approved
 /// as D-14).
 abstract final class DeletedText {
-  static const title = 'Recently deleted';
+  static const title = 'Deleted transactions';
 
-  /// Its row in Profile › Spaces, beside other recently deleted things.
-  static const tile = 'Recently deleted transactions';
+  /// Its row in Profile › Spaces, beside Deleted spaces.
+  static const tile = 'Deleted transactions';
   static const kept = 'Kept for 30 days, then gone';
   static const intro =
       'Kept 30 days, then removed for good. Nothing here counts.';
   static const none = 'Transactions you delete show here for 30 days.';
   static const addedByHand = 'Added by hand';
   static const bothSides = 'Both sides';
-  static const couldNotLoad = 'Recently deleted could not load.';
+  static const couldNotLoad = 'Deleted transactions could not load.';
 
   static String daysLeft(int days) => switch (days) {
     0 => 'Goes today',
@@ -51,7 +51,7 @@ abstract final class DeletedText {
   static const deleteNowBody = 'They cannot be brought back afterwards.';
 }
 
-/// Profile › Spaces › Recently deleted: what the person deleted in the
+/// Profile › Spaces › Deleted transactions: what the person deleted in the
 /// open space, kept 30 days; one or several put back, links and all,
 /// without counting twice. A conflict is flagged, not guessed (screen 4).
 class RecentlyDeletedTransactionsScreen extends ConsumerStatefulWidget {

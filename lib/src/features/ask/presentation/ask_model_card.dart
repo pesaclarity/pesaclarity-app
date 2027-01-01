@@ -148,8 +148,8 @@ class AskModelCard extends ConsumerWidget {
   }
 }
 
-/// Ask settings › Answers: Light, Full, No model, mobile data, delete, and
-/// the model's licence. Only on phones that can run a model.
+/// AI assistant settings › Answers: Light, Full, No model, mobile data,
+/// delete, and the model's licence. Only on phones that can run a model.
 class AskAnswersSection extends ConsumerWidget {
   const AskAnswersSection({super.key});
 

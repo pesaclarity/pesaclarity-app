@@ -1,3 +1,4 @@
+import '../enums.dart';
 import '../time/calendar.dart';
 import 'rate_history.dart';
 import 'savings_account.dart';
@@ -12,6 +13,12 @@ import 'savings_account.dart';
 /// out after that day. That holds back to the latest reading (each later
 /// change is a payment) and, with no reading, back to the first payment.
 /// The estimate is never income and never added to a confirmed figure.
+///
+/// Days real interest landed on it are passed on, so the estimate never
+/// earns on its own interest once real interest is in the balance
+/// (HX-42). Interest is only recorded from a balance reading, which is
+/// where the estimate starts, so today this guards rather than changes
+/// the figure.
 EarningsEstimate? savingsEstimate(
   SavingsAccountSummary account,
   RateSchedule? rates,
@@ -19,9 +26,18 @@ EarningsEstimate? savingsEstimate(
 ) {
   if (rates == null || rates.isEmpty) return null;
   final setAt = account.balanceSetAt;
+  // Money in and out only: interest and corrections are worked out from a
+  // balance reading, so they are already in the balance it starts from.
   final flows = [
-    for (final e in account.entries) (CalendarDate.local(e.at), e.signedMinor),
+    for (final e in account.entries)
+      if (e.kind == SavingsEntryKind.paidIn ||
+          e.kind == SavingsEntryKind.takenOut)
+        (CalendarDate.local(e.at), e.signedMinor),
   ]..sort((a, b) => a.$1.compareTo(b.$1));
+  final interestLanded = {
+    for (final e in account.entries)
+      if (e.kind == SavingsEntryKind.interest) CalendarDate.local(e.at),
+  };
   final CalendarDate known;
   if (setAt != null) {
     known = CalendarDate.local(setAt);
@@ -44,5 +60,6 @@ EarningsEstimate? savingsEstimate(
       }
       return held;
     },
+    interestLanded: interestLanded,
   );
 }

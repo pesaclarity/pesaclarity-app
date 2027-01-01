@@ -7,14 +7,30 @@ import '../../../shared/widgets/app_sheet.dart';
 import '../../../theme/pesa_colors.dart';
 import '../application/review_providers.dart';
 
-/// What the "Not money" sheet says (Phase 1, screen 1; mockup approved as
+/// What the "Not a transaction" sheet says (Phase 1, screen 1; mockup approved as
 /// D-14).
 abstract final class NotMoneyText {
-  static const open = "It's not money";
-  static const title = 'Not money';
+  static const open = 'Not a transaction';
+  static const title = 'Not a transaction';
   static const one = 'Ignore this message';
-  static const all = 'Ignore all like this';
+  static const all = 'Ignore similar messages';
   static const notOffered = 'Not offered: this message moves money.';
+
+  /// HX-55: a rule from this message would fit nearly any message.
+  static const noFixedWords =
+      'Not offered: no words stay the same, so it would catch other '
+      'messages.';
+
+  /// HX-55: kept to a line, other senders' messages would fit it too.
+  static const manySenders =
+      'Not offered for this line: messages from other senders fit it too.';
+
+  /// Why no rule is made, as the sheet says it.
+  static String refused(RuleRefusal reason) => switch (reason) {
+    RuleRefusal.noFixedWords => noFixedWords,
+    RuleRefusal.manySenders => manySenders,
+    RuleRefusal.movesMoney || RuleRefusal.lineNotKnown => notOffered,
+  };
   // D-14, L-4: a kept balance is checked against the records.
   static const keep = 'Keep the balance as a check';
   static const keepNote =
@@ -22,21 +38,21 @@ abstract final class NotMoneyText {
       'no money.';
   static const setAside = 'Set aside';
 
-  /// Under "Ignore all like this": how many waiting it sets aside, this
+  /// Under "Ignore similar messages": how many waiting it sets aside, this
   /// one among them.
   static String like(int n) => '$n waiting and later ones, any amount or date';
 
   static String setAsideN(int n) => 'Set aside $n';
 
-  /// Under "Ignore all like this", when the message's line is known (L-8).
+  /// Under "Ignore similar messages", when the message's line is known (L-8).
   static String onlyOn(String line) => 'Only on $line';
 }
 
-/// What the person chose on the "Not money" sheet.
-/// [onLine]: "Ignore all like this" kept to the message's line (L-8).
+/// What the person chose on the "Not a transaction" sheet.
+/// [onLine]: "Ignore similar messages" kept to the message's line (L-8).
 typedef NotMoneyChoice = ({bool all, bool keepBalance, bool onLine});
 
-/// Opens the "Not money" sheet for [item]; null when it is closed without
+/// Opens the "Not a transaction" sheet for [item]; null when it is closed without
 /// a choice.
 Future<NotMoneyChoice?> showNotMoneySheet(
   BuildContext context,
@@ -128,7 +144,9 @@ class _NotMoneySheetState extends ConsumerState<NotMoneySheet> {
                     : Text(
                         like > 0
                             ? NotMoneyText.like(like)
-                            : NotMoneyText.notOffered,
+                            : NotMoneyText.refused(
+                                offer.refusal ?? RuleRefusal.movesMoney,
+                              ),
                       ),
               ),
             ],
@@ -141,6 +159,11 @@ class _NotMoneySheetState extends ConsumerState<NotMoneySheet> {
             contentPadding: const EdgeInsets.only(left: 32),
             controlAffinity: ListTileControlAffinity.leading,
             title: Text(NotMoneyText.onlyOn(line)),
+            subtitle: switch (offer?.refusalOnLine) {
+              final reason? => Text(NotMoneyText.refused(reason)),
+              null => null,
+            },
+            enabled: offer?.refusalOnLine == null,
             onChanged: (on) => setState(() => _onLine = on ?? false),
           ),
         if (offer?.keepBalance ?? false)

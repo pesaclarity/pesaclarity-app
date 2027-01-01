@@ -121,6 +121,14 @@ class TogetherEntry {
   final String inKey;
   final PairEvidence evidence;
 
+  /// Whether [other] is the same transfer.
+  bool same(TogetherEntry other) =>
+      other.spaceId == spaceId &&
+      other.outAccountId == outAccountId &&
+      other.outKey == outKey &&
+      other.inAccountId == inAccountId &&
+      other.inKey == inKey;
+
   Map<String, Object?> toJson() => {
     'spaceId': spaceId,
     'outAccountId': outAccountId,
@@ -410,19 +418,52 @@ class BetweenOwnSpaces {
 
   /// Makes every own transfer that crosses its owners, by [countsIn], a
   /// move between spaces, and returns how many.
+  ///
+  /// Personal's side is filed and the move is saved in one transaction
+  /// before the business's side moves, and that move is journaled (HX-11):
+  /// a stop at any point leaves either nothing done, or Personal's side
+  /// filed with the pair still proven, which the next run finds again and
+  /// finishes, never a half that counts as spending or income.
   Future<int> infer(String Function(Account account) countsIn) async {
     final pairs = await crossing(countsIn);
     if (pairs.isEmpty) return 0;
-    final kept = await _read();
-    final entries = [...kept.entries];
     final mover = DriftSpaceMoveRepository(_db, open, nameOf: nameOf);
     var made = 0;
     for (final p in pairs) {
       final putIn = p.kind == BetweenKind.putIn;
+      final key = _keyOf(p.business)!;
       final theirs = await _with(
         p.spaceId,
         (db) => ensureCategory(db, putIn ? ownerCapitalSeed : ownerPaySeed),
       );
+      final entry = await _db.transaction(() async {
+        final kept = await _read();
+        // Saved by a run that stopped before the move: finish it.
+        final earlier = kept.entries
+            .where((e) => e.accountId == p.business.accountId && e.key == key)
+            .firstOrNull;
+        if (earlier != null) return earlier;
+        final ours = await ensureCategory(
+          _db,
+          putIn ? putIntoBusinessSeed : payFromBusinessSeed,
+        );
+        final entry = BetweenEntry(
+          kind: p.kind,
+          spaceId: p.spaceId,
+          personalId: p.personal.id,
+          personalAccountId: p.personal.accountId,
+          accountId: p.business.accountId,
+          key: key,
+          evidence: p.evidence,
+          categoryId: ours,
+          priorCategoryId: p.personal.categoryOverrideId,
+          priorRouteSource: p.personal.routeSource,
+        );
+        await setCategoryOverride(_db, p.personal.id, ours);
+        await _setRouteSource(p.personal.id, routeByAccount);
+        await _save([...kept.entries, entry], kept.together);
+        return entry;
+      });
       await _memory.remember([p.business.id]);
       await mover.move(
         p.business.id,
@@ -430,30 +471,27 @@ class BetweenOwnSpaces {
         toCategoryId: theirs,
         routeSource: routeByAccount,
       );
-      // A side the move could not take (kept by a savings app) stays a
-      // transfer.
-      if (await _byId(p.business.id) != null) continue;
-      final ours = await ensureCategory(
-        _db,
-        putIn ? putIntoBusinessSeed : payFromBusinessSeed,
-      );
-      await setCategoryOverride(_db, p.personal.id, ours);
-      await _setRouteSource(p.personal.id, routeByAccount);
-      entries.add(
-        BetweenEntry(
-          kind: p.kind,
-          spaceId: p.spaceId,
-          personalId: p.personal.id,
-          personalAccountId: p.personal.accountId,
-          accountId: p.business.accountId,
-          key: _keyOf(p.business)!,
-          evidence: p.evidence,
-          categoryId: ours,
-          priorCategoryId: p.personal.categoryOverrideId,
-          priorRouteSource: p.personal.routeSource,
-        ),
-      );
-      await _save(entries, kept.together);
+      if (await _byId(p.business.id) != null) {
+        // A side the move could not take (kept by a savings app) stays a
+        // transfer: Personal's side goes back as it was, with the entry.
+        await _db.transaction(() async {
+          final mine = await _byId(entry.personalId);
+          if (mine != null) {
+            if (mine.categoryOverrideId == entry.categoryId) {
+              await setCategoryOverride(_db, mine.id, entry.priorCategoryId);
+            }
+            if (mine.routeSource == routeByAccount) {
+              await _setRouteSource(mine.id, entry.priorRouteSource);
+            }
+          }
+          final kept = await _read();
+          await _save([
+            for (final e in kept.entries)
+              if (!(e.accountId == entry.accountId && e.key == entry.key)) e,
+          ], kept.together);
+        });
+        continue;
+      }
       made++;
     }
     return made;
@@ -462,57 +500,119 @@ class BetweenOwnSpaces {
   /// Moves every own transfer between two accounts one business owns, by
   /// [countsIn], to that business, both sides, and pairs them again there.
   /// Returns how many.
+  ///
+  /// Each is saved before either side moves (HX-11), so a stop between
+  /// the two moves is finished on the next run ([_finishTogether]): never
+  /// one side in the business and the other left alone in Personal.
   Future<int> keepTogether(String Function(Account account) countsIn) async {
-    final pairs = await sameBusiness(countsIn);
-    if (pairs.isEmpty) return 0;
-    final kept = await _read();
-    final together = [...kept.together];
     final mover = DriftSpaceMoveRepository(_db, open, nameOf: nameOf);
+    final accounts = await _accounts();
     var made = 0;
-    for (final p in pairs) {
-      final outKey = _keyOf(p.out)!;
-      final inKey = _keyOf(p.into)!;
-      await _memory.remember([p.out.id, p.into.id]);
-      await mover.move(p.out.id, p.spaceId, routeSource: routeByAccount);
-      if (await _byId(p.out.id) != null) continue;
-      await mover.move(p.into.id, p.spaceId, routeSource: routeByAccount);
-      if (await _byId(p.into.id) != null) {
-        // The other side could not move: both stay, one transfer.
-        final back = await _bringBack(p.spaceId, p.out.accountId, outKey);
-        if (back != null && back.transferPairId == null) {
-          await DriftTransactionsRepository(_db).saveTransferPairs([
-            TransferPair(back.id, p.into.id),
-          ], evidence: p.evidence);
-        }
+    // Moves a run that stopped left half done, where they still belong.
+    for (final t in (await _read()).together) {
+      final ao = accounts[t.outAccountId];
+      final ai = accounts[t.inAccountId];
+      if (ao == null || ai == null) continue;
+      if (countsIn(ao) != t.spaceId || countsIn(ai) != t.spaceId) continue;
+      final outHere = await _here(t.outAccountId, t.outKey);
+      final inHere = await _here(t.inAccountId, t.inKey);
+      if (outHere == null && inHere == null) {
+        // Both moved: pair them there if the stop came before that.
+        await _pairThere(t, clearCategory: false);
         continue;
       }
-      await _with(p.spaceId, (db) async {
-        final o = await _rowIn(db, p.out.accountId, outKey);
-        final i = await _rowIn(db, p.into.accountId, inKey);
-        if (o == null || i == null) return;
-        await DriftTransactionsRepository(
-          db,
-        ).saveTransferPairs([TransferPair(o.id, i.id)], evidence: p.evidence);
-        // A transfer is not a sale: the move filed its money in as one.
-        if (p.into.categoryOverrideId == null) {
-          await setCategoryOverride(db, i.id, null);
-        }
-      });
-      together.add(
-        TogetherEntry(
-          spaceId: p.spaceId,
-          outAccountId: p.out.accountId,
-          outKey: outKey,
-          inAccountId: p.into.accountId,
-          inKey: inKey,
-          evidence: p.evidence,
-        ),
+      if (await _finishTogether(t, mover, clearCategory: false)) made++;
+    }
+    final pairs = await sameBusiness(countsIn);
+    for (final p in pairs) {
+      final entry = TogetherEntry(
+        spaceId: p.spaceId,
+        outAccountId: p.out.accountId,
+        outKey: _keyOf(p.out)!,
+        inAccountId: p.into.accountId,
+        inKey: _keyOf(p.into)!,
+        evidence: p.evidence,
       );
-      await _save(kept.entries, together);
-      made++;
+      await _db.transaction(() async {
+        final kept = await _read();
+        if (kept.together.any((t) => t.same(entry))) return;
+        await _save(kept.entries, [...kept.together, entry]);
+      });
+      await _memory.remember([p.out.id, p.into.id]);
+      if (await _finishTogether(
+        entry,
+        mover,
+        clearCategory: p.into.categoryOverrideId == null,
+      )) {
+        made++;
+      }
     }
     return made;
   }
+
+  /// Moves what is left in Personal of [t] to its business, out side
+  /// first, and pairs the two there. When a side cannot move (kept by a
+  /// savings app), both stay in Personal as one transfer and [t] is
+  /// dropped. Whether both are now in the business.
+  Future<bool> _finishTogether(
+    TogetherEntry t,
+    DriftSpaceMoveRepository mover, {
+    required bool clearCategory,
+  }) async {
+    Future<bool> moved(int accountId, String key) async {
+      final here = await _here(accountId, key);
+      if (here == null) return true;
+      await mover.move(here.id, t.spaceId, routeSource: routeByAccount);
+      return await _byId(here.id) == null;
+    }
+
+    if (!await moved(t.outAccountId, t.outKey) ||
+        !await moved(t.inAccountId, t.inKey)) {
+      // A side could not move: both stay, one transfer.
+      final out =
+          await _here(t.outAccountId, t.outKey) ??
+          await _bringBack(t.spaceId, t.outAccountId, t.outKey);
+      final into =
+          await _here(t.inAccountId, t.inKey) ??
+          await _bringBack(t.spaceId, t.inAccountId, t.inKey);
+      await _db.transaction(() async {
+        if (out != null &&
+            into != null &&
+            out.transferPairId == null &&
+            into.transferPairId == null) {
+          await DriftTransactionsRepository(_db).saveTransferPairs([
+            TransferPair(out.id, into.id),
+          ], evidence: t.evidence);
+        }
+        final kept = await _read();
+        await _save(kept.entries, [
+          for (final e in kept.together)
+            if (!e.same(t)) e,
+        ]);
+      });
+      return false;
+    }
+    await _pairThere(t, clearCategory: clearCategory);
+    return true;
+  }
+
+  /// Pairs [t]'s two sides again in its business, unless they already are.
+  /// With [clearCategory], the side coming in loses the category the move
+  /// gave it: a transfer is not a sale.
+  Future<void> _pairThere(TogetherEntry t, {required bool clearCategory}) =>
+      _with(t.spaceId, (db) async {
+        final o = await _rowIn(db, t.outAccountId, t.outKey);
+        final i = await _rowIn(db, t.inAccountId, t.inKey);
+        if (o == null || i == null) return;
+        await db.transaction(() async {
+          if (o.transferPairId == null && i.transferPairId == null) {
+            await DriftTransactionsRepository(db).saveTransferPairs([
+              TransferPair(o.id, i.id),
+            ], evidence: t.evidence);
+          }
+          if (clearCategory) await setCategoryOverride(db, i.id, null);
+        });
+      });
 
   /// Puts back as an own transfer in Personal each move whose accounts, by
   /// [countsIn], no longer count where it went: the business's sides come

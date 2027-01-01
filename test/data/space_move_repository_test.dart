@@ -109,8 +109,8 @@ void main() {
     expect(other, 1);
   });
 
-  test('money in switched to a business, with a category it lacks, is '
-      'filed as Sales', () async {
+  test('money in switched to a business, with a category it lacks, waits '
+      'for one there: never filed as Sales (HX-6, HX-10)', () async {
     final id = await DriftTransactionsRepository(personal).add(sale(mpesa));
     final betting = await (personal.select(
       personal.categories,
@@ -121,10 +121,7 @@ void main() {
 
     await moves.move(id, 'abc123');
     final moved = await business.select(business.transactions).getSingle();
-    final category = await (business.select(
-      business.categories,
-    )..where((c) => c.id.equals(moved.categoryOverrideId!))).getSingle();
-    expect(category.key, 'sales');
+    expect(moved.categoryOverrideId, isNull);
   });
 
   // The balance a message reported is the balance of the space that reads
@@ -487,5 +484,184 @@ void main() {
     expect(await personal.select(personal.movedTransactions).get(), isEmpty);
     expect(await business.select(business.transactions).get(), isEmpty);
     expect((await savings.account(chumzId))!.balanceMinor, 100000);
+  });
+
+  group('every column (HX-9)', () {
+    /// Set on the row, so a column that is not carried shows.
+    const filled = TransactionsCompanion(
+      feeMinor: Value(3300),
+      fxRateMicros: Value(129500000),
+      fxRateCurrency: Value('USD'),
+      fxRateNum: Value(259),
+      fxRateDen: Value(2),
+      taxKesAmountMinor: Value(1200),
+      taxKesRateMicros: Value(160000),
+      taxKesRateSource: Value('typed'),
+      counterpartyKind: Value(PayeeIdentifierKind.phone),
+      counterpartyValue: Value('0700000000'),
+      item: Value('Stock'),
+      interestPartMinor: Value(400),
+      linkedReceiptNo: Value('QK0'),
+      shareUid: Value('share-1'),
+      addedBy: Value('person-a'),
+      recordedBy: Value('person-b'),
+      messageHash: Value('hash-1'),
+      twinMessageHash: Value('hash-2'),
+      balanceAfterMinor: Value(900000),
+      otherBalanceMinor: Value(50000),
+      claimedBalanceMinor: Value(899000),
+      availableBalanceMinor: Value(880000),
+      owedAfterMinor: Value(10000),
+      owedDueAt: Value(null),
+      autoCategorySource: Value(SuggestionSource.rules),
+      autoCategoryConfidence: Value(0.9),
+      readBy: Value('2'),
+      hiddenFromTotals: Value(true),
+    );
+
+    /// Columns a switch sets apart, each with why. Any other column is
+    /// carried as it is: a new one is carried, or listed here, never
+    /// dropped without a reason.
+    const apart = {
+      'id': 'a row of its own there',
+      'account_id': "the owner's account there",
+      'category_override_id': 'the category with its key there',
+      'link_id': 'the link both copies share',
+      'linked_space_id': 'the space it came from',
+      'route_source': 'why it moved',
+      // Kept on the balance record it leaves behind, which the walk of
+      // the account here still reads.
+      'message_hash': 'kept with the balance record',
+      'twin_message_hash': 'kept with the balance record',
+      'balance_after_minor': 'kept with the balance record',
+      'other_balance_minor': "names this space's other account",
+      'claimed_balance_minor': 'kept with the balance record',
+      'available_balance_minor': 'kept with the balance record',
+      'owed_after_minor': 'kept with the balance record',
+      'owed_due_at': 'kept with the balance record',
+      // Rows of this space: the same id names another row there.
+      'payee_id': 'a row here',
+      'goal_id': 'a row here',
+      'debt_id': 'a row here',
+      'lent_loan_id': 'a row here',
+      'transfer_pair_id': 'a row here',
+      'transfer_account_id': 'a row here',
+      'auto_category_id': 'a row here',
+      'auto_category_source': 'goes with the suggestion here',
+      'auto_category_confidence': 'goes with the suggestion here',
+    };
+
+    Future<Map<String, Object?>> columns(AppDatabase db, int id) async =>
+        (await db
+                .customSelect(
+                  'SELECT * FROM transactions WHERE id = ?',
+                  variables: [Variable(id)],
+                )
+                .getSingle())
+            .data;
+
+    test('switched away, each column is carried or set apart for a reason; '
+        'switched back, each comes back', () async {
+      final id = await DriftTransactionsRepository(personal).add(sale(mpesa));
+      await (personal.update(
+        personal.transactions,
+      )..where((t) => t.id.equals(id))).write(filled);
+      final before = await columns(personal, id);
+      expect(before.keys.toSet(), {
+        for (final c in personal.transactions.$columns) c.name,
+      });
+
+      await moves.move(id, 'shop1');
+
+      final there = await business.select(business.transactions).getSingle();
+      final copy = await columns(business, there.id);
+      for (final MapEntry(:key, :value) in before.entries) {
+        if (apart.containsKey(key)) continue;
+        expect(copy[key], value, reason: '$key is carried');
+      }
+
+      // HX-8: the balances its message printed and the one typed stay
+      // here on its balance record, which the walk of the account reads.
+      final record = await personal.select(personal.balanceRecords).getSingle();
+      expect(record.balanceAfterMinor, 900000);
+      expect(record.claimedBalanceMinor, 899000);
+      expect(record.messageHash, 'hash-1');
+
+      await DriftSpaceMoveRepository(
+        business,
+        (_) async => (personal, false),
+        sourceSpaceId: 'shop1',
+      ).move(there.id, personalSpaceId);
+
+      final back = await personal.select(personal.transactions).getSingle();
+      // And come back as the account's observations once it is back.
+      expect(
+        {
+          for (final o in await (personal.select(
+            personal.balanceObservations,
+          )..where((o) => o.transactionId.equals(back.id))).get())
+            o.kind: o.balanceMinor,
+        },
+        {'message': 900000, 'typed': 899000},
+      );
+      final returned = await columns(personal, back.id);
+      const notBack = {
+        'id': 'a new row',
+        'route_source': 'why it moved back',
+        'link_id': 'the link is ended',
+        'linked_space_id': 'the link is ended',
+        'category_override_id': 'the category with its key here',
+        // Rows of this space a move does not keep (see "a goal does not
+        // cross either"); the person links them again.
+        'payee_id': 'linked again',
+        'goal_id': 'linked again',
+        'debt_id': 'linked again',
+        'lent_loan_id': 'linked again',
+        'transfer_pair_id': 'paired again',
+        'transfer_account_id': 'paired again',
+        'auto_category_id': 'suggested again',
+        'auto_category_source': 'suggested again',
+        'auto_category_confidence': 'suggested again',
+        'other_balance_minor': "names this space's other account",
+      };
+      for (final MapEntry(:key, :value) in before.entries) {
+        if (notBack.containsKey(key)) continue;
+        expect(returned[key], value, reason: '$key comes back');
+      }
+    });
+  });
+
+  test('a balance the person typed on it stays on its open item when it '
+      'moves (HX-8)', () async {
+    final id = await DriftTransactionsRepository(personal).add(sale(mpesa));
+    await (personal.update(personal.transactions)
+          ..where((t) => t.id.equals(id)))
+        .write(const TransactionsCompanion(claimedBalanceMinor: Value(420000)));
+    final typed =
+        await (personal.select(personal.balanceObservations)..where(
+              (o) => o.transactionId.equals(id) & o.kind.equals('typed'),
+            ))
+            .getSingle();
+    final item = await personal
+        .into(personal.reconciliationItems)
+        .insert(
+          ReconciliationItemsCompanion.insert(
+            subjectKind: 'account',
+            subjectId: mpesa,
+            toAt: typed.at,
+            amountMinor: 5000,
+            currency: 'KES',
+            toObservationId: Value(typed.id),
+            createdAt: typed.at,
+          ),
+        );
+
+    await moves.move(id, 'shop1');
+
+    final kept = await (personal.select(
+      personal.reconciliationItems,
+    )..where((r) => r.id.equals(item))).getSingle();
+    expect(kept.toObservationId, isNull, reason: 'its observation went');
+    expect(kept.statedMinor, 420000, reason: 'what the person typed stays');
   });
 }

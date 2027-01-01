@@ -60,12 +60,23 @@ class FulizaLedger {
         final before = debt.beforeRecordsOn(e.id);
         if (before != 0) beforeOn[e.id] = before;
         final owedAfter = walk.owedAfter(e);
-        final paid = owedBefore - owedAfter + accrued;
+        // Debt from before the records that [e] shows and pays at once is
+        // in neither figure, and is repaid all the same.
+        final paid = owedBefore + before - owedAfter + accrued;
         if (paid > 0) walked[e.id] = paid;
         owedBefore = owedAfter;
       }
     }
-    final paidBy = repaid ?? walked;
+    // The journal posts what was owed from before the records against
+    // Opening balances, not Fuliza owed, so it is added back here: it was
+    // repaid, never spending, a cost or income (HX-63).
+    final paidBy = repaid == null
+        ? walked
+        : {
+            ...repaid,
+            for (final MapEntry(key: id, value: minor) in beforeOn.entries)
+              if (walked.containsKey(id)) id: (repaid[id] ?? 0) + minor,
+          };
 
     final fuliza =
         all

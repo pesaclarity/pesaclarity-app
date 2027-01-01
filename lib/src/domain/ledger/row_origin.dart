@@ -170,8 +170,10 @@ class RowChanges {
 /// lent, a correction or money between spaces: those are not totals.
 const _hideableRoles = {
   LedgerRole.spending,
+  LedgerRole.loanInterest,
   LedgerRole.income,
   LedgerRole.fee,
+  LedgerRole.feeRefund,
   LedgerRole.tax,
   LedgerRole.saving,
   LedgerRole.awaitingPayee,

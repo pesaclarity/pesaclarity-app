@@ -263,7 +263,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
           caption: filter.moneyIn
               ? null
               : '${shownMoney(context, totals.incomeMinor)} in · '
-                    '${shownMoney(context, totals.feesMinor)} in fees',
+                    '${shownMoney(context, totals.feesOnlyMinor)} in fees',
           showEye: false,
         ),
       if (!summary.hasData)
@@ -578,6 +578,34 @@ class _BarRow extends StatelessWidget {
   }
 }
 
+/// The line under the health score naming what it leaves out, as Net
+/// worth names it; null when nothing is left out.
+String? healthWithout(List<String> leftOut) => switch (leftOut.length) {
+  0 => null,
+  1 => 'Without ${leftOut.single}',
+  final n => 'Without $n items',
+};
+
+/// [healthWithout] under the score, muted; nothing when nothing is left
+/// out.
+class HealthWithoutLine extends StatelessWidget {
+  const HealthWithoutLine(this.leftOut, {super.key});
+
+  final List<String> leftOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final without = healthWithout(leftOut);
+    if (without == null) return const SizedBox.shrink();
+    return Text(
+      without,
+      key: const Key('health-without'),
+      style: Theme.of(context).textTheme.bodySmall!
+          .copyWith(color: PesaColors.of(context).textMuted),
+    );
+  }
+}
+
 class _HealthCard extends ConsumerWidget {
   const _HealthCard();
 
@@ -625,6 +653,9 @@ class _HealthCard extends ConsumerWidget {
                         '${healthChangeSentence(health.change)}',
                         style: theme.textTheme.bodyMedium,
                       ),
+                      // What the score could not count, as Net worth
+                      // says it (HX-31).
+                      HealthWithoutLine(health.leftOut),
                     ],
                   ),
                 ),

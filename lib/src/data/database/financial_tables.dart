@@ -106,7 +106,7 @@ abstract final class FinancialTables {
     'evidence':
         'what was deleted, moved or set aside, and pairs declined, stay out '
         'of the totals on a rescan (DB-41, A13, C1)',
-    'deleted_transactions': 'Recently deleted, with its amounts',
+    'deleted_transactions': 'Deleted transactions, with its amounts',
     'correction_trail': 'each balance correction, kept for good',
     'leakage_assessments': 'confirmed leakage counts in Insights',
     'spending_priorities': 'spending split by how essential it is',
@@ -159,6 +159,8 @@ abstract final class FinancialTables {
         "unpaid bills a closed month carried into Plan, and each one's cap",
     'kept_aside_goals':
         'what goals keep aside lowers On hand and Safe to spend',
+    // Version 114 (D-29): written with the copy of each move between spaces.
+    'space_moves': 'moves between spaces, and whether each finished',
   };
 
   /// What no money view reads, with why.

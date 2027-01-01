@@ -33,6 +33,7 @@ void main() {
   late AccountOwnersRepository owners;
   late SharedLineRouter router;
   late SpaceAccounts spaceAccounts;
+  late Future<(AppDatabase, bool)> Function(String) openSpace;
   final now = eat(2026, 12, 30);
   const spaces = [
     Space.personal,
@@ -53,6 +54,7 @@ void main() {
       'consulting': consulting,
     };
     Future<(AppDatabase, bool)> open(String id) async => (dbs[id]!, false);
+    openSpace = open;
     Future<String> nameOf(String id) async =>
         spaces.singleWhere((s) => s.id == id).name;
     router = SharedLineRouter(
@@ -558,5 +560,123 @@ void main() {
       (await rows(personal)).singleWhere((r) => r.dedupeKey == key).routeSource,
       routeByRule,
     );
+  });
+
+  group('a stop part way (HX-11)', () {
+    /// Stops Personal's copy of [id] from leaving: the move into the
+    /// business is written and saved there, and the run stops.
+    Future<void> stopLeaving(int id) => personal.customStatement(
+      'CREATE TEMP TRIGGER stop_leaving BEFORE DELETE ON transactions '
+      "WHEN OLD.id = $id BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+    );
+    Future<void> carryOn() =>
+        personal.customStatement('DROP TRIGGER IF EXISTS stop_leaving');
+
+    test('Put money in stopped during the move: Personal\'s side is filed '
+        'already, and the next run finishes it once', () async {
+      await seed();
+      await own(pochi, 'duka');
+      final (out, into) = await send(wallet1, pochiId);
+      await stopLeaving(into);
+
+      await expectLater(router.applyOwners(), throwsA(anything));
+
+      // Personal's side and the move were saved together, before the
+      // business's side moved: never a send left to count as spending.
+      final putIn = await ensureCategory(personal, putIntoBusinessSeed);
+      expect((await byId(personal, out))!.categoryOverrideId, putIn);
+      final between = BetweenOwnSpaces(
+        personal,
+        open: openSpace,
+        nameOf: (_) async => 'Duka',
+      );
+      expect(await between.entries(), hasLength(1));
+
+      await carryOn();
+      await SpaceMoveRecovery(openSpace).run([personalSpaceId, 'duka']);
+      await router.applyOwners();
+
+      expect(await byId(personal, into), isNull);
+      expect(await rows(duka), hasLength(1));
+      expect((await byId(personal, out))!.categoryOverrideId, putIn);
+      expect(await between.entries(), hasLength(1));
+      // Run again: nothing more.
+      expect(await router.applyOwners(), 0);
+      expect(await rows(duka), hasLength(1));
+    });
+
+    test('Put money in stopped before the move: the next run moves it, '
+        'and the move is saved once', () async {
+      await seed();
+      await own(pochi, 'duka');
+      final (out, into) = await send(wallet1, pochiId);
+      // The business cannot be written: the run stops before anything
+      // there changes.
+      await duka.customStatement(
+        'CREATE TEMP TRIGGER stop_in BEFORE INSERT ON transactions '
+        "BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+      );
+
+      await expectLater(router.applyOwners(), throwsA(anything));
+      expect(await byId(personal, into), isNotNull);
+      expect(await rows(duka), isEmpty);
+
+      await duka.customStatement('DROP TRIGGER IF EXISTS stop_in');
+      await router.applyOwners();
+
+      expect(await byId(personal, into), isNull);
+      expect(await rows(duka), hasLength(1));
+      expect(
+        (await byId(personal, out))!.categoryOverrideId,
+        await ensureCategory(personal, putIntoBusinessSeed),
+      );
+      final between = BetweenOwnSpaces(
+        personal,
+        open: openSpace,
+        nameOf: (_) async => 'Duka',
+      );
+      expect(await between.entries(), hasLength(1), reason: 'saved once');
+    });
+
+    test('a transfer one business owns, stopped between its two sides: the '
+        'next run moves the other side and pairs them there', () async {
+      await seed();
+      await own(pochi, 'duka');
+      await own(line2, 'duka');
+      final (out, into) = await send(wallet2, pochiId, shillings: 900);
+      await stopLeaving(into);
+
+      await expectLater(router.applyOwners(), throwsA(anything));
+      expect(await byId(personal, out), isNull, reason: 'out moved');
+
+      await carryOn();
+      await SpaceMoveRecovery(openSpace).run([personalSpaceId, 'duka']);
+      await router.applyOwners();
+
+      expect(await byId(personal, into), isNull);
+      final moved = await rows(duka);
+      expect(moved, hasLength(2));
+      final o = moved.singleWhere(
+        (r) => r.direction == TransactionDirection.outflow,
+      );
+      final i = moved.singleWhere(
+        (r) => r.direction == TransactionDirection.inflow,
+      );
+      expect(o.transferPairId, i.id, reason: 'one transfer there');
+      expect(i.transferPairId, o.id);
+      expect(
+        (await readPairEvidence(duka))[TransferPair(o.id, i.id)],
+        PairEvidence.code,
+      );
+      final between = BetweenOwnSpaces(
+        personal,
+        open: openSpace,
+        nameOf: (_) async => 'Duka',
+      );
+      expect(await between.together(), hasLength(1));
+      // Run again: nothing more.
+      expect(await router.applyOwners(), 0);
+      expect(await rows(duka), hasLength(2));
+    });
   });
 }

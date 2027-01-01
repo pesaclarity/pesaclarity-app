@@ -10,9 +10,9 @@ abstract final class InterestText {
   static const interestHint =
       'On your loan statement. Only the rest lowers what you owe.';
   static const lowers = 'Lowers what you owe';
-  static const spending = 'Loan interest (spending)';
+  static const spending = 'Loan interest (financial cost)';
   static const tooMuch = 'Interest cannot be more than the payment.';
-  static const allPrincipal = 'All counted as principal';
+  static const allPrincipal = 'Interest not given';
   static const addInterest = 'Add interest';
   static const editInterest = 'Change';
   static String interestOf(String amount) => 'Interest $amount';

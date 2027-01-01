@@ -7,6 +7,7 @@ import '../../../core/money/money_format.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../domain/wrapped/money_type.dart';
 import '../../../domain/wrapped/year_figures.dart';
+import '../../../domain/wrapped/year_ledger.dart';
 import '../../../domain/wrapped/year_review.dart';
 import '../../../theme/brand_tokens.dart';
 
@@ -349,10 +350,39 @@ List<String> coverageNotes(YearReview r) {
         in r.now.ledger.unconverted.entries)
       '${_plural(n, 'transaction')} in $code ${n == 1 ? 'is' : 'are'} in no '
           'total: there is no exchange rate.',
-    if (r.beforeUncovered)
-      "${r.year - 1}'s records don't cover the same days, so nothing is "
-          'compared with it.',
+    if (r.beforeUncovered) notComparedNote(r),
   ];
+}
+
+/// Why the year before is not compared (HX-62), with the dates each
+/// stretch's records cover: "Covers 1 Jan to 30 Dec. 2025 covers 3 Mar to
+/// 30 Dec, so the two are not compared."
+String notComparedNote(YearReview r) {
+  String? covers(YearCoverage? c) {
+    if (c == null) return null;
+    CalendarDate? first, last;
+    for (var d = c.from; d.isBefore(c.to); d = d.addDays(1)) {
+      if (!c.covers(d)) continue;
+      first ??= d;
+      last = d;
+    }
+    if (first == null || last == null) return null;
+    final gaps = [
+      for (final m in c.emptyMonths)
+        if (m.firstDay.isAfter(first) && m.lastDay.isBefore(last))
+          _monthNames[m.month - 1],
+    ];
+    String day(CalendarDate d) =>
+        '${d.day} ${_monthNames[d.month - 1].substring(0, 3)}';
+    return '${day(first)} to ${day(last)}'
+        '${gaps.isEmpty ? '' : ', with no records for ${_list(gaps)}'}';
+  }
+
+  final now = covers(r.now.coverage);
+  final before = covers(r.beforeCoverage);
+  return 'Covers ${now ?? 'no days'}. '
+      '${r.year - 1} covers ${before ?? 'other days'}, '
+      'so the two are not compared.';
 }
 
 WrapCardView introCard(YearReview r) {
@@ -462,7 +492,7 @@ WrapCardView moneyInCard(YearReview r) {
   final change = r.inChangePercent;
   final rows = [
     if (f.incomeMinor != f.moneyInMinor) ('Income', f.incomeMinor),
-    if (f.notSortedMinor > 0) ('Not yet sorted', f.notSortedMinor),
+    if (f.notSortedMinor > 0) ('Unclassified transactions', f.notSortedMinor),
     if (f.borrowedMinor > 0) ('Borrowed', f.borrowedMinor),
   ];
   final borrowed = f.borrowedMinor > 0
@@ -495,9 +525,10 @@ String _arrow(int change) => change >= 0 ? '▲ $change%' : '▼ ${change.abs()}
 String _changeWords(int change) =>
     change >= 0 ? 'up $change%' : 'down ${change.abs()}%';
 
-/// Net cash flow (money received less money out, as Home's difference)
-/// and, for Personal, the savings rate beside it: two figures worked out
-/// apart. Debt borrowed and repaid are shown, never netted in.
+/// Personal's income and spending balance (money received less money out,
+/// as Home's difference) with the savings rate beside it, or a business's
+/// net cash flow: figures worked out apart. Debt borrowed and repaid, tax
+/// and the owner's own money are shown, never netted in.
 WrapCardView cashFlowCard(YearReview r) {
   final money = _moneyOf(r);
   final f = r.now;
@@ -512,9 +543,15 @@ WrapCardView cashFlowCard(YearReview r) {
     (b == null ? 'Money out' : 'Cash out', outMinor),
     if (b == null && f.debtRepaidMinor > 0) ('Debt repaid', f.debtRepaidMinor),
     if (b == null && f.taxMinor > 0) ('Tax paid', f.taxMinor),
+    if (b != null && b.ownerMoneyInMinor != 0)
+      ('Owner money in', b.ownerMoneyInMinor),
+    if (b != null && b.ownerMoneyOutMinor != 0)
+      ('Owner money out', b.ownerMoneyOutMinor),
   ];
+  final title = b == null ? 'Income and spending balance' : 'Net cash flow';
   final how = b == null
-      ? 'Money received less money out.'
+      ? 'Money in less spending and fees. Savings, loan repayments and tax '
+            'are not in it.'
       : 'Cash in less cash out, when the money moved.';
   final saving = switch (rate) {
     null => null,
@@ -533,11 +570,11 @@ WrapCardView cashFlowCard(YearReview r) {
   };
   return WrapCardView(
     summary:
-        'Net cash flow ${_signed(money, net)}. $how '
+        '$title ${_signed(money, net)}. $how '
         '${[for (final (l, v) in rows) '$l ${money(v)}'].join('. ')}. '
         '${saving ?? ''}',
     body: _column([
-      const WrapText('Net cash flow', size: 16),
+      WrapText(title, size: 16),
       CountUp(net, format: (v) => _signed(money, v), size: 48),
       const SizedBox(height: 4),
       WrapText(how, size: 16),
@@ -943,7 +980,7 @@ WrapCardView businessesCard(YearReview r) {
   };
   const note =
       'Each on its own books, not added to Personal. Each has its own '
-      'story in Your years.';
+      'story in Annual reviews.';
   return WrapCardView(
     summary:
         'Your businesses. '

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/savings_repository.dart';
 import '../../../domain/savings/savings_account.dart';
+import '../../../domain/savings/savings_lines.dart';
 import '../../../domain/savings/savings_product.dart';
 import '../../../domain/savings/savings_prompt.dart';
 import '../../../domain/spaces/space.dart';
@@ -39,6 +40,16 @@ final savingsAccountProvider =
       ref.watch(savingsChangesProvider);
       return ref.watch(savingsRepositoryProvider).account(accountId);
     });
+
+/// "Ziidi messages came from Line 1 and Line 2. Are they two accounts?"
+/// (D-31): each savings account in the open space that holds two M-Pesa
+/// lines' moves, until the person answers.
+final savingsLineQuestionsProvider = FutureProvider<List<SavingsLineQuestion>>((
+  ref,
+) async {
+  ref.watch(savingsChangesProvider);
+  return ref.watch(savingsRepositoryProvider).lineQuestions();
+});
 
 /// The question to ask under a payment in Activity, "Is this your Chumz
 /// savings?" or "You have Ziidi. Add it?": null when there is nothing to
@@ -185,6 +196,14 @@ class SavingsActions {
 
   /// The line shown once after a product was added has been seen.
   Future<void> markAddedNoticeSeen() => _repo.markAddedNoticeSeen();
+
+  /// "Same account" ([together]) or "Keep two" for [productId]'s lines,
+  /// answered at [at].
+  Future<void> answerLines(
+    String productId, {
+    required bool together,
+    required DateTime at,
+  }) => _repo.answerLines(productId, together: together, at: at);
 }
 
 final savingsActionsProvider = Provider<SavingsActions>(SavingsActions.new);

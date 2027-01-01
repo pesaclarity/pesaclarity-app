@@ -78,8 +78,11 @@ int paceSpendOf(LedgerEntry entry, Set<int> scheduledCategoryIds) {
   var amount = feeOf(entry);
   final role = roleOf(entry);
   if (role == LedgerRole.fee) return amount + entry.amountMinor;
+  if (role == LedgerRole.feeRefund) return amount - entry.amountMinor;
   if (scheduledCategoryIds.contains(entry.categoryId)) return amount;
   if (role == LedgerRole.spending) amount += entry.amountMinor;
+  // Loan interest is money out, though not ordinary spending (HX-35).
+  if (role == LedgerRole.loanInterest) amount += loanInterestOf(entry);
   if (role == LedgerRole.reversal && entry.isInflow) {
     amount -= entry.amountMinor;
   }

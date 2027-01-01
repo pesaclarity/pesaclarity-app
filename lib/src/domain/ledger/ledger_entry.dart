@@ -60,6 +60,7 @@ class LedgerEntry {
     this.subcategoryId,
     this.categoryType,
     this.isDailySpending = false,
+    this.isLoanInterest = false,
     this.categoryIsAuto = false,
     this.needsPurpose = false,
     this.transferPairId,
@@ -162,6 +163,11 @@ class LedgerEntry {
 
   /// Whether [categoryId] counts towards the day-to-day budget.
   final bool isDailySpending;
+
+  /// Whether [categoryId] is Loan interest (or one of its subcategories):
+  /// a financial cost, never ordinary spending, however it was recorded
+  /// (HX-35). See `LedgerRole.loanInterest`.
+  final bool isLoanInterest;
 
   /// Whether [categoryId] was auto-assigned by ML/rules prediction.
   final bool categoryIsAuto;
@@ -436,6 +442,7 @@ class LedgerEntry {
     required bool isDailySpending,
     required String? note,
     required bool last,
+    bool isLoanInterest = false,
     int? awayHeldForAccountId,
   }) => _with(
     amountMinor: amountMinor,
@@ -447,6 +454,7 @@ class LedgerEntry {
     subcategoryId: subcategoryId,
     categoryType: categoryType,
     isDailySpending: isDailySpending,
+    isLoanInterest: isLoanInterest,
     categoryIsAuto: false,
     note: note,
     splitWholeMinor: wholeMinor,
@@ -486,6 +494,7 @@ class LedgerEntry {
         subcategoryId: null,
         categoryType: CategoryType.expense,
         isDailySpending: false,
+        isLoanInterest: false,
         categoryIsAuto: false,
         interestPartMinor: interest,
         splitParts: null,
@@ -513,6 +522,7 @@ class LedgerEntry {
     Object? claimedBalanceMinor = _keep,
     Object? owedAfterMinor = _keep,
     bool? isDailySpending,
+    bool? isLoanInterest,
     bool? categoryIsAuto,
     bool? hiddenFromTotals,
     int? splitWholeMinor,
@@ -537,6 +547,7 @@ class LedgerEntry {
       subcategoryId: keep(subcategoryId, this.subcategoryId),
       categoryType: keep(categoryType, this.categoryType),
       isDailySpending: isDailySpending ?? this.isDailySpending,
+      isLoanInterest: isLoanInterest ?? this.isLoanInterest,
       categoryIsAuto: categoryIsAuto ?? this.categoryIsAuto,
       needsPurpose: needsPurpose,
       transferPairId: keep(transferPairId, this.transferPairId),

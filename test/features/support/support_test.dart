@@ -162,7 +162,7 @@ void main() {
     });
   });
 
-  testAppWidgets('Things to sort asks after 30 days', (tester) async {
+  testAppWidgets('Review centre asks after 30 days', (tester) async {
     final db = openTestDatabase();
     await tester.runAsync(
       () => _remember(

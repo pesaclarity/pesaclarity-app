@@ -136,7 +136,7 @@ void main() {
     await tester.runAsync(s.seed);
     await _show(tester, s, const SpaceAccountsScreen());
 
-    expect(find.text('Space accounts'), findsOneWidget);
+    expect(find.text('Account ownership'), findsOneWidget);
     expect(find.text('Personal'), findsOneWidget);
     expect(find.text('Pochi la Biashara'), findsOneWidget);
 
@@ -153,8 +153,8 @@ void main() {
     await tester.tap(preview);
     await settleFrames(tester);
 
-    expect(find.text('Move preview'), findsOneWidget);
-    expect(find.text('Pochi la Biashara to Duka'), findsOneWidget);
+    expect(find.text('Move to Duka'), findsOneWidget);
+    expect(find.text('From Personal'), findsOneWidget);
     expect(find.text('Transactions'), findsOneWidget);
     expect(find.text('1,200.00'), findsOneWidget);
     expect(find.text('-300.00'), findsOneWidget);
@@ -166,13 +166,13 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('preview-move')));
     await _until(tester, () => find.text('Undo').evaluate().isNotEmpty);
-    expect(find.text('Move preview'), findsNothing);
+    expect(find.text('Move to Duka'), findsNothing);
     expect(find.text('Pochi la Biashara now counts in Duka.'), findsOneWidget);
     final moved = await tester.runAsync(
       () => s.duka.select(s.duka.transactions).get(),
     );
     expect(moved, hasLength(3));
-    expect(find.text('Duka'), findsOneWidget);
+    expect(find.text('Duka · Business'), findsOneWidget);
 
     await tester.tap(find.text('Undo'));
     // Nothing on screen says it is done: give the work its time.
@@ -182,6 +182,79 @@ void main() {
     );
     expect(back, hasLength(4));
     expect(await tester.runAsync(() => s.owners.ownerOf(_pochi)), isNull);
+  });
+
+  testAppWidgets('an account Duka keeps moves to Personal from Duka, with '
+      "the preview counting Duka's payments (HX-4)", (tester) async {
+    final s = _Spaces();
+    addTearDown(s.close);
+    await tester.runAsync(() async {
+      await s.seed();
+      final kcb = await s.duka
+          .into(s.duka.accounts)
+          .insert(
+            AccountsCompanion.insert(
+              name: 'KCB',
+              type: AccountType.bank,
+              openingDate: eat(2026, 1, 1, 0),
+              institutionId: const Value('kcb'),
+              reference: const Value('7001'),
+            ),
+          );
+      for (final (i, (shillings, inflow)) in [
+        (2500, true),
+        (400, false),
+      ].indexed) {
+        await s.duka
+            .into(s.duka.transactions)
+            .insert(
+              TransactionsCompanion.insert(
+                accountId: kcb,
+                occurredAt: _now.subtract(Duration(days: 5 - i)),
+                amountMinor: kes(shillings),
+                direction: inflow
+                    ? TransactionDirection.inflow
+                    : TransactionDirection.outflow,
+                dedupeKey: Value('K$i'),
+                source: TransactionSource.sms,
+                balanceAfterMinor: Value(i == 1 ? kes(2100) : null),
+              ),
+            );
+      }
+    });
+    await _show(tester, s, const SpaceAccountsScreen());
+
+    await tester.tap(find.text('KCB'));
+    await settleFrames(tester);
+    await tester.tap(
+      find.byKey(const Key('space-choice-exclusive-$personalSpaceId')),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('space-sheet-preview')));
+    await settleFrames(tester);
+
+    expect(find.text('Move to Personal'), findsOneWidget);
+    expect(find.text('From Duka'), findsOneWidget);
+    expect(find.text('Transactions'), findsOneWidget);
+    expect(find.text('2,500.00'), findsOneWidget);
+    expect(find.text('-400.00'), findsOneWidget);
+    expect(find.text('KES 2,100.00'), findsOneWidget);
+    expect(find.text('Move 2'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('preview-move')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('preview-move')));
+    await _until(tester, () => find.text('Undo').evaluate().isNotEmpty);
+    expect(find.text('KCB now counts in Personal.'), findsOneWidget);
+    final moved = await tester.runAsync(
+      () => s.personal.select(s.personal.transactions).get(),
+    );
+    // Pochi's four, and KCB's two from Duka.
+    expect(moved, hasLength(6));
+    final left = await tester.runAsync(
+      () => s.duka.select(s.duka.transactions).get(),
+    );
+    expect(left, isEmpty);
   });
 
   testAppWidgets('a new account is asked about once: Duka moves its money '
@@ -306,6 +379,62 @@ void main() {
     expect(find.text('Duka'), findsOneWidget);
   });
 
+  testAppWidgets('an owner change not confirmed says how far it got, with '
+      'the note', (tester) async {
+    final s = _Spaces();
+    addTearDown(s.close);
+    await tester.runAsync(() async {
+      await s.seed();
+      await s.owners.set(
+        AccountOwner(
+          identity: _pochi,
+          state: OwnerState.exclusive,
+          spaceId: 'duka',
+          source: OwnerSource.user,
+          confirmedAt: _now,
+        ),
+        at: _now,
+      );
+      await s.owners.setPending(_pochi, pending: true);
+      // Cut short after two of five moved: three are still in Personal.
+      await DriftAppSettingsRepository(s.personal).writeJson(movingKey, {
+        'accounts': [
+          {
+            'kind': _pochi.kindName,
+            'value': _pochi.value,
+            'to': 'duka',
+            'total': 5,
+          },
+        ],
+      });
+    });
+    await _show(tester, s, const SpaceAccountsScreen());
+    await _until(
+      tester,
+      () => find.text('Not confirmed').evaluate().isNotEmpty,
+    );
+
+    expect(find.text('Duka · Business'), findsOneWidget);
+    expect(find.text('Not confirmed'), findsOneWidget);
+    expect(find.text('Moving 2 of 5 transactions'), findsOneWidget);
+    expect(find.byKey(const Key('ownership-confirmed-note')), findsOneWidget);
+  });
+
+  testAppWidgets('with every owner confirmed there is no note', (tester) async {
+    final s = _Spaces();
+    addTearDown(s.close);
+    await tester.runAsync(s.seed);
+    await _show(tester, s, const SpaceAccountsScreen());
+    expect(find.text('Pochi la Biashara'), findsOneWidget);
+    expect(find.text('Not confirmed'), findsNothing);
+    expect(find.byKey(const Key('ownership-confirmed-note')), findsNothing);
+  });
+
+  test('how far a move got is said in full', () {
+    expect(movingNote(12, 40), 'Moving 12 of 40 transactions');
+    expect(movingNote(0, 1), 'Moving 0 of 1 transaction');
+  });
+
   testAppWidgets('an account with its space says nothing', (tester) async {
     final s = _Spaces();
     addTearDown(s.close);
@@ -315,6 +444,39 @@ void main() {
     await _until(tester, () => false);
 
     expect(find.text('Owner not confirmed'), findsNothing);
+  });
+
+  group('Move preview wording', () {
+    test('what holds a payment, and Unlink only where the person can', () {
+      expect(
+        heldNote(['an invoice payment']),
+        'Held by an invoice. Unlink it first.',
+      );
+      expect(
+        heldNote([
+          'an invoice payment',
+          "a client's receipt",
+          'an invoice payment',
+        ]),
+        "Held by an invoice or a client's receipt. Unlink them first.",
+      );
+      expect(heldNote(['a savings account']), 'Held by a savings account.');
+    });
+
+    test('categories not in the space, by name up to three', () {
+      expect(
+        missingCategoryNote(['Stall rent', 'Stall rent'], 'Duka'),
+        'Your category Stall rent is not in Duka',
+      );
+      expect(
+        missingCategoryNote(['A', 'B', 'C'], 'Duka'),
+        'Your categories A, B and C are not in Duka',
+      );
+      expect(
+        missingCategoryNote(['A', 'B', 'C', 'D'], 'Duka'),
+        '4 of your categories are not in Duka',
+      );
+    });
   });
 }
 

@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 // The money models' licence, on the licences page. The models are
-// downloaded only when the person asks (Ask settings, Answers).
+// downloaded only when the person asks (AI assistant settings, Answers).
 
 /// SmolLM2, by Hugging Face (HuggingFaceTB), Apache-2.0.
 const slmModelName = 'SmolLM2 (Ask money model)';

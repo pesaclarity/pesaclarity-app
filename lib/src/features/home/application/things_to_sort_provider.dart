@@ -35,7 +35,7 @@ import 'goal_dips_provider.dart';
 import 'home_safe_provider.dart';
 import 'not_yet_sorted_provider.dart';
 
-/// The names Things to sort skips its cards by (see `SkipThing`).
+/// The names Review centre skips its cards by (see `SkipThing`).
 const restoreCheckThing = 'restore-check';
 const readAgainThing = 'read-again';
 
@@ -52,7 +52,7 @@ enum SortGroup {
   whenYouHaveTime,
 }
 
-/// One thing in Things to sort, as Home's row sums it up.
+/// One thing in Review centre, as Home's row sums it up.
 class SortThing {
   const SortThing(this.group, this.summary);
 
@@ -63,7 +63,7 @@ class SortThing {
 }
 
 /// The budget alerts that are real problems: a category over its plan.
-/// They show on Home on their own, not in Things to sort.
+/// They show on Home on their own, not in Review centre.
 final overBudgetAlertsProvider = Provider<List<BudgetAlert>>(
   (ref) => [
     for (final a
@@ -73,7 +73,7 @@ final overBudgetAlertsProvider = Provider<List<BudgetAlert>>(
 );
 
 /// Budget alerts nearing their plan (from the share set in Profile, 80%
-/// by default): listed in Things to sort.
+/// by default): listed in Review centre.
 final nearBudgetAlertsProvider = Provider<List<BudgetAlert>>(
   (ref) => [
     for (final a
@@ -82,7 +82,7 @@ final nearBudgetAlertsProvider = Provider<List<BudgetAlert>>(
   ],
 );
 
-/// Everything Things to sort lists, in the order it lists them, each
+/// Everything Review centre lists, in the order it lists them, each
 /// shown under the same rules as the card it opens. Home shows its row
 /// only while this is not empty.
 final thingsToSortProvider = Provider<List<SortThing>>((ref) {

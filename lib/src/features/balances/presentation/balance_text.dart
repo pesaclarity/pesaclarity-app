@@ -24,7 +24,8 @@ abstract final class BalanceText {
   /// the account holds more than the app shows, over when it holds less.
   static String gap(String amount, {required bool short}) =>
       short ? '$amount short' : '$amount over';
-  static String said(String amount, String when) => 'Said $amount · $when';
+  static String said(String amount, String when) =>
+      'Reported balance: $amount · $when';
   static String counted(String when) => 'Counted $when';
   static String fulizaOwed(String amount) => '$amount Fuliza owed';
   static String savingsNote(String name) =>
@@ -33,7 +34,7 @@ abstract final class BalanceText {
   static String openSavings(String name) => 'Open $name';
   static const inTheWallet = 'In the wallet';
   static const fulizaOwedLabel = 'Fuliza owed';
-  static const worth = 'Worth';
+  static const worth = 'Net account balance';
   static const fulizaIsPaid = 'Fuliza is paid';
   static const fulizaMarkedPaid =
       'Fuliza marked as paid. It shows in Activity as a balance correction.';
@@ -95,6 +96,30 @@ abstract final class BalanceText {
       'Leaves out ${n == 1 ? '1 bank' : '$n banks'} with no balance yet';
   static String noRateLeftOut(int n) =>
       'Leaves out ${n == 1 ? '1 account' : '$n accounts'} with no exchange rate';
+
+  /// Under On hand while it leaves accounts out for want of a rate (D-30):
+  /// the figure is shown, never as the whole.
+  static String withoutNoRate(List<String> names) =>
+      'Without ${names.length == 1 ? names.single : '${names.length} accounts'}'
+      ': no exchange rate';
+
+  /// Safe to spend withheld while On hand leaves accounts out (D-30).
+  static const notShown = 'Not shown';
+  static String needsRateFor(List<String> names) =>
+      'Needs a rate for '
+      '${names.length == 1 ? names.single : '${names.length} accounts'}. '
+      'A part is never shown as the whole.';
+  static const addRate = 'Add rate';
+  static String leaveOut(String name) => 'Leave out $name';
+
+  /// On hand while it leaves accounts out: a part, named as one.
+  static String onHandWithout(List<String> names) =>
+      'On hand without '
+      '${names.length == 1 ? names.single : '${names.length} accounts'}';
+  static String noRateWaits(List<String> names) =>
+      '${names.join(', ')} ${names.length == 1 ? 'has' : 'have'} no exchange '
+      'rate, so Safe to spend waits. Add a rate or leave '
+      '${names.length == 1 ? 'it' : 'them'} out of On hand.';
   static const whatsInThese = "What's in these today?";
   static const whatsInTheseIntro =
       "These banks don't send a balance. Check your bank app and type what's "
@@ -140,7 +165,7 @@ abstract final class BalanceText {
       "happened between them. Where they don't agree, here is the likely "
       'reason.';
   static const alreadyRight = 'Already right';
-  static const earlierDifferences = 'LINEAGE GAPS';
+  static const earlierDifferences = 'HISTORICAL BALANCE DIFFERENCES';
   static const everyMessageAgrees = 'Every message agrees';
   static String fixAll(int n) => n == 1 ? 'Fix it' : 'Fix all $n';
   static String gapHeader(String account, String amount, bool more) =>
@@ -156,7 +181,7 @@ abstract final class BalanceText {
   static const whyDelete = 'Why delete this?';
   static String deletedBecause(String reason) => 'Balance check: $reason';
   static const deletedNote =
-      'Deleted. Kept 30 days in Recently deleted with your reason.';
+      'Deleted. Kept 30 days in Deleted transactions with your reason.';
   static String addMissingIntro(String account) =>
       'It goes in $account as a normal transaction, so your plan and '
       'insights count it.';
@@ -187,7 +212,7 @@ abstract final class BalanceText {
   // The gap sheet.
   static const likelyTheMissingOne = 'LIKELY THE MISSING ONE';
   static const otherLeads = 'COULD ALSO BE';
-  static const waitingToCheck = 'WAITING IN MESSAGES TO CHECK';
+  static const waitingToCheck = 'WAITING IN MESSAGE REVIEW';
   static String everythingOn(String account) => 'EVERYTHING ON $account';
   static const fulizaWorkedOut = 'FULIZA, FROM THE BALANCES';
   static const checkThisMessage = 'Check this message';
@@ -339,7 +364,7 @@ abstract final class BalanceText {
   static const seeAllBalances = 'See all balances';
   static String fulizaTakenOff(String amount) => 'Includes $amount Fuliza owed';
 
-  // Home and Messages to check.
+  // Home and Message review.
   static String doesNotAddUp(String account) => "$account doesn't add up";
   static String unaccounted(String amount, String since) =>
       '$amount unaccounted for since $since';

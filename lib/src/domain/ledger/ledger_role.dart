@@ -25,6 +25,13 @@ enum LedgerRole {
   /// [FulizaLedger].
   debtRepayment,
 
+  /// Interest on a loan, filed under Loan interest: a financial cost
+  /// beside fees, never ordinary spending, and never off what is owed
+  /// (HX-35). Interest given back (money in under it) takes off. The
+  /// interest part of a loan repayment counts the same way through
+  /// [loanInterestOf], so interest counts once however it was recorded.
+  loanInterest,
+
   /// Money put into savings.
   saving,
 
@@ -34,6 +41,10 @@ enum LedgerRole {
 
   /// A reversal or refund. Inflows reduce spending; outflows reduce income.
   reversal,
+
+  /// A bank or wallet charge given back (a charge coming in): it reduces
+  /// fees, as the charge it returns added to them, never spending (HX-36).
+  feeRefund,
 
   /// A balance correction the person recorded: it sets an account's balance
   /// right and is never income, spending or tax. A payment and the reversal
@@ -173,7 +184,7 @@ LedgerRole roleOf(LedgerEntry entry) {
     case TransactionKind.fulizaRepayment || TransactionKind.loanRepayment:
       return LedgerRole.debtRepayment;
     case TransactionKind.charge:
-      return entry.isInflow ? LedgerRole.reversal : LedgerRole.fee;
+      return entry.isInflow ? LedgerRole.feeRefund : LedgerRole.fee;
     case TransactionKind.reversal when entry.unpairedReversal:
       return entry.isInflow ? LedgerRole.awaitingPayee : LedgerRole.reversal;
     case TransactionKind.reversal:
@@ -198,6 +209,11 @@ LedgerRole roleOf(LedgerEntry entry) {
       break;
   }
 
+  // Loan interest is a financial cost however it was recorded (HX-35).
+  if (entry.isLoanInterest && entry.categoryType == CategoryType.expense) {
+    return LedgerRole.loanInterest;
+  }
+
   if (entry.isInflow) {
     // Money in nobody filed waits to be reviewed rather than counting as
     // income, in every space (audit PF-01, PF-09, LG-11; owner's decision of
@@ -219,7 +235,10 @@ LedgerRole roleOf(LedgerEntry entry) {
     CategoryType.debt => LedgerRole.debtRepayment,
     CategoryType.savings => LedgerRole.saving,
     CategoryType.tax => LedgerRole.tax,
-    CategoryType.income ||
+    // Money out filed under an income category gives income back, as a
+    // reversal going out does: it reduces income, never counts as
+    // spending (HX-37).
+    CategoryType.income => LedgerRole.reversal,
     CategoryType.expense ||
     CategoryType.transfer ||
     null => LedgerRole.spending,
@@ -241,7 +260,6 @@ bool countsInTotals(LedgerEntry entry) => roleOf(entry) != LedgerRole.leftOut;
 /// tags, summaries) follows, so they all add up to the same number.
 int spendingOf(LedgerEntry entry) => switch (roleOf(entry)) {
   LedgerRole.spending => entry.amountMinor,
-  LedgerRole.debtRepayment => interestOf(entry),
   LedgerRole.reversal when entry.isInflow => -entry.amountMinor,
   _ => 0,
 };
@@ -249,8 +267,9 @@ int spendingOf(LedgerEntry entry) => switch (roleOf(entry)) {
 /// The interest a loan repayment paid (audit PF-02): its interest part,
 /// never more than its amount, when it is money out repaying a loan other
 /// than Fuliza (whose charges are fees, see `FulizaLedger`); otherwise
-/// zero. It is spending, filed under Loan interest, and never comes off
-/// what is owed: only the rest of the repayment, the principal, does.
+/// zero. It is a financial cost (see [loanInterestOf]), posted under Loan
+/// interest, and never comes off what is owed: only the rest of the
+/// repayment, the principal, does.
 int interestOf(LedgerEntry entry) {
   final part = entry.interestPartMinor;
   if (part == null || part <= 0 || !entry.isOutflow) return 0;
@@ -258,6 +277,26 @@ int interestOf(LedgerEntry entry) {
   if (roleOf(entry) != LedgerRole.debtRepayment) return 0;
   return part > entry.amountMinor ? entry.amountMinor : part;
 }
+
+/// Whether what [entry]'s journal entry posts to a category is loan
+/// interest: filed under Loan interest, or a loan repayment's interest part.
+bool postsLoanInterest(LedgerEntry entry) => switch (roleOf(entry)) {
+  LedgerRole.loanInterest || LedgerRole.debtRepayment => true,
+  _ => false,
+};
+
+/// What [entry] adds to loan interest, a financial cost beside fees and
+/// never ordinary spending (HX-35): a payment filed under Loan interest
+/// (less interest given back), or the interest part of a loan repayment.
+/// Each entry has one role, so interest counts once, however it was
+/// recorded. What a lender added or what was paid by hand comes from the
+/// journal's adjustments (`JournalBalances.adjustmentsIn`).
+int loanInterestOf(LedgerEntry entry) => switch (roleOf(entry)) {
+  LedgerRole.loanInterest =>
+    entry.isOutflow ? entry.amountMinor : -entry.amountMinor,
+  LedgerRole.debtRepayment => interestOf(entry),
+  _ => 0,
+};
 
 /// What [entry] adds to income as it reads alone: its amount when it is
 /// income, less money given back (a reversal going out), otherwise zero.

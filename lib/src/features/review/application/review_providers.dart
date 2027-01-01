@@ -71,7 +71,8 @@ final messageReaderProvider = FutureProvider<MessageReader>(
 /// item 5), never here.
 final pendingReviewProvider = StreamProvider<List<ReviewItemInfo>>((ref) {
   final asking = ref.watch(askWhichLineProvider).value ?? true;
-  // Skipped messages wait in Profile › Sorting › Skipped instead.
+  // Skipped messages wait in Profile › Review settings › Deferred items
+  // instead.
   final skipped = ref.watch(skippedKeysProvider);
   // Older messages than where sorting starts are set aside, not deleted.
   final from = ref.watch(sortFromProvider).value ?? const SortFrom();
@@ -309,7 +310,7 @@ class ReviewController {
           .read(reviewInboxRepositoryProvider)
           .ignore(item.toRow(), keepBalance: keepBalance);
 
-  /// "Ignore all like this" (screen 1, D-14): makes a message rule from
+  /// "Ignore similar messages" (screen 1, D-14): makes a message rule from
   /// [item] at once and sets aside every message waiting that fits it, and
   /// later ones. Says how many others it set aside, and how to undo it.
   /// With [onLine], the rule is for the line [item] came on only (L-8).
@@ -330,16 +331,19 @@ class ReviewController {
       _ref.read(reviewInboxRepositoryProvider).undoRule(id);
 }
 
-/// What the "Not money" sheet offers for a message: how many waiting
-/// "Ignore all like this" would set aside (0: not offered), and whether
+/// What the "Not a transaction" sheet offers for a message: how many waiting
+/// "Ignore similar messages" would set aside (0: not offered), and whether
 /// its balance can be kept. [line] names the line it came on when the rule
 /// can be kept to it (L-8, D-17), and [likeOnLine] counts those it would
-/// set aside then.
+/// set aside then. [refusal] and [refusalOnLine] say why no rule is made,
+/// for the whole institution and for the line (HX-55).
 typedef NotMoneyOffer = ({
   int like,
   bool keepBalance,
   String? line,
   int likeOnLine,
+  RuleRefusal? refusal,
+  RuleRefusal? refusalOnLine,
 });
 
 /// [NotMoneyOffer] for review item [item].
@@ -353,6 +357,10 @@ final notMoneyOfferProvider = FutureProvider.autoDispose
         keepBalance: await inbox.canKeepBalance(row),
         line: line,
         likeOnLine: line == null ? 0 : await inbox.countLike(row, onLine: true),
+        refusal: await inbox.ruleRefusal(row),
+        refusalOnLine: line == null
+            ? null
+            : await inbox.ruleRefusal(row, onLine: true),
       );
     });
 

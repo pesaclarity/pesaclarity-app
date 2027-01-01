@@ -535,12 +535,17 @@ JournalEntry postEntry(
       e.isInflow
           ? inFrom(incomeAccount(), amount)
           : outTo(incomeAccount(), amount);
-    case LedgerRole.spending:
+    // Loan interest posts to its category as any expense does (HX-35):
+    // the books are unchanged; only totals read it as a financial cost.
+    case LedgerRole.spending || LedgerRole.loanInterest:
       e.isOutflow
           ? outTo(spendingAccount(), amount)
           : inFrom(spendingAccount(), amount);
     case LedgerRole.fee:
       outTo(BookAccount.fees, amount);
+    case LedgerRole.feeRefund:
+      // A charge given back takes off fees, as the charge added to them.
+      inFrom(BookAccount.fees, amount);
     case LedgerRole.tax:
       e.isInflow
           ? inFrom(BookAccount.tax, amount)

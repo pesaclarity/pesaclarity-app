@@ -174,6 +174,48 @@ Future<SpaceAccount> _listed(_Seeded s, AccountIdentity identity) async =>
 void main() {
   _shot('space-accounts', (_) => const SpaceAccountsScreen());
 
+  // An owner change cut short: not confirmed, with how far it got.
+  screenshot('account-ownership-not-confirmed', (tester) async {
+    final s = _Seeded();
+    addTearDown(() async {
+      await s.personal.close();
+      await s.duka.close();
+    });
+    await tester.runAsync(() async {
+      await s.seed();
+      await s.owners.set(
+        AccountOwner(
+          identity: _pochi,
+          state: OwnerState.exclusive,
+          spaceId: _duka.id,
+          source: OwnerSource.user,
+          confirmedAt: _now,
+        ),
+        at: _now,
+      );
+      await s.owners.setPending(_pochi, pending: true);
+      await DriftAppSettingsRepository(s.personal).writeJson(movingKey, {
+        'accounts': [
+          {
+            'kind': _pochi.kindName,
+            'value': _pochi.value,
+            'to': _duka.id,
+            'total': 9,
+          },
+        ],
+      });
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: s.overrides(),
+        child: shotApp(const SpaceAccountsScreen()),
+      ),
+    );
+    await _settle(tester);
+    expect(find.text('Not confirmed'), findsOneWidget);
+    await snap(tester);
+  });
+
   _shot(
     'space-sheet',
     (_) => const SpaceAccountsScreen(),
@@ -223,7 +265,7 @@ void main() {
   _shot(
     'new-account-ask',
     (_) => Scaffold(
-      appBar: AppBar(title: const Text('Not yet sorted')),
+      appBar: AppBar(title: const Text('Unclassified transactions')),
       body: ListView(children: const [NewAccountsAsk()]),
     ),
   );

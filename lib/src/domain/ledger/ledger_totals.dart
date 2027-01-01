@@ -12,6 +12,7 @@ class LedgerTotals {
     this.incomeMinor = 0,
     this.spendingMinor = 0,
     this.feesMinor = 0,
+    this.loanInterestMinor = 0,
     this.taxMinor = 0,
     this.savingMinor = 0,
     this.debtRepaymentMinor = 0,
@@ -63,7 +64,7 @@ class LedgerTotals {
         // A closed month's transaction, or an edit to one, posted in this
         // period.
         if (journal != null && journal.isPostedApart(entry)) {
-          tally.addPosted(journal.partsIn(entry, from: from, to: to));
+          tally.addPosted(journal.partsIn(entry, from: from, to: to), entry);
         }
         continue;
       }
@@ -120,7 +121,8 @@ class LedgerTotals {
   LedgerTotals plus(PostedParts posted) => LedgerTotals(
     incomeMinor: incomeMinor + posted.incomeMinor,
     spendingMinor: spendingMinor + posted.spendingMinor,
-    feesMinor: feesMinor + posted.allFeesMinor,
+    feesMinor: feesMinor + posted.allFeesMinor + posted.loanInterestMinor,
+    loanInterestMinor: loanInterestMinor + posted.loanInterestMinor,
     taxMinor: taxMinor + posted.taxMinor,
     savingMinor: savingMinor + posted.savingMinor,
     debtRepaymentMinor: debtRepaymentMinor,
@@ -136,6 +138,7 @@ class LedgerTotals {
       other.incomeMinor == incomeMinor &&
       other.spendingMinor == spendingMinor &&
       other.feesMinor == feesMinor &&
+      other.loanInterestMinor == loanInterestMinor &&
       other.taxMinor == taxMinor &&
       other.savingMinor == savingMinor &&
       other.debtRepaymentMinor == debtRepaymentMinor &&
@@ -149,6 +152,7 @@ class LedgerTotals {
     incomeMinor,
     spendingMinor,
     feesMinor,
+    loanInterestMinor,
     taxMinor,
     savingMinor,
     debtRepaymentMinor,
@@ -161,14 +165,28 @@ class LedgerTotals {
   @override
   String toString() =>
       'LedgerTotals(income: $incomeMinor, moneyIn: $moneyInMinor, '
-      'spending: $spendingMinor, fees: $feesMinor, tax: $taxMinor, '
+      'spending: $spendingMinor, fees: $feesMinor, '
+      'loanInterest: $loanInterestMinor, tax: $taxMinor, '
       'saving: $savingMinor)';
 
   final int incomeMinor;
 
-  /// Spending net of refunds. Excludes fees, tax, savings and debt payments.
+  /// Ordinary spending net of refunds. Excludes fees, loan interest, tax,
+  /// savings and debt payments.
   final int spendingMinor;
+
+  /// Financial costs: every fee and charge, Fuliza's included, and loan
+  /// interest however it was recorded (HX-35). Part of money out.
   final int feesMinor;
+
+  /// The loan interest in [feesMinor]: a payment filed under Loan
+  /// interest, a repayment's interest part, and interest a lender added or
+  /// that was paid by hand.
+  final int loanInterestMinor;
+
+  /// Fees and charges alone, without loan interest: what a "fees" label
+  /// shows. [feesMinor] is these and loan interest together.
+  int get feesOnlyMinor => feesMinor - loanInterestMinor;
   final int taxMinor;
 
   /// Money put into savings: paid to a savings payee, or moved into one of
@@ -251,12 +269,19 @@ class _Tally {
     null => journal?.partsOf(entry),
   };
 
-  /// Adds what an entry outside the period posted in it.
-  void addPosted(PostedParts? posted) {
+  /// Adds what [entry] posted, or an entry outside the period posted in
+  /// it. Loan interest posts to its category, an expense, as the books
+  /// keep it; here it is a financial cost, counted in fees and never in
+  /// spending (HX-35). A repayment posts only its interest as spending.
+  void addPosted(PostedParts? posted, [LedgerEntry? entry]) {
     if (posted == null) return;
+    final interest =
+        posted.loanInterestMinor +
+        (entry != null && postsLoanInterest(entry) ? posted.spendingMinor : 0);
     income += posted.incomeMinor;
-    spending += posted.spendingMinor;
-    fees += posted.allFeesMinor;
+    spending += posted.spendingMinor - (interest - posted.loanInterestMinor);
+    fees += posted.allFeesMinor + interest;
+    loanInterest += interest;
     tax += posted.taxMinor;
     saving += posted.savingMinor;
   }
@@ -264,6 +289,7 @@ class _Tally {
   var income = 0;
   var spending = 0;
   var fees = 0;
+  var loanInterest = 0;
   var tax = 0;
   var saving = 0;
   var repayment = 0;
@@ -280,7 +306,7 @@ class _Tally {
     repayment += fuliza.repaidFrom(entry);
     final role = roleOf(entry);
     if (_posted(entry) case final posted?) {
-      addPosted(posted);
+      addPosted(posted, entry);
       // What an exchange cost posts in its own entry, on the day the
       // money arrived, as the entry carries it.
       fees += entry.exchangeCostMinor ?? 0;
@@ -310,17 +336,25 @@ class _Tally {
         spending += amount;
       case LedgerRole.fee:
         fees += amount;
+      // A charge given back takes off fees (HX-36).
+      case LedgerRole.feeRefund:
+        fees -= amount;
       // Money back from savings, or a tax refund, takes off (E6, E7).
       case LedgerRole.tax:
         tax += entry.isInflow ? -amount : amount;
       case LedgerRole.saving:
         saving += entry.isInflow ? -amount : amount;
       case LedgerRole.debtRepayment:
-        // A loan's interest is spending; only the principal is repaid.
+        // A loan's interest is a financial cost; only the principal is
+        // repaid (HX-35).
         final interest = interestOf(entry);
-        spending += interest;
-        fees += fuliza.feeOf(entry);
+        fees += interest + fuliza.feeOf(entry);
+        loanInterest += interest;
         repayment += fuliza.principalOf(entry) - interest;
+      case LedgerRole.loanInterest:
+        final interest = loanInterestOf(entry);
+        fees += interest;
+        loanInterest += interest;
       case LedgerRole.borrowing:
         borrowing += amount;
       case LedgerRole.ownTransfer:
@@ -349,6 +383,7 @@ class _Tally {
     incomeMinor: income,
     spendingMinor: spending,
     feesMinor: fees,
+    loanInterestMinor: loanInterest,
     taxMinor: tax,
     savingMinor: saving,
     debtRepaymentMinor: repayment,

@@ -97,7 +97,7 @@ class _Body extends ConsumerWidget {
             children: [
               ValueTile(
                 key: const Key('my-plan-money'),
-                title: const Text('Money comes in'),
+                title: const Text('Income schedule'),
                 subtitle: Text(switch (money.source) {
                   MoneyComesInSource.planLine => '${money.name}',
                   MoneyComesInSource.rhythm => 'Learnt from messages',
@@ -124,7 +124,7 @@ class _Body extends ConsumerWidget {
               const Divider(height: 1),
               ValueTile(
                 key: const Key('my-plan-until'),
-                title: const Text('Make it last until'),
+                title: const Text('Planning period'),
                 subtitle: Text(
                   plan?.pickedLastDay ?? false
                       ? 'A date I pick'
@@ -141,7 +141,7 @@ class _Body extends ConsumerWidget {
               const Divider(height: 1),
               ValueTile(
                 key: const Key('my-plan-pace'),
-                title: const Text('My daily pace'),
+                title: const Text('Daily spending limit'),
                 subtitle: Text(
                   settings.ownPace == null
                       ? 'Learnt from my spending'
@@ -156,7 +156,7 @@ class _Body extends ConsumerWidget {
               const Divider(height: 1),
               ValueTile(
                 key: const Key('my-plan-protect'),
-                title: const Text('Protect first'),
+                title: const Text('Reserved funds'),
                 subtitle: const Text('Set aside before the daily amount'),
                 trailing: _value(kinds == 1 ? 'Bills' : '$kinds kinds'),
                 onTap: () => showAppSheet<void>(
@@ -203,7 +203,7 @@ class _Result extends StatelessWidget {
   }
 }
 
-/// Make it last until: the day before money comes in, or a picked day.
+/// Planning period: the day before money comes in, or a picked day.
 class MyPlanUntilSheet extends ConsumerWidget {
   const MyPlanUntilSheet({super.key});
 
@@ -218,7 +218,7 @@ class MyPlanUntilSheet extends ConsumerWidget {
     }
 
     return SheetBody(
-      title: 'Make it last until',
+      title: 'Planning period',
       subtitle: 'The plan spreads your money over these days.',
       children: [
         RadioGroup<PlanEnd>(
@@ -260,7 +260,7 @@ class MyPlanUntilSheet extends ConsumerWidget {
   }
 }
 
-/// My daily pace: learnt from spending, or set by the person.
+/// Daily spending limit: learnt from spending, or set by the person.
 class MyPlanPaceSheet extends ConsumerStatefulWidget {
   const MyPlanPaceSheet({super.key});
 
@@ -313,7 +313,7 @@ class _MyPlanPaceSheetState extends ConsumerState<MyPlanPaceSheet> {
         const SpendingPace(weekdayMinor: 0, weekendMinor: 0);
     final unit = Money.major(1).minorUnits;
     return SheetBody(
-      title: 'My daily pace',
+      title: 'Daily spending limit',
       subtitle: 'What you usually spend in a day, outside bills.',
       children: [
         Form(
@@ -365,7 +365,7 @@ class _MyPlanPaceSheetState extends ConsumerState<MyPlanPaceSheet> {
   }
 }
 
-/// Protect first: categories whose usual spend is set aside first.
+/// Reserved funds: categories whose usual spend is set aside first.
 class MyPlanProtectSheet extends ConsumerStatefulWidget {
   const MyPlanProtectSheet({super.key});
 
@@ -417,7 +417,7 @@ class _MyPlanProtectSheetState extends ConsumerState<MyPlanProtectSheet> {
         : plan.billsMinor + protectedDailyMinor(usual, picked) * plan.days;
 
     return SheetBody(
-      title: 'Protect first',
+      title: 'Reserved funds',
       subtitle:
           'Set aside before your daily amount is worked out. Bills in Plan '
           'are always protected.',

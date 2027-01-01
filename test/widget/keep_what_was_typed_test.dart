@@ -348,7 +348,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Open'));
       await tester.pumpAndSettle();
-      expect(find.text('Got paid'), findsOneWidget);
+      expect(find.text('Record payment received'), findsOneWidget);
       final field = tester.widget<EditableText>(
         find.descendant(
           of: find.byKey(const Key('got-paid-amount')),
@@ -359,7 +359,7 @@ void main() {
 
       await tapAbove(tester);
       expect(ask, findsNothing);
-      expect(find.text('Got paid'), findsNothing);
+      expect(find.text('Record payment received'), findsNothing);
     });
   });
 

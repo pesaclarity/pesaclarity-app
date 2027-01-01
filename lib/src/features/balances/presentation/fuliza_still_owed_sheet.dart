@@ -28,7 +28,7 @@ abstract final class StillOwedText {
       '$amount · a Fuliza message wasn’t read';
   static const whyUnread =
       'A Fuliza message came that couldn’t be read. It may show this paid: '
-      'see Messages to check.';
+      'see Message review.';
   static const whyTyped =
       'You set the M-Pesa balance above zero. Money in the wallet doesn’t '
       'show Fuliza paid.';
@@ -43,7 +43,7 @@ abstract final class StillOwedText {
   static const yes = 'Yes, still owed';
   static const findPayment = 'I paid it: find the payment';
   static const different = 'I owe a different amount';
-  static const owedNow = 'What you owe now';
+  static const owedNow = 'Outstanding debt now';
   static const save = 'Save';
   static const differentEffect =
       'Kept as an item to explain. Owed counts the records until a message '
@@ -57,7 +57,7 @@ abstract final class StillOwedText {
 String? _day(CalendarDate? d) =>
     d == null ? null : '${d.day} ${monthLabel(d.yearMonth).split(' ').first}';
 
-/// "Fuliza: still owed?" in Things to sort, while the question is open.
+/// "Fuliza: still owed?" in Review centre, while the question is open.
 class FulizaStillOwedCard extends ConsumerWidget {
   const FulizaStillOwedCard({super.key});
 

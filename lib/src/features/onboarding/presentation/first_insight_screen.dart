@@ -53,7 +53,7 @@ class FirstInsightScreen extends ConsumerWidget {
               ],
             },
             const SizedBox(height: 24),
-            // A long history: the same choice as in Things to sort.
+            // A long history: the same choice as in Review centre.
             const StartFromCard(),
             // An offer: Go to Home stays the main button, so the M-Pesa
             // path is not one tap longer.

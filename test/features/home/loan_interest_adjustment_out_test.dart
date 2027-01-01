@@ -84,6 +84,10 @@ void main() {
       from: november.startInstant,
       to: november.endInstant,
     );
-    expect(totals.spendingMinor, 1000000);
+    // Loan interest, a financial cost, never spending (HX-35; was:
+    // spending 10,000): in money out once, through financial costs.
+    expect(totals.spendingMinor, 0);
+    expect(totals.loanInterestMinor, 1000000);
+    expect(totals.feesMinor, 1000000);
   });
 }

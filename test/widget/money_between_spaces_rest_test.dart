@@ -371,7 +371,9 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('restore-check-card')));
       await _settle(tester);
-      expect(find.text('Sales · GRACE WAMBUI'), findsOneWidget);
+      // HX-6: switched in with no category, so only the name shows.
+      expect(find.text('GRACE WAMBUI'), findsWidgets);
+      expect(find.textContaining('Sales'), findsNothing);
       expect(find.text('Make them again in Personal'), findsOneWidget);
       expect(
         find.text(

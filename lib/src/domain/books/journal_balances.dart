@@ -1,3 +1,4 @@
+import '../../core/money/exchange_rates.dart';
 import '../ledger/balances.dart';
 import '../ledger/ledger_entry.dart';
 import 'adjustment_postings.dart';
@@ -21,6 +22,7 @@ class PostedParts {
     this.savingMinor = 0,
     this.fulizaRepaidMinor = 0,
     this.collectedMinor = 0,
+    this.loanInterestMinor = 0,
   });
 
   /// Reads one transaction's net postings, by account.
@@ -96,6 +98,12 @@ class PostedParts {
   /// a customer paying what they owed, or a receipt linked to an invoice
   /// (the net credit to Owed to you and Payments to match).
   final int collectedMinor;
+
+  /// Loan interest a lender added or that was paid by hand, from the
+  /// journal's adjustments ([JournalBalances.adjustmentsIn]); never in
+  /// [spendingMinor] (HX-35). Zero for a transaction's own postings: its
+  /// interest is read from its role (`LedgerTotals`).
+  final int loanInterestMinor;
 
   /// Every fee and charge, Fuliza's included.
   int get allFeesMinor => feesMinor + fulizaChargesMinor;
@@ -339,14 +347,30 @@ class JournalBalances {
     Set<JournalSource>? sources,
   }) {
     final lines = <BookAccount, int>{};
+    // Interest a lender added or paid by hand posts to Loan interest, an
+    // expense in the books; read apart, as a financial cost (HX-35).
+    final interestLines = <BookAccount, int>{};
     for (final e in _data._adjustments[currency] ?? const <JournalEntry>[]) {
       if (e.at.isBefore(from) || !e.at.isBefore(to)) continue;
       if (sources != null && !sources.contains(e.source)) continue;
+      final into = isLoanInterestAdjustment(e) ? interestLines : lines;
       for (final l in e.lines) {
-        lines[l.account] = (lines[l.account] ?? 0) + l.amountMinor;
+        into[l.account] = (into[l.account] ?? 0) + l.amountMinor;
       }
     }
-    return PostedParts.of(lines);
+    final parts = PostedParts.of(lines);
+    if (interestLines.isEmpty) return parts;
+    return PostedParts(
+      incomeMinor: parts.incomeMinor,
+      spendingMinor: parts.spendingMinor,
+      feesMinor: parts.feesMinor,
+      fulizaChargesMinor: parts.fulizaChargesMinor,
+      taxMinor: parts.taxMinor,
+      savingMinor: parts.savingMinor,
+      fulizaRepaidMinor: parts.fulizaRepaidMinor,
+      collectedMinor: parts.collectedMinor,
+      loanInterestMinor: PostedParts.of(interestLines).spendingMinor,
+    );
   }
 
   /// Debit-positive total of [account] in [currency] from postings dated
@@ -450,6 +474,67 @@ class JournalBalances {
     required DateTime at,
     required bool Function(AccountOpening account) where,
   }) => accounts.where(where).fold(0, (sum, a) => sum + heldAt(a, at: at));
+
+  /// What the [accounts] that pass [where] are really worth just before
+  /// [at] ([heldAt]), in [base]: an account in another currency counts at
+  /// the [converter]'s rate for [at], and with no rate it is left out and
+  /// named in `leftOut`, never added as if its units were [base]'s (E3).
+  ({int minor, Set<int> leftOut}) totalHeldInBaseAt(
+    Iterable<AccountOpening> accounts, {
+    required DateTime at,
+    required String base,
+    CurrencyConverter? converter,
+    bool Function(AccountOpening account)? where,
+  }) => _totalInBaseAt(
+    accounts,
+    (a) => heldAt(a, at: at),
+    at: at,
+    base: base,
+    converter: converter,
+    where: where,
+  );
+
+  /// The money in the [accounts] that pass [where] just before [at]
+  /// ([walletAt]), in [base], as [totalHeldInBaseAt] converts it.
+  ({int minor, Set<int> leftOut}) totalWalletInBaseAt(
+    Iterable<AccountOpening> accounts, {
+    required DateTime at,
+    required String base,
+    CurrencyConverter? converter,
+    bool Function(AccountOpening account)? where,
+  }) => _totalInBaseAt(
+    accounts,
+    (a) => walletAt(a, at: at),
+    at: at,
+    base: base,
+    converter: converter,
+    where: where,
+  );
+
+  ({int minor, Set<int> leftOut}) _totalInBaseAt(
+    Iterable<AccountOpening> accounts,
+    int Function(AccountOpening account) of, {
+    required DateTime at,
+    required String base,
+    CurrencyConverter? converter,
+    bool Function(AccountOpening account)? where,
+  }) {
+    var total = 0;
+    final leftOut = <int>{};
+    for (final a in accounts) {
+      if (where != null && !where(a)) continue;
+      final own = of(a);
+      final inBase = a.currency == base
+          ? own
+          : converter?.convertTo(own, a.currency, base, at)?.minor;
+      if (inBase == null) {
+        leftOut.add(a.id);
+      } else {
+        total += inBase;
+      }
+    }
+    return (minor: total, leftOut: leftOut);
+  }
 }
 
 /// What [JournalBalances] reads, kept once for all its views.

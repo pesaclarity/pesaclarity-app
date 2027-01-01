@@ -172,18 +172,21 @@ PlusMenuSpec plusMenuFor(
         ),
         const PlusAction(
           'client',
-          'New client',
+          'Create client',
           Icons.person_add_alt,
           showClientForm,
         ),
-        PlusAction('engagement', 'New engagement', Icons.handshake_outlined, (
-          c,
-        ) async {
-          final client = await pickConsultingClient(c, 'Engagement');
-          if (client != null && c.mounted) {
-            await c.push<void>(AppRoutes.consultingNewEngagement(client.id));
-          }
-        }),
+        PlusAction(
+          'engagement',
+          'Create engagement',
+          Icons.handshake_outlined,
+          (c) async {
+            final client = await pickConsultingClient(c, 'Engagement');
+            if (client != null && c.mounted) {
+              await c.push<void>(AppRoutes.consultingNewEngagement(client.id));
+            }
+          },
+        ),
         PlusAction(
           'expense',
           'Record expense',
@@ -200,7 +203,7 @@ PlusMenuSpec plusMenuFor(
         }),
         const PlusAction(
           'vendor',
-          'New vendor',
+          'Create vendor',
           Icons.storefront_outlined,
           showVendorForm,
         ),
@@ -240,19 +243,19 @@ PlusMenuSpec plusMenuFor(
         ),
         const PlusAction(
           'bought',
-          'Bought',
+          'Record purchase',
           Icons.inventory_2_outlined,
           showBoughtSheet,
         ),
         const PlusAction(
           'gotPaid',
-          'Got paid',
+          'Record payment received',
           Icons.south_west,
           showGotPaidSheet,
         ),
         const PlusAction(
           'paid',
-          'Paid a supplier',
+          'Record supplier payment',
           Icons.north_east,
           showPaidSheet,
         ),
@@ -300,20 +303,20 @@ PlusMenuSpec plusMenuFor(
     actions: [
       const PlusAction(
         'expense',
-        'Record expense',
+        'Record money out',
         Icons.north_east,
         showAddTransactionSheet,
       ),
       PlusAction(
         'income',
-        'Record income',
+        'Record money in',
         Icons.south_west,
         (c) =>
             showAddTransactionSheet(c, direction: TransactionDirection.inflow),
       ),
       PlusAction(
         'budget',
-        'New budget',
+        'Create budget',
         Icons.calendar_month_outlined,
         (c) => showPlanItemSheet(
           c,
@@ -344,13 +347,13 @@ PlusMenuSpec plusMenuFor(
       ),
       const PlusAction(
         'subscription',
-        'New subscription',
+        'Add subscription',
         Icons.autorenew,
         showSubscriptionSheet,
       ),
       PlusAction(
         'goal',
-        'New goal',
+        'Create goal',
         Icons.flag_outlined,
         (c) => showGoalSheet(c, today: _today(c)),
       ),
@@ -374,7 +377,7 @@ PlusMenuSpec plusMenuFor(
       ),
       PlusAction(
         'lent',
-        'Money lent',
+        'Record loan given',
         Icons.people_outline,
         (c) => showLoanSheet(c, today: _today(c)),
       ),

@@ -26,10 +26,10 @@ import '../features/balances/balances_harness.dart';
 import '../helpers/app_fonts.dart';
 import '../helpers/test_app.dart';
 
-// "It's not money" opens the Not money sheet (Phase 1, screen 1, S5).
+// "Not a transaction" opens the Not money sheet (Phase 1, screen 1, S5).
 // D-14 changed what it does: before, clearing a notice remembered its
 // format at once and set the others like it aside; now "Ignore this
-// message" clears it alone, and "Ignore all like this" makes a rule at
+// message" clears it alone, and "Ignore similar messages" makes a rule at
 // once, after showing how many it sets aside. Those set aside are kept
 // where the person can add one that is money; a message that moves money
 // is never ruled out with others like it.
@@ -142,7 +142,7 @@ void main() {
     await settle(tester);
   }
 
-  /// "It's not money" on message [id]: this one, or all like it.
+  /// "Not a transaction" on message [id]: this one, or all like it.
   Future<void> notMoney(
     WidgetTester tester,
     int id, {
@@ -155,6 +155,9 @@ void main() {
     if (all) await tester.tap(find.byKey(const Key('not-money-all')));
     if (keep) await tester.tap(find.byKey(const Key('not-money-keep')));
     await tester.pump();
+    // At large text the sheet scrolls to its button, as a person would.
+    await tester.ensureVisible(find.byKey(const Key('not-money-set-aside')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('not-money-set-aside')));
     await settle(tester);
   }
@@ -163,7 +166,7 @@ void main() {
 
   test('the note says in few words what was set aside', () {
     // Changed with D-14: a rule says how many it set aside, this one too.
-    expect(checkedMessage(0), 'Not money.');
+    expect(checkedMessage(0), 'Not a transaction.');
     expect(checkedMessage(1), '1 set aside, rule\u00a0made.');
     expect(checkedMessage(4), '4 set aside, rule\u00a0made.');
   });
@@ -190,7 +193,7 @@ void main() {
     );
   });
 
-  testAppWidgets('"Ignore all like this" shows the count, makes a rule at '
+  testAppWidgets('"Ignore similar messages" shows the count, makes a rule at '
       'once, and sets them aside where they can be seen', (tester) async {
     await tester.runAsync(
       () => seed([
@@ -306,8 +309,67 @@ void main() {
     expect(find.text(NotMoneyText.setAside), findsOneWidget);
     await tester.tap(find.byKey(const Key('not-money-set-aside')));
     await settle(tester);
-    expect(find.text('Not money.'), findsOneWidget);
+    expect(find.text('Not a transaction.'), findsOneWidget);
     expect(await waiting(tester), [_payment(102, '250.00')]);
+  });
+
+  testAppWidgets('a message with no fixed word: "all like this" is not '
+      'offered, and the sheet says why (HX-55)', (tester) async {
+    await tester.runAsync(
+      () => seed([
+        '12/12/26 9:14 AM 4,500.00 #0042 *234*1#',
+        '13/12/26 9:15 AM 120.00 #0043 *234*1#',
+      ]),
+    );
+
+    await openSheet(tester, ids.first);
+    expect(find.text(NotMoneyText.noFixedWords), findsOneWidget);
+    expect(find.text(NotMoneyText.notOffered), findsNothing);
+    await tester.tap(find.byKey(const Key('not-money-all')));
+    await tester.pump();
+    expect(find.text(NotMoneyText.setAside), findsOneWidget);
+    expect(
+      await tester.runAsync(() => db.select(db.messageRules).get()),
+      isEmpty,
+    );
+  });
+
+  testAppWidgets('kept to its line, a rule another sender\'s messages fit '
+      'is not offered, and the sheet says why (HX-55)', (tester) async {
+    await tester.runAsync(() async {
+      await mpesaAccounts(2);
+      for (final (i, sender) in ['MPESA', 'SAFARICOM'].indexed) {
+        await db
+            .into(db.reviewItems)
+            .insert(
+              ReviewItemsCompanion.insert(
+                institutionId: 'mpesa',
+                sender: sender,
+                receivedAt: eat(2026, 11, 14, 8, i),
+                messageHash: 'line-notice-$i',
+                body: Value(_offer(100 + i)),
+                reason: 'no rule matched',
+                accountId: const Value(1),
+              ),
+            );
+      }
+    });
+    final first = (await tester.runAsync(
+      () => DriftReviewInboxRepository(db).pending(),
+    ))!.first;
+
+    await openSheet(tester, first.id);
+    await tester.tap(find.byKey(const Key('not-money-all')));
+    await tester.pump();
+    final line = find.byKey(const Key('not-money-line'));
+    expect(line, findsOneWidget);
+    expect(
+      find.descendant(of: line, matching: find.text(NotMoneyText.manySenders)),
+      findsOneWidget,
+    );
+    expect(tester.widget<CheckboxListTile>(line).enabled, isFalse);
+    // For the whole institution it is offered: both are its messages.
+    expect(find.text(NotMoneyText.setAsideN(2)), findsOneWidget);
   });
 
   group('money in any form is never ruled out with others', () {
@@ -569,7 +631,7 @@ void main() {
     }
   });
 
-  testAppWidgets('"Ignore all like this" can be kept to the line the '
+  testAppWidgets('"Ignore similar messages" can be kept to the line the '
       'message came on (L-8, D-17)', (tester) async {
     await tester.runAsync(() async {
       await mpesaAccounts(2);

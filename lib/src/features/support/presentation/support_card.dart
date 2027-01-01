@@ -23,7 +23,7 @@ class SupportHomeCard extends ConsumerStatefulWidget {
   });
 
   /// Only thanks a gift as it comes in, without the card: Home keeps the
-  /// thanks while the card itself is in Things to sort.
+  /// thanks while the card itself is in Review centre.
   final bool thanksOnly;
 
   /// Today's money is spent, the plan is used up or a payment may not go

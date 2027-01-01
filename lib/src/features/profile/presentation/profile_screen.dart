@@ -82,12 +82,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final moreForSpace = ListTile(
       key: const Key('settings-more-for-space'),
       leading: const RowIcon(Icons.tune_outlined),
-      title: const Text('More for this space'),
+      title: const Text('Space settings'),
       subtitle: Text(switch (r.sells) {
         _ when !r.business && space.kind == SpaceKind.personal =>
           'Income, payday, about you, priorities, habits, tax',
         _ when !r.business && r.paid => 'Income, payday, tax',
-        _ when !r.business => 'Tax, subscriptions, sorting',
+        _ when !r.business => 'Tax, subscriptions, review settings',
         BusinessSells.services => 'Billing, invoices, tax',
         _ => 'Sales, receipts, business day, tax',
       }),
@@ -129,7 +129,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       child: ListTile(
         key: const Key('settings-more-app'),
         leading: const RowIcon(Icons.settings_outlined),
-        title: const Text('More app settings'),
+        title: const Text('General'),
         subtitle: const Text('Ask, week, time zone, connections'),
         trailing: const Icon(Icons.chevron_right),
         onTap: () => context.push(AppRoutes.settingsApp),
@@ -141,7 +141,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       ('Switch space ${space.name}', r.switcher),
       ('Manage spaces create rename clear delete', r.spacesRow),
       ('Accounts choose whose messages are read', r.myAccounts),
-      if (r.business) ('Business or personal', r.businessRouting),
+      if (r.business)
+        ('Transaction routing business or personal', r.businessRouting),
       ('Categories names subcategories', r.categories),
       ('Payees names categories', r.payees),
       ('Currency', r.currency),
@@ -167,7 +168,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       ('Time zone', r.timezone),
       if (r.ios) ('Connect messages Shortcuts', r.connect),
       ('Firefly III', r.fireflyRow),
-      ('Tax computation habits subscriptions sorting', moreForSpace),
+      (
+        'Space settings tax computation habits subscriptions review sorting',
+        moreForSpace,
+      ),
       for (final row in r.supportRows) (_label(row), row),
     ];
     final q = _query.trim().toLowerCase();
@@ -261,7 +265,7 @@ String _label(Widget row) {
   };
 }
 
-/// Settings › More for this space: what belongs to this space alone.
+/// Settings › Space settings: what belongs to this space alone.
 class SettingsSpaceScreen extends ConsumerWidget {
   const SettingsSpaceScreen({super.key});
 
@@ -280,8 +284,8 @@ class SettingsSpaceScreen extends ConsumerWidget {
     final sorting = ListTile(
       key: const Key('settings-sorting'),
       leading: const RowIcon(Icons.filter_list),
-      title: const Text('Sorting'),
-      subtitle: const Text('Skipped items'),
+      title: const Text('Review settings'),
+      subtitle: const Text('Deferred items'),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.sorting),
     );
@@ -289,7 +293,7 @@ class SettingsSpaceScreen extends ConsumerWidget {
       title: r.space.name,
       children: [
         if (r.paid)
-          ..._group('You', [
+          ..._group('Financial preferences', [
             r.income,
             r.payday,
             if (personal) ...[r.aboutYou, r.priorities],
@@ -301,7 +305,7 @@ class SettingsSpaceScreen extends ConsumerWidget {
             r.sells == BusinessSells.services ? 'Documents' : 'Selling',
             r.businessRows,
           ),
-        ..._group('Also', [subscriptions, sorting]),
+        ..._group('Additional settings', [subscriptions, sorting]),
         // Tax computation, in every space (D-1).
         const _Padded(TaxOptInCard()),
       ],
@@ -354,7 +358,7 @@ class SettingsDataScreen extends ConsumerWidget {
   }
 }
 
-/// Settings › More app settings.
+/// Settings › General.
 class SettingsAppScreen extends ConsumerWidget {
   const SettingsAppScreen({super.key});
 
@@ -362,9 +366,9 @@ class SettingsAppScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final r = SettingsRows(context, ref);
     return _Page(
-      title: 'More app settings',
+      title: 'General',
       children: [
-        ..._group('Ask', [
+        ..._group('AI assistant', [
           r.askRow,
           const ShowAskBarTile(),
           const ModelEngineTile(),
@@ -653,7 +657,7 @@ class SettingsRows {
     businessRouting = ListTile(
       key: const Key('profile-business-or-personal'),
       leading: const RowIcon(Icons.call_split_outlined),
-      title: const Text('Business or personal'),
+      title: const Text('Transaction routing'),
       subtitle: const Text("Where each account's money goes"),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.businessOrPersonal),

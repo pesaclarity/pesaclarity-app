@@ -122,7 +122,7 @@ void main() {
 
     expect(find.text('LIKELY THE MISSING ONE'), findsOneWidget);
     expect(find.textContaining('exactly the gap'), findsWidgets);
-    expect(find.text('WAITING IN MESSAGES TO CHECK'), findsOneWidget);
+    expect(find.text('WAITING IN MESSAGE REVIEW'), findsOneWidget);
     expect(find.text('EVERYTHING ON M-PESA'), findsOneWidget);
     expect(find.text('Add it'), findsOneWidget);
     expect(find.text("It's just a correction"), findsOneWidget);
@@ -158,7 +158,7 @@ void main() {
     await pumpBalances(tester, db, AppRoutes.balanceCheck);
     await openGap(tester);
 
-    expect(find.text('WAITING IN MESSAGES TO CHECK'), findsNothing);
+    expect(find.text('WAITING IN MESSAGE REVIEW'), findsNothing);
 
     await tester.ensureVisible(find.byKey(const Key('gap-add-missing')));
     await tester.tap(find.byKey(const Key('gap-add-missing')));

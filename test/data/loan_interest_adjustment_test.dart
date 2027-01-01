@@ -22,9 +22,11 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/debts_repository.dart';
 import 'package:pesaclarity/src/data/repositories/journal_repository.dart';
+import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/books/books.dart';
 import 'package:pesaclarity/src/domain/home/home_period.dart';
+import 'package:pesaclarity/src/domain/ledger/ledger_role.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/home/application/home_period_providers.dart';
 
@@ -108,22 +110,31 @@ void main() {
       expect(posted, 1000000, reason: 'control: the journal posts it');
 
       // The journal the pages read has it (DB-16): 10,000 of December's
-      // spending on no account, and Borrowed up by 10,000.
+      // loan interest on no account, and Borrowed up by 10,000. Loan
+      // interest is a financial cost, never spending (HX-35; was: 10,000
+      // of December's spending).
       final journal = await JournalRepository(db).read();
       final december = (
         from: CalendarDate(2026, 12, 1).startInstant,
         to: CalendarDate(2027, 1, 1).startInstant,
       );
-      expect(
-        journal
-            .adjustmentsIn(
-              currency: 'KES',
-              from: december.from,
-              to: december.to,
-            )
-            .spendingMinor,
-        1000000,
+      final adjusted = journal.adjustmentsIn(
+        currency: 'KES',
+        from: december.from,
+        to: december.to,
       );
+      expect(adjusted.spendingMinor, 0);
+      expect(adjusted.loanInterestMinor, 1000000);
+      // Read without the journal, its stand-in on no account is loan
+      // interest too, never spending (HX-35).
+      final stand = await offAccountCosts(
+        db,
+        from: december.from,
+        to: december.to,
+      );
+      expect(stand.map(roleOf), [LedgerRole.loanInterest]);
+      expect(stand.map(spendingOf), [0]);
+      expect(stand.map(loanInterestOf), [1000000]);
       expect(
         journal.flowOf(
           BookAccount.borrowed,

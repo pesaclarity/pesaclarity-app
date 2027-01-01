@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart' show Value;
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -81,8 +82,11 @@ void main() {
     sharer = _Sharer();
   });
 
-  Future<void> pump(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(900, 2400);
+  Future<void> pump(
+    WidgetTester tester, {
+    Size size = const Size(900, 2400),
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final router = GoRouter(
@@ -182,6 +186,23 @@ void main() {
       ),
     );
   });
+
+  for (final (width, scale) in [(360.0, 1.0), (412.0, 1.3), (900.0, 1.0)]) {
+    testAppWidgets('Record payment and Invoice package each fit on one line, '
+        '${width.round()} wide at ${scale}x text (27a)', (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final (_, oct) = await sampleInvoices(tester, db, now);
+      await pump(tester, size: Size(width, 2400));
+      await tester.tap(find.byKey(Key('invoice-$oct')));
+      await settleFrames(tester);
+      for (final label in ['Record payment', 'Invoice package']) {
+        final text = tester.renderObject<RenderParagraph>(find.text(label));
+        expect(text.didExceedMaxLines, isFalse, reason: label);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testAppWidgets('a part payment with withholding leaves the rest', (
     tester,

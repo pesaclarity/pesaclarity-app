@@ -86,7 +86,7 @@ Future<void> _saving(BuildContext context, Future<void> change) async {
 
 /// Switches [institution] on in the open space, unless another space reads
 /// it: each account is read in one space. Then it says where, and in a
-/// business leads to Business or personal, where it can be shared.
+/// business leads to Transaction routing, where it can be shared.
 Future<void> _switchOn(
   BuildContext context,
   WidgetRef ref,
@@ -101,11 +101,11 @@ Future<void> _switchOn(
   final here = ref.read(activeSpaceProvider);
   final share = reader.id == personalSpaceId && here.kind == SpaceKind.business;
   final body = share
-      ? 'Each account is read in one space. Choose in Business or personal '
+      ? 'Each account is read in one space. Choose in Transaction routing '
             'whether its money is for ${here.name}, Personal or both.'
       : here.id == personalSpaceId && reader.kind == SpaceKind.business
       ? 'Each account is read in one space. To use it for both, open '
-            '${reader.name} and choose in Business or personal.'
+            '${reader.name} and choose in Transaction routing.'
       : 'Each account is read in one space. Switch it off in ${reader.name} '
             'first to read it here.';
   final choose = await showAdaptiveDialog<bool>(

@@ -15,8 +15,9 @@ import '../../../shared/widgets/value_tile.dart';
 import '../application/space_accounts.dart';
 import '../application/spaces_providers.dart';
 
-/// Space accounts (D-22): every account and the space it counts in, grouped
-/// by space, with those nobody owns yet first. Personal keeps it.
+/// Account ownership (D-22, 27a): every account and the space it counts
+/// in, grouped by space, with those nobody owns yet first. Personal keeps
+/// it.
 class SpaceAccountsScreen extends ConsumerWidget {
   const SpaceAccountsScreen({super.key});
 
@@ -25,10 +26,10 @@ class SpaceAccountsScreen extends ConsumerWidget {
     final async = ref.watch(spaceAccountsProvider);
     final spaces = ref.watch(spacesProvider).value ?? const <Space>[];
     return Scaffold(
-      appBar: AppBar(title: const Text('Space accounts')),
+      appBar: AppBar(title: const Text('Account ownership')),
       body: switch (async) {
         AsyncData(:final value) => _Groups(value, spaces),
-        AsyncError() => const EmptyNote('Space accounts could not be read.'),
+        AsyncError() => const EmptyNote('Account ownership could not be read.'),
         _ => const LoadingView(),
       },
     );
@@ -57,14 +58,35 @@ class _Groups extends StatelessWidget {
         bySpace.putIfAbsent(a.spaceId!, () => []).add(a);
       }
     }
-    Widget row(SpaceAccount a, {String? detail}) => ValueTile(
-      key: Key('space-account-${a.identity}'),
-      leading: InitialsBadge(a.name.characters.first.toUpperCase()),
-      title: Text(a.name),
-      subtitle: (detail ?? a.detail) == null ? null : Text(detail ?? a.detail!),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => changeOwner(context, a, spaces),
-    );
+    Widget row(SpaceAccount a, {String? detail}) {
+      final moving = a.moving;
+      final subtitle = moving != null && moving.total > 0
+          ? movingNote(moving.done, moving.total)
+          : detail ?? a.detail;
+      final tile = ValueTile(
+        key: Key('space-account-${a.identity}'),
+        leading: InitialsBadge(a.name.characters.first.toUpperCase()),
+        title: Text(a.name),
+        subtitle: subtitle == null ? null : Text(subtitle),
+        trailing: moving == null
+            ? const Icon(Icons.chevron_right)
+            : Text(
+                'Not confirmed',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+        onTap: () => changeOwner(context, a, spaces),
+      );
+      if (moving == null) return tile;
+      // A light tint, as on the approved mockup, under the tile's own ink.
+      return Material(
+        color: Theme.of(context).colorScheme.error.withValues(alpha: 0.05),
+        child: tile,
+      );
+    }
+
     List<Widget> group(String title, List<SpaceAccount> rows) => rows.isEmpty
         ? const []
         : ledgerGroup(title: title, note: '${rows.length}', [
@@ -91,12 +113,23 @@ class _Groups extends StatelessWidget {
       lazy: false,
       top: 0,
       children: [
-        ...group('No space', noSpace),
-        for (final s in spaces) ...group(s.name, bySpace[s.id] ?? const []),
+        ...group('Unassigned accounts', noSpace),
+        for (final s in spaces)
+          ...group(
+            s.id == personalSpaceId ? s.name : '${s.name} · ${s.kind.label}',
+            bySpace[s.id] ?? const [],
+          ),
         if (shared.isNotEmpty)
           ...ledgerGroup(title: 'Shared', note: '${shared.length}', [
             for (final a in shared) row(a, detail: sharedDetail(a)),
           ]),
+        if (accounts.any((a) => a.moving != null))
+          const LedgerNote(
+            'Ownership is confirmed only after every transaction has moved '
+            'and been checked. If the app stops, it finishes on next open.',
+            icon: Icons.info_outline,
+            key: Key('ownership-confirmed-note'),
+          ),
       ],
     );
   }
@@ -212,14 +245,6 @@ class _SpaceSheetState extends State<_SpaceSheet> {
   }
 }
 
-/// Where [choice] puts the account, in words: "Duka", "Shared".
-String _choiceName(OwnerChoice choice, List<Space> spaces) =>
-    switch (choice.state) {
-      OwnerState.exclusive => _nameOf(spaces, choice.spaceId!),
-      OwnerState.shared => 'Shared',
-      OwnerState.unassigned => 'No space',
-    };
-
 /// What is said once the change is made, beside its Undo.
 String _madeNote(SpaceAccount account, OwnerChoice choice, List<Space> s) =>
     switch (choice.state) {
@@ -315,9 +340,16 @@ class _MovePreviewState extends ConsumerState<MovePreviewScreen> {
   @override
   Widget build(BuildContext context) {
     final account = widget.account;
-    final to = _choiceName(widget.choice, widget.spaces);
+    final choice = widget.choice;
+    final target = paymentsGoTo(account, choice.state, choice.countsIn);
+    final to = _nameOf(widget.spaces, target);
+    final from = _nameOf(widget.spaces, account.homeSpaceId ?? target);
     return Scaffold(
-      appBar: AppBar(title: const Text('Move preview')),
+      appBar: AppBar(
+        title: Text(
+          target == account.homeSpaceId ? 'Stays in $to' : 'Move to $to',
+        ),
+      ),
       body: FutureBuilder<MovePreview>(
         future: _preview,
         builder: (context, snap) {
@@ -327,37 +359,73 @@ class _MovePreviewState extends ConsumerState<MovePreviewScreen> {
           final p = snap.data;
           if (p == null) return const LoadingView();
           final moving = p.moving;
-          final home = account.homeSpaceId == null
-              ? null
-              : _nameOf(widget.spaces, account.homeSpaceId!);
           return LedgerPageList(
             lazy: false,
             top: 0,
             children: [
-              LedgerNote('${account.name} to $to'),
-              if (moving.count > 0)
-                ...ledgerGroup(title: 'Moving', [
-                  ValueTile(
-                    key: const Key('preview-count'),
-                    title: const Text('Transactions'),
-                    trailing: Text('${moving.count}'),
-                  ),
-                  ValueTile(
-                    title: const Text('Money in'),
-                    trailing: Text(_amount(moving.inMinor)),
-                  ),
-                  ValueTile(
-                    title: const Text('Money out'),
-                    trailing: Text(_amount(moving.outMinor, out: true)),
-                  ),
-                ])
-              else if (p.total == 0)
-                LedgerNote(
-                  p.staying > 0 && home != null
-                      ? 'Its ${p.staying} transactions stay in $home. Only '
-                            'the space it counts in changes.'
-                      : 'No transactions move.',
+              ...ledgerGroup(title: account.name, [
+                ValueTile(
+                  key: const Key('preview-count'),
+                  title: const Text('Transactions'),
+                  subtitle: Text('From $from'),
+                  trailing: Text('${p.total + p.held.length}'),
                 ),
+              ]),
+              if (moving.count > 0 ||
+                  p.held.isNotEmpty ||
+                  p.needsCategory.isNotEmpty ||
+                  p.noCategoryIn > 0)
+                ...ledgerGroup([
+                  if (moving.count > 0) ...[
+                    ValueTile(
+                      key: const Key('preview-moving'),
+                      title: Text(
+                        '${moving.count} ${moving.count == 1 ? 'moves' : 'move'}',
+                      ),
+                      subtitle: const Text(
+                        'With tags, splits and edit history',
+                      ),
+                    ),
+                    ValueTile(
+                      title: const Text('Money in'),
+                      trailing: Text(_amount(moving.inMinor)),
+                    ),
+                    ValueTile(
+                      title: const Text('Money out'),
+                      trailing: Text(_amount(moving.outMinor, out: true)),
+                    ),
+                  ],
+                  if (p.held.isNotEmpty)
+                    ValueTile(
+                      key: const Key('preview-held'),
+                      title: Text(
+                        '${p.held.length} '
+                        '${p.held.length == 1 ? 'stays' : 'stay'}',
+                      ),
+                      subtitle: Text(heldNote(p.held)),
+                    ),
+                  if (p.needsCategory.isNotEmpty)
+                    ValueTile(
+                      key: const Key('preview-needs-category'),
+                      title: Text(
+                        '${p.needsCategory.length} '
+                        '${p.needsCategory.length == 1 ? 'needs' : 'need'} '
+                        'a category',
+                      ),
+                      subtitle: Text(missingCategoryNote(p.needsCategory, to)),
+                    ),
+                  if (p.noCategoryIn > 0)
+                    ValueTile(
+                      key: const Key('preview-no-category-in'),
+                      title: Text('${p.noCategoryIn} money in, no category'),
+                      subtitle: Text(
+                        'Wait for review in $to. Not counted as '
+                        '${target == personalSpaceId ? 'income' : 'revenue'}.',
+                      ),
+                    ),
+                ], title: 'What happens'),
+              if (p.total == 0 && p.held.isEmpty)
+                const LedgerNote('No transactions move.'),
               if (p.putIn.count > 0 || p.paidYourself.count > 0)
                 ...ledgerGroup(title: 'Between spaces', [
                   if (p.putIn.count > 0)
@@ -513,3 +581,42 @@ class OwnerNotConfirmed extends ConsumerWidget {
     );
   }
 }
+
+/// Why the payments that stay are held, for the Move preview: what holds
+/// them, and that a link the person made is undone first. One kept with a
+/// savings account the app keeps cannot be unlinked.
+@visibleForTesting
+String heldNote(List<String> held) {
+  final why = {
+    for (final h in held) h == 'an invoice payment' ? 'an invoice' : h,
+  }.toList();
+  final by = why.length == 1
+      ? why.single
+      : '${why.sublist(0, why.length - 1).join(', ')} or ${why.last}';
+  final unlink = why.contains('a savings account')
+      ? ''
+      : ' Unlink ${held.length == 1 ? 'it' : 'them'} first.';
+  return 'Held by $by.$unlink';
+}
+
+/// Which of the person's categories are not in [space], for the Move
+/// preview: by name, up to three.
+@visibleForTesting
+String missingCategoryNote(List<String> names, String space) {
+  final distinct = names.toSet().toList();
+  if (distinct.length == 1) {
+    return 'Your category ${distinct.single} is not in $space';
+  }
+  if (distinct.length <= 3) {
+    return 'Your categories '
+        '${distinct.sublist(0, distinct.length - 1).join(', ')} and '
+        '${distinct.last} are not in $space';
+  }
+  return '${distinct.length} of your categories are not in $space';
+}
+
+/// How far a change of owner not confirmed yet has got, on Account
+/// ownership: "Moving 12 of 40 transactions".
+@visibleForTesting
+String movingNote(int done, int total) =>
+    'Moving $done of $total ${total == 1 ? 'transaction' : 'transactions'}';

@@ -316,8 +316,8 @@ class LedgerQueries {
   LedgerFigure<int> spending(FinancialScope scope) =>
       totals(scope).map((t) => t.spendingMinor);
 
-  /// Charges: transaction costs, Fuliza's charges and what exchanges cost.
-  /// Loan interest is spending ([spending]), so money out counts it once.
+  /// Financial costs: transaction costs, Fuliza's charges, what exchanges
+  /// cost and loan interest (HX-35), which money out counts once.
   LedgerFigure<int> charges(FinancialScope scope) =>
       totals(scope).map((t) => t.feesMinor);
 
@@ -672,6 +672,55 @@ class LedgerQueries {
     }
     return _figure(sum, const {});
   }
+
+  /// Cash paid to suppliers in the period: what came off Owed to suppliers
+  /// in entries that moved one of the space's money accounts, money back
+  /// from a supplier netted. It settles costs and stock bought on credit,
+  /// so it is neither a cost nor spending; stock bought for cash is
+  /// already spending on the cash basis.
+  LedgerFigure<int> paidToSuppliers(FinancialScope scope) {
+    var sum = 0;
+    for (final e in snapshot.books) {
+      if (e.currency != scope.currency ||
+          e.at.isBefore(scope.from) ||
+          !e.at.isBefore(scope.to) ||
+          // Paid from the business's money, its own or held on the
+          // owner's account (decision 0027).
+          !e.lines.any(
+            (l) =>
+                l.account.kind == BookAccountKind.money ||
+                l.account.kind == BookAccountKind.ownersAccount,
+          )) {
+        continue;
+      }
+      for (final l in e.lines) {
+        if (l.account.kind == BookAccountKind.owedToSuppliers) {
+          sum += l.amountMinor;
+        }
+      }
+    }
+    return _figure(sum, const {});
+  }
+
+  /// The owner's own money put into the space in the period (Put money in,
+  /// "Put in by you") and taken out of it (Paid yourself), each on its
+  /// own: never revenue, costs, money in or money out.
+  LedgerFigure<({int inMinor, int outMinor})> ownerMoney(
+    FinancialScope scope,
+  ) => _figure((
+    inMinor: books.balanceOf(
+      BookAccount.ownerCapital,
+      currency: scope.currency,
+      from: scope.from,
+      to: scope.to,
+    ),
+    outMinor: -books.balanceOf(
+      BookAccount.ownerPay,
+      currency: scope.currency,
+      from: scope.from,
+      to: scope.to,
+    ),
+  ), const {});
 
   /// Stock value at [FinancialScope.asOf]: the balance of Stock.
   LedgerFigure<int> stockValue(FinancialScope scope) => _figure(

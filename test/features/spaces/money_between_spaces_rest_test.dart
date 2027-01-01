@@ -60,9 +60,11 @@ Future<LedgerTotals> _totals(AppDatabase db) async => LedgerTotals.of(
 Future<int> _balance(AppDatabase db, BookAccount account) async =>
     (await JournalRepository(db).read()).balanceOf(account, currency: 'KES');
 
-Future<void> _sound(AppDatabase db) async {
+/// [db]'s journal balances, and only [waiting] is not yet sorted: money
+/// in switched to a business with no category waits for one (HX-6).
+Future<void> _sound(AppDatabase db, {int waiting = 0}) async {
   expect(await JournalRepository(db).unbalanced(), isEmpty);
-  expect(await _balance(db, BookAccount.notYetSorted), 0);
+  expect(await _balance(db, BookAccount.notYetSorted), waiting);
 }
 
 class _Files implements SpaceFiles {
@@ -244,7 +246,9 @@ void main() {
       expect(p.spendingMinor, 0, reason: 'not in Out or the Plan');
       expect(p.incomeMinor, 0);
       final b = await _totals(business);
-      expect(b.incomeMinor, _kes(50), reason: 'only the sale: not income');
+      // HX-6: the KES 50 switched in waits for a category, so no income
+      // yet; the KES 3,000 put in is never income.
+      expect(b.incomeMinor, 0, reason: 'put in is not income');
       expect(await _balance(business, BookAccount.ownerCapital), _kes(3000));
       final row = await (personal.select(
         personal.transactions,
@@ -255,7 +259,7 @@ void main() {
         await ensureCategory(personal, putIntoBusinessSeed),
       );
       await _sound(personal);
-      await _sound(business);
+      await _sound(business, waiting: _kes(50));
     });
 
     test('from Equity bank into Business bank: each side waits for its own '
@@ -516,7 +520,8 @@ void main() {
         business: business,
       );
       expect(missing, hasLength(3));
-      expect(missing.first.categoryName, 'Sales');
+      // HX-6: switched in without a category, so none to show.
+      expect(missing.first.categoryName, isNull);
       expect(missing.first.name, 'GRACE WAMBUI');
       await remakeInPersonal(
         personal: personal,

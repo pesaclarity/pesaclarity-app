@@ -508,7 +508,7 @@ class _AddedSheet extends StatelessWidget {
   }
 }
 
-/// My accounts on iPhone, under Change: Paste messages, for messages
+/// Accounts on iPhone, under Account management: Paste messages, for messages
 /// Shortcuts missed, beside Import a statement.
 List<Widget> pasteMessagesTiles(BuildContext context, WidgetRef ref) => [
   ListTile(

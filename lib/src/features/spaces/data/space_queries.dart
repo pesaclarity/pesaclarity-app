@@ -4,6 +4,8 @@ import '../../../data/database/app_database.dart';
 import '../../../data/repositories/accounts_repository.dart' show isPochiColumn;
 import '../../../data/repositories/message_reads_repository.dart';
 import '../../../data/repositories/savings_links.dart';
+import '../../../data/repositories/space_move_repository.dart'
+    show heldFromMove;
 import '../../../data/repositories/transaction_edits.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/accounts/mpesa_lines.dart';
@@ -92,13 +94,10 @@ Future<List<int>> movableOnAccounts(
 /// [MoneyTotals].
 Future<MoneyTotals> totalsOf(AppDatabase db, List<int> ids) async {
   if (ids.isEmpty) return MoneyTotals.none;
-  final t = db.transactions;
   var inMinor = 0;
   var outMinor = 0;
-  for (var i = 0; i < ids.length; i += 500) {
-    final chunk = ids.sublist(i, i + 500 > ids.length ? ids.length : i + 500);
-    final rows = await (db.select(t)..where((r) => r.id.isIn(chunk))).get();
-    for (final r in rows) {
+  for (final chunk in _chunks(ids)) {
+    for (final r in await _rowsOf(db, chunk)) {
       if (r.direction == TransactionDirection.inflow) {
         inMinor += r.amountMinor;
       } else {
@@ -303,13 +302,110 @@ Future<List<int>> withoutKeys(
 ) async {
   if (keys.isEmpty || ids.isEmpty) return ids;
   final out = <int>[];
-  for (var i = 0; i < ids.length; i += 500) {
-    final chunk = ids.sublist(i, (i + 500).clamp(0, ids.length));
-    for (final r in await (db.select(
-      db.transactions,
-    )..where((t) => t.id.isIn(chunk))).get()) {
+  for (final chunk in _chunks(ids)) {
+    for (final r in await _rowsOf(db, chunk)) {
       if (!keys.contains(r.dedupeKey ?? r.messageHash)) out.add(r.id);
     }
   }
   return out;
 }
+
+/// What a move of some payments does to them, worked out before it is
+/// made (the Move preview): those held where they are, and how the rest
+/// arrive in the space they go to.
+class MoveBreakdown {
+  const MoveBreakdown({
+    this.moving = const [],
+    this.held = const [],
+    this.needsCategory = const [],
+    this.noCategoryIn = 0,
+  });
+
+  static const none = MoveBreakdown();
+
+  /// The payments that move.
+  final List<int> moving;
+
+  /// Why each payment that stays is held: a live invoice payment, a
+  /// client's receipt or credit, a reimbursable expense or a savings
+  /// account the app keeps. A move never takes these (HX-7).
+  final List<String> held;
+
+  /// The names of the categories of moving payments that are not in the
+  /// space they go to, one for each payment. They arrive with none.
+  final List<String> needsCategory;
+
+  /// Money in that arrives with no category, to wait for review there
+  /// (HX-6), whether it had none or its category is not there.
+  final int noCategoryIn;
+
+  MoveBreakdown operator +(MoveBreakdown other) => MoveBreakdown(
+    moving: [...moving, ...other.moving],
+    held: [...held, ...other.held],
+    needsCategory: [...needsCategory, ...other.needsCategory],
+    noCategoryIn: noCategoryIn + other.noCategoryIn,
+  );
+}
+
+/// [ids] in [db] as a move to a space whose category keys are [keysThere]
+/// would take them: held ones by the same checks the move makes, and how
+/// the rest arrive. A category arrives when one with its key is there.
+Future<MoveBreakdown> breakdownOf(
+  AppDatabase db,
+  List<int> ids,
+  Set<String> keysThere,
+) async {
+  if (ids.isEmpty) return MoveBreakdown.none;
+  final categories = {
+    for (final c in await db.select(db.categories).get()) c.id: c,
+  };
+  final moving = <int>[];
+  final held = <String>[];
+  final needs = <String>[];
+  var noCategoryIn = 0;
+  for (final chunk in _chunks(ids)) {
+    for (final r in await _rowsOf(db, chunk)) {
+      final why =
+          await heldFromMove(db, r.id) ??
+          (await isSavingsLinked(db, r.id) ? 'a savings account' : null);
+      if (why != null) {
+        held.add(why);
+        continue;
+      }
+      moving.add(r.id);
+      final category = categories[r.categoryOverrideId ?? r.autoCategoryId];
+      final arrives = keysThere.contains(category?.key);
+      if (arrives) continue;
+      if (r.direction == TransactionDirection.inflow) {
+        noCategoryIn++;
+      } else if (category != null) {
+        needs.add(category.name);
+      }
+    }
+  }
+  return MoveBreakdown(
+    moving: moving,
+    held: held,
+    needsCategory: needs,
+    noCategoryIn: noCategoryIn,
+  );
+}
+
+/// The category keys in [db].
+Future<Set<String>> categoryKeys(AppDatabase db) async => {
+  for (final c in await (db.select(
+    db.categories,
+  )..where((c) => c.key.isNotNull())).get())
+    c.key!,
+};
+
+/// [ids] in runs of at most 500, within SQLite's limit on variables.
+Iterable<List<int>> _chunks(List<int> ids) sync* {
+  for (var i = 0; i < ids.length; i += 500) {
+    yield ids.sublist(i, (i + 500).clamp(0, ids.length));
+  }
+}
+
+/// The transactions in [db] with the [ids].
+Future<List<TransactionRecord>> _rowsOf(AppDatabase db, List<int> ids) =>
+    (db.select(db.transactions)..where((t) => t.id.isIn(ids))).get();

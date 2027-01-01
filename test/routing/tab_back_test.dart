@@ -230,7 +230,7 @@ void main() {
     await _backLeaves(tester, phone);
   });
 
-  testAppWidgets('back after "not yet sorted" returns to Things to sort', (
+  testAppWidgets('back after "not yet sorted" returns to Review centre', (
     tester,
   ) async {
     final phone = await _start(tester);

@@ -1370,6 +1370,9 @@ Future<List<LedgerEntry>> handPaymentInterest(
           currency: debt.currency,
           categoryId: category?.id,
           categoryType: CategoryType.expense,
+          // Loan interest, a financial cost (HX-35), whatever the
+          // category is called today.
+          isLoanInterest: true,
           source: TransactionSource.manual,
           payeeName: debt.lender,
           note: debt.lender,
@@ -1378,8 +1381,8 @@ Future<List<LedgerEntry>> handPaymentInterest(
 }
 
 /// Each loan's dated interest adjustments (Debts › Check against lender)
-/// with time in `[from, to)`, as spending under Loan interest, oldest
-/// first. The interest raised what is owed, so it is a cost in its period
+/// with time in `[from, to)`, as loan interest (a financial cost, HX-35)
+/// under Loan interest, oldest first. The interest raised what is owed, so it is a cost in its period
 /// on every page that counts costs, as interest paid by hand is
 /// ([handPaymentInterest]). Each entry is on no account (id 0) and carries
 /// [interestAdjustmentEntryId], so it is never listed, never moves a
@@ -1419,6 +1422,9 @@ Future<List<LedgerEntry>> loanInterestAdjustments(
           currency: debt.currency,
           categoryId: category?.id,
           categoryType: CategoryType.expense,
+          // Loan interest, a financial cost (HX-35), whatever the
+          // category is called today.
+          isLoanInterest: true,
           source: TransactionSource.manual,
           payeeName: debt.lender,
           note: r.reason,
@@ -1472,6 +1478,7 @@ Future<List<LedgerEntry>> withSplitParts(
         subcategoryId: parent == null ? null : own.id,
         type: top.type,
         isDailySpending: top.isDailySpending,
+        isLoanInterest: top.key == loanInterestCategoryKey,
       );
     },
   );
@@ -1787,6 +1794,7 @@ LedgerEntry _toLedgerEntry(
     subcategoryId: parent == null ? null : own!.id,
     categoryType: held ? CategoryType.transfer : category?.type,
     isDailySpending: !held && (category?.isDailySpending ?? false),
+    isLoanInterest: !held && category?.key == loanInterestCategoryKey,
     categoryIsAuto: !saved && !held && applied.isCategoryAuto,
     needsPurpose: applied.needsPurpose,
     // An unconfirmed guess from before pairs kept their proof reads as

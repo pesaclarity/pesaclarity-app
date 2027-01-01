@@ -74,18 +74,12 @@ class YearCoverage {
     _ => from,
   };
 
-  /// Whether records reach back to the stretch's start, give or take
-  /// [startSlackDays], and no month in it is empty: only such a stretch is
-  /// compared with another. A first record a few days in is a quiet start
-  /// to the year; one weeks in is history the app never read.
+  /// Whether the records cover every day of the stretch: they reach back
+  /// to its first day and no month in it is empty. Only two such stretches
+  /// are compared, so both cover the same dates (HX-62): a first record
+  /// even a day in leaves days the other stretch has.
   bool get complete =>
-      firstRecord != null &&
-      !firstRecord!.isAfter(from.addDays(startSlackDays)) &&
-      emptyMonths.isEmpty;
-
-  /// How many days after a stretch starts its records may begin, for the
-  /// stretch to count as covered from its start ([complete]).
-  static const startSlackDays = 7;
+      firstRecord != null && !firstRecord!.isAfter(from) && emptyMonths.isEmpty;
 
   /// Whether [day] is a day the records cover: inside the stretch, on or
   /// after the first record and not in an empty month.
@@ -128,12 +122,16 @@ class YearLedger {
     this.cashTotals,
     this.receivablesMinor = 0,
     this.stockMinor = 0,
+    this.suppliersPaidMinor = 0,
+    this.ownerInMinor = 0,
+    this.ownerOutMinor = 0,
   });
 
   /// Reads `[from, to)` of [spaceId] from [queries]. [history] is the
   /// space's records as the journal reads them (whole, not split), reaching
   /// back before [from]. With [business], the books' profit and loss, the
-  /// cash figures, what customers owe and stock at the end are read too.
+  /// cash figures, what customers owe and stock at the end, what was paid
+  /// to suppliers and the owner's money in and out are read too.
   factory YearLedger.read(
     LedgerQueries queries,
     Iterable<LedgerEntry> history, {
@@ -159,6 +157,7 @@ class YearLedger {
     );
     final year = scope(from, last);
     final figure = queries.totals(year);
+    final owner = business ? queries.ownerMoney(year).value : null;
     final code = year.currency;
     final months = <YearMonth, LedgerTotals>{};
     for (
@@ -188,7 +187,7 @@ class YearLedger {
       from: from.startInstant,
       to: to.startInstant,
     );
-    var exchange = 0, interest = 0;
+    var exchange = 0;
     final unconverted = <String, int>{};
     for (final e in inStretch) {
       if (e.currency != code) {
@@ -203,7 +202,6 @@ class YearLedger {
               ?.fulizaChargesMinor ??
           0;
       exchange += e.exchangeCostMinor ?? 0;
-      interest += interestOf(e);
     }
     return YearLedger(
       currency: code,
@@ -215,7 +213,7 @@ class YearLedger {
       },
       fulizaChargesMinor: fuliza,
       exchangeMinor: exchange,
-      interestMinor: interest,
+      interestMinor: figure.value.loanInterestMinor,
       unconverted: unconverted,
       incomplete: figure.incomplete.toSet(),
       profitAndLoss: business ? queries.profitAndLossOf(year).value : null,
@@ -224,6 +222,9 @@ class YearLedger {
           : null,
       receivablesMinor: business ? queries.receivables(year).value : 0,
       stockMinor: business ? queries.stockValue(year).value : 0,
+      suppliersPaidMinor: business ? queries.paidToSuppliers(year).value : 0,
+      ownerInMinor: owner?.inMinor ?? 0,
+      ownerOutMinor: owner?.outMinor ?? 0,
     );
   }
 
@@ -249,8 +250,8 @@ class YearLedger {
   /// of [LedgerTotals.feesMinor].
   final int exchangeMinor;
 
-  /// Interest paid on loans other than Fuliza: spending, filed under Loan
-  /// interest ([interestOf]).
+  /// Loan interest other than Fuliza's, however it was recorded: a
+  /// financial cost, part of [LedgerTotals.feesMinor] (HX-35).
   final int interestMinor;
 
   /// Records in another currency with no rate to convert them, by
@@ -272,13 +273,26 @@ class YearLedger {
   /// Stock on the books at the end of the stretch; business spaces only.
   final int stockMinor;
 
+  /// Cash paid to suppliers for what was bought on credit
+  /// ([LedgerQueries.paidToSuppliers]); business spaces only.
+  final int suppliersPaidMinor;
+
+  /// The owner's own money put in (Put money in) and taken out (Paid
+  /// yourself) over the stretch ([LedgerQueries.ownerMoney]); business
+  /// spaces only. Neither is revenue, a cost, cash in or cash out.
+  final int ownerInMinor;
+  final int ownerOutMinor;
+
   /// Money out: spending and charges, as Home counts it.
   int get moneyOutMinor => totals.spendingMinor + totals.feesMinor;
 
-  /// Charges other than Fuliza's and exchange: transaction costs and bank
-  /// charges. The three parts add up to [LedgerTotals.feesMinor].
-  int get chargesMinor => totals.feesMinor - fulizaChargesMinor - exchangeMinor;
+  /// Charges other than Fuliza's, exchange and loan interest: transaction
+  /// costs and bank charges. The four parts add up to
+  /// [LedgerTotals.feesMinor].
+  int get chargesMinor =>
+      totals.feesMinor - fulizaChargesMinor - exchangeMinor - interestMinor;
 
-  /// Financial costs: every fee and charge, and loan interest.
-  int get financialCostsMinor => totals.feesMinor + interestMinor;
+  /// Financial costs: every fee and charge, and loan interest, counted once
+  /// in [LedgerTotals.feesMinor] (HX-35).
+  int get financialCostsMinor => totals.feesMinor;
 }

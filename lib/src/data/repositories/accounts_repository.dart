@@ -108,6 +108,45 @@ class DriftAccountsRepository implements AccountsRepository {
     required String currency,
     String? reference,
   }) => _db.transaction(() async {
+    final id = await _accountForInstitution(
+      institutionId,
+      name: name,
+      type: type,
+      openingDate: openingDate,
+      currency: currency,
+      reference: reference,
+    );
+    await _openNoLaterThan(id, openingDate);
+    return id;
+  });
+
+  /// Moves [accountId]'s opening back to [date] when its messages now
+  /// reach further back than it opened, and nobody fixed what it opened
+  /// with (see [AccountOpening.openingFixed]): read in later, its earlier
+  /// messages count in its balances and Fuliza, never as already held in
+  /// an opening balance (HX-63). An opening the person or the bank set is
+  /// left as it is: what came before it is held in that figure.
+  Future<void> _openNoLaterThan(int accountId, DateTime date) =>
+      (_db.update(_db.accounts)..where(
+            (a) =>
+                a.id.equals(accountId) &
+                a.openingDate.isBiggerThanValue(date) &
+                (a.openingBalanceSource.isNull() |
+                    a.openingBalanceSource.isNotInValues([
+                      BalanceSource.userSet,
+                      BalanceSource.bankReported,
+                    ])),
+          ))
+          .write(AccountsCompanion(openingDate: Value(date)));
+
+  Future<int> _accountForInstitution(
+    String institutionId, {
+    required String name,
+    required AccountType type,
+    required DateTime openingDate,
+    required String currency,
+    String? reference,
+  }) async {
     final existing =
         await (_db.select(_db.accounts)
               ..where((a) => a.institutionId.equals(institutionId))
@@ -213,7 +252,7 @@ class DriftAccountsRepository implements AccountsRepository {
     }
     if (type == AccountType.mpesa) await _adoptPochi(institutionId, id);
     return id;
-  });
+  }
 
   @override
   Future<bool> keepsPochi(String institutionId) async =>

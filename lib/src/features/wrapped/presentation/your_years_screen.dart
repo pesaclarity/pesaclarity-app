@@ -21,7 +21,7 @@ class YourYearsScreen extends ConsumerWidget {
     final today = ref.watch(wrapTodayProvider);
     final muted = PesaColors.of(context).textMuted;
     return Scaffold(
-      appBar: AppBar(title: const Text('Your years')),
+      appBar: AppBar(title: const Text('Annual reviews')),
       body: switch (years) {
         AsyncData(:final value)
             when value.years.isEmpty && value.unread.isEmpty =>
@@ -29,7 +29,7 @@ class YourYearsScreen extends ConsumerWidget {
             child: Padding(
               padding: EdgeInsets.all(24),
               child: Text(
-                'Your years show here once you have transactions.',
+                'Annual reviews show here once you have transactions.',
                 textAlign: TextAlign.center,
               ),
             ),
@@ -67,7 +67,9 @@ class YourYearsScreen extends ConsumerWidget {
                 ),
           ],
         ),
-        AsyncError() => const Center(child: Text("Couldn't read your years.")),
+        AsyncError() => const Center(
+          child: Text("Couldn't read your annual reviews."),
+        ),
         _ => const Center(child: CircularProgressIndicator()),
       },
     );
@@ -110,7 +112,7 @@ class YourYearHomeCard extends ConsumerWidget {
   }
 }
 
-/// The Insights row that opens "Your years", all year round.
+/// The Insights row that opens "Annual reviews", all year round.
 class YourYearsTile extends StatelessWidget {
   const YourYearsTile({super.key});
 
@@ -118,7 +120,7 @@ class YourYearsTile extends StatelessWidget {
   Widget build(BuildContext context) => Card(
     child: ListTile(
       leading: const Icon(Icons.auto_awesome_outlined),
-      title: const Text('Your years'),
+      title: const Text('Annual reviews'),
       subtitle: const Text('Look back on any year as a story'),
       trailing: const Icon(Icons.chevron_right),
       onTap: () => context.push(AppRoutes.yourYears),

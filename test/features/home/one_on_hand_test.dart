@@ -9,6 +9,7 @@ import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/features/balances/application/balances_providers.dart';
+import 'package:pesaclarity/src/features/home/application/home_safe_provider.dart';
 import 'package:pesaclarity/src/features/home/application/safe_to_spend_provider.dart';
 import 'package:pesaclarity/src/features/income/application/income_providers.dart';
 
@@ -80,16 +81,38 @@ void main() {
     container
       ..listen(onHandProvider, (_, _) {})
       ..listen(safeToSpendTodayProvider, (_, _) {})
-      ..listen(untilNextMoneyProvider, (_, _) {});
+      ..listen(untilNextMoneyProvider, (_, _) {})
+      ..listen(homeSafeTodayProvider, (_, _) {});
     final onHand = (await container.read(onHandProvider.future))!;
     // KES 10,000; USD 1,000 has no rate here, so it is not added as
     // KES 1,000.
     expect(onHand.totalMinor, 1000000);
     expect(onHand.leftOutAccountIds, {dollars});
 
-    final safe = (await container.read(safeToSpendTodayProvider.future))!;
-    expect(safe.onHandMinor, onHand.spendableMinor);
+    // HX-30, D-30: with the dollars left out On hand is only a part, so
+    // neither Safe to spend nor Until next money works a figure from it.
+    // (This test expected a Safe to spend figure from the part before.)
+    expect(onHand.partial, isTrue);
+    expect(await container.read(safeToSpendTodayProvider.future), isNull);
     final until = (await container.read(untilNextMoneyProvider.future))!;
     expect(until.onHandMinor, onHand.spendableMinor);
+    expect(until.noFigure, isTrue);
+    expect(until.dailyMinor, 0);
+    expect([for (final a in until.withoutRate) a.name], ['Dollar account']);
+    expect([for (final a in until.withoutRate) a.currency], ['USD']);
+    expect(await container.read(homeSafeTodayProvider.future), isNull);
+
+    // Left out of On hand on purpose, the dollars no longer hold it back.
+    await (db.update(db.accounts)..where((a) => a.id.equals(dollars))).write(
+      const AccountsCompanion(countsOnHand: Value(false)),
+    );
+    await pumpEventQueue();
+    final after = (await container.read(onHandProvider.future))!;
+    expect(after.complete, isTrue);
+    final safe = (await container.read(safeToSpendTodayProvider.future))!;
+    expect(safe.onHandMinor, after.spendableMinor);
+    final untilAfter = (await container.read(untilNextMoneyProvider.future))!;
+    expect(untilAfter.noFigure, isFalse);
+    expect(untilAfter.withoutRate, isEmpty);
   });
 }

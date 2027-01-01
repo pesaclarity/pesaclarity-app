@@ -7,7 +7,7 @@
 // statement opens at 30,000 and closes at 48,000 (a 20,000 credit, a 2,000
 // debit), so on 1 Dec it says 48,000: 2,000 less than typed.
 //
-// The item shows on the account and in Things to sort (mockup approved 27
+// The item shows on the account and in Review centre (mockup approved 27
 // Dec 2026); "The statement is right" resolves it as the person's
 // correction, posting nothing, as the books already follow the statement.
 import 'package:drift/drift.dart' hide isNull, isNotNull;

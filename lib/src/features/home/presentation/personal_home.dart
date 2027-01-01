@@ -35,6 +35,7 @@ import 'home_cards.dart';
 import 'needs_you_card.dart';
 import 'pattern_cards.dart';
 import 'reported_issues_screens.dart';
+import 'safe_withheld_card.dart';
 
 /// Text sizes from which Home's three figures stack, label then amount,
 /// so none is cut. They stack at any size when one is too wide for its
@@ -73,7 +74,7 @@ class PersonalHome extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Thanks a gift as its message comes in; the card that asks is in
-        // Things to sort.
+        // Review centre.
         pad(
           SupportHomeCard(
             moneyTight: ref.watch(homeMoneyTightProvider),
@@ -114,7 +115,7 @@ class PersonalHome extends ConsumerWidget {
             tone: things.any((t) => t.group == SortGroup.needsYou)
                 ? PesaColors.of(context).warning
                 : null,
-            title: 'Things to sort (${things.length})',
+            title: 'Review centre (${things.length})',
             subtitle: sortSummary(things),
             onTap: () => context.push(AppRoutes.thingsToSort),
           ),
@@ -366,6 +367,13 @@ class _SafeTodayState extends ConsumerState<_SafeToday> {
       below = usual.belowZero;
       amount = below ? usual.onHandMinor : usual.leftTodayMinor;
       line = below ? BalanceText.belowZero : 'Based on your usual spending';
+    } else if (untilNext != null && untilNext.withoutRate.isNotEmpty) {
+      // On hand leaves an account out for want of a rate: no figure from
+      // part of the money (D-30).
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: ledgerGutter),
+        child: SafeWithheldCard(withoutRate: untilNext.withoutRate),
+      );
     } else if (untilNext != null && untilNext.balanceUnknown) {
       return const Padding(
         padding: EdgeInsets.symmetric(horizontal: ledgerGutter),

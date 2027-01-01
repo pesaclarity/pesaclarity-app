@@ -107,9 +107,13 @@ class HealthInputs {
             journal: journal,
             assessments: leakageAssessments,
           );
+    // Financial costs, loan interest among them once, however recorded
+    // (HX-35): part of what went out, as Home counts it.
     final feesMinor = breakdown == null
         ? totals.feesMinor
-        : breakdown.feesMinor + breakdown.fulizaMinor;
+        : breakdown.feesMinor +
+              breakdown.fulizaMinor +
+              totals.loanInterestMinor;
 
     final bills = _billsOnTime(
       plan,

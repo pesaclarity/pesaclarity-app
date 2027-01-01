@@ -12,5 +12,5 @@ String skippedTransactionKey(int id) => 'transaction:$id';
 /// The key of message to check [id] in the skipped list.
 String skippedMessageKey(int id) => 'message:$id';
 
-/// The key of a thing in Things to sort, such as `check-in:2026-11-29`.
+/// The key of a thing in Review centre, such as `check-in:2026-11-29`.
 String skippedThingKey(String name) => 'thing:$name';

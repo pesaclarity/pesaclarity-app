@@ -144,6 +144,29 @@ void main() {
       expect(e.grossMinor, 300055);
     });
 
+    test('HX-42: once real interest lands, the estimate stops compounding '
+        'on its own interest', () {
+      // KES 3.65m at 10%, compound daily. Day 1 earns KES 1,000.00. The
+      // bank credits KES 1,000.00 on day 2, so the balance holds it from
+      // then: day 2 earns on KES 3,651,000.00 (KES 1,000.27), not on that
+      // and the estimate of it too (KES 1,000.55).
+      final e = EarningsEstimate.over(
+        rates: RateSchedule([
+          RatePeriod(
+            from: dec1,
+            basisPoints: 1000,
+            kind: InterestKind.compound,
+            compounding: Compounding.daily,
+          ),
+        ]),
+        from: dec1,
+        until: dec1.addDays(2),
+        balanceOn: (day) => day == dec1 ? 365000000 : 365100000,
+        interestLanded: {dec1.addDays(1)},
+      );
+      expect(e.grossMinor, 100000 + 100027);
+    });
+
     test('a rate with no kind is estimated as simple', () {
       final e = estimate(
         RateSchedule([RatePeriod(from: dec1, basisPoints: 1000)]),
