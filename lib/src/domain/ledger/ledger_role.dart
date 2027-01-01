@@ -278,6 +278,13 @@ int interestOf(LedgerEntry entry) {
   return part > entry.amountMinor ? entry.amountMinor : part;
 }
 
+/// Whether what [entry]'s journal entry posts to a category is loan
+/// interest: filed under Loan interest, or a loan repayment's interest part.
+bool postsLoanInterest(LedgerEntry entry) => switch (roleOf(entry)) {
+  LedgerRole.loanInterest || LedgerRole.debtRepayment => true,
+  _ => false,
+};
+
 /// What [entry] adds to loan interest, a financial cost beside fees and
 /// never ordinary spending (HX-35): a payment filed under Loan interest
 /// (less interest given back), or the interest part of a loan repayment.

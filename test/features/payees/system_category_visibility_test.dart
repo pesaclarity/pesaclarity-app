@@ -43,7 +43,12 @@ void main() {
   Future<int> spending() async {
     final entries = await DriftTransactionsRepository(db)
         .categoryEntries(from: DateTime.utc(2026, 12), to: DateTime.utc(2027));
-    return entries.fold<int>(0, (sum, e) => sum + spendingOf(e));
+    // Counted as money out: loan interest as a financial cost, never as
+    // spending (HX-35; was: spendingOf alone).
+    return entries.fold<int>(
+      0,
+      (sum, e) => sum + spendingOf(e) + loanInterestOf(e),
+    );
   }
 
   test('hidden until used, recorded and counted all the same', () async {

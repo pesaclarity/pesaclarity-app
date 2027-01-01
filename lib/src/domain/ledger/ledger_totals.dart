@@ -277,7 +277,7 @@ class _Tally {
     if (posted == null) return;
     final interest =
         posted.loanInterestMinor +
-        (entry != null && _postsInterest(entry) ? posted.spendingMinor : 0);
+        (entry != null && postsLoanInterest(entry) ? posted.spendingMinor : 0);
     income += posted.incomeMinor;
     spending += posted.spendingMinor - (interest - posted.loanInterestMinor);
     fees += posted.allFeesMinor + interest;
@@ -285,11 +285,6 @@ class _Tally {
     tax += posted.taxMinor;
     saving += posted.savingMinor;
   }
-
-  static bool _postsInterest(LedgerEntry entry) => switch (roleOf(entry)) {
-    LedgerRole.loanInterest || LedgerRole.debtRepayment => true,
-    _ => false,
-  };
 
   var income = 0;
   var spending = 0;

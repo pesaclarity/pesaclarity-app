@@ -107,10 +107,13 @@ class HealthInputs {
             journal: journal,
             assessments: leakageAssessments,
           );
-    // Fees and charges alone, either way: loan interest is not a fee.
+    // Financial costs, loan interest among them once, however recorded
+    // (HX-35): part of what went out, as Home counts it.
     final feesMinor = breakdown == null
-        ? totals.feesOnlyMinor
-        : breakdown.feesMinor + breakdown.fulizaMinor;
+        ? totals.feesMinor
+        : breakdown.feesMinor +
+              breakdown.fulizaMinor +
+              totals.loanInterestMinor;
 
     final bills = _billsOnTime(
       plan,
