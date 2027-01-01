@@ -260,17 +260,17 @@ String? thresholdWarning(
   bool close(int line) =>
       yearSalesMinor >= applyRate(line, near) && yearSalesMinor < line;
   if (!settings.vatRegistered && close(pack.vatRegisterFromMinor)) {
-    return 'Sales over the last 12 months are ${plain(yearSalesMinor)}. '
+    return 'Revenue over the last 12 months is ${plain(yearSalesMinor)}. '
         'From ${plain(pack.vatRegisterFromMinor)} a year, the business '
         'registers for VAT.';
   }
   if (!settings.vatRegistered && yearSalesMinor >= pack.vatRegisterFromMinor) {
-    return 'Sales over the last 12 months are ${plain(yearSalesMinor)}, '
+    return 'Revenue over the last 12 months is ${plain(yearSalesMinor)}, '
         'past the VAT line of ${plain(pack.vatRegisterFromMinor)}. If you '
         'have registered, turn on VAT registered below.';
   }
   if (close(pack.turnoverUpToMinor)) {
-    return 'Sales are near the top of the Turnover Tax band '
+    return 'Revenue is near the top of the Turnover Tax band '
         '(${plain(pack.turnoverUpToMinor)} a year). Above it, income tax on '
         'profit applies.';
   }

@@ -327,8 +327,8 @@ class TemplateReplyWriter implements ReplyWriter {
       'What is left {period} once costs are paid.',
     ],
     ReplyKind.loss: [
-      'Costs ran past sales {period}.',
-      'Costs were more than sales {period}.',
+      'Costs ran past revenue {period}.',
+      'Costs were more than revenue {period}.',
     ],
     ReplyKind.lowStock: [
       '{count} running low. {item} first.',

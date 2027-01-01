@@ -722,7 +722,7 @@ class _SpaceSummaryCard extends StatelessWidget {
     final onSurface = Theme.of(context).colorScheme.onSurface;
     final colors = PesaColors.of(context);
     final inLabel = switch (kind) {
-      SpaceKind.business || SpaceKind.farm => 'Sales',
+      SpaceKind.business || SpaceKind.farm => 'Revenue',
       SpaceKind.rentalProperty => 'Rent',
       _ => 'In',
     };
