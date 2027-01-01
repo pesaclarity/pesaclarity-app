@@ -17,7 +17,7 @@ abstract final class SavingsText {
   static const notMine = "It's not mine";
   static String declined(SavingsProduct product) =>
       'Payments to ${product.name} stay as they are. You can add it from '
-      'My accounts › Add or remove accounts.';
+      'Accounts › Manage accounts.';
 
   // The question about an M-Pesa family member (decision 0026 item 5),
   // under its newest move in Activity.
@@ -29,7 +29,7 @@ abstract final class SavingsText {
   static const notNow = 'Not now';
   static String familyDeclined(SavingsProduct product) =>
       'Money moved to and from ${product.name} counts as it did before. '
-      'You can add it from My accounts › Add or remove accounts.';
+      'You can add it from Accounts › Manage accounts.';
 
   // The question about Pochi la Biashara, at the top of Activity.
   static const pochiTitle = 'You have Pochi la Biashara. Add it?';
@@ -39,8 +39,8 @@ abstract final class SavingsText {
       '${payments == 1 ? 'payment waits' : 'payments wait'} until you add it.';
   static const addPochi = 'Add Pochi';
   static const pochiDeclined =
-      'Pochi la Biashara is not added. You can add it from My accounts › '
-      'Add or remove accounts.';
+      'Pochi la Biashara is not added. You can add it from Accounts › '
+      'Manage accounts.';
   static String pochiAdded(int read) => read == 0
       ? 'Pochi la Biashara added'
       : 'Pochi la Biashara added · $read '
@@ -154,8 +154,8 @@ abstract final class SavingsText {
   static String removeTitle(String name) => 'Remove $name?';
   static String removeBody(String name) =>
       'Payments to $name count as spending again, and its goals, balances '
-      'and interest go. You can add it again from My accounts › Add or '
-      'remove accounts.';
+      'and interest go. You can add it again from Accounts › Manage '
+      'accounts.';
   static const removeAction = 'Remove';
   static String removed(String name) => '$name removed.';
   static const undoUpdate = 'Undo this update';
@@ -184,7 +184,7 @@ abstract final class SavingsText {
   static const notMineNote =
       'Its payments then count as they did before, as spending.';
 
-  // My accounts and Add or remove accounts.
+  // Accounts and Manage accounts.
   static const savingsApps = 'Savings apps';
   static const mpesaFamily = 'M-Pesa';
   static String rowName(String name, SavingsProduct? product) =>

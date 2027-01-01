@@ -30,7 +30,7 @@ class PochiWaiting {
   final DateTime firstAt;
 
   /// Whether the person answered "Not now", so it is not asked again and
-  /// is offered in Add or remove accounts instead.
+  /// is offered in Manage accounts instead.
   final bool declined;
 }
 

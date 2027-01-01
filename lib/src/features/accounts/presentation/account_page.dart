@@ -91,7 +91,7 @@ abstract final class AccountEditText {
       'Set by its messages from $sender, so they stay as the messages say.';
   static const stopReading = 'Stop reading these messages';
   static String stopReadingHint(int count) =>
-      'Opens Add or remove accounts. Its $count '
+      'Opens Manage accounts. Its $count '
       '${count == 1 ? 'transaction stays' : 'transactions stay'}.';
   static String stopReadingNote(String sender) =>
       'Messages already read are kept, with their balances. New ones from '
@@ -165,7 +165,7 @@ Future<void> openAccountPage(BuildContext context, int accountId) =>
       ),
     );
 
-/// My accounts › an account: its name, type, currency, last digits,
+/// Accounts › an account: its name, type, currency, last digits,
 /// opening balance and date, whether it counts in On hand, and Hide from
 /// lists, with Set the balance and Remove. An account read from messages
 /// can only be renamed or hidden; its other details are its messages'.

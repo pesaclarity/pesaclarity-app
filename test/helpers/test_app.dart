@@ -221,7 +221,7 @@ Finder findDetailLine(String text) => find.byWidgetPredicate(
   description: 'detail line "$text"',
 );
 
-/// From Home, opens Things to sort, where the cards that want a moment
+/// From Home, opens Review centre, where the cards that want a moment
 /// are listed.
 Future<void> openThingsToSort(WidgetTester tester) async {
   await scrollTo(tester, find.byKey(const Key('home-things-to-sort')));

@@ -16,7 +16,7 @@ abstract final class SplitAskText {
   static const leave = 'Leave whole';
 }
 
-/// Things to sort's cards for payments whose remembered split looked off:
+/// Review centre's cards for payments whose remembered split looked off:
 /// "Split it" opens the split screen, "Leave whole" stops asking.
 class SplitAskCards extends ConsumerWidget {
   const SplitAskCards({super.key});

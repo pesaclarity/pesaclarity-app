@@ -74,7 +74,7 @@ class PersonalHome extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // Thanks a gift as its message comes in; the card that asks is in
-        // Things to sort.
+        // Review centre.
         pad(
           SupportHomeCard(
             moneyTight: ref.watch(homeMoneyTightProvider),
@@ -115,7 +115,7 @@ class PersonalHome extends ConsumerWidget {
             tone: things.any((t) => t.group == SortGroup.needsYou)
                 ? PesaColors.of(context).warning
                 : null,
-            title: 'Things to sort (${things.length})',
+            title: 'Review centre (${things.length})',
             subtitle: sortSummary(things),
             onTap: () => context.push(AppRoutes.thingsToSort),
           ),

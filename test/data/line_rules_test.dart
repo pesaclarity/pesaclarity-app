@@ -1,5 +1,5 @@
 // L-8, D-17 (Phase 2): a waiting message keeps the line it came on, and
-// "Ignore all like this" can be kept to that line. A rule for one line
+// "Ignore similar messages" can be kept to that line. A rule for one line
 // fits only messages known to be from it; one for the whole institution
 // fits every line. A message that waited from before version 112 has no
 // line and fits only a rule for the whole institution. Synthetic data.

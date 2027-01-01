@@ -181,7 +181,7 @@ abstract final class BalanceText {
   static const whyDelete = 'Why delete this?';
   static String deletedBecause(String reason) => 'Balance check: $reason';
   static const deletedNote =
-      'Deleted. Kept 30 days in Recently deleted with your reason.';
+      'Deleted. Kept 30 days in Deleted transactions with your reason.';
   static String addMissingIntro(String account) =>
       'It goes in $account as a normal transaction, so your plan and '
       'insights count it.';
@@ -212,7 +212,7 @@ abstract final class BalanceText {
   // The gap sheet.
   static const likelyTheMissingOne = 'LIKELY THE MISSING ONE';
   static const otherLeads = 'COULD ALSO BE';
-  static const waitingToCheck = 'WAITING IN MESSAGES TO CHECK';
+  static const waitingToCheck = 'WAITING IN MESSAGE REVIEW';
   static String everythingOn(String account) => 'EVERYTHING ON $account';
   static const fulizaWorkedOut = 'FULIZA, FROM THE BALANCES';
   static const checkThisMessage = 'Check this message';
@@ -364,7 +364,7 @@ abstract final class BalanceText {
   static const seeAllBalances = 'See all balances';
   static String fulizaTakenOff(String amount) => 'Includes $amount Fuliza owed';
 
-  // Home and Messages to check.
+  // Home and Message review.
   static String doesNotAddUp(String account) => "$account doesn't add up";
   static String unaccounted(String amount, String since) =>
       '$amount unaccounted for since $since';

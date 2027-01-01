@@ -13,7 +13,7 @@ import '../../currency/presentation/currency_picker.dart';
 import '../application/account_actions.dart';
 import '../application/my_accounts_providers.dart';
 
-/// My accounts › the currency of an account added by hand: the one new
+/// Accounts › the currency of an account added by hand: the one new
 /// amounts typed into it are in.
 class AccountCurrencyScreen extends ConsumerWidget {
   const AccountCurrencyScreen({required this.accountId, super.key});

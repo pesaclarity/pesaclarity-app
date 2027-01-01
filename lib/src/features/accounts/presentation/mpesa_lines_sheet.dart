@@ -32,7 +32,7 @@ String lineFacts(BuildContext context, MpesaLine line) => [
 
 /// Where a line's money can go, from the open space: each other space,
 /// Personal, and Both (Personal reads it and the business asks), as in
-/// Business or personal. A choice is a space id, or `both:` and a
+/// Transaction routing. A choice is a space id, or `both:` and a
 /// business's id.
 List<(String, String)> lineDestinations(List<Space> spaces) {
   final businesses = [

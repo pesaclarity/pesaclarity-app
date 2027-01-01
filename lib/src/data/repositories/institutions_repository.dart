@@ -67,7 +67,7 @@ class DriftInstitutionsRepository implements InstitutionsRepository {
 /// The open space's accounts, each read in one space only: switching on
 /// an account another space reads leaves it off here, so no message is
 /// ever read into two spaces. The screens ask first ([SpaceDatabases.readerOf])
-/// and lead to Business or personal, where an account is shared properly.
+/// and lead to Transaction routing, where an account is shared properly.
 class OneReaderInstitutionsRepository implements InstitutionsRepository {
   OneReaderInstitutionsRepository(this._here, this._readerOf);
 

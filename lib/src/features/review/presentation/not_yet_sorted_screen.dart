@@ -18,9 +18,9 @@ import '../application/skip_providers.dart';
 import 'skip_widgets.dart';
 import 'sort_from_widgets.dart';
 
-/// Not yet sorted: spending with no category and money in with no name,
-/// each with Skip and a swipe. A likely duplicate is never skipped: it
-/// asks to keep both or remove one.
+/// Unclassified transactions: spending with no category and money in with
+/// no name, each with Skip and a swipe. A likely duplicate is never
+/// skipped: it asks to keep both or remove one.
 class NotYetSortedScreen extends ConsumerStatefulWidget {
   const NotYetSortedScreen({super.key});
 
@@ -100,7 +100,7 @@ class _NotYetSortedState extends ConsumerState<NotYetSortedScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Not yet sorted'),
+        title: const Text('Unclassified transactions'),
         actions: const [AmountsEye(), SizedBox(width: 8)],
       ),
       body: async.hasValue
@@ -202,7 +202,7 @@ class _NotYetSortedState extends ConsumerState<NotYetSortedScreen> {
             )
           : async.hasError
           ? ErrorView(
-              'Not yet sorted could not load.',
+              'Unclassified transactions could not load.',
               onRetry: () => ref.invalidate(unsortedItemsProvider),
             )
           : const LoadingView(),
@@ -259,7 +259,7 @@ class _DuplicateTile extends ConsumerWidget {
                       .delete(other);
                   showNoteOn(
                     messenger,
-                    'Removed one. It is in Recently deleted.',
+                    'Removed one. It is in Deleted transactions.',
                     action: undo == null ? null : 'Undo',
                     onAction: undo,
                   );
@@ -279,7 +279,7 @@ abstract final class SamePaymentText {
   static const title = 'Same payment?';
   static const same = 'Same payment';
   static const two = 'Two payments';
-  static const kept = 'One payment kept. The debit is in Recently deleted.';
+  static const kept = 'One payment kept. The debit is in Deleted transactions.';
 
   static String noRate(String day) =>
       'No rate for $day, so the two amounts cannot be checked against each '

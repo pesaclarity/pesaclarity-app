@@ -37,7 +37,7 @@ abstract final class DeleteImpactText {
   static String bills(int n) => n == 1 ? 'Bill paid by it' : '$n bills';
   static const billsNoLonger = 'Comes off';
 
-  static const kept = 'Kept in Recently deleted for 30 days.';
+  static const kept = 'Kept in Deleted transactions for 30 days.';
   static const bothNote =
       'Both sides go together. This removes the record only; the real '
       'transfer is not undone. $kept';

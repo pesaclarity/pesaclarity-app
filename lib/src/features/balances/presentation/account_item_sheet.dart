@@ -91,7 +91,7 @@ class AccountItemButtons extends ConsumerWidget {
   }
 }
 
-/// One card per open account item, in Things to sort.
+/// One card per open account item, in Review centre.
 class AccountItemCards extends ConsumerWidget {
   const AccountItemCards({super.key});
 

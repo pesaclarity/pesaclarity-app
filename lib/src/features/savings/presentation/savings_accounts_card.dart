@@ -150,7 +150,7 @@ class _AccountRow extends StatelessWidget {
   }
 }
 
-/// On Add or remove accounts: a savings app, such as Chumz, to add, for
+/// On Manage accounts: a savings app, such as Chumz, to add, for
 /// one whose question was answered "It's not mine" or never asked; and an
 /// M-Pesa family member answered "Not now" (decision 0026 item 5), added
 /// at once. Nothing when there is none to add.

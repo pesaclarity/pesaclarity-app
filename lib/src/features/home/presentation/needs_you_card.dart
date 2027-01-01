@@ -170,8 +170,8 @@ class FinancialHealthCard extends ConsumerWidget {
         NeedsYouItem(
           key: 'unread',
           title: unread == 1
-              ? 'Unread messages (1)'
-              : 'Unread messages ($unread)',
+              ? 'Unrecognised messages (1)'
+              : 'Unrecognised messages ($unread)',
           detail:
               'Recognised, but the amount or balance could not be read. '
               'Balances may be incomplete until checked.',
@@ -189,7 +189,7 @@ class FinancialHealthCard extends ConsumerWidget {
           title: 'Money in to sort ($count)',
           detail: sorted.amountMinor > 0
               ? money(sorted.amountMinor)
-              : 'Messages to check',
+              : 'Message review',
           action: 'Sort',
           onTap: (c) => c.push(AppRoutes.thingsToSort),
         ),

@@ -179,7 +179,7 @@ void main() {
 
     final moneyIn = moneyInCard(r).summary;
     expect(moneyIn, contains('KES 1,295,000'));
-    expect(moneyIn, contains('Not yet sorted KES 1,095,000'));
+    expect(moneyIn, contains('Unclassified transactions KES 1,095,000'));
     expect(moneyIn, isNot(contains('kept')));
     final flow = cashFlowCard(r).summary;
     // HX-60: Personal's card is the income and spending balance.

@@ -1,4 +1,4 @@
-// The Things to sort cards for SS-1 and FZ-1 (mockups approved 27 Dec
+// The Review centre cards for SS-1 and FZ-1 (mockups approved 27 Dec
 // 2026): each lists its question, opens its sheet, and goes once answered.
 // Synthetic data.
 import 'package:drift/drift.dart' hide Column, isNull, isNotNull;

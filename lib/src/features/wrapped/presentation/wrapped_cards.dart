@@ -492,7 +492,7 @@ WrapCardView moneyInCard(YearReview r) {
   final change = r.inChangePercent;
   final rows = [
     if (f.incomeMinor != f.moneyInMinor) ('Income', f.incomeMinor),
-    if (f.notSortedMinor > 0) ('Not yet sorted', f.notSortedMinor),
+    if (f.notSortedMinor > 0) ('Unclassified transactions', f.notSortedMinor),
     if (f.borrowedMinor > 0) ('Borrowed', f.borrowedMinor),
   ];
   final borrowed = f.borrowedMinor > 0

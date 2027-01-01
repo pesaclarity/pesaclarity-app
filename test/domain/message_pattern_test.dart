@@ -1,4 +1,4 @@
-// Phase 1, S5 (screen 1): "Ignore all like this" fits later messages with
+// Phase 1, S5 (screen 1): "Ignore similar messages" fits later messages with
 // the same words and any amount, date, time or code. Synthetic messages.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/reader/message_pattern.dart';

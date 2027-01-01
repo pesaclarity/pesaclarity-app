@@ -97,7 +97,7 @@ void main() {
     await tester.pumpAndSettle();
     await scrollTo(tester, find.text('Accounts'));
     await tapText(tester, 'Accounts');
-    await tapText(tester, 'Add or remove accounts');
+    await tapText(tester, 'Manage accounts');
 
     SwitchListTile tile(String name) =>
         tester.widget(find.widgetWithText(SwitchListTile, name));

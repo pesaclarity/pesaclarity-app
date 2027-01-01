@@ -143,7 +143,7 @@ class RoutingRulesController extends AsyncNotifier<RoutingRules> {
 
   /// Leaves to Personal each account [space] has switched on while Personal
   /// reads it too, so no message is read into both: a business shares it
-  /// with Personal, as Business or personal already showed it ("Used for
+  /// with Personal, as Transaction routing already showed it ("Used for
   /// both"), unless another business shares it already; any other space
   /// just stops reading it. Returns whether anything changed.
   ///

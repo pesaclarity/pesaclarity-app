@@ -150,7 +150,7 @@ void main() {
     expect(_key('home-critical-banner'), findsNothing);
     expect(_key('needs-you-sort'), findsOneWidget);
     expect(_key('needs-you-unread'), findsOneWidget);
-    expect(find.text('Unread messages (1)'), findsOneWidget);
+    expect(find.text('Unrecognised messages (1)'), findsOneWidget);
   });
 
   testAppWidgets('the synthetic scenario: no "Needs you" above Safe to '

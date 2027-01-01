@@ -10,10 +10,10 @@ import '../application/review_providers.dart';
 /// What the "Not money" sheet says (Phase 1, screen 1; mockup approved as
 /// D-14).
 abstract final class NotMoneyText {
-  static const open = "It's not money";
+  static const open = 'Not a transaction';
   static const title = 'Not money';
   static const one = 'Ignore this message';
-  static const all = 'Ignore all like this';
+  static const all = 'Ignore similar messages';
   static const notOffered = 'Not offered: this message moves money.';
 
   /// HX-55: a rule from this message would fit nearly any message.
@@ -38,18 +38,18 @@ abstract final class NotMoneyText {
       'no money.';
   static const setAside = 'Set aside';
 
-  /// Under "Ignore all like this": how many waiting it sets aside, this
+  /// Under "Ignore similar messages": how many waiting it sets aside, this
   /// one among them.
   static String like(int n) => '$n waiting and later ones, any amount or date';
 
   static String setAsideN(int n) => 'Set aside $n';
 
-  /// Under "Ignore all like this", when the message's line is known (L-8).
+  /// Under "Ignore similar messages", when the message's line is known (L-8).
   static String onlyOn(String line) => 'Only on $line';
 }
 
 /// What the person chose on the "Not money" sheet.
-/// [onLine]: "Ignore all like this" kept to the message's line (L-8).
+/// [onLine]: "Ignore similar messages" kept to the message's line (L-8).
 typedef NotMoneyChoice = ({bool all, bool keepBalance, bool onLine});
 
 /// Opens the "Not money" sheet for [item]; null when it is closed without

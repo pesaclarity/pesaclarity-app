@@ -53,7 +53,7 @@ void main() {
             institutionId: const Value('mpesa'),
           ),
         );
-    // The owner sets M-Pesa to "Used for both" in Business or personal.
+    // The owner sets M-Pesa to "Used for both" in Transaction routing.
     rules = const RoutingRules().withNewShare('mpesa', _stall);
     router = SharedLineRouter(
       personal: personal,

@@ -152,7 +152,7 @@ class ReadAgainCard extends ConsumerWidget {
 /// No account is on in this space: says why, and what to do. An account
 /// another space reads is named with that space (each account is read in
 /// one space); in a business whose account Personal reads, it leads to
-/// Business or personal, where it can be shared.
+/// Transaction routing, where it can be shared.
 class _NoAccounts extends ConsumerWidget {
   const _NoAccounts();
 
@@ -182,13 +182,13 @@ class _NoAccounts extends ConsumerWidget {
       title: ReadAgainCard._title,
       body: share
           ? '$read Open ${reader.name} to read $its messages again, or '
-                'choose in Business or personal.'
+                'choose in Transaction routing.'
           : '$read Open ${reader.name} to read $its messages again, or '
                 '${switchOn[0].toLowerCase()}${switchOn.substring(1)}',
       button: share
           ? PillButton(
               key: const Key('read-again-choose'),
-              label: 'Business or personal',
+              label: 'Transaction routing',
               onPressed: () => context.push(AppRoutes.businessOrPersonal),
             )
           : null,

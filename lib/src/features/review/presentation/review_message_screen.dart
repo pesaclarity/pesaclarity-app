@@ -83,7 +83,7 @@ String addedMessage(int more, {int back = 0}) => [
   if (back > 1) '$back more like it are back to check.',
 ].join(' ');
 
-/// What "It's not money" says (screen 1): the message alone was cleared,
+/// What "Not a transaction" says (screen 1): the message alone was cleared,
 /// or [setAside] messages were set aside by a rule made at once. Short, so
 /// it fits beside its Undo on a narrow phone; "rule made" stays together,
 /// so no word is left alone on a line, even at the largest text.

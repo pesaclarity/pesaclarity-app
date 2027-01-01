@@ -89,7 +89,7 @@ class PatternPart {
   }
 }
 
-/// "Ignore all like this" (Phase 1, S5; screen 1): a message's words, with
+/// "Ignore similar messages" (Phase 1, S5; screen 1): a message's words, with
 /// its amounts, dates, times and codes as fields that take any value. A
 /// later message fits when it has the same words in the same order and a
 /// value of the same kind in each field.
@@ -272,7 +272,7 @@ PatternField? _fieldOf(String text) => switch (shapeOf(text)) {
   _ => null,
 };
 
-/// Why "Ignore all like this" makes no rule from a message (HX-55).
+/// Why "Ignore similar messages" makes no rule from a message (HX-55).
 enum RuleRefusal {
   /// It says money moved ([movesMoney]), or it waits for an answer about
   /// its line: it is cleared on its own.
@@ -290,7 +290,7 @@ enum RuleRefusal {
   manySenders,
 }
 
-/// A rule "Ignore all like this" refused to make, and why.
+/// A rule "Ignore similar messages" refused to make, and why.
 class RuleRefused extends StateError {
   RuleRefused(this.reason) : super('No rule is made: ${reason.name}');
 

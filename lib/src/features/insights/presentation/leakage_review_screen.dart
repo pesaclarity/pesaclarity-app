@@ -26,7 +26,7 @@ class LeakageReviewScreen extends ConsumerWidget {
     final async = ref.watch(leakageReviewProvider);
     final findings = async.value;
     return Scaffold(
-      appBar: AppBar(title: const Text('Review')),
+      appBar: AppBar(title: const Text('Leakage review')),
       body: findings == null
           ? (async.hasError
                 ? ErrorView(

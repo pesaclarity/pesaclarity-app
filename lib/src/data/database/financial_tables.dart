@@ -106,7 +106,7 @@ abstract final class FinancialTables {
     'evidence':
         'what was deleted, moved or set aside, and pairs declined, stay out '
         'of the totals on a rescan (DB-41, A13, C1)',
-    'deleted_transactions': 'Recently deleted, with its amounts',
+    'deleted_transactions': 'Deleted transactions, with its amounts',
     'correction_trail': 'each balance correction, kept for good',
     'leakage_assessments': 'confirmed leakage counts in Insights',
     'spending_priorities': 'spending split by how essential it is',

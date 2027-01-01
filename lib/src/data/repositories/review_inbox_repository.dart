@@ -58,20 +58,20 @@ abstract interface class ReviewInboxRepository {
   /// Marks item [id] as dealt with and deletes its message text.
   Future<void> resolve(int id);
 
-  /// How many messages waiting to be checked "Ignore all like this" on
+  /// How many messages waiting to be checked "Ignore similar messages" on
   /// [item] would set aside, [item] among them. None for a message a rule
   /// cannot be made from ([ruleRefusal]).
   Future<int> countLike(ReviewItem item, {bool onLine = false});
 
-  /// Why "Ignore all like this" on [item] would make no rule, or null when
+  /// Why "Ignore similar messages" on [item] would make no rule, or null when
   /// it would (HX-55): never from a message that moves money, nor from one
   /// with no fixed word; kept to a line ([onLine]), never when the line is
   /// not known or messages from more than one sender or institution fit it.
   Future<RuleRefusal?> ruleRefusal(ReviewItem item, {bool onLine = false});
 
   /// The name of the line [item] came on, when its institution has more
-  /// than one account and the line is known (L-8, D-17): "Ignore all like
-  /// this" can then be kept to that line. Null otherwise.
+  /// than one account and the line is known (L-8, D-17): "Ignore similar
+  /// messages" can then be kept to that line. Null otherwise.
   Future<String?> lineName(ReviewItem item);
 
   /// Whether "Keep the balance" is offered for [item]: a balance enquiry
@@ -82,7 +82,7 @@ abstract interface class ReviewInboxRepository {
   /// balance as evidence first. Says how to undo exactly that.
   Future<NotMoney> ignore(ReviewItem item, {bool keepBalance = false});
 
-  /// "Ignore all like this": makes a rule from [item] for its institution,
+  /// "Ignore similar messages": makes a rule from [item] for its institution,
   /// and sets aside every message waiting to be checked that fits it,
   /// [item] among them, and later ones. With [keepBalance] the rule keeps
   /// each one's balance as evidence. Says how many others it set aside,

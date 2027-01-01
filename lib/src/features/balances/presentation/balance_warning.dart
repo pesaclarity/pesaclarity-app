@@ -79,7 +79,7 @@ class BalanceWarningLine extends ConsumerWidget {
   }
 }
 
-/// Warnings at the top of Messages to check: each account whose new
+/// Warnings at the top of Message review: each account whose new
 /// reported balance does not match what the app worked out.
 class BalanceWarningCards extends ConsumerWidget {
   const BalanceWarningCards({super.key});
