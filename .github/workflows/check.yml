@@ -24,6 +24,9 @@ concurrency:
 
 env:
   FLUTTER_VERSION: "3.50.1"
+  # The PDF statement tests fail, not skip, when the build hook fetched no
+  # PDFium for the runner: they are the only PDF import tests.
+  REQUIRE_PDFIUM: "true"
 
 jobs:
   part:

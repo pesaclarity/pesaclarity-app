@@ -25,7 +25,19 @@ String? _hostPdfium() {
 void main() {
   final pdfium = _hostPdfium();
   if (pdfium == null) {
-    test('PDFium is not built for this host', () {}, skip: true);
+    // Named in the run's skip count so it is never silent; a run that must
+    // cover PDF statements sets REQUIRE_PDFIUM=true and fails instead.
+    if (Platform.environment['REQUIRE_PDFIUM'] == 'true') {
+      test('PDFium is built for this host', () {
+        fail('REQUIRE_PDFIUM is set but no PDFium library was found.');
+      });
+    } else {
+      test(
+        'PDFium is not built for this host',
+        () {},
+        skip: 'PDF statement tests did not run: no PDFium for this host',
+      );
+    }
     return;
   }
 
