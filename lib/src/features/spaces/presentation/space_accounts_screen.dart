@@ -187,19 +187,25 @@ class _StoppedMoves extends ConsumerWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
+            // The amount goes under the name when both do not fit on one
+            // line (large text), so no word is broken.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 12,
+                children: [
+                  Text(
                     m.name ?? 'Transaction',
                     style: theme.textTheme.titleMedium,
                   ),
-                ),
-                Text(
-                  '${m.currency} ${_plain(context, m.amountMinor, m.currency)}',
-                  style: theme.textTheme.titleMedium,
-                ),
-              ],
+                  Text(
+                    '${m.currency} '
+                    '${_plain(context, m.amountMinor, m.currency)}',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ],
+              ),
             ),
             Text(
               '${day.day} ${_months[day.month - 1]} · $from to $to',

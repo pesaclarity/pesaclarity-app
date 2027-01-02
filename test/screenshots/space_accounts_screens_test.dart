@@ -1,7 +1,8 @@
 // Space accounts (Phase 3, P4 and P5), for the accessibility check
 // (tool/accessibility.sh): Space accounts grouped by space, the Space
-// sheet, Move preview with money between spaces, the "Owner not confirmed"
-// mark on a payment and Not yet sorted's new-account question; each at
+// sheet, Move preview with money between spaces, Moves to check, the
+// "Owner not confirmed" mark on a payment and Not yet sorted's new-account
+// question; each at
 // every text size, in light, dark and high contrast. Not marketing
 // screenshots. Made-up accounts and payments: names, numbers and amounts
 // are invented.
@@ -19,6 +20,7 @@ import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/accounts/mpesa_lines.dart';
 import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 import 'package:pesaclarity/src/domain/spaces/account_ownership.dart';
+import 'package:pesaclarity/src/domain/spaces/move_outcome.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/features/spaces/application/space_accounts.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
@@ -173,6 +175,54 @@ Future<SpaceAccount> _listed(_Seeded s, AccountIdentity identity) async =>
 
 void main() {
   _shot('space-accounts', (_) => const SpaceAccountsScreen());
+
+  // Moves to check (D-41): one stopped with its copy changed, one with its
+  // copy gone.
+  screenshot('moves-to-check', (tester) async {
+    final s = _Seeded();
+    addTearDown(() async {
+      await s.personal.close();
+      await s.duka.close();
+    });
+    await tester.runAsync(s.seed);
+    final moves = [
+      StoppedMove(
+        operationId: 'a1',
+        fromSpaceId: personalSpaceId,
+        toSpaceId: _duka.id,
+        amountMinor: kes(4860),
+        currency: 'KES',
+        occurredAt: eat(2026, 12, 18, 10),
+        name: 'JANE WANJIKU',
+        reason: 'the copy changed since it was written',
+        originalThere: true,
+        copyThere: true,
+      ),
+      StoppedMove(
+        operationId: 'a2',
+        fromSpaceId: personalSpaceId,
+        toSpaceId: _duka.id,
+        amountMinor: kes(1200),
+        currency: 'KES',
+        occurredAt: eat(2026, 12, 21, 16),
+        name: 'KAMAU SUPPLIES',
+        reason: 'the copy is missing',
+        originalThere: true,
+        copyThere: false,
+      ),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...s.overrides(),
+          stoppedMovesProvider.overrideWith((ref) async => moves),
+        ],
+        child: shotApp(const SpaceAccountsScreen()),
+      ),
+    );
+    await _settle(tester);
+    await snap(tester);
+  });
 
   // An owner change cut short: not confirmed, with how far it got.
   screenshot('account-ownership-not-confirmed', (tester) async {
