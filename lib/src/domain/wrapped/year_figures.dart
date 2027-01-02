@@ -210,10 +210,14 @@ class YearFigures {
   /// Debt paid off: the principal of repayments, never money out.
   int get debtRepaidMinor => totals.debtRepaymentMinor;
 
-  /// Spending, net of refunds, as Home counts it (loan interest included).
+  /// Spending, net of refunds, as Home counts it
+  /// ([LedgerTotals.spendingMinor]): fees, loan interest, tax, savings and
+  /// debt repaid are not in it.
   int get spendingMinor => totals.spendingMinor;
 
-  /// Money out: spending and charges, Home's money out.
+  /// Money out: spending and financial costs (fees, charges and loan
+  /// interest), Home's money out, read from the shared query layer
+  /// ([YearLedger.moneyOutMinor]).
   int get moneyOutMinor => ledger.moneyOutMinor;
 
   /// Put into savings, less what came back out of them.
