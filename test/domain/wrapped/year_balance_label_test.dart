@@ -1,6 +1,6 @@
 // Doc 27 §1.5, HX-60: Personal's balance card says what it adds up,
 // "Income and spending balance", and what is not in it; a business's card
-// keeps "Net cash flow". Synthetic records.
+// says "Operating cash flow" (owner decision 2027-01-02). Synthetic records.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
@@ -77,12 +77,23 @@ void main() {
       expect(card, isNot(contains('Net cash flow')));
     });
 
-    test('Business keeps "Net cash flow"', () {
+    // Owner decision 2027-01-02: was 'Business keeps "Net cash flow"'.
+    test('Business says "Operating cash flow"', () {
       final r = sampleBusinessReview();
       expect(r.isBusiness, isTrue);
       final card = cashFlowCard(r).summary;
-      expect(card, startsWith('Net cash flow '));
-      expect(card, contains('Cash in less cash out, when the money moved.'));
+      // Owner decision 2027-01-02: was 'Net cash flow '.
+      expect(card, startsWith('Operating cash flow '));
+      // Owner decision 2027-01-02: was 'Cash in less cash out, when the
+      // money moved.'
+      expect(
+        card,
+        contains(
+          'Cash received less spending, fees, interest, tax and supplier '
+          'payments. Borrowing, debt repaid and owner money are not in it.',
+        ),
+      );
+      expect(card, isNot(contains('Net cash flow')));
       expect(card, isNot(contains('Income and spending balance')));
     });
   });

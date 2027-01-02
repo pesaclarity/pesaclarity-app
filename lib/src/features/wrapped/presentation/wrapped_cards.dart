@@ -527,15 +527,17 @@ String _changeWords(int change) =>
 
 /// Personal's income and spending balance (money received less money out,
 /// as Home's difference) with the savings rate beside it, or a business's
-/// net cash flow: figures worked out apart. Debt borrowed and repaid, tax
-/// and the owner's own money are shown, never netted in.
+/// operating cash flow (cash in less cash out: spending, fees, interest,
+/// tax and supplier payments). Debt repaid and tax for Personal, and
+/// borrowing, debt repaid and the owner's own money for a business, are
+/// rows of their own, never netted in.
 WrapCardView cashFlowCard(YearReview r) {
   final money = _moneyOf(r);
   final f = r.now;
   final b = r.business;
   final inMinor = b?.cashInMinor ?? f.moneyInMinor;
   final outMinor = b?.cashOutMinor ?? f.moneyOutMinor;
-  final net = inMinor - outMinor;
+  final net = b?.operatingCashFlowMinor ?? f.netCashFlowMinor;
   final rate = b == null ? f.savingsRatePercent : null;
   final rateBefore = rate == null ? null : r.before?.savingsRatePercent;
   final rows = [
@@ -543,16 +545,24 @@ WrapCardView cashFlowCard(YearReview r) {
     (b == null ? 'Money out' : 'Cash out', outMinor),
     if (b == null && f.debtRepaidMinor > 0) ('Debt repaid', f.debtRepaidMinor),
     if (b == null && f.taxMinor > 0) ('Tax paid', f.taxMinor),
+  ];
+  // A business's money that is not operating cash, shown beside it.
+  final apart = [
+    if (b != null && b.borrowedMinor != 0) ('Borrowed', b.borrowedMinor),
+    if (b != null && b.debtRepaidMinor != 0) ('Debt repaid', b.debtRepaidMinor),
     if (b != null && b.ownerMoneyInMinor != 0)
       ('Owner money in', b.ownerMoneyInMinor),
     if (b != null && b.ownerMoneyOutMinor != 0)
       ('Owner money out', b.ownerMoneyOutMinor),
   ];
-  final title = b == null ? 'Income and spending balance' : 'Net cash flow';
+  final title = b == null
+      ? 'Income and spending balance'
+      : 'Operating cash flow';
   final how = b == null
       ? 'Money in less spending and fees. Savings, loan repayments and tax '
             'are not in it.'
-      : 'Cash in less cash out, when the money moved.';
+      : 'Cash received less spending, fees, interest, tax and supplier '
+            'payments. Borrowing, debt repaid and owner money are not in it.';
   final saving = switch (rate) {
     null => null,
     final s when s < 0 =>
@@ -571,7 +581,7 @@ WrapCardView cashFlowCard(YearReview r) {
   return WrapCardView(
     summary:
         '$title ${_signed(money, net)}. $how '
-        '${[for (final (l, v) in rows) '$l ${money(v)}'].join('. ')}. '
+        '${[for (final (l, v) in rows + apart) '$l ${money(v)}'].join('. ')}. '
         '${saving ?? ''}',
     body: _column([
       WrapText(title, size: 16),
@@ -579,6 +589,8 @@ WrapCardView cashFlowCard(YearReview r) {
       const SizedBox(height: 4),
       WrapText(how, size: 16),
       WrapBox(children: [for (final (l, v) in rows) WrapRow(l, money(v))]),
+      if (apart.isNotEmpty)
+        WrapBox(children: [for (final (l, v) in apart) WrapRow(l, money(v))]),
       if (rate != null) ...[
         const SizedBox(height: 22),
         WrapText(
