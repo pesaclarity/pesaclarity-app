@@ -2807,6 +2807,23 @@ class SpaceMoves extends Table {
 
   /// Why the last attempt to finish stopped, for the person and support.
   TextColumn get error => text().nullable()();
+
+  /// Version 117 (D-41): what the original and its copy held when the copy
+  /// was written, as `o:<original>;c:<copy>` ([moveFingerprint]). The
+  /// original is known again only while every money and filing field still
+  /// matches; the copy is trusted only while its money fields do. Null on
+  /// moves recorded before 117: those are checked by [amountMinor] and
+  /// [occurredAt] alone, as before.
+  TextColumn get fingerprint => text().nullable()();
+
+  /// Version 117 (D-41): how the person settled a `failed` move: `kept_here`
+  /// (the original stays, the copy stays left out of totals) or
+  /// `used_copy` (the copy counts, the original is removed). Null while it
+  /// waits for them, or for a move that never failed.
+  TextColumn get resolution => text().nullable().check(
+    // ignore: recursive_getters
+    resolution.isIn(const ['kept_here', 'used_copy']),
+  )();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
 }

@@ -195,7 +195,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 116;
+  static const latestSchemaVersion = 117;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1178,6 +1178,15 @@ class AppDatabase extends _$AppDatabase {
           // or column changes.
           if (from < 116 && _at(116)) {
             await transaction(_retireRateAndAnswerCopies);
+          }
+          // Moves keep what the original and its copy held, and how the
+          // person settled one that could not finish (D-41). Two empty
+          // columns; no row is rewritten.
+          if (from < 117 &&
+              _at(117) &&
+              await _exists('table', spaceMoves.actualTableName)) {
+            await _addColumnIfMissing(m, spaceMoves, spaceMoves.fingerprint);
+            await _addColumnIfMissing(m, spaceMoves, spaceMoves.resolution);
           }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
