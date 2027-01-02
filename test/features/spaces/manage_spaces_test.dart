@@ -16,6 +16,7 @@ import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/categoriser/rule_categoriser.dart';
 import 'package:pesaclarity/src/domain/savings/savings_product.dart';
 import 'package:pesaclarity/src/domain/savings/savings_prompt.dart';
+import 'package:pesaclarity/src/domain/spaces/move_outcome.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/features/activity/presentation/activity_screen.dart';
 import 'package:pesaclarity/src/features/categoriser/application/categoriser_providers.dart';
@@ -528,18 +529,27 @@ class _Moves implements SpaceMoveRepository {
   final moved = <(int, String, int?)>[];
 
   @override
-  Future<void> move(
+  Future<MoveOutcome> move(
     int transactionId,
     String spaceId, {
     int? toCategoryId,
     String? routeSource = 'user',
-  }) async => moved.add((transactionId, spaceId, toCategoryId));
+  }) async {
+    moved.add((transactionId, spaceId, toCategoryId));
+    return MoveOutcome.moved;
+  }
 
   @override
-  Future<void> forMe(int transactionId, {int? personalCategoryId}) async {}
+  Future<MoveOutcome> forMe(
+    int transactionId, {
+    int? personalCategoryId,
+  }) async => MoveOutcome.moved;
 
   @override
-  Future<void> forTheBusiness(int transactionId, {int? costCategoryId}) async {}
+  Future<MoveOutcome> forTheBusiness(
+    int transactionId, {
+    int? costCategoryId,
+  }) async => MoveOutcome.moved;
 
   @override
   Future<List<({int id, String name})>> categoriesIn(String spaceId) async =>

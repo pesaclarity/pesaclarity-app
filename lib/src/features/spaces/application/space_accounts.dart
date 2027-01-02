@@ -8,11 +8,11 @@ import '../../../data/repositories/account_owners_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/between_own_spaces.dart';
 import '../../../data/repositories/route_memory.dart';
-import '../../../data/repositories/space_move_journal.dart';
 import '../../../data/repositories/space_move_repository.dart';
 import '../../../domain/accounts/mpesa_lines.dart';
 import '../../../domain/spaces/account_ownership.dart';
 import '../../../domain/spaces/money_markers.dart';
+import '../../../domain/spaces/move_outcome.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../domain/time/date_labels.dart';
@@ -546,8 +546,14 @@ class SpaceAccounts {
   /// Makes [choice] [account]'s owner, as the person's answer, and moves
   /// its payments to where they now count, from the space that keeps the
   /// account (HX-4). Returns the owner it had, for [undo].
-  Future<AccountOwner?> apply(SpaceAccount account, OwnerChoice choice) async {
+  Future<AccountOwner?> apply(SpaceAccount account, OwnerChoice choice) async =>
+      (await change(account, choice)).previous;
+
+  /// [apply], saying how its moves turned out (D-41).
+  Future<OwnerChange> change(SpaceAccount account, OwnerChoice choice) async {
     final previous = await owners.ownerOf(account.identity);
+    // Kept not confirmed in the same write (D-41): a cut before its
+    // payments move leaves it not confirmed, and the next start finishes.
     await owners.set(
       AccountOwner(
         identity: account.identity,
@@ -557,11 +563,10 @@ class SpaceAccounts {
         confirmedAt: now(),
       ),
       at: now(),
+      pending: true,
     );
-    // From now on its payments follow its owner, wherever it is kept. Not
-    // confirmed first, so a start after a cut finishes the move.
+    // From now on its payments follow its owner, wherever it is kept.
     if (account.movable && account.homeSpaceId != personalSpaceId) {
-      await owners.setPending(account.identity, pending: true);
       await _setFollowing(account.identity, on: true);
     }
     await _rules(
@@ -569,18 +574,21 @@ class SpaceAccounts {
       sharedWith: choice.state == OwnerState.shared ? choice.spaceId : null,
       wasShared: previous?.state == OwnerState.shared,
     );
-    await _placeConfirmed(
+    final outcomes = await _placeConfirmed(
       account,
       paymentsGoTo(account, choice.state, choice.countsIn),
     );
-    return previous;
+    return OwnerChange(previous, outcomes);
   }
 
   /// Moves [account]'s payments to [to] with its owner shown as not
   /// confirmed, and confirms it only once every move finished and was
   /// checked (HX-3). Cut short, it stays not confirmed and
   /// [finishPending] carries on.
-  Future<void> _placeConfirmed(SpaceAccount account, String to) async {
+  Future<Map<MoveOutcome, int>> _placeConfirmed(
+    SpaceAccount account,
+    String to,
+  ) async {
     await owners.setPending(account.identity, pending: true);
     final (home, id) = (account.homeSpaceId, account.accountId);
     if (home != null && id != null) {
@@ -594,20 +602,36 @@ class SpaceAccounts {
         );
       }
     }
-    await _place(account, to);
-    if (home != null && id != null && await _unfinishedFor(home, id)) return;
+    final outcomes = await _place(account, to);
+    // Confirmed only when nothing this pass moved is left part way and no
+    // earlier move of its payments, either way, is open (D-41): a move
+    // still `copied`, or `failed` and not settled by the person.
+    if ((outcomes[MoveOutcome.waiting] ?? 0) > 0 ||
+        (outcomes[MoveOutcome.stopped] ?? 0) > 0) {
+      return outcomes;
+    }
+    if (home != null && id != null && await _unfinishedFor(home, id)) {
+      return outcomes;
+    }
     await owners.setPending(account.identity, pending: false);
     await _setMoving(account.identity);
+    return outcomes;
   }
 
-  /// Whether a move of a payment on [home]'s account [accountId] into any
-  /// other space is not finished yet.
+  /// Whether a move of a payment on [home]'s account [accountId] is not
+  /// finished (D-41): one into any other space, or one coming back into
+  /// [home] onto that account, still `copied` or `failed` and not settled.
+  /// A move whose original or copy can no longer be told apart counts as
+  /// open: confirming on a doubt would hide it.
   Future<bool> _unfinishedFor(String home, int accountId) async {
+    bool open(SpaceMoveRow row) =>
+        row.state == 'copied' ||
+        (row.state == 'failed' && row.resolution == null);
     for (final space in await _others(home)) {
       final waiting = await _with(space, (db) async {
         final rows = [
-          for (final row in await unfinishedMoves(db))
-            if (row.sourceSpaceId == home) row,
+          for (final row in await db.select(db.spaceMoves).get())
+            if (row.sourceSpaceId == home && open(row)) row,
         ];
         if (rows.isEmpty) return false;
         return _with(home, (source) async {
@@ -623,7 +647,19 @@ class SpaceAccounts {
       });
       if (waiting) return true;
     }
-    return false;
+    // Coming back into [home]: the copy there is on the account itself.
+    return _with(home, (db) async {
+      for (final row in await db.select(db.spaceMoves).get()) {
+        if (!open(row)) continue;
+        final copyId = row.targetTransactionId;
+        if (copyId == null) return true;
+        final copy = await (db.select(
+          db.transactions,
+        )..where((t) => t.id.equals(copyId))).getSingleOrNull();
+        if (copy == null || copy.accountId == accountId) return true;
+      }
+      return false;
+    });
   }
 
   /// Carries on with every owner change cut short (HX-3): its payments move
@@ -669,6 +705,13 @@ class SpaceAccounts {
     SpaceAccount account,
     OwnerChoice choice,
     AccountOwner? previous,
+  ) => undoChange(account, choice, previous);
+
+  /// [undo], returning how its moves turned out (D-41).
+  Future<Map<MoveOutcome, int>> undoChange(
+    SpaceAccount account,
+    OwnerChoice choice,
+    AccountOwner? previous,
   ) async {
     // Before anything moves, so a start after a cut puts them where they
     // were.
@@ -688,13 +731,20 @@ class SpaceAccounts {
       wasShared: choice.state == OwnerState.shared,
     );
     if (previous != null) {
-      await _placeConfirmed(
+      return _placeConfirmed(
         account,
         _target(account, previous.state, previous.countsIn),
       );
-    } else {
-      await _place(account, account.homeSpaceId ?? personalSpaceId);
     }
+    // With no owner to keep as not confirmed, a cut here is not carried on
+    // by itself: what moved stays where it is, and the count started for
+    // the change goes (D-41, limitation L-3).
+    final outcomes = await _place(
+      account,
+      account.homeSpaceId ?? personalSpaceId,
+    );
+    await _setMoving(account.identity);
+    return outcomes;
   }
 
   Future<void> _rules(
@@ -715,10 +765,19 @@ class SpaceAccounts {
   /// account (HX-4): those an owner sent to another space come back there
   /// first, then every one that may move goes on to [to]. What the person
   /// placed stays.
-  Future<void> _place(SpaceAccount account, String to) async {
+  ///
+  /// Returns how its moves turned out, by outcome (D-41).
+  Future<Map<MoveOutcome, int>> _place(SpaceAccount account, String to) async {
+    final outcomes = <MoveOutcome, int>{};
+    void add(Map<MoveOutcome, int> more) {
+      for (final MapEntry(:key, :value) in more.entries) {
+        outcomes.update(key, (n) => n + value, ifAbsent: () => value);
+      }
+    }
+
     final id = account.accountId;
     final home = account.homeSpaceId;
-    if (id == null || home == null) return;
+    if (id == null || home == null) return outcomes;
     for (final space in await _others(home)) {
       if (space == to) continue;
       await _with(space, (db) async {
@@ -728,12 +787,14 @@ class SpaceAccounts {
           accountId: id,
         );
         if (ids.isEmpty) return;
-        await DriftSpaceMoveRepository(
-          db,
-          open,
-          sourceSpaceId: space,
-          nameOf: nameOf,
-        ).moveMany(ids, home, routeSource: null);
+        add(
+          await DriftSpaceMoveRepository(
+            db,
+            open,
+            sourceSpaceId: space,
+            nameOf: nameOf,
+          ).moveMany(ids, home, routeSource: null),
+        );
       });
     }
     if (home != personalSpaceId) {
@@ -743,18 +804,20 @@ class SpaceAccounts {
           final ids = await movableOnAccounts(db, [id]);
           if (ids.isNotEmpty) {
             await memory.remember(ids);
-            await DriftSpaceMoveRepository(
-              db,
-              open,
-              sourceSpaceId: home,
-              nameOf: nameOf,
-            ).moveMany(ids, to, routeSource: routeByAccount);
+            add(
+              await DriftSpaceMoveRepository(
+                db,
+                open,
+                sourceSpaceId: home,
+                nameOf: nameOf,
+              ).moveMany(ids, to, routeSource: routeByAccount),
+            );
           }
         }
         // What came back gets the answer it had before it moved.
         await memory.restore();
       });
-      return;
+      return outcomes;
     }
     final countsIn = await _countsIn();
     await _with(personalSpaceId, (db) async {
@@ -767,11 +830,13 @@ class SpaceAccounts {
         final ids = await movableOnAccounts(db, [id]);
         if (ids.isNotEmpty) {
           await memory.remember(ids);
-          await DriftSpaceMoveRepository(
-            db,
-            open,
-            nameOf: nameOf,
-          ).moveMany(ids, to, routeSource: routeByAccount);
+          add(
+            await DriftSpaceMoveRepository(
+              db,
+              open,
+              nameOf: nameOf,
+            ).moveMany(ids, to, routeSource: routeByAccount),
+          );
         }
       }
       // Then every own transfer that now crosses owners (R-17), or lies
@@ -781,6 +846,7 @@ class SpaceAccounts {
       // What came back gets the answer it had before it moved.
       await memory.restore();
     });
+    return outcomes;
   }
 }
 
@@ -833,3 +899,45 @@ final unsortedAccountsProvider = FutureProvider<List<SpaceAccount>>((
         a,
   ];
 });
+
+/// How an owner change turned out (D-41): the owner it replaced, for Undo,
+/// and its moves by outcome.
+class OwnerChange {
+  const OwnerChange(this.previous, this.outcomes);
+
+  final AccountOwner? previous;
+  final Map<MoveOutcome, int> outcomes;
+
+  int get moved => outcomes[MoveOutcome.moved] ?? 0;
+
+  /// Moves left part way (finished on the next start) or stopped for the
+  /// person: while any is, the owner stays not confirmed.
+  int get open =>
+      (outcomes[MoveOutcome.waiting] ?? 0) +
+      (outcomes[MoveOutcome.stopped] ?? 0);
+}
+
+/// The moves between spaces that stopped and wait for the person (D-41),
+/// for Moves to check on Space accounts.
+final stoppedMovesProvider = FutureProvider<List<StoppedMove>>((ref) async {
+  ref.watch(accountOwnersProvider);
+  final spaces = ref.watch(spaceDatabasesProvider);
+  final ids = [for (final space in await spaces.listed()) space.id];
+  return ref.watch(spaceMoveRecoveryProvider).stopped(ids);
+});
+
+/// Finishes, lists and settles moves between spaces across every space's
+/// database (D-41).
+final spaceMoveRecoveryProvider = Provider<SpaceMoveRecovery>((ref) {
+  final spaces = ref.watch(spaceDatabasesProvider);
+  return SpaceMoveRecovery(spaces.open, nameOf: spaces.nameOf);
+});
+
+/// Settles stopped [move] as the person chose (D-41); says whether it was.
+Future<bool> settleStoppedMove(
+  ProviderContainer container,
+  StoppedMove move,
+  MoveSettlement settlement,
+) {
+  return container.read(spaceMoveRecoveryProvider).settle(move, settlement);
+}

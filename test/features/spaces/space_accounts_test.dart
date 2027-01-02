@@ -6,6 +6,7 @@ import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/data/repositories/space_move_repository.dart';
 import 'package:pesaclarity/src/domain/accounts/mpesa_lines.dart';
 import 'package:pesaclarity/src/domain/spaces/account_ownership.dart';
+import 'package:pesaclarity/src/domain/spaces/move_outcome.dart';
 import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/features/spaces/application/space_accounts.dart';
 
@@ -247,6 +248,67 @@ void main() {
     expect(await rows(duka), hasLength(3));
     expect(await rows(personal), hasLength(1));
     expect((await owners.ownerOf(pochi))!.spaceId, 'duka');
+  });
+
+  test('a move that stops keeps the owner not confirmed until the person '
+      'settles it (D-41)', () async {
+    await seedPochi();
+    final account = await listed(pochi);
+    await personal.customStatement(
+      'CREATE TEMP TRIGGER stop_delete BEFORE DELETE ON transactions '
+      "BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+    );
+    await expectLater(
+      accounts.apply(account, const OwnerChoice.space('duka')),
+      throwsA(anything),
+    );
+    await personal.customStatement('DROP TRIGGER stop_delete');
+    // The copy in Duka is changed before the next start.
+    await duka.customStatement('UPDATE transactions SET amount_minor = 1');
+    final recovery = SpaceMoveRecovery(
+      (id) async => (
+        {
+          personalSpaceId: personal,
+          'duka': duka,
+          'consulting': consulting,
+        }[id]!,
+        false,
+      ),
+    );
+    await recovery.run([personalSpaceId, 'duka', 'consulting']);
+    await accounts.finishPending(MpesaLines.empty);
+
+    expect(await owners.pending(), {pochi}, reason: 'a stopped move blocks');
+    final [stopped] = await recovery.stopped(['duka']);
+    // The other two moved on; the stopped one is in both, counted once.
+    expect(await rows(personal), hasLength(2), reason: 'nothing lost');
+    final inDuka = await rows(duka);
+    expect(inDuka, hasLength(3));
+    expect(inDuka.where((r) => r.hiddenFromTotals), hasLength(1));
+
+    await recovery.settle(stopped, MoveSettlement.keepHere);
+    await accounts.finishPending(MpesaLines.empty);
+
+    expect(await owners.pending(), isEmpty);
+    expect((await owners.ownerOf(pochi))!.spaceId, 'duka');
+    expect(await rows(personal), hasLength(2), reason: 'the kept one stays');
+  });
+
+  test('the owner and "not confirmed" are written together', () async {
+    await seedPochi();
+    final account = await listed(pochi);
+    await duka.customStatement(
+      'CREATE TEMP TRIGGER stop_copy BEFORE INSERT ON transactions '
+      "BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+    );
+
+    await expectLater(
+      accounts.apply(account, const OwnerChoice.space('duka')),
+      throwsA(anything),
+    );
+
+    expect((await owners.ownerOf(pochi))!.spaceId, 'duka');
+    expect(await owners.pending(), {pochi});
   });
 
   test(

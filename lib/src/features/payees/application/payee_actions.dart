@@ -12,6 +12,7 @@ import '../../../data/repositories/tags_repository.dart';
 import '../../../data/repositories/tax_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/payees/payee_identifier.dart';
+import '../../../domain/spaces/move_outcome.dart';
 import '../data/payee_edits.dart';
 
 /// A category name another category already has.
@@ -112,8 +113,9 @@ Future<void> tagTransaction(WidgetRef ref, int transactionId, int tagId) =>
 Future<void> untagTransaction(WidgetRef ref, int transactionId, int tagId) =>
     ref.read(tagsRepositoryProvider).untag(transactionId, tagId);
 
-/// Moves transaction [transactionId] to space [spaceId].
-Future<void> moveToSpace(
+/// Moves transaction [transactionId] to space [spaceId]; says how it
+/// turned out (D-41).
+Future<MoveOutcome> moveToSpace(
   WidgetRef ref,
   int transactionId,
   String spaceId, {
@@ -123,7 +125,7 @@ Future<void> moveToSpace(
     .move(transactionId, spaceId, toCategoryId: toCategoryId);
 
 /// "This was for me": the business paid the person.
-Future<void> paidForMe(WidgetRef ref, int transactionId) =>
+Future<MoveOutcome> paidForMe(WidgetRef ref, int transactionId) =>
     ref.read(spaceMoveRepositoryProvider).forMe(transactionId);
 
 /// The categories in space [spaceId], for moving into it.
