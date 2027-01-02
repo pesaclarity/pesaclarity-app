@@ -270,6 +270,16 @@ void main() {
     expect(pick.type, isNot(MoneyType.steadySaver));
     expect(pick.nearMiss, isNot(MoneyType.steadySaver));
     expect(cashFlowCard(r).summary, contains('more than the KES 7,027'));
+    // Owner decision 2027-01-02: missing income is not the only reason
+    // savings can pass income; the copy names the likely causes.
+    expect(
+      cashFlowCard(r).summary,
+      contains(
+        'It may have come from earlier balances, borrowed money or income '
+        'not yet sorted.',
+      ),
+    );
+    expect(cashFlowCard(r).summary, isNot(contains('some income may not')));
     expect(
       shareRows(r, hidden: false).map((x) => x.$1),
       isNot(contains('Savings rate')),

@@ -571,8 +571,8 @@ WrapCardView cashFlowCard(YearReview r) {
     0 => 'Nothing went into savings in your records.',
     final s when s > 100 =>
       '${money(f.savedMinor)} went into savings, more than the '
-          '${money(f.incomeMinor)} of income recorded: some income may not '
-          'be sorted yet.',
+          '${money(f.incomeMinor)} of income recorded. It may have come '
+          'from earlier balances, borrowed money or income not yet sorted.',
     final s =>
       'Savings rate $s%: ${money(f.savedMinor)} into savings, of '
           '${money(f.incomeMinor)} income'
