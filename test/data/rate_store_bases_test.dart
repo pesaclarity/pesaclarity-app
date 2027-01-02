@@ -1,5 +1,6 @@
 // The rate store never reads a rate against a base it was not kept
-// against. Synthetic data.
+// against, a day is completed without a kept rate replaced, and a rate the
+// store cannot hold is never taken as kept. Synthetic data.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/money/exchange_rates.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
@@ -78,4 +79,42 @@ void main() {
     expect(day.base, 'USD');
     expect(day.rates, {'KES': 129.2, 'USD': 1.0});
   });
+
+  test('completing a day adds what it lacks and replaces nothing', () async {
+    await RateStore.copyDay(db, _dec1, _rates({'KES': 129.2}));
+    await RateStore.completeDay(db, _dec1, _rates({'KES': 1.0, 'UGX': 3700.5}));
+    expect((await RateStore.days(db)).on(_dec1)?.rates.rates, {
+      'KES': 129.2,
+      'USD': 1.0,
+      'UGX': 3700.5,
+    });
+
+    // Against another base: left as it is.
+    await RateStore.completeDay(db, _dec1, _rates({'GBP': 0.79}, base: 'EUR'));
+    final rows = await (db.select(
+      db.datedRates,
+    )..where((r) => r.day.equals(_dec1.toString()))).get();
+    expect(rows.map((r) => r.currency), unorderedEquals(['KES', 'USD', 'UGX']));
+  });
+
+  test('completing an empty day keeps the rates whole', () async {
+    await RateStore.completeDay(db, _dec1, _rates({'KES': 129.2}));
+    expect((await RateStore.days(db)).on(_dec1)?.rates.rates, {
+      'KES': 129.2,
+      'USD': 1.0,
+    });
+  });
+
+  test(
+    'rates with one the store cannot hold are never taken as kept',
+    () async {
+      final saved = _rates({'KES': 129.2, 'XAU': 1e-20});
+      await RateStore.copyLatest(db, saved);
+      final kept = await RateStore.latest(db);
+      expect(kept?.rates.keys, ['KES', 'USD']);
+      expect(RateStore.unstorable(saved.rates), isTrue);
+      expect(RateStore.keeps(kept, saved), isFalse);
+      expect(RateStore.keeps(kept, _rates({'KES': 129.2})), isTrue);
+    },
+  );
 }

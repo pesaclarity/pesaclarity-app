@@ -1,4 +1,29 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
+
+/// The app setting naming what an upgrade step left in a setting (or in
+/// `rate_snapshots`) rather than lose it: `{"kept": ["<name>: <why>"]}`,
+/// where why is `conflict` (the table says otherwise), `unparsable` (an
+/// entry the app could not read) or `unstorable` (a rate the exact store
+/// cannot hold). Names only, never a value or amount.
+const upgradeLeftoversKey = 'upgrade.leftovers.v1';
+
+/// The names saved as [upgradeLeftoversKey]'s [value]; empty for none.
+Set<String> upgradeLeftovers(String? value) {
+  if (value == null) return {};
+  try {
+    return switch (jsonDecode(value)) {
+      {'kept': final List<Object?> kept} => {
+        for (final name in kept)
+          if (name is String) name,
+      },
+      _ => {},
+    };
+  } on FormatException {
+    return {};
+  }
+}
 
 /// Figures read before and after an upgrade to show it changed no money
 /// (docs/audit/17-upgrade-safety.md): each account's balance in minor
