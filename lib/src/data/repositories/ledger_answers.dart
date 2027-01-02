@@ -6,19 +6,21 @@ import 'app_settings_repository.dart';
 
 /// Answers and notes about money the person gave, kept in tables of their
 /// own since version 102 (DB-43): goals kept aside ([KeptAsideGoals]) and
-/// likely matches turned down ([DismissedMatches]). Each is still written
-/// to the setting it came from for one release, so a file taken back to
-/// version 101 reads what it always read; nothing reads the settings now.
+/// likely matches turned down ([DismissedMatches]). Nothing reads the
+/// settings they came from, and since version 116 nothing writes them.
 abstract final class LedgerAnswers {
   /// Where goals kept aside were kept before version 102; written beside
   /// the table until version 115 (HX-40), which removes it once the table
   /// holds the same.
   static const keptAsideKey = 'goals.keptAside';
 
-  /// Where "Same payment?" No answers were kept before version 102.
+  /// Where "Same payment?" No answers were kept before version 102;
+  /// written beside the table until version 116, which removes it once the
+  /// table holds the same.
   static const notSamePaymentKey = 'plan.notSamePayment';
 
-  /// Where "Same repayment?" No answers were kept before version 102.
+  /// Where "Same repayment?" No answers were kept before version 102;
+  /// written beside the table until version 116, as above.
   static const notSameRepaymentKey = 'debts.notSameRepayment';
 
   /// A bill marked paid and a transaction ([DismissedMatches.kind]).
@@ -83,36 +85,25 @@ abstract final class LedgerAnswers {
   ];
 
   /// The person said [recordId] and [transactionId] are not the same
-  /// payment: kept in [DismissedMatches], and in the setting of [kind] as
-  /// before, for one release.
+  /// payment: kept in [DismissedMatches] alone; the setting of [kind] is no
+  /// longer written (version 116).
   static Future<void> dismiss(
     AppDatabase db,
     String kind,
     int recordId,
     int transactionId, {
     DateTime? at,
-  }) => db.transaction(() async {
-    await db
-        .into(db.dismissedMatches)
-        .insert(
-          DismissedMatchesCompanion.insert(
-            kind: kind,
-            recordId: recordId,
-            transactionId: transactionId,
-            answeredAt: Value(at ?? DateTime.now()),
-          ),
-          mode: InsertMode.insertOrIgnore,
-        );
-    final key = _keyOf(kind);
-    final settings = DriftAppSettingsRepository(db);
-    final pairs = {
-      for (final p
-          in ((await settings.readJson(key))?['pairs'] as List?) ?? const [])
-        if (p is String) p,
-      '$recordId:$transactionId',
-    }.toList()..sort();
-    await settings.writeJson(key, {'pairs': pairs});
-  });
+  }) => db
+      .into(db.dismissedMatches)
+      .insert(
+        DismissedMatchesCompanion.insert(
+          kind: kind,
+          recordId: recordId,
+          transactionId: transactionId,
+          answeredAt: Value(at ?? DateTime.now()),
+        ),
+        mode: InsertMode.insertOrIgnore,
+      );
 
   static String _keyOf(String kind) =>
       kind == planPayment ? notSamePaymentKey : notSameRepaymentKey;

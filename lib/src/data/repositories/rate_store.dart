@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:drift/drift.dart';
 
 import '../../core/money/exact_rate.dart';
@@ -75,23 +73,13 @@ abstract final class RateStore {
 
   /// Keeps [rates] as [day]'s, unless that day already has rates: the
   /// first rates of a day stay, so amounts from that day keep their value.
-  /// Also written to `rate_snapshots`, as before version 102.
+  /// In [DatedRates] alone since version 116; `rate_snapshots` is no longer
+  /// written.
   static Future<void> keepDay(
     AppDatabase db,
     CalendarDate day,
     ExchangeRates rates,
-  ) => db.transaction(() async {
-    await db
-        .into(db.rateSnapshots)
-        .insert(
-          RateSnapshotsCompanion.insert(
-            day: day.toString(),
-            rates: jsonEncode(rates.toJson()),
-          ),
-          mode: InsertMode.insertOrIgnore,
-        );
-    await copyDay(db, day, rates);
-  });
+  ) => db.transaction(() => copyDay(db, day, rates));
 
   /// [rates] as [day]'s in [DatedRates] only, unless that day has rates.
   static Future<void> copyDay(
@@ -113,31 +101,35 @@ abstract final class RateStore {
   }
 
   /// Keeps [rates] as the latest fetched, in place of any fetched earlier
-  /// the same local day. Also written to the `currency.rates` setting
-  /// ([settingsKey]), as before version 102.
-  static Future<void> keepLatest(
-    AppDatabase db,
-    ExchangeRates rates, {
-    required String settingsKey,
-  }) => db.transaction(() async {
-    await db
-        .into(db.appSettings)
-        .insertOnConflictUpdate(
-          AppSettingsCompanion.insert(
-            key: settingsKey,
-            value: jsonEncode(rates.toJson()),
-          ),
-        );
-    await copyLatest(db, rates);
-  });
-
-  /// [rates] as the latest fetched, in [DatedRates] only.
+  /// the same local day.
   static Future<void> copyLatest(AppDatabase db, ExchangeRates rates) async {
     final day = CalendarDate.local(rates.fetchedAt);
     await (db.delete(db.datedRates)
           ..where((r) => r.kind.equals(_latest) & r.day.equals(day.toString())))
         .go();
     await _insert(db, _latest, day, rates);
+  }
+
+  /// Whether [kept], read from this store, holds what [saved] would have
+  /// been kept as: the same base and fetch time, and each rate [saved] has
+  /// that an exact ratio can hold at the same ratio, with none beside it.
+  static bool keeps(ExchangeRates? kept, ExchangeRates saved) {
+    if (kept == null ||
+        kept.base != saved.base ||
+        !kept.fetchedAt.toUtc().isAtSameMomentAs(saved.fetchedAt.toUtc())) {
+      return false;
+    }
+    final want = {
+      for (final MapEntry(key: code, value: rate) in saved.rates.entries)
+        code: ?ExactRate.of(rate),
+    };
+    return kept.rates.length == want.length &&
+        want.entries.every(
+          (e) => switch (kept.rates[e.key]) {
+            final double got => ExactRate.of(got) == e.value,
+            null => false,
+          },
+        );
   }
 
   static Future<void> _insert(

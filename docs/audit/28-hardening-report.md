@@ -15,7 +15,7 @@ listed in section 5.
 |---|---|---|---|
 | Moves between spaces | HX-1 to HX-12 (HX-13 already held) | — | — |
 | Account identity | HX-20, HX-23 (space kind in labels); HX-21, 22, 24 already held | — | — |
-| Calculations | HX-30, 31, 32 (with the currency note), 35 (D-36), 36, 37, 38, 39, 40 (D-37, v115), 41, 42; HX-33, 34 already held | — | — |
+| Calculations | HX-30, 31, 32 (with the currency note), 35 (D-36), 36, 37, 38, 39, 40 (D-37, v115; D-39, v116), 41, 42; HX-33, 34 already held | — | — |
 | Messages, Fuliza, interest | HX-50, 51, 52, 55, 63; HX-53 already held | — | HX-54, HX-56 |
 | Your year | HX-60, 61, 62 (with known limits); HX-63, 64 already held | — | — |
 | Naming | 27a applied, display text only | Questions in doc 27 section 7 | — |
@@ -142,9 +142,9 @@ lender-added / hand-paid ─── adjustmentsIn ─────────┘ 
   owner stays `pending` and is placed once every move is verified.
 - A move that keeps failing: `failed` after five tries; both rows stay, so
   nothing is lost and nothing is counted twice without the person seeing it.
-- Going back to an older build in place is not supported once v114 or v115
-  (HX-40) has run, as for every earlier schema: an older app refuses the file
-  ("Schema 115 is newer than this app", `app_database.dart`; RELEASING.md,
+- Going back to an older build in place is not supported once v114, v115
+  (HX-40) or v116 has run, as for every earlier schema: an older app refuses
+  the file ("Schema 116 is newer than this app", `app_database.dart`; RELEASING.md,
   Rollback). A backup taken before the upgrade restores as before.
 
 ## 4. Test results
@@ -216,11 +216,11 @@ Expected values changed, with the reason:
 | No destructive change to records | Yes: moves copy before they remove, and never remove a changed original |
 | Accessibility and contrast | Yes: 3,251 screenshots passed (26 min); text contrast 1,416 of 1,416 screens |
 | Approved mockups matched | Yes (Move preview, Account ownership) |
-| Owner decisions | HX-35 (D-36) and HX-40 (D-37) decided and done; the naming questions open |
-| Genuine samples | Missing; affects parser coverage, not this branch's fixes |
-| On-device check | Not done: encrypted upgrade to v114 on SQLCipher 4.22 |
-| PR to `dev` | Not opened; on your say |
+| Owner decisions | HX-35 (D-36), HX-40 (D-37), the naming questions (D-38) and v116 (D-39) decided and done |
+| Genuine samples | Missing: partial Fuliza repayment (owner checking), Ziidi and M-Shwari balance enquiries (owner to share), KCB M-Pesa. Fuliza balance enquiry and own Till or Paybill dropped. Affects parser coverage, not these fixes |
+| On-device check | Not done: encrypted upgrade to v116 on SQLCipher 4.22 |
+| PR to `dev` | #667 and #669 merged; the follow-ups on `feat/hx-followups` |
 
-Recommendation: ready for a PR to `dev`. HX-40 followed on `feat/hx-40`
-with schema v115 (D-37). Not ready for `main` or Play until the
-on-device check passes.
+Recommendation: merged to `dev` (#667, #669). The naming answers (D-38)
+and schema v116 (D-39) follow on `feat/hx-followups`. Not ready for `main`
+or Play until the on-device check passes.
