@@ -199,7 +199,8 @@ void main() {
 
     test('a move recorded before version 117 is still known by amount and '
         'time', () async {
-      await (business.update(business.spaceMoves))
+      await business
+          .update(business.spaceMoves)
           .write(const SpaceMovesCompanion(fingerprint: Value(null)));
 
       expect(await recover(), 1);
@@ -252,11 +253,7 @@ void main() {
           await SpaceMoveRecovery(open)
               .settle(await stopped(), MoveSettlement.keepHere);
 
-          await moves.move(
-            (await inPersonal()).single.id,
-            _shop,
-            routeSource: 'user',
-          );
+          await moves.move((await inPersonal()).single.id, _shop);
 
           expect(await counted(), 1, reason: 'in one space, never none');
         },

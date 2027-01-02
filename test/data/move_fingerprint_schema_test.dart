@@ -37,7 +37,7 @@ void main() {
         "('op2', 'switch_away', 'personal', 8, 4, 2000, 200, 'failed', 5, 200, 200)",
       )
       ..execute('PRAGMA user_version = 116')
-      ..dispose();
+      ..close();
   });
 
   tearDown(() => dir.delete(recursive: true));
@@ -51,7 +51,7 @@ void main() {
       ))
         Map.of(r),
     ];
-    s.dispose();
+    s.close();
     return all;
   }
 
@@ -82,14 +82,14 @@ void main() {
     ]);
     final s = raw.sqlite3.open(file.path);
     expect(s.select('PRAGMA user_version').first.values.first, 117);
-    s.dispose();
+    s.close();
   });
 
   test('runs again without change', () async {
     await upgrade();
-    final s = raw.sqlite3.open(file.path)
+    raw.sqlite3.open(file.path)
       ..execute('PRAGMA user_version = 116')
-      ..dispose();
+      ..close();
     await upgrade();
 
     expect(rows(), hasLength(2));
@@ -105,6 +105,6 @@ void main() {
       ),
       throwsA(isA<raw.SqliteException>()),
     );
-    s.dispose();
+    s.close();
   });
 }
