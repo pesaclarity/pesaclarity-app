@@ -12,6 +12,7 @@ import '../../domain/payees/payee_identifier.dart';
 import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 import '../database/database_providers.dart';
+import 'added_interest_reader.dart';
 import 'debt_cascade.dart';
 import 'journal_repository.dart';
 import 'loan_ledger.dart';
@@ -89,8 +90,10 @@ abstract interface class DebtsRepository {
   /// What was first owed on each debt, by id.
   Future<Map<int, int>> startingBalances();
 
-  /// The principal repaid on debts in `[from, to)`, linked or recorded by
-  /// hand: interest parts (audit PF-02) never came off what was owed.
+  /// What came off debts in `[from, to)`, linked or recorded by hand: the
+  /// principal, since interest parts (audit PF-02) never came off what was
+  /// owed, and interest paid off what a lender had added to the debt,
+  /// which had (D-40).
   Future<int> repaidBetween(DateTime from, DateTime to);
 
   /// [repaidBetween] by the currency of the debt repaid, so net worth
@@ -337,7 +340,7 @@ class DriftDebtsRepository implements DebtsRepository {
     for (final repayments in (await _repaymentsByDebt()).values) {
       for (final r in repayments) {
         if (!r.at.isBefore(from) && r.at.isBefore(to)) {
-          total += r.amountMinor - r.interestMinor;
+          total += _offDebt(r);
         }
       }
     }
@@ -360,8 +363,7 @@ class DriftDebtsRepository implements DebtsRepository {
       final currency = currencyOf[id] ?? BaseCurrency.code;
       for (final r in repayments) {
         if (!r.at.isBefore(from) && r.at.isBefore(to)) {
-          out[currency] =
-              (out[currency] ?? 0) + r.amountMinor - r.interestMinor;
+          out[currency] = (out[currency] ?? 0) + _offDebt(r);
         }
       }
     }
@@ -468,8 +470,7 @@ class DriftDebtsRepository implements DebtsRepository {
         : null;
     return LoanReconciliation(
       openingMinor: journalOwed != null
-          ? journalOwed +
-                counted.fold(0, (s, r) => s + r.amountMinor - r.interestMinor)
+          ? journalOwed + counted.fold(0, (s, r) => s + _offDebt(r))
           : (row.balanceMinor ?? row.startingBalanceMinor) +
                 _adjustedSince(adjustments, asOf),
       // A day before, so a repayment on the confirmed day still counts, as
@@ -483,7 +484,9 @@ class DriftDebtsRepository implements DebtsRepository {
             ReconciledRepayment(
               date: CalendarDate.local(r.at),
               amountMinor: r.amountMinor,
-              interestPartMinor: r.interestMinor,
+              // Interest that paid what the lender had added came off what
+              // is owed (D-40): only the rest stays out of the principal.
+              interestPartMinor: r.interestMinor - r.paidAddedMinor,
             ),
       ],
     );
@@ -632,6 +635,8 @@ class DriftDebtsRepository implements DebtsRepository {
               ..orderBy([(t) => OrderingTerm.asc(t.occurredAt)]))
             .get();
     final byDebt = <int, List<_Repayment>>{};
+    // What each interest part paid of interest the lender had added (D-40).
+    final paidAdded = await addedInterestPaidByTransaction(_db);
     for (final row in rows) {
       final interest = row.interestPartMinor ?? 0;
       (byDebt[row.debtId!] ??= []).add((
@@ -642,6 +647,7 @@ class DriftDebtsRepository implements DebtsRepository {
             : interest > row.amountMinor
             ? row.amountMinor
             : interest,
+        paidAddedMinor: paidAdded[row.id] ?? 0,
         ref: RepaymentRef.message(row.id, interestMinor: row.interestPartMinor),
       ));
     }
@@ -658,6 +664,7 @@ class DriftDebtsRepository implements DebtsRepository {
         at: row.paidOn,
         amountMinor: row.amountMinor,
         interestMinor: (row.interestPartMinor ?? 0).clamp(0, row.amountMinor),
+        paidAddedMinor: 0,
         ref: RepaymentRef.byHand(row.id, interestMinor: row.interestPartMinor),
       ));
     }
@@ -707,7 +714,7 @@ Debt _toDebt(
       _adjustedSince(adjustments, asOf);
   final repaid = repayments
       .where((r) => asOf == null || !r.at.isBefore(asOf))
-      .fold(0, (sum, r) => sum + r.amountMinor - r.interestMinor);
+      .fold(0, (sum, r) => sum + _offDebt(r));
   final register = base - repaid;
   // The lender's latest stated balance less what was repaid since, where
   // the lender stated one (owner decision, 24 Dec 2026: as before version
@@ -787,13 +794,21 @@ NextDue? _nextDue(
 }
 
 /// A payment towards a debt: [interestMinor] of it paid interest, and only
-/// the rest came off what is owed (audit PF-02).
+/// the rest came off what is owed (audit PF-02), with [paidAddedMinor] of
+/// the interest, which paid interest the lender had added to the debt
+/// earlier (D-40): that interest was already part of what is owed.
 typedef _Repayment = ({
   DateTime at,
   int amountMinor,
   int interestMinor,
+  int paidAddedMinor,
   RepaymentRef ref,
 });
+
+/// What [r] took off what is owed: its principal, and the interest it paid
+/// of what the lender had added (D-40).
+int _offDebt(_Repayment r) =>
+    r.amountMinor - r.interestMinor + r.paidAddedMinor;
 
 List<LoanPayment> _loanPayments(List<_Repayment> repayments) => [
   for (final r in repayments)

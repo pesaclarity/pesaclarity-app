@@ -9,6 +9,7 @@ import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
 import '../database/app_database.dart';
 import 'accounts_repository.dart';
+import 'added_interest_reader.dart';
 import 'app_settings_repository.dart';
 import 'debts_repository.dart';
 import 'journal_fingerprint.dart';
@@ -25,7 +26,8 @@ import 'transactions_repository.dart';
 /// own entry: stock bought to sell, interest paid by hand, what was owed
 /// before the records (a business only), credit sales, credit purchases,
 /// stock moves, withheld tax (a business only), loan interest
-/// adjustments, loans repaid outside messages and bills paid from outside
+/// adjustments (and what repayments paid of them, D-40), loans repaid
+/// outside messages and bills paid from outside
 /// the app, as journal entries with
 /// deterministic identities ([adjustmentIdentity]).
 class BooksAdjustmentsJournal {
@@ -90,7 +92,11 @@ class BooksAdjustmentsJournal {
       // an account, and lent loans count them against what was paid in.
       for (final r in await _loanLinks())
         '${r.id} ${r.debtId} ${r.lentLoanId} ${r.direction.name} '
-            '${r.amountMinor} ${r.occurredAt.toIso8601String()}',
+            '${r.amountMinor} ${r.occurredAt.toIso8601String()} '
+            // What a repayment's interest part paid of interest a lender
+            // added turns on its interest part and what it is (D-40).
+            '${r.interestPartMinor} ${r.kind?.name} ${r.currency} '
+            '${r.transferPairId} ${r.transferAccountId}',
       // Stock bought to sell is read from its transactions, which change
       // far more often than the rest: their entries stand for them.
       for (final e in await _restockEntries())
@@ -347,6 +353,7 @@ class BooksAdjustmentsJournal {
           ? await DriftTaxRepository(_db).bookEntries()
           : const [],
       interestAdjustments: await DriftDebtsRepository(_db).interestPostings(),
+      interestCleared: (await readAddedInterest(_db)).cleared,
       restocks: await _restockEntries(),
       handInterest: await handPaymentInterest(
         _db,
