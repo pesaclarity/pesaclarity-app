@@ -36,6 +36,7 @@ class UpgradeFigures {
     required this.balances,
     required this.counts,
     required this.journal,
+    this.leftovers = const {},
   });
 
   /// Account id → inflows less outflows, in the account's minor units.
@@ -47,6 +48,10 @@ class UpgradeFigures {
   /// Currency → the journal's postings summed (zero when balanced); empty
   /// before the journal existed.
   final Map<String, int> journal;
+
+  /// What upgrade steps left in settings rather than lose it, by name
+  /// ([upgradeLeftoversKey]).
+  final Set<String> leftovers;
 
   /// The tables whose rows an upgrade must keep.
   static const tables = [
@@ -99,12 +104,29 @@ class UpgradeFigures {
         journal[r.read<String>('c')] = r.read<int>('s');
       }
     }
-    return UpgradeFigures(balances: balances, counts: counts, journal: journal);
+    var leftovers = <String>{};
+    if ((await columns('app_settings')).containsAll(['key', 'value'])) {
+      final row = await db
+          .customSelect(
+            'SELECT value FROM app_settings WHERE key = ?',
+            variables: [Variable.withString(upgradeLeftoversKey)],
+          )
+          .getSingleOrNull();
+      leftovers = upgradeLeftovers(row?.read<String>('value'));
+    }
+    return UpgradeFigures(
+      balances: balances,
+      counts: counts,
+      journal: journal,
+      leftovers: leftovers,
+    );
   }
 
   /// What differs in [after], named without any amount: "balance of
-  /// account 3", "rows in transactions", "journal in KES". A table or
-  /// journal that did not exist before is not compared.
+  /// account 3", "rows in transactions", "journal in KES", and each thing
+  /// an upgrade step newly left in a setting, as "kept currency.rates:
+  /// unstorable". A table or journal that did not exist before is not
+  /// compared.
   List<String> differences(UpgradeFigures after) => [
     for (final id in {...balances.keys, ...after.balances.keys})
       if ((balances[id] ?? 0) != (after.balances[id] ?? 0))
@@ -113,5 +135,7 @@ class UpgradeFigures {
       if (after.counts[t] != n) 'rows in $t',
     for (final MapEntry(key: c, value: s) in journal.entries)
       if ((after.journal[c] ?? 0) != s) 'journal in $c',
+    for (final name in after.leftovers)
+      if (!leftovers.contains(name)) 'kept $name',
   ];
 }

@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/money/exchange_rates.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/upgrade_checks.dart';
+import 'package:pesaclarity/src/data/database/upgrade_guard.dart';
 import 'package:pesaclarity/src/data/repositories/ledger_answers.dart';
 import 'package:pesaclarity/src/data/repositories/own_moves.dart';
 import 'package:pesaclarity/src/data/repositories/plan_repository.dart';
@@ -453,5 +454,21 @@ void main() {
     expect(await state(), first);
     stamp(115);
     expect(await state(), first);
+  });
+
+  test('the upgrade check names what was kept, and keeps the copy', () async {
+    await seed(
+      version: 115,
+      settings: {
+        ownMoveAnswersKey: {'accounts:5>6': 'yes'},
+      },
+    );
+    List<String>? found;
+    final guard = UpgradeGuard(onDifferences: (d) => found = d);
+    final db = AppDatabase(NativeDatabase(file), upgradeGuard: guard);
+    addTearDown(db.close);
+    await db.customSelect('SELECT 1').get();
+    expect(found, ['kept $ownMoveAnswersKey: unparsable']);
+    expect(guard.keepCopy, isTrue);
   });
 }
