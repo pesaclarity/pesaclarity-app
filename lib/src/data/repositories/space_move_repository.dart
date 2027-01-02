@@ -1484,9 +1484,10 @@ class DriftSpaceMoveRepository implements SpaceMoveRepository {
 }
 
 /// What holds [transactionId] in [db] where it is (as the delete hold,
-/// D-13): a live payment on an invoice, a client's receipt or credit, or a
-/// reimbursable expense. Such a payment never moves (HX-7): its record
-/// would point at nothing. Null when nothing holds it.
+/// D-13): a live payment on an invoice, a client's receipt or credit, a
+/// reimbursable expense, or its split parts. Such a payment never moves
+/// (HX-7, D-41): its record would point at nothing, or its split would be
+/// lost. Null when nothing holds it.
 Future<String?> heldFromMove(AppDatabase db, int transactionId) async {
   const checks = [
     (
@@ -1508,6 +1509,13 @@ Future<String?> heldFromMove(AppDatabase db, int transactionId) async {
     (
       'a reimbursable expense',
       'SELECT 1 FROM reimbursable_expenses WHERE transaction_id = ?1 LIMIT 1',
+    ),
+    // Its parts name this space's categories and the spaces each part
+    // counts in; a copy could not carry them, so the split would be lost
+    // (D-41). Undo the split to move it.
+    (
+      'a split',
+      'SELECT 1 FROM transaction_parts WHERE transaction_id = ?1 LIMIT 1',
     ),
   ];
   for (final (what, sql) in checks) {

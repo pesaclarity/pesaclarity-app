@@ -296,6 +296,30 @@ void main() {
     });
   });
 
+  test('a split payment stays where it is: a copy could not carry its '
+      'parts (D-41)', () async {
+    final id = await DriftTransactionsRepository(personal).add(sale());
+    await personal
+        .into(personal.transactionParts)
+        .insert(
+          TransactionPartsCompanion.insert(
+            transactionId: id,
+            position: 0,
+            amountMinor: 50000,
+          ),
+        );
+
+    expect(await heldFromMove(personal, id), 'a split');
+    expect(await moves.move(id, _shop), MoveOutcome.unchanged);
+
+    expect(await inPersonal(), hasLength(1));
+    expect(
+      await personal.select(personal.transactionParts).get(),
+      hasLength(1),
+    );
+    expect(await inBusiness(), isEmpty);
+  });
+
   test('cut short before the copy is written: nothing moves, nothing is '
       'recorded', () async {
     final id = await DriftTransactionsRepository(personal).add(sale());
