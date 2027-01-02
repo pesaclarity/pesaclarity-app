@@ -140,9 +140,22 @@ RowOrigin rowOrigin(RowFacts f) {
 
 /// What the transaction sheet can offer for one row (decision 0036).
 class RowChanges {
-  const RowChanges(this.origin, {this.hidden = false, this.canHide = false});
+  const RowChanges(
+    this.origin, {
+    this.hidden = false,
+    this.canHide = false,
+    this.edited = false,
+    this.hasHistory = false,
+  });
 
   final RowOrigin origin;
+
+  /// Whether it has an edit that can be undone (Phase 1, S4).
+  final bool edited;
+
+  /// Whether it has any edit kept, undone ones too, for its edit history
+  /// (Phase 2, L-10).
+  final bool hasHistory;
 
   /// Whether it is hidden from totals now.
   final bool hidden;
@@ -157,8 +170,10 @@ class RowChanges {
 /// lent, a correction or money between spaces: those are not totals.
 const _hideableRoles = {
   LedgerRole.spending,
+  LedgerRole.loanInterest,
   LedgerRole.income,
   LedgerRole.fee,
+  LedgerRole.feeRefund,
   LedgerRole.tax,
   LedgerRole.saving,
   LedgerRole.awaitingPayee,

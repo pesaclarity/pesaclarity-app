@@ -25,11 +25,11 @@
 #        (default: tool/foss/sqlcipher in this checkout; git-ignored)
 set -euo pipefail
 
-SQLCIPHER_VERSION=4.20.0
+SQLCIPHER_VERSION=4.22.0
 SQLCIPHER_REPO=https://github.com/sqlcipher/sqlcipher.git
-SQLCIPHER_COMMIT=355d4db92d3404e71faa8088d071a71d767807f4 # tag v4.20.0
-# SQLite 3.54.1 with SQLCipher 4.20.0.
-SQLITE3_C_SHA256=8cd2347d18886fee4651153fabeeeffb7cec008700987dab1c00261febc4220f
+SQLCIPHER_COMMIT=9c847bda1c2a24f1fdec634399529253163766fc # tag v4.22.0
+# SQLite 3.55.0 with SQLCipher 4.22.0.
+SQLITE3_C_SHA256=0f8237c71c862d8d57fbc93cfda5e275d19b5f40730b01290737cd86a133d319
 
 LIBTOMCRYPT_VERSION=1.18.2
 LIBTOMCRYPT_REPO=https://github.com/libtom/libtomcrypt.git

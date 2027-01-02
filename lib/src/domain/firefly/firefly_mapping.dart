@@ -453,7 +453,7 @@ List<FireflyPart> fireflyParts(
   final notes = [
     if (facts.receipt case final r? when r.trim().isNotEmpty)
       '${facts.account.name} ${r.trim()}',
-    if (role == LedgerRole.reversal) 'Reversal',
+    if (role == LedgerRole.reversal || role == LedgerRole.feeRefund) 'Reversal',
     if (e.note case final n? when n.trim().isNotEmpty) n.trim(),
   ].join('\n');
 
@@ -566,13 +566,21 @@ List<FireflyPart> fireflyParts(
       // spending: a correction of another space's part is sent as what it
       // moved, like any correction.
       break;
-    case LedgerRole.spending || LedgerRole.fee || LedgerRole.tax:
+    case LedgerRole.spending ||
+        LedgerRole.loanInterest ||
+        LedgerRole.fee ||
+        LedgerRole.feeRefund ||
+        LedgerRole.tax:
       final to = switch (role) {
-        LedgerRole.fee => payee ?? fireflyFees,
+        LedgerRole.fee || LedgerRole.feeRefund => payee ?? fireflyFees,
         LedgerRole.tax => payee ?? 'Tax',
         _ => name,
       };
-      final cat = category ?? (role == LedgerRole.fee ? fireflyFees : null);
+      final cat =
+          category ??
+          (role == LedgerRole.fee || role == LedgerRole.feeRefund
+              ? fireflyFees
+              : null);
       if (e.isOutflow) {
         spend(to, category: cat);
       } else {

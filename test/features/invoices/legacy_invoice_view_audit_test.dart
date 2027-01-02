@@ -5,6 +5,9 @@
 // (invoiceMatcherProvider, on in every Business space) use them. Each test
 // asserts the CORRECT behaviour; a failure confirms the defect. Synthetic
 // data only.
+// Moved from test_audit (T-1). T3-L3 is set to decision D-7 (28 Dec
+// 2026): the background matcher leaves a consulting invoice to consulting,
+// so neither receipt is applied and the invoice is still owed.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,7 +26,7 @@ import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/invoices/application/invoice_providers.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
 
-import '../test/helpers/test_app.dart';
+import '../../helpers/test_app.dart';
 
 const _space = Space(
   id: 'consult',
@@ -152,8 +155,8 @@ void main() {
     expect(view.paidMinor, 0);
   });
 
-  test('T3-L3 the background matcher never applies two receipts to one '
-      'consulting invoice', () async {
+  test('T3-L3 the background matcher applies neither receipt to a '
+      'consulting invoice; it stays owed', () async {
     final id = await invoice(10);
     await moneyIn(DateTime.utc(2026, 11, 20, 8));
     final controller = c.read(invoicesControllerProvider);
@@ -171,9 +174,10 @@ void main() {
     for (final p in await db.select(db.postings).get()) {
       if (p.account == BookAccount.owedToYou.key) owed += p.amountMinor;
     }
+    // Was 1 payment and 0 owed; changed by D-7.
     expect(
       {'payments on the invoice': live.length, 'Owed to you': owed},
-      {'payments on the invoice': 1, 'Owed to you': 0},
+      {'payments on the invoice': 0, 'Owed to you': 10000000},
     );
   });
 

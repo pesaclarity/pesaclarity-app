@@ -37,7 +37,7 @@ String? noticeFormat(String message) {
   return sha256.convert(utf8.encode(shape)).toString();
 }
 
-/// What "It's not money" did: how many others waiting in the message's
+/// What "Not a transaction" did: how many others waiting in the message's
 /// format it set aside with it, and how to put back exactly what it did.
 class NotMoney {
   const NotMoney({required this.more, required this.undo});

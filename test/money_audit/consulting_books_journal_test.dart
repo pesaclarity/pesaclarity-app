@@ -66,7 +66,11 @@ void main() {
         ),
       );
 
-  Future<int> invoice({String currency = 'EUR', int dayMinor = 100000}) async {
+  Future<int> invoice({
+    String currency = 'EUR',
+    int dayMinor = 100000,
+    RateChoice? rate,
+  }) async {
     final client = await repo.addClient(
       name: 'Northwind Sample',
       defaultCurrency: currency,
@@ -97,13 +101,15 @@ void main() {
     if (currency != 'KES') {
       await repo.confirmRates(
         id,
-        fees: RateChoice(
-          from: currency,
-          to: 'KES',
-          rateMicros: 147340000,
-          source: RateSource.manual,
-          effectiveFrom: CalendarDate(2026, 10, 31),
-        ),
+        fees:
+            rate ??
+            RateChoice(
+              from: currency,
+              to: 'KES',
+              rateMicros: 147340000,
+              source: RateSource.manual,
+              effectiveFrom: CalendarDate(2026, 10, 31),
+            ),
         at: at,
       );
     }
@@ -179,6 +185,81 @@ void main() {
       expect(await raw(loss, 'KES'), 0);
       expect(await kes(transit), 0);
     });
+
+    test('FX-3: the functional value is kept exactly, not rebuilt', () async {
+      await invoice();
+      await journal.sync();
+      final eur = await (db.select(
+        db.postings,
+      )..where((p) => p.currency.equals('EUR'))).get();
+      expect(eur, isNotEmpty);
+      for (final p in eur) {
+        expect(p.functionalMinor, isNotNull, reason: p.account);
+        expect(p.functionalMinor, (p.amountMinor * 147.34).round());
+      }
+      expect(await kes(fees), -14734000);
+      // A rate in millionths that no longer agrees does not move it. The
+      // journal refuses edits; the test lifts that only to prove the read.
+      await db.customStatement('DROP TRIGGER postings_never_edited');
+      await db
+          .update(db.postings)
+          .write(const PostingsCompanion(rateMicros: Value(1)));
+      expect(await kes(fees), -14734000);
+    });
+
+    test('FX-3: a posting from before version 106 reads its rate', () async {
+      await invoice();
+      await journal.sync();
+      // As kept before 106: no functional value (edits lifted for the test).
+      await db.customStatement('DROP TRIGGER postings_never_edited');
+      await db
+          .update(db.postings)
+          .write(const PostingsCompanion(functionalMinor: Value(null)));
+      expect(await kes(fees), -14734000);
+    });
+
+    test('FX-7: a rate typed the other way round converts exactly', () async {
+      // 1 KES = 0.006787 EUR. Kept to six decimals as 1 EUR = 147.340504
+      // KES, EUR 100,000 would be KES 14,734,050.40; exactly it is
+      // 100,000 / 0.006787 = KES 14,734,050.39.
+      final id = await invoice(
+        dayMinor: 10000000,
+        rate: RateChoice.entered(
+          from: 'EUR',
+          to: 'KES',
+          text: '0.006787',
+          inverse: true,
+          effectiveFrom: CalendarDate(2026, 10, 31),
+        ),
+      );
+      final snap = (await db.select(db.fxSnapshots).get()).single;
+      expect(snap.rateMicros, 147340504);
+      expect(snap.inverseRateMicros, 6787);
+      expect((await repo.referenceAmounts(id)).fees, 1473405039);
+      await journal.sync();
+      expect(await kes(fees), -1473405039);
+      await noResidue();
+    });
+
+    test(
+      'FX-7: an inverse that no longer names the rate is not used',
+      () async {
+        final id = await invoice(
+          dayMinor: 10000000,
+          rate: RateChoice.entered(
+            from: 'EUR',
+            to: 'KES',
+            text: '0.006787',
+            inverse: true,
+            effectiveFrom: CalendarDate(2026, 10, 31),
+          ),
+        );
+        await db
+            .update(db.fxSnapshots)
+            .write(const FxSnapshotsCompanion(inverseRateMicros: Value(6788)));
+        expect((await repo.referenceAmounts(id)).fees, 1473405040);
+      },
+    );
 
     test('posting is idempotent with deterministic identities', () async {
       final id = await invoice();

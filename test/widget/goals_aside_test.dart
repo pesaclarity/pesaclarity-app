@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
-import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/data/repositories/goals_repository.dart';
 import 'package:pesaclarity/src/data/repositories/ledger_answers.dart';
 import 'package:pesaclarity/src/domain/goals/goals_aside.dart';
@@ -117,12 +116,9 @@ void main() {
     await tester.scrollUntilVisible(find.text('School fees'), 200);
     expect(find.byKey(Key('goal-kept-aside-$id')), findsOneWidget);
     expect(find.text('Kept aside'), findsOneWidget);
-    final saved = await tester.runAsync(
-      () =>
-          DriftAppSettingsRepository(db)
-              .readJson(KeptAsideController.settingsKey),
-    );
-    expect(KeptAsideSettings.fromJson(saved).isKept(id!), isTrue);
+    // Kept in its table (HX-40; was: read back from the setting).
+    final saved = await tester.runAsync(() => LedgerAnswers.keptAside(db));
+    expect(saved!.isKept(id!), isTrue);
   });
 
   test('a goal kept aside comes off On hand; a dip shows once free money '
@@ -157,6 +153,32 @@ void main() {
       (await container.read(onHandProvider.future))!.goalsWantedMinor,
       _kes(18500),
     );
+  });
+
+  test('no dip is reported while On hand leaves out an account with no '
+      'rate (HX-30)', () async {
+    final db = openTestDatabase();
+    final id = await _seed(db, mpesa: 18500);
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        clockProvider.overrideWithValue(() => goalsTestNow),
+        // KES 18,500 known, and a USD account with no rate left out: the
+        // money may be there.
+        onHandProvider.overrideWith(
+          (ref) async => OnHand(
+            byAccount: {1: _kes(18500)},
+            rainyDayMinor: 0,
+            fulizaOwedMinor: 0,
+            leftOutAccountIds: const {2},
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    await container.read(keptAsideProvider.notifier).setKept(id, kept: true);
+
+    expect(await container.read(goalDipsProvider.future), isEmpty);
   });
 
   testAppWidgets('a goal in a savings app has no switch', (tester) async {

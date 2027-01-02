@@ -30,6 +30,7 @@ PartCategory? _category(int id) => (
   subcategoryId: null,
   type: CategoryType.expense,
   isDailySpending: false,
+  isLoanInterest: false,
 );
 
 void main() {

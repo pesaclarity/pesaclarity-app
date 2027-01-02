@@ -292,11 +292,21 @@ List<(SliceKey, int)> spendingPartsOf(
       parts.add((category, entry.amountMinor));
     case LedgerRole.fee:
       parts.add((const FeesSlice(), entry.amountMinor));
+    case LedgerRole.feeRefund:
+      parts.add((const FeesSlice(), -entry.amountMinor));
     case LedgerRole.debtRepayment:
       final fee = fuliza.feeOf(entry);
       if (fee > 0) parts.add((const FeesSlice(), fee));
+      // Its interest under its category, as the journal posts it: money
+      // out, a financial cost (HX-35).
+      final interest = interestOf(entry);
+      if (interest != 0) parts.add((category, interest));
     case LedgerRole.reversal when entry.isInflow:
       parts.add((category, -entry.amountMinor));
+    // Loan interest, under its category: a financial cost, still money
+    // out (HX-35).
+    case LedgerRole.loanInterest:
+      parts.add((category, loanInterestOf(entry)));
     case _:
       break;
   }

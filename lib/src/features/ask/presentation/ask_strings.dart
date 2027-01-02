@@ -81,14 +81,15 @@ abstract final class AskStrings {
     'days7': '7 days',
   };
 
-  // The money model: the offer, the download and Ask settings, Answers.
+  // The money model: the offer, the download and AI assistant settings,
+  // Answers.
   static const getBetterAnswers = 'Get better answers';
   static const gettingBetterAnswers = 'Getting better answers';
   static const offerBody =
       'Download a small money model so Ask understands more questions, '
       'on this phone.';
   static const offerFootnote =
-      'Wi-Fi only. Change it any time in Ask settings. '
+      'Wi-Fi only. Change it any time in AI assistant settings. '
       'Ask works as it does today without it.';
   static const notNow = 'Not now';
   static const keepsWorking = 'Ask keeps working while this downloads.';

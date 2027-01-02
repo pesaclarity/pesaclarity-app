@@ -75,12 +75,12 @@ class _ReviewInboxState extends ConsumerState<ReviewInboxScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Messages to check'),
+        title: const Text('Message review'),
         actions: const [AmountsEye(), SizedBox(width: 8)],
       ),
       body: switch (pending) {
         AsyncValue(hasValue: false, hasError: true) => ErrorView(
-          'Messages to check could not load.',
+          'Message review could not load.',
           onRetry: () => ref.invalidate(pendingReviewProvider),
         ),
         AsyncValue(hasValue: false) => const LoadingView(),
@@ -109,7 +109,8 @@ class _ReviewInboxState extends ConsumerState<ReviewInboxScreen> {
                     title: const Text('Skip all like this?'),
                     subtitle: Text(
                       '${rest.length} more from the same account, in the same '
-                      'words. They wait in Profile › Sorting › Skipped.',
+                      'words. They wait in Profile › Review settings › '
+                      'Deferred items.',
                     ),
                     trailing: TextButton(
                       onPressed: () async {

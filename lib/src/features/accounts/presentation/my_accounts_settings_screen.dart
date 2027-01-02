@@ -39,8 +39,9 @@ import 'mpesa_family_card.dart';
 import 'mpesa_lines_screen.dart';
 import 'mpesa_lines_sheet.dart';
 import 'sacco_screens.dart';
+import 'savings_lines_question.dart';
 
-/// Profile › My accounts: each account and the currency it counts in, the
+/// Settings › Accounts: each account and the currency it counts in, the
 /// savings apps the app keeps, such as Chumz, and the way to add or remove
 /// accounts.
 class MyAccountsSettingsScreen extends ConsumerWidget {
@@ -102,7 +103,7 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Semantics(
           identifier: SemanticIds.titleProfileMyAccounts,
-          child: const Text('My accounts'),
+          child: const Text('Accounts'),
         ),
       ),
       body: !loaded.hasValue
@@ -128,6 +129,8 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
                 ),
                 if (readsMpesa && lines.offersSplit && !lines.offerHidden)
                   const _SplitOffer(),
+                // One savings account holding two lines' moves (D-31).
+                const SavingsLinesQuestions(),
                 if (families.isNotEmpty || accounts.isNotEmpty) ...[
                   const LedgerSection('Read'),
                   for (final f in families)
@@ -189,13 +192,13 @@ class MyAccountsSettingsScreen extends ConsumerWidget {
                     if (fuliza.seen) _TrackFulizaRow(tracked: fuliza.tracked),
                   ]),
                 ],
-                const LedgerSection('Change'),
+                const LedgerSection('Account management'),
                 ...ledgerLines([
                   Semantics(
                     identifier: SemanticIds.myAccountsChoose,
                     child: ListTile(
                       key: const Key('choose-accounts'),
-                      title: const Text('Add or remove accounts'),
+                      title: const Text('Manage accounts'),
                       trailing: const Icon(Icons.chevron_right),
                       onTap: () => context.push(AppRoutes.chooseAccounts),
                     ),
@@ -441,7 +444,7 @@ class _AccountRow extends ConsumerWidget {
   }
 }
 
-/// My accounts › Hidden accounts: the accounts the person hid from lists.
+/// Accounts › Hidden accounts: the accounts the person hid from lists.
 /// They still count in totals and keep their history; each opens its page,
 /// where Hide from lists can be switched off.
 class HiddenAccountsScreen extends ConsumerWidget {

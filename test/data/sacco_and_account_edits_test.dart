@@ -11,11 +11,12 @@ import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/books/book_account.dart';
 import 'package:pesaclarity/src/domain/debts/check_off.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
+import 'package:pesaclarity/src/domain/ledger/ledger_queries.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_totals.dart';
 import 'package:pesaclarity/src/domain/payees/payee_identifier.dart';
 import 'package:pesaclarity/src/domain/plan/month_plan.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
-import 'package:pesaclarity/src/domain/wrapped/year_figures.dart';
+import 'package:pesaclarity/src/domain/wrapped/year_ledger.dart';
 
 import '../domain/fixtures.dart';
 import '../helpers/test_app.dart';
@@ -246,12 +247,20 @@ void main() {
         .actualMinor;
     expect(actualIn(payment.categoryId), kes(3000 + 3000));
 
-    final year = YearFigures.of(
+    // Your year reads the same totals through the shared query layer.
+    final queries = LedgerQueries(
+      LedgerSnapshot(generation: 0, journal: balances),
+      history: entries,
+    );
+    final year = YearLedger.read(
+      queries,
       entries,
+      spaceId: 'personal',
       from: CalendarDate(2026, 1, 1),
       to: CalendarDate(2027, 1, 1),
     );
-    expect(year.savedMinor, kes(3000 + 3000));
+    expect(year.totals.savingMinor, kes(3000 + 3000));
+    expect(year.totals.debtRepaymentMinor, kes(6500));
   });
 
   // Owner decision (23 Dec 2026, L6): a check-off leaves no message, so the

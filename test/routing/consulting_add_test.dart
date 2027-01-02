@@ -31,12 +31,12 @@ class _Setup extends BusinessSetupController {
 
 const _ids = {
   'Log time': 'log',
-  'New client': 'client',
-  'New engagement': 'engagement',
+  'Create client': 'client',
+  'Create engagement': 'engagement',
   'Create invoice': 'invoice',
-  'Record expense': 'expense',
+  'Record business expense': 'expense',
   'Add milestone': 'milestone',
-  'New vendor': 'vendor',
+  'Create vendor': 'vendor',
   'Record payment': 'pay',
 };
 
@@ -92,9 +92,12 @@ void main() {
     expect([...tops]..sort(), tops);
     // One group open at a time; together they hold all eight.
     for (final (group, labels) in [
-      ('Money', ['Record payment', 'Create invoice', 'Record expense']),
-      ('Work', ['Log time', 'New engagement', 'Add milestone']),
-      ('Contacts', ['New client', 'New vendor']),
+      (
+        'Money',
+        ['Record payment', 'Create invoice', 'Record business expense'],
+      ),
+      ('Work', ['Log time', 'Create engagement', 'Add milestone']),
+      ('Contacts', ['Create client', 'Create vendor']),
     ]) {
       final row = find.byKey(Key('plus-group-$group'));
       await tester.ensureVisible(row);

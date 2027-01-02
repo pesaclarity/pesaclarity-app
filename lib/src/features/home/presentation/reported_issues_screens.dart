@@ -250,7 +250,7 @@ class CalculationScreen extends ConsumerWidget {
     if (safe.monthly == null && safe.usual != null) {
       lines = usualLines(safe.usual!);
       from = today.addDays(-safe.usual!.days);
-    } else if (safe.untilNext case final u? when !u.balanceUnknown) {
+    } else if (safe.untilNext case final u? when !u.noFigure) {
       final r = untilNextLines(u);
       lines = r.lines;
       note = r.note;

@@ -148,6 +148,10 @@ abstract interface class PlanRepository {
   /// Throws an [ArgumentError] for anything but a palette key, and a
   /// [StateError] for a bill that is not there.
   Future<void> setRecurringColour(int id, String? colour);
+
+  /// The debts a recurring bill still running on [today] repays, so their
+  /// instalments are not set aside a second time (audit SB-8).
+  Future<Set<int>> debtsWithBills(CalendarDate today);
 }
 
 class DriftPlanRepository implements PlanRepository {
@@ -706,6 +710,19 @@ class DriftPlanRepository implements PlanRepository {
   }
 
   @override
+  Future<Set<int>> debtsWithBills(CalendarDate today) async {
+    final rows =
+        await (_db.select(_db.recurring)..where(
+              (r) =>
+                  r.debtId.isNotNull() &
+                  (r.endDate.isNull() |
+                      r.endDate.isBiggerOrEqualValue(today.startInstant)),
+            ))
+            .get();
+    return {for (final r in rows) r.debtId!};
+  }
+
+  @override
   Future<int> saveRecurring({
     int? id,
     required String name,
@@ -776,15 +793,34 @@ class DriftPlanRepository implements PlanRepository {
       kind: Value(item.kind),
       isPaid: Value(item.isPaid),
     );
+    // The day it was ticked paid, kept inside its month (D-15): stamped
+    // when it is ticked, cleared when it is unticked, kept otherwise.
+    final today = CalendarDate.local(_now());
+    final paidOn =
+        (today.isBefore(item.month.firstDay)
+                ? item.month.firstDay
+                : today.isAfter(item.month.lastDay)
+                ? item.month.lastDay
+                : today)
+            .startInstant;
     final id = item.id;
-    if (id == null) return _db.into(_db.budgetItems).insert(row);
+    if (id == null) {
+      return _db
+          .into(_db.budgetItems)
+          .insert(row.copyWith(paidOn: Value(item.isPaid ? paidOn : null)));
+    }
     return _db.transaction(() async {
       final before = await (_db.select(
         _db.budgetItems,
       )..where((b) => b.id.equals(id))).getSingleOrNull();
-      await (_db.update(
-        _db.budgetItems,
-      )..where((b) => b.id.equals(id))).write(row);
+      final ticked = item.isPaid && !(before?.isPaid ?? false);
+      await (_db.update(_db.budgetItems)..where((b) => b.id.equals(id))).write(
+        !item.isPaid
+            ? row.copyWith(paidOn: const Value(null))
+            : ticked
+            ? row.copyWith(paidOn: Value(paidOn))
+            : row,
+      );
       await _revise(
         kind: 'item',
         id: id,
@@ -801,8 +837,9 @@ class DriftPlanRepository implements PlanRepository {
   Future<void> deleteBudgetItem(int id) =>
       (_db.delete(_db.budgetItems)..where((b) => b.id.equals(id))).go();
 
-  /// Where [carriedArrears] were kept as JSON before version 102; still
-  /// written for one release, read no more (DB-43).
+  /// Where [carriedArrears] were kept as JSON before version 102. Written
+  /// beside the table until version 115 (HX-40), which removes it once the
+  /// table holds the same; read by that step alone.
   static const carriedArrearsKey = 'plan.carried_arrears';
 
   /// From [CarriedArrears] (version 102, DB-43), in Plan's order.
@@ -821,24 +858,13 @@ class DriftPlanRepository implements PlanRepository {
       ),
   ];
 
-  /// Plan's whole list of carried arrears, as it now stands: into
-  /// [CarriedArrears] in its order, and into the [carriedArrearsKey]
-  /// setting as before, for one release. The list is Plan's working state
-  /// and is written whole, as the setting always was; the closed months'
-  /// frozen figures are in `budget_snapshots` and never change here.
+  /// Plan's whole list of carried arrears, as it now stands, into
+  /// [CarriedArrears] in its order (HX-40: the table alone). The list is
+  /// Plan's working state and is written whole; the closed months' frozen
+  /// figures are in `budget_snapshots` and never change here.
   @override
   Future<void> saveCarriedArrears(List<CarriedArrear> arrears) =>
-      _db.transaction(() async {
-        await _db
-            .into(_db.appSettings)
-            .insertOnConflictUpdate(
-              AppSettingsCompanion.insert(
-                key: carriedArrearsKey,
-                value: jsonEncode([for (final a in arrears) a.toJson()]),
-              ),
-            );
-        await writeCarriedArrears(_db, arrears);
-      });
+      _db.transaction(() => writeCarriedArrears(_db, arrears));
 
   /// Where [leftOver] is kept: `yyyymm:categoryId` keys.
   static const leftOverKey = 'plan.left_over';

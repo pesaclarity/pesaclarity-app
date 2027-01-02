@@ -79,7 +79,7 @@ abstract final class FinancialTables {
     'transaction_tags': 'totals by tag',
     'payee_identifiers': 'which payee a payment is from',
     'bill_parts': 'what a bill holds, in Plan',
-    'budget_items': 'the plan',
+    'transaction_versions': "each edit's earlier values, for Undo (S4)",
     'budget_moves': 'money moved between budgets (L1-15)',
     'budget_parts': 'what a budget holds (L1-15)',
     'budget_archives': 'a budget archived leaves the plan (L1-15)',
@@ -93,6 +93,9 @@ abstract final class FinancialTables {
     'savings_entries': 'savings held',
     'savings_readings': 'savings balances read from statements',
     'account_rates': 'what savings are estimated to earn',
+    'account_rate_history':
+        'the rate in force on each day, for what savings are estimated to '
+        'earn',
     'daily_amounts': "each day's daily amount, which days are judged by",
     'imports': 'statement opening and closing balances, and their gaps',
     'moved_transactions':
@@ -103,7 +106,7 @@ abstract final class FinancialTables {
     'evidence':
         'what was deleted, moved or set aside, and pairs declined, stay out '
         'of the totals on a rescan (DB-41, A13, C1)',
-    'deleted_transactions': 'Recently deleted, with its amounts',
+    'deleted_transactions': 'Deleted transactions, with its amounts',
     'correction_trail': 'each balance correction, kept for good',
     'leakage_assessments': 'confirmed leakage counts in Insights',
     'spending_priorities': 'spending split by how essential it is',
@@ -156,6 +159,8 @@ abstract final class FinancialTables {
         "unpaid bills a closed month carried into Plan, and each one's cap",
     'kept_aside_goals':
         'what goals keep aside lowers On hand and Safe to spend',
+    // Version 114 (D-29): written with the copy of each move between spaces.
+    'space_moves': 'moves between spaces, and whether each finished',
   };
 
   /// What no money view reads, with why.
@@ -187,6 +192,10 @@ abstract final class FinancialTables {
         'leakage_assessments',
     'set_aside_messages': 'message identities only',
     'review_items': 'messages no reader could read',
+    'message_rules': 'which unread messages are set aside (S5)',
+    'account_owners':
+        'which space each account belongs to (D-22); moving its money '
+        'writes the transactions',
     'reader_templates': 'how to read messages',
     'parser_packs': 'how to read messages; retiring (DB-40): never read',
     'selected_institutions': 'which senders to read',

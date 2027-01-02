@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
+import 'package:pesaclarity/src/domain/books/business_month.dart';
 import 'package:pesaclarity/src/domain/books/business_report.dart';
 import 'package:pesaclarity/src/domain/enums.dart';
 import 'package:pesaclarity/src/domain/income/income_sources.dart';
@@ -26,6 +27,7 @@ import 'package:pesaclarity/src/features/spaces/application/business_setup_provi
 import 'package:pesaclarity/src/features/spaces/application/routing_providers.dart';
 import 'package:pesaclarity/src/features/spaces/application/spaces_providers.dart';
 import 'package:pesaclarity/src/shared/widgets/amounts_hidden.dart';
+import 'package:pesaclarity/src/shared/widgets/figures.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 class _Sources extends IncomeSourcesController {
@@ -105,6 +107,17 @@ void main() {
               costs: [PnlLine('Stock and supplies', 1620000)],
             ),
           ),
+          // This month on Business Home, from the books (HX-38, HX-39).
+          businessMonthProvider.overrideWith(
+            (ref) async => const BusinessMonth(
+              revenueMinor: 2450000,
+              costOfSalesMinor: 1100000,
+              expensesMinor: 520000,
+              topExpenses: ['Transport', 'Rent'],
+              cashReceivedMinor: 1800000,
+              owedToYouMinor: 650000,
+            ),
+          ),
           incomeSourcesProvider.overrideWith(_Sources.new),
           pendingReviewProvider.overrideWith((ref) => Stream.value(const [])),
           purposeQueueProvider.overrideWith((ref) async => const []),
@@ -145,11 +158,19 @@ void main() {
       find.text('Cash 800 · M-Pesa 2,900 · On credit 1,150'),
       findsOneWidget,
     );
-    // Profit stays below, as a line of This month.
+    // Profit stays below, in This month (HX-38: from the books' profit
+    // and loss, with revenue leading; it was a "Costs · profit" line).
     expect(find.text('This month'), findsOneWidget);
-    expect(find.text('November'), findsOneWidget);
-    expect(find.text('Costs 16,200 · profit 8,300'), findsOneWidget);
-    for (final quick in ['Bought', 'Got paid', 'Paid', 'Close day']) {
+    expect(
+      find.text('November · counted when sold or invoiced'),
+      findsOneWidget,
+    );
+    for (final quick in [
+      'Record purchase',
+      'Record payment received',
+      'Paid',
+      'Close day',
+    ]) {
       expect(find.text(quick), findsOneWidget);
     }
     expect(find.byKey(const Key('quick-money')), findsNothing);
@@ -157,6 +178,34 @@ void main() {
     expect(find.byKey(const Key('quick-more')), findsOneWidget);
     expect(find.bySemanticsLabel('More ways to record'), findsOneWidget);
     expect(find.textContaining('More:'), findsNothing);
+  });
+
+  testWidgets('this month reads the books: revenue, costs and profit add '
+      'up, with cash and what is owed beside them', (tester) async {
+    await pumpBusiness(tester, BusinessSells.products);
+
+    final hero = find.byKey(const Key('business-revenue'));
+    expect(
+      find.descendant(of: hero, matching: find.text('REVENUE')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: hero, matching: find.text('KES 24,500')),
+      findsOneWidget,
+    );
+    String valueOf(String key) =>
+        tester.widget<LabelValueRow>(find.byKey(Key('business-$key'))).value;
+    expect(valueOf('pnl-revenue'), '24,500');
+    expect(valueOf('pnl-cost-of-sales'), '-11,000');
+    expect(valueOf('pnl-expenses'), '-5,200');
+    expect(valueOf('pnl-profit'), '8,300');
+    expect(find.text('Transport, Rent'), findsOneWidget);
+    expect(valueOf('cash-received'), '18,000');
+    expect(find.text('Money in this month'), findsOneWidget);
+    expect(valueOf('owed-to-you'), '6,500');
+    expect(find.text('Unpaid invoices'), findsOneWidget);
+    // The rows of raw entries are gone: nothing beside the books.
+    expect(find.text('Stock and supplies'), findsNothing);
   });
 
   testWidgets('before the first sale, Sales today says what will show', (

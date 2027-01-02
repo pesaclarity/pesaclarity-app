@@ -87,6 +87,7 @@ import '../features/plan/presentation/plan_screen.dart';
 import '../features/privacy/presentation/policy_screen.dart';
 import '../features/privacy/presentation/privacy_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
+import '../features/review/presentation/message_rules_screen.dart';
 import '../features/review/presentation/not_yet_sorted_screen.dart';
 import '../features/review/presentation/review_inbox_screen.dart';
 import '../features/review/presentation/review_message_screen.dart';
@@ -105,6 +106,7 @@ import '../features/spaces/presentation/business_or_personal_screen.dart';
 import '../features/spaces/presentation/business_setup_screens.dart';
 import '../features/spaces/presentation/choose_space_screen.dart';
 import '../features/spaces/presentation/manage_spaces_screens.dart';
+import '../features/spaces/presentation/space_accounts_screen.dart';
 import '../features/statements/presentation/statement_import_screen.dart';
 import '../features/stock/presentation/count_stock_screen.dart';
 import '../features/stock/presentation/item_screen.dart';
@@ -170,8 +172,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       AppRoute(
         path: '/your-year/:year',
-        builder: (context, state) =>
-            YourYearScreen(year: int.parse(state.pathParameters['year']!)),
+        builder: (context, state) => YourYearScreen(
+          year: int.parse(state.pathParameters['year']!),
+          spaceId: state.uri.queryParameters['space'],
+        ),
       ),
       AppRoute(
         path: AppRoutes.yourYears,
@@ -378,6 +382,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                             path: 'skipped',
                             builder: (context, state) => const SkippedScreen(),
                           ),
+                          AppRoute(
+                            path: 'rules',
+                            builder: (context, state) =>
+                                const MessageRulesScreen(),
+                            routes: [
+                              AppRoute(
+                                path: ':id',
+                                builder: (context, state) => MessageRuleScreen(
+                                  id: int.parse(state.pathParameters['id']!),
+                                ),
+                              ),
+                            ],
+                          ),
                         ],
                       ),
                       AppRoute(
@@ -497,6 +514,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                             path: 'deleted-transactions',
                             builder: (context, state) =>
                                 const RecentlyDeletedTransactionsScreen(),
+                          ),
+                          AppRoute(
+                            path: 'accounts',
+                            builder: (context, state) =>
+                                const SpaceAccountsScreen(),
                           ),
                           AppRoute(
                             path: 'delete-all',

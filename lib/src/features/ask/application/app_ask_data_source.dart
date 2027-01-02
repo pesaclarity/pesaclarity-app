@@ -6,7 +6,6 @@ import '../../../data/database/app_database.dart';
 import '../../../data/database/database_providers.dart';
 import '../../../data/repositories/ask_queries.dart';
 import '../../../data/repositories/ask_repository.dart';
-import '../../../data/repositories/debts_repository.dart';
 import '../../../data/repositories/fuliza_tracking.dart';
 import '../../../data/repositories/goals_repository.dart';
 import '../../../data/repositories/journal_repository.dart';
@@ -23,6 +22,7 @@ import '../../../domain/time/calendar.dart';
 import '../../balances/application/balances_providers.dart';
 import '../../business_insights/application/business_report_providers.dart';
 import '../../currency/application/currency_controller.dart';
+import '../../debts/application/debts_overview_provider.dart';
 import '../../home/application/home_safe_provider.dart';
 import '../../home/application/upcoming_bills_provider.dart';
 import '../../ledger/application/ledger_queries_providers.dart';
@@ -83,12 +83,22 @@ class AppAskDataSource implements AskDataSource {
   ];
 
   @override
-  Future<List<AskLine>> debts() async => [
-    for (final d
-        in await _ref.read(debtsRepositoryProvider).debts(today: _today))
-      if (d.balanceMinor > 0 && d.currency == BaseCurrency.code)
-        AskLine(d.lender, d.balanceMinor),
-  ];
+  /// What you owe, line by line, as Debts shows it: every debt (another
+  /// currency at today's rate), Fuliza on each line and borrowed money no
+  /// debt holds, so the total is Debts' and Goals' (NW-4).
+  Future<List<AskLine>> debts() async {
+    // Listened to while it loads: a provider nothing listens to is paused
+    // and would never give its value.
+    final listened = _ref.listen(debtsOverviewProvider.future, (_, _) {});
+    try {
+      return [
+        for (final l in (await listened.read()).owed.lines)
+          if (l.minor > 0) AskLine(l.name, l.minor),
+      ];
+    } finally {
+      listened.close();
+    }
+  }
 
   @override
   Future<List<AskLine>> lent() async {

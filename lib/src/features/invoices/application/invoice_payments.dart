@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/money/exact_rate.dart';
 import '../../../core/money/money.dart';
 import '../../../core/time/clock.dart';
 import '../../../data/currency/currency_service.dart'
@@ -26,10 +27,23 @@ import 'invoice_providers.dart';
 FxRate? referenceRate(Ref ref, String from, String to, DateTime when) {
   if (from == to) return const FxRate(FxRate.scale);
   final converter = ref.read(currencyConverterProvider);
-  final a = converter.rateOn(from, when)?.rate;
-  final b = converter.rateOn(to, when)?.rate;
-  if (a == null || b == null || a <= 0) return null;
-  return FxRate.fromDouble(b / a);
+  final a = converter.rateOn(from, when);
+  final b = converter.rateOn(to, when);
+  if (a == null || b == null || a.rate <= 0) return null;
+  return exactReference(a.exact, b.exact) ?? FxRate.fromDouble(b.rate / a.rate);
+}
+
+/// The reference rate from the two rates as kept, exactly: one unit of the
+/// first currency in the second, where one base unit buys [a] of the first
+/// and [b] of the second, rounded once to millionths (Phase 1, FX-6). Null
+/// when either is not known exactly.
+FxRate? exactReference(ExactRate? a, ExactRate? b) {
+  if (a == null || b == null) return null;
+  final r = ExactRate.ratio(
+    BigInt.from(b.numerator) * BigInt.from(a.denominator),
+    BigInt.from(b.denominator) * BigInt.from(a.numerator),
+  );
+  return r == null || r.micros <= 0 ? null : FxRate(r.micros);
 }
 
 /// Money in that may pay an invoice, with its account.

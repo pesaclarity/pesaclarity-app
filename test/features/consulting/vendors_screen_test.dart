@@ -51,7 +51,7 @@ void main() {
     expect(find.text('No vendors yet.'), findsOneWidget);
     await tester.tap(find.byKey(const Key('vendors-new')));
     await settleFrames(tester);
-    expect(find.text('New vendor'), findsWidgets);
+    expect(find.text('Create vendor'), findsWidgets);
     await tester.enterText(
       find.byKey(const Key('vendor-form-name')),
       'Cloud host',

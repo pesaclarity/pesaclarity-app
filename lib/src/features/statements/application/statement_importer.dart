@@ -684,7 +684,7 @@ class StatementImporter {
       await _transactions.setRateGot(
         record.id,
         currency: line.currency,
-        rate: rate,
+        exact: rate,
       );
     }
     return took;

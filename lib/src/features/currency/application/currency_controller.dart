@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/money/exact_rate.dart';
 import '../../../core/money/exchange_rates.dart';
 import '../../../data/currency/currency_service.dart' as svc;
 import '../../../data/repositories/transactions_repository.dart';
@@ -55,16 +56,17 @@ Converted? baseValueOf(WidgetRef ref, TransactionInfo record) {
           record.occurredAt,
           gotCurrency: record.fxRateCurrency,
           gotRate: record.rateGot,
+          gotExact: record.rateGotExact,
         );
 }
 
-/// The rate the person got for payment [id], against [currency]; with no
-/// [rate], the day's rate again.
+/// The rate the person got for payment [id], against [currency], kept
+/// exactly; with no [rate], the day's rate again.
 Future<void> saveRateGot(
   WidgetRef ref,
   int id, {
   required String currency,
-  double? rate,
+  ExactRate? rate,
 }) => ref
     .read(transactionsRepositoryProvider)
-    .setRateGot(id, currency: currency, rate: rate);
+    .setRateGot(id, currency: currency, exact: rate);

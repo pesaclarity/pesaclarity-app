@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pesaclarity/src/core/time/clock.dart';
 import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
+import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/features/tax/application/tax_providers.dart';
 import 'package:pesaclarity/src/features/wrapped/application/wrapped_providers.dart';
 
@@ -49,7 +50,10 @@ void main() {
 
   final followed = <String, ProviderListenable<AsyncValue<Object?>>>{
     'consultingWhtProvider': consultingWhtProvider,
-    'yearReviewProvider': yearReviewProvider(2026),
+    'yearReviewProvider': yearReviewProvider((
+      year: 2026,
+      spaceId: personalSpaceId,
+    )),
   };
 
   for (final MapEntry(key: name, value: provider) in followed.entries) {

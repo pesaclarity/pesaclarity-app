@@ -6,6 +6,7 @@ import '../../../domain/ledger/not_yet_sorted.dart';
 import '../../../routing/app_routes.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../theme/pesa_colors.dart';
+import '../../spaces/application/space_accounts.dart';
 import '../application/not_yet_sorted_provider.dart';
 
 /// "KES 12,400 not yet sorted", with what makes it up under it, while any
@@ -16,10 +17,18 @@ class NotYetSortedCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final sorted = ref.watch(notYetSortedProvider).value;
-    if (sorted == null || sorted.isEmpty) return const SizedBox.shrink();
+    final sorted =
+        ref.watch(notYetSortedProvider).value ?? const NotYetSorted();
+    // Accounts found in Personal that nobody owns yet are asked about on
+    // Not yet sorted too (D-23).
+    final accounts = ref.watch(unsortedAccountsProvider).value?.length ?? 0;
+    if (sorted.isEmpty && accounts == 0) return const SizedBox.shrink();
     final colors = PesaColors.of(context);
-    final parts = sorted.parts;
+    final parts = [
+      ...sorted.parts,
+      if (accounts == 1) '1 new account',
+      if (accounts > 1) '$accounts new accounts',
+    ];
     // With no amount known, as when no message could be read, the parts
     // are the title.
     final title = sorted.hasAmount

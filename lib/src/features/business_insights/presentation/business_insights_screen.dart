@@ -25,7 +25,7 @@ import '../../tax/application/tax_providers.dart';
 import '../application/business_report_providers.dart';
 
 /// The period the business's Insights shows, kept while the app is open so
-/// Full records and Make a report start from it.
+/// Full records and Create report start from it.
 final insightsRangeProvider =
     NotifierProvider<InsightsRangeController, ReportRange>(
       InsightsRangeController.new,
@@ -204,7 +204,7 @@ class _Profit extends ConsumerWidget {
       currency: ref.watch(baseCurrencyProvider),
       belowZero: profit < 0,
       caption: [
-        '${onlySales ? 'Sales' : 'In'} ${plain(pnl.incomeMinor)}',
+        '${onlySales ? 'Sales' : 'Revenue'} ${plain(pnl.incomeMinor)}',
         'costs ${plain(pnl.costsMinor)}',
         ?compared,
       ].join(' · '),

@@ -15,7 +15,7 @@ const spacesListKey = 'spaces.list';
 /// keys of the locked copies.
 const keptSpacesKey = 'spaces.kept';
 
-/// Where Personal's settings keep the Business or personal rules.
+/// Where Personal's settings keep the Transaction routing rules.
 const routingRulesKey = 'routing.rules';
 
 /// Personal's settings that are about every space, not Personal's own

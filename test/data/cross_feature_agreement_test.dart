@@ -23,8 +23,8 @@
 // and a lender's statement on 20 Nov saying 102,000 is owed: 2,000 of
 // interest the app had not recorded (an adjustment entry on no account).
 // - Income 50,000; money in 50,000.
-// - Spending 14,000 + 2,000 interest = 16,000; charges 30; money out
-//   16,030.
+// - Spending 14,000; charges 30; loan interest 2,000, a financial cost
+//   (HX-35), so financial costs 2,030; money out 16,030.
 // - Debt 102,000 (Fuliza owes nothing); net worth 47,970 - 102,000 =
 //   -54,030.
 // - Books: income 50,000, costs 16,030, so 33,970 = money in - money out.
@@ -288,9 +288,13 @@ void main() {
       at: eat(2026, 11, 20),
     );
     final income = kes(50000);
-    final spending = kes(14000 + 2000);
+    // Loan interest is a financial cost, never spending (HX-35; was:
+    // spending 14,000 + 2,000 of interest, charges 30). A "fees" figure
+    // shows fees alone; financial costs hold the interest once.
+    final spending = kes(14000);
     final charges = kes(30);
-    final moneyOut = spending + charges;
+    final financialCosts = charges + kes(2000);
+    final moneyOut = spending + financialCosts;
     final debt = kes(102000);
     final netWorth = kes(47970) - debt;
     final today = CalendarDate(2026, 11, 28);
@@ -304,7 +308,7 @@ void main() {
     expect(queries.income(scope).value, income);
     expect(queries.moneyIn(scope).value, income);
     expect(queries.spending(scope).value, spending);
-    expect(queries.charges(scope).value, charges);
+    expect(queries.charges(scope).value, financialCosts);
     expect(queries.moneyOut(scope).value, moneyOut);
 
     // Home: this month's money in and out.
@@ -339,7 +343,7 @@ void main() {
     final window = await read(insightsWindowTotalsProvider.future);
     expect(window.moneyInMinor, income);
     expect(window.spendingMinor, spending);
-    expect(window.feesMinor, charges);
+    expect(window.feesMinor, financialCosts);
 
     // Plan and the budget alert notification: Food 2,000 of 2,500.
     final plan = await read(planViewProvider(month).future);
@@ -375,9 +379,10 @@ void main() {
     expect((await ask.debts()).fold(0, (sum, l) => sum + l.amountMinor), debt);
 
     // Debts and Goals: what is owed and net worth.
-    expect((await read(debtsOverviewProvider.future)).remainingMinor, debt);
+    expect((await read(debtsOverviewProvider.future)).owed.totalMinor, debt);
     final goals = await read(goalsOverviewProvider.future);
     expect(goals.netWorth.debtsMinor, debt);
+    expect(goals.owed.totalMinor, debt);
     expect(goals.netWorth.valueMinor, netWorth);
     expect(queries.debt(scope, registers: _registers(debt)).value, debt);
 

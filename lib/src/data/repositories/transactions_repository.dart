@@ -3,8 +3,8 @@ import 'dart:math';
 import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/money/exact_rate.dart';
 import '../../core/money/exchange_rates.dart';
-import '../../core/money/money.dart';
 import '../../domain/categories/default_categories.dart';
 import '../../domain/ledger/balances.dart';
 import '../../domain/ledger/cross_currency_transfers.dart';
@@ -158,9 +158,15 @@ abstract interface class TransactionsRepository {
   Future<Set<TransferPair>> declinedTransfers();
 
   /// Saves the rate the person got for transaction [id]: one [currency]
-  /// bought [rate] of the transaction's currency. A null [rate] goes back to
-  /// the rates of its day.
-  Future<void> setRateGot(int id, {required String currency, double? rate});
+  /// bought [rate] of the transaction's currency, kept exactly ([exact],
+  /// else [rate] as the decimal it prints as) beside its millionths
+  /// (Phase 1, FX-1). With neither it goes back to the rates of its day.
+  Future<void> setRateGot(
+    int id, {
+    required String currency,
+    double? rate,
+    ExactRate? exact,
+  });
 
   /// Emits whenever something behind the ledger changes: transactions, their
   /// tags, payees, categories, accounts or the plan.
@@ -946,15 +952,22 @@ class DriftTransactionsRepository implements TransactionsRepository {
   }
 
   @override
-  Future<void> setRateGot(int id, {required String currency, double? rate}) =>
-      (_db.update(_db.transactions)..where((t) => t.id.equals(id))).write(
-        TransactionsCompanion(
-          fxRateCurrency: Value(rate == null || rate <= 0 ? null : currency),
-          fxRateMicros: Value(
-            rate == null || rate <= 0 ? null : (rate * 1e6).round(),
-          ),
-        ),
-      );
+  Future<void> setRateGot(
+    int id, {
+    required String currency,
+    double? rate,
+    ExactRate? exact,
+  }) {
+    final kept = exact ?? (rate == null ? null : ExactRate.of(rate));
+    return (_db.update(_db.transactions)..where((t) => t.id.equals(id))).write(
+      TransactionsCompanion(
+        fxRateCurrency: Value(kept == null ? null : currency),
+        fxRateMicros: Value(kept?.micros),
+        fxRateNum: Value(kept?.numerator),
+        fxRateDen: Value(kept?.denominator),
+      ),
+    );
+  }
 
   @override
   Future<void> saveTransferPairs(
@@ -1357,6 +1370,9 @@ Future<List<LedgerEntry>> handPaymentInterest(
           currency: debt.currency,
           categoryId: category?.id,
           categoryType: CategoryType.expense,
+          // Loan interest, a financial cost (HX-35), whatever the
+          // category is called today.
+          isLoanInterest: true,
           source: TransactionSource.manual,
           payeeName: debt.lender,
           note: debt.lender,
@@ -1365,8 +1381,8 @@ Future<List<LedgerEntry>> handPaymentInterest(
 }
 
 /// Each loan's dated interest adjustments (Debts › Check against lender)
-/// with time in `[from, to)`, as spending under Loan interest, oldest
-/// first. The interest raised what is owed, so it is a cost in its period
+/// with time in `[from, to)`, as loan interest (a financial cost, HX-35)
+/// under Loan interest, oldest first. The interest raised what is owed, so it is a cost in its period
 /// on every page that counts costs, as interest paid by hand is
 /// ([handPaymentInterest]). Each entry is on no account (id 0) and carries
 /// [interestAdjustmentEntryId], so it is never listed, never moves a
@@ -1406,6 +1422,9 @@ Future<List<LedgerEntry>> loanInterestAdjustments(
           currency: debt.currency,
           categoryId: category?.id,
           categoryType: CategoryType.expense,
+          // Loan interest, a financial cost (HX-35), whatever the
+          // category is called today.
+          isLoanInterest: true,
           source: TransactionSource.manual,
           payeeName: debt.lender,
           note: r.reason,
@@ -1459,6 +1478,7 @@ Future<List<LedgerEntry>> withSplitParts(
         subcategoryId: parent == null ? null : own.id,
         type: top.type,
         isDailySpending: top.isDailySpending,
+        isLoanInterest: top.key == loanInterestCategoryKey,
       );
     },
   );
@@ -1501,6 +1521,8 @@ class _RowReader {
       currency: d['currency']! as String,
       fxRateMicros: d['fx_rate_micros'] as int?,
       fxRateCurrency: d['fx_rate_currency'] as String?,
+      fxRateNum: d['fx_rate_num'] as int?,
+      fxRateDen: d['fx_rate_den'] as int?,
       payeeId: d['payee_id'] as int?,
       counterpartyKind: _enum(
         _counterparties,
@@ -1569,6 +1591,14 @@ class _RowReader {
   }
 }
 
+/// The rate the person got for [record], kept exactly, when it still
+/// agrees with its millionths (Phase 1, FX-1); null otherwise.
+ExactRate? exactRateGot(TransactionRecord record) => ExactRate.kept(
+  micros: record.fxRateMicros,
+  numerator: record.fxRateNum,
+  denominator: record.fxRateDen,
+);
+
 /// [record] in the base currency: at the rate the person got for it, when
 /// they set one, else at the rates of its day. Null with no rate.
 Converted? convertRecord(
@@ -1580,6 +1610,7 @@ Converted? convertRecord(
   record.occurredAt,
   gotCurrency: record.fxRateCurrency,
   gotRate: record.fxRateMicros == null ? null : record.fxRateMicros! / 1e6,
+  gotExact: exactRateGot(record),
 );
 
 /// What [record] moved in [currency], such as a card payment in dollars in
@@ -1598,40 +1629,34 @@ int? recordIn(
       record.occurredAt,
       gotCurrency: record.fxRateCurrency,
       gotRate: record.fxRateMicros == null ? null : record.fxRateMicros! / 1e6,
+      gotExact: exactRateGot(record),
     )
     ?.minor;
 
 /// The rate the person got for [record], a payment in another currency,
 /// when its account's own statement line says it took [accountMinor] of
 /// [currency]: one [currency] bought this much of the payment's currency,
-/// as [TransactionsRepository.setRateGot] keeps it. Null when [atDayRates],
-/// what the rates of its day give, is at least as close: kept in
-/// millionths, a rate can only come close to [accountMinor].
-double? rateGotFrom(
+/// exactly, from the two amounts (Phase 1, FX-1), as
+/// [TransactionsRepository.setRateGot] keeps it. Null when [atDayRates],
+/// what the rates of its day give, is at least as close.
+ExactRate? rateGotFrom(
   TransactionRecord record,
   int accountMinor,
   String currency, {
   required int? atDayRates,
 }) {
-  if (accountMinor <= 0 || record.amountMinor <= 0) return null;
-  double major(int minor, String code) {
-    var value = minor.toDouble();
-    for (var d = minorUnitDigits(code); d > 0; d--) {
-      value /= 10;
-    }
-    return value;
-  }
-
-  final rate =
-      major(record.amountMinor, record.currency) /
-      major(accountMinor, currency);
-  final micros = (rate * 1e6).round();
-  if (micros <= 0) return null;
-  final atRate = convertMinor(
+  final rate = ExactRate.fromAmounts(
+    fromMinor: accountMinor,
+    fromCurrency: currency,
+    toMinor: record.amountMinor,
+    toCurrency: record.currency,
+  );
+  if (rate == null) return null;
+  final atRate = convertMinorExact(
     record.amountMinor,
     from: record.currency,
     to: currency,
-    rate: 1e6 / micros,
+    rate: rate.inverse,
   );
   if (atDayRates != null &&
       (atRate - accountMinor).abs() >= (atDayRates - accountMinor).abs()) {
@@ -1706,6 +1731,7 @@ LedgerEntry _toLedgerEntry(
           gotRate: record.fxRateMicros == null
               ? null
               : record.fxRateMicros! / 1e6,
+          gotExact: exactRateGot(record),
         );
   final converted = conversion != null;
   int? inBase(int? minor) => minor == null || !converted
@@ -1768,6 +1794,7 @@ LedgerEntry _toLedgerEntry(
     subcategoryId: parent == null ? null : own!.id,
     categoryType: held ? CategoryType.transfer : category?.type,
     isDailySpending: !held && (category?.isDailySpending ?? false),
+    isLoanInterest: !held && category?.key == loanInterestCategoryKey,
     categoryIsAuto: !saved && !held && applied.isCategoryAuto,
     needsPurpose: applied.needsPurpose,
     // An unconfirmed guess from before pairs kept their proof reads as
@@ -1802,6 +1829,7 @@ LedgerEntry _toLedgerEntry(
     originalCurrency: converted ? record.currency : null,
     linkedSpaceId: record.linkedSpaceId,
     gotRateMicros: record.fxRateMicros,
+    gotRateExact: exactRateGot(record),
     gotRateCurrency: record.fxRateCurrency,
     lentLoanId: record.lentLoanId,
     repaysFamilyLoan:

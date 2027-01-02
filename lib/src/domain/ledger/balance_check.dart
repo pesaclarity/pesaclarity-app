@@ -83,6 +83,15 @@ class GapHint {
   final GapFix? fix;
 }
 
+/// A balance kept from a balance enquiry on [accountId] (S6, L-4): what
+/// the institution said the balance was [at], with no transaction.
+typedef BalanceEnquiry = ({
+  int observationId,
+  int accountId,
+  DateTime at,
+  int balanceMinor,
+});
+
 /// Two checkpoints on one account whose entries do not add up.
 class BalanceGap {
   const BalanceGap({
@@ -208,10 +217,16 @@ class AccountCheck {
 /// differences are added up per account and calendar month: once they come
 /// to more than one unit, they are a [GapCause.rounding] gap (B3), as the
 /// books keep every one of them in Not yet sorted.
+///
+/// [enquiries] are balances the person kept from balance enquiries (S6,
+/// L-4, D-19): each is checked against what the entries say at its time,
+/// once the account has a starting figure, and one that does not follow
+/// is a gap closing on it. They move no figure and start nothing.
 AccountCheck checkAccount(
   AccountOpening account,
-  Iterable<LedgerEntry> entries,
-) {
+  Iterable<LedgerEntry> entries, {
+  Iterable<BalanceEnquiry> enquiries = const [],
+}) {
   final all = entries.toList();
   final walk = WalletWalk.of(account, all);
   final own = walk.entries;
@@ -235,7 +250,60 @@ AccountCheck checkAccount(
         if (_chronological(x, to) <= 0) x,
   ];
 
+  final waiting = [
+    for (final q in enquiries)
+      if (q.accountId == account.id) q,
+  ]..sort((a, b) => a.at.compareTo(b.at));
+  var nextEnquiry = 0;
+  // Checks the kept enquiries before [until] (all, when null) against
+  // what the entries say then.
+  void checkEnquiries([DateTime? until]) {
+    while (nextEnquiry < waiting.length &&
+        (until == null || waiting[nextEnquiry].at.isBefore(until))) {
+      final q = waiting[nextEnquiry++];
+      if (previous == null && !account.openingFixed) continue;
+      if ((q.balanceMinor - running).abs() <= tolerance) continue;
+      final to = LedgerEntry(
+        id: enquiryEntryId(q.observationId),
+        accountId: account.id,
+        occurredAt: q.at,
+        amountMinor: 0,
+        direction: TransactionDirection.inflow,
+        kind: TransactionKind.bank,
+        currency: account.currency,
+        source: TransactionSource.manual,
+        claimedBalanceMinor: q.balanceMinor,
+      );
+      final between = [
+        for (final x in since(previous, to))
+          if (!x.occurredAt.isAfter(q.at)) x,
+      ];
+      final from = previous ?? (between.isEmpty ? to : between.first);
+      gaps.add(
+        BalanceGap(
+          accountId: account.id,
+          from: from,
+          to: to,
+          expectedMinor: running,
+          reportedMinor: q.balanceMinor,
+          between: between,
+          claimed: true,
+          hints: _hints(
+            account,
+            walk,
+            between,
+            all,
+            from,
+            to,
+            q.balanceMinor - running,
+          ),
+        ),
+      );
+    }
+  }
+
   for (final e in own) {
+    checkEnquiries(e.occurredAt);
     if (e.isCorrection && e.balanceAfterMinor != null) {
       lastCounted = e.occurredAt;
     }
@@ -338,6 +406,8 @@ AccountCheck checkAccount(
       running = claimed;
     }
   }
+
+  checkEnquiries();
 
   final last = lastReported ?? lastSet;
   final status = account.type == AccountType.cash && last == null

@@ -19,8 +19,10 @@ import 'package:pesaclarity/src/features/home/presentation/reported_issues_scree
 import 'package:pesaclarity/src/features/home/presentation/your_month_section.dart';
 import 'package:pesaclarity/src/features/profile/presentation/profile_screen.dart';
 import 'package:pesaclarity/src/features/review/application/review_providers.dart';
+import 'package:pesaclarity/src/features/review/presentation/message_rules_screen.dart';
 import 'package:pesaclarity/src/features/review/presentation/review_inbox_screen.dart';
 import 'package:pesaclarity/src/features/review/presentation/review_message_screen.dart';
+import 'package:pesaclarity/src/features/review/presentation/sorting_screens.dart';
 import 'package:pesaclarity/src/routing/app_routes.dart';
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
@@ -250,6 +252,24 @@ Future<ProviderContainer> pumpBalances(
                 path: ':id',
                 builder: (_, state) =>
                     IssueScreen(issueId: state.pathParameters['id']!),
+              ),
+            ],
+          ),
+          GoRoute(
+            path: 'profile/sorting',
+            builder: (_, _) => const SortingScreen(),
+            routes: [
+              GoRoute(
+                path: 'rules',
+                builder: (_, _) => const MessageRulesScreen(),
+                routes: [
+                  GoRoute(
+                    path: ':id',
+                    builder: (_, state) => MessageRuleScreen(
+                      id: int.parse(state.pathParameters['id']!),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

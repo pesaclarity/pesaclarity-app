@@ -85,8 +85,11 @@ void _sheet(
     );
     await settleFrames(tester);
     await tester.tap(find.text('Open'));
+    // Bounded: a sheet with a spinner or a repeating animation never
+    // settles, and pumpAndSettle would spin until it times out (L-7). The
+    // sheet's open animation takes 250 ms, well inside these frames.
     await settleFrames(tester);
-    await tester.pumpAndSettle();
+    await settleFrames(tester);
     await snap(tester);
   });
 }

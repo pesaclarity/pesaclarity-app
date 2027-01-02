@@ -41,6 +41,8 @@ class SpaceSummary {
     this.paidYourselfMinor = 0,
     this.payersCount = 0,
     this.loansOutCount = 0,
+    this.balanceWithout = const [],
+    this.otherCurrencyCount = 0,
   });
 
   /// Sums [history] from the start of the period to [today].
@@ -55,6 +57,7 @@ class SpaceSummary {
     required CalendarDate today,
     required Map<int, SummaryCategory> categories,
     required int balanceMinor,
+    List<String> balanceWithout = const [],
   }) {
     final month = today.yearMonth.firstDay;
     final from = kind == SpaceKind.farm
@@ -68,6 +71,7 @@ class SpaceSummary {
     var paidYourself = 0;
     final payers = <int>{};
     var loansOut = 0;
+    var otherCurrency = 0;
     for (final e in history) {
       if (e.occurredAt.isBefore(start) || !e.occurredAt.isBefore(end)) {
         continue;
@@ -85,11 +89,14 @@ class SpaceSummary {
       }
       if (category?.key == 'member_loans' && e.isOutflow) loansOut++;
       // As the totals count it: in the space's own currency, with a refund
-      // taking off what its category spent.
-      if (e.currency != BaseCurrency.code) continue;
+      // taking off what its category spent. Others are counted, to be said.
+      if (e.currency != BaseCurrency.code) {
+        if (role != LedgerRole.ownTransfer) otherCurrency++;
+        continue;
+      }
       final amount = role == LedgerRole.tax
           ? (e.isInflow ? -e.amountMinor : e.amountMinor)
-          : spendingOf(e) + incomeOf(e);
+          : spendingOf(e) + loanInterestOf(e) + incomeOf(e);
       if (category != null && amount != 0) {
         final income =
             role == LedgerRole.income ||
@@ -125,6 +132,8 @@ class SpaceSummary {
       },
       outMinor: totals.spendingMinor + totals.feesMinor + totals.taxMinor,
       balanceMinor: balanceMinor,
+      balanceWithout: balanceWithout,
+      otherCurrencyCount: otherCurrency,
       rows: rows.take(summaryRows).toList(),
       paidYourselfMinor: paidYourself,
       payersCount: payers.length,
@@ -139,8 +148,17 @@ class SpaceSummary {
   final int inMinor;
   final int outMinor;
 
-  /// Money across the space's accounts now.
+  /// Money across the space's accounts now, in the base currency.
   final int balanceMinor;
+
+  /// Accounts left out of [balanceMinor] for want of an exchange rate,
+  /// named: the balance is then a part, said as one (HX-32).
+  final List<String> balanceWithout;
+
+  /// Records in the period in another currency, which money in, money out
+  /// and profit leave out, as the books do: said, not dropped silently
+  /// (HX-32).
+  final int otherCurrencyCount;
 
   /// The largest categories, money in first.
   final List<SummaryRow> rows;
@@ -159,6 +177,15 @@ class SpaceSummary {
     SpaceKind.household => 'Left for the home this month',
     SpaceKind.savingsGroup => "In the group's pot",
     SpaceKind.personal || SpaceKind.other => 'Balance',
+  };
+
+  /// Whether the main figure is [balanceMinor].
+  bool get showsBalance => switch (kind) {
+    SpaceKind.savingsGroup || SpaceKind.personal || SpaceKind.other => true,
+    SpaceKind.business ||
+    SpaceKind.rentalProperty ||
+    SpaceKind.farm ||
+    SpaceKind.household => false,
   };
 
   /// The main figure.
@@ -181,6 +208,8 @@ class SpaceSummary {
         inMinor: inMinor,
         outMinor: outMinor,
         balanceMinor: balanceMinor,
+        balanceWithout: balanceWithout,
+        otherCurrencyCount: otherCurrencyCount,
         rows: rows,
         paidYourselfMinor: paidYourselfMinor,
         payersCount: payersCount,

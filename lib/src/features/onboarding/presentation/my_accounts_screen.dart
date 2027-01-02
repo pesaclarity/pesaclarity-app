@@ -28,7 +28,7 @@ class MyAccountsScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Semantics(
           identifier: SemanticIds.titleMyAccounts,
-          child: const Text('My accounts'),
+          child: const Text('Accounts'),
         ),
       ),
       body: SafeArea(

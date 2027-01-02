@@ -187,7 +187,7 @@ void main() {
   });
 
   testAppWidgets(
-    'Settings › More for this space: a business chooses when its day ends',
+    'Settings › Space settings: a business chooses when its day ends',
     (tester) async {
       final db = openTestDatabase();
       addTearDown(db.close);

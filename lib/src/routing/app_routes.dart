@@ -21,7 +21,9 @@ abstract final class AppRoutes {
   static const home = '/home';
 
   /// "Your year" for [year], played as a story.
-  static String yourYear(int year) => '/your-year/$year';
+  static String yourYear(int year, {String? spaceId}) => spaceId == null
+      ? '/your-year/$year'
+      : '/your-year/$year?space=${Uri.encodeQueryComponent(spaceId)}';
 
   /// Every year with transactions, each with its story.
   static const yourYears = '/your-years';
@@ -77,6 +79,10 @@ abstract final class AppRoutes {
   /// Profile › Sorting, and what was skipped.
   static const sorting = '/home/profile/sorting';
   static const skipped = '/home/profile/sorting/skipped';
+
+  /// Profile › Sorting › Message rules (Phase 1, screen 2), and one rule.
+  static const messageRules = '/home/profile/sorting/rules';
+  static String messageRule(int id) => '$messageRules/$id';
   static const myAccounts = '/home/profile/accounts';
 
   /// Every account's balance, and the balance check.
@@ -106,6 +112,9 @@ abstract final class AppRoutes {
   static const recentlyDeletedTransactions =
       '/home/profile/spaces/deleted-transactions';
   static const deleteAll = '/home/profile/spaces/delete-all';
+
+  /// Every account and the space it counts in (D-22); Personal keeps it.
+  static const spaceAccounts = '/home/profile/spaces/accounts';
   static String spaceSettings(String id) => '/home/profile/spaces/$id';
   static String clearSpace(String id) => '/home/profile/spaces/$id/clear';
   static String shareSpace(String id) => '/home/profile/spaces/$id/share';

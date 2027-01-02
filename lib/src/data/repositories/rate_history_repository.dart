@@ -39,7 +39,7 @@ class DriftRateHistoryRepository implements RateHistoryRepository {
   @override
   Future<RateHistory> read() => RateStore.days(_db);
 
-  /// Into the rate store, and `rate_snapshots` as before version 102.
+  /// Into the rate store alone (version 116).
   @override
   Future<void> keep(CalendarDate day, ExchangeRates rates) =>
       RateStore.keepDay(_db, day, rates);

@@ -167,6 +167,34 @@ void main() {
       );
     });
 
+    // Phase 3, R-9: "You have received ... from Example Mutual Mobile
+    // Services 600000" names the sender's paybill. Money from someone's
+    // paybill is never money in through the owner's own till or paybill,
+    // even one the owner named with the same number.
+    test("the sender's paybill or till is never the owner's channel", () {
+      for (final kind in [
+        PayeeIdentifierKind.paybill,
+        PayeeIdentifierKind.till,
+      ]) {
+        final channel = receivedThrough(
+          isInflow: true,
+          kind: TransactionKind.received,
+          counterpartyKind: kind,
+        );
+        expect(channel, unclear, reason: '$kind');
+        final named = shared.withChannels(
+          'mpesa',
+          shared
+              .channelsOn('mpesa')
+              .withNumber(ChannelKind.paybill, '600000', 'stall')
+              .withNumber(ChannelKind.till, '600000', 'stall'),
+        );
+        final route = named.routeOf('mpesa', channel);
+        expect(route.spaceId, isNull, reason: 'asked, never routed by it');
+        expect(route.asksNumber, isFalse, reason: 'never asked as ours');
+      }
+    });
+
     test('a till or paybill is read from how the invoices say to pay', () {
       expect(channelFromPayLine('Till 123456'), (ChannelKind.till, '123456'));
       expect(channelFromPayLine('Paybill 400200 account 12'), (

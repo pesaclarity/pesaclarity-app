@@ -4,6 +4,7 @@ import '../enums.dart';
 import '../insights/leakage.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_totals.dart';
+import '../plan/bill_placements.dart';
 import '../plan/month_plan.dart';
 import '../plan/plan_payment.dart';
 import '../time/calendar.dart';
@@ -68,6 +69,7 @@ class HealthInputs {
     Iterable<LeakageAssessment> leakageAssessments = const [],
     Iterable<MarkedPaidBill> markedPaid = const [],
     Set<int> heldOut = const {},
+    BillPlacements placed = BillPlacements.none,
     LedgerTotals? totals,
     MonthReview? review,
   }) {
@@ -89,6 +91,7 @@ class HealthInputs {
       journal: journal,
       markedPaidMinor: markedPaidTotals(markedPaid),
       heldOut: heldOut,
+      placements: placed.withMarks(markedPaid),
     );
     final judgedTo = asOf ?? month.lastDay;
 
@@ -104,9 +107,13 @@ class HealthInputs {
             journal: journal,
             assessments: leakageAssessments,
           );
+    // Financial costs, loan interest among them once, however recorded
+    // (HX-35): part of what went out, as Home counts it.
     final feesMinor = breakdown == null
         ? totals.feesMinor
-        : breakdown.feesMinor + breakdown.fulizaMinor;
+        : breakdown.feesMinor +
+              breakdown.fulizaMinor +
+              totals.loanInterestMinor;
 
     final bills = _billsOnTime(
       plan,
@@ -116,6 +123,8 @@ class HealthInputs {
       journal,
       markedPaid,
       heldOut,
+      placed,
+      {for (final e in entries) e.id: e.date},
     );
 
     final byType = plan.plannedByType;
@@ -207,6 +216,8 @@ class HealthInputs {
   JournalBalances? journal,
   Iterable<MarkedPaidBill> markedPaid,
   Set<int> heldOut,
+  BillPlacements placed,
+  Map<int, CalendarDate> paidOn,
 ) {
   final byDueDate = <CalendarDate, List<PlanLine>>{};
   for (final line in plan.outgoingLines) {
@@ -231,6 +242,10 @@ class HealthInputs {
       // A bill marked paid by its due date was paid on time.
       markedPaidMinor: markedPaidTotals(markedPaid, upTo: date),
       heldOut: heldOut,
+      // Placed by a payment made by the due date.
+      placements: placed
+          .onlyEntries((id) => !(paidOn[id]?.isAfter(date) ?? true))
+          .withMarks(markedPaid, upTo: date),
     );
     final paid = Set<PlanLine>.identity()
       ..addAll([

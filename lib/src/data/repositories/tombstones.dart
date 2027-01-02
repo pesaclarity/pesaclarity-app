@@ -1,6 +1,10 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart';
 
 import '../../domain/ledger/message_identity.dart';
+import '../../domain/time/calendar.dart';
 import '../database/app_database.dart';
 
 /// Keeps a tombstone for [row], which the person deleted at [at] (audit
@@ -28,8 +32,8 @@ Future<void> keepTombstone(
           messageHash: Value(row.messageHash),
           twinMessageHash: Value(row.twinMessageHash),
           receiptNo: Value(row.receiptNo),
-          amountMinor: row.amountMinor,
-          direction: row.direction,
+          amountMinor: Value(row.amountMinor),
+          direction: Value(row.direction),
           kind: Value(row.kind),
           occurredAt: row.occurredAt,
           deletedAt: at,
@@ -63,11 +67,14 @@ Future<bool> isTombstoned(AppDatabase db, TransactionsCompanion row) async {
             .get();
     final at = row.occurredAt.value;
     if (found.any(
-      (d) => isSameMessage(
-        storedAt: d.occurredAt!,
-        at: at,
-        namesItself: code || printsCode(d.receiptNo),
-      ),
+      (d) => d.amountMinor == null
+          // Purged (D-12): only its day is kept.
+          ? CalendarDate.local(d.occurredAt!) == CalendarDate.local(at)
+          : isSameMessage(
+              storedAt: d.occurredAt!,
+              at: at,
+              namesItself: code || printsCode(d.receiptNo),
+            ),
     )) {
       return true;
     }
@@ -76,6 +83,16 @@ Future<bool> isTombstoned(AppDatabase db, TransactionsCompanion row) async {
   final normal = receipt!.trim().toUpperCase();
   final direction = row.direction.value;
   final kind = row.kind.present ? row.kind.value : null;
+  // Purged (D-12): the code, hashed, on the account is enough.
+  final purged =
+      await (db.select(t)..where(
+            (t) =>
+                t.kind.equals('tombstone') &
+                t.accountId.equals(row.accountId.value) &
+                t.receiptNo.equals(hashedCode(normal)),
+          ))
+          .get();
+  if (purged.isNotEmpty) return true;
   final found =
       await (db.select(t)..where(
             (t) =>
@@ -93,6 +110,39 @@ Future<bool> isTombstoned(AppDatabase db, TransactionsCompanion row) async {
           : TransactionKind.values.asNameMap()[d.transactionKind],
       direction,
       kind,
+    ),
+  );
+}
+
+/// How a purged tombstone keeps the code a message printed (D-12): `h:`
+/// and the SHA-256 of [normal], the code trimmed and upper-cased.
+String hashedCode(String normal) => 'h:${sha256.convert(utf8.encode(normal))}';
+
+/// Cuts transaction [id]'s tombstone down to what stops reimport (Phase 1,
+/// D-12): its message hashes, its account, its day, and its code hashed.
+/// The amount, way, kind and time go. Safe to run again.
+Future<void> purgeTombstone(
+  AppDatabase db,
+  int id, {
+  required DateTime at,
+}) async {
+  final row = await (db.select(
+    db.tombstones,
+  )..where((t) => t.transactionId.equals(id))).getSingleOrNull();
+  if (row == null || row.purgedAt != null) return;
+  final code = row.receiptNo;
+  await (db.update(
+    db.tombstones,
+  )..where((t) => t.transactionId.equals(id))).write(
+    TombstonesCompanion(
+      receiptNo: Value(
+        printsCode(code) ? hashedCode(code!.trim().toUpperCase()) : null,
+      ),
+      amountMinor: const Value(null),
+      direction: const Value(null),
+      kind: const Value(null),
+      occurredAt: Value(CalendarDate.local(row.occurredAt).startInstant),
+      purgedAt: Value(at),
     ),
   );
 }

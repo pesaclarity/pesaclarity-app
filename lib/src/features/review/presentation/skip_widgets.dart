@@ -101,7 +101,7 @@ Future<bool> askBeforeSkipping(
     ) ??
     false;
 
-/// A card in Things to sort that can be skipped as a whole: [child] with
+/// A card in Review centre that can be skipped as a whole: [child] with
 /// a Skip button under it, or nothing once skipped. With [askFirst], a
 /// real problem, it asks before skipping.
 class SkipThing extends ConsumerWidget {
@@ -117,7 +117,7 @@ class SkipThing extends ConsumerWidget {
   /// The thing's key, such as `check-in:2026-11-29`.
   final String name;
 
-  /// How the Skipped list names it.
+  /// How the Deferred items list names it.
   final String title;
   final Widget child;
 
@@ -139,13 +139,13 @@ class SkipThing extends ConsumerWidget {
             title: 'Skip $title?',
             body:
                 'This may be a real problem with your balances. Skipped, '
-                'it waits in Profile › Sorting › Skipped.',
+                'it waits in Profile › Review settings › Deferred items.',
           )) {
         return;
       }
       if (!context.mounted) return;
       await skipWithNote(context, ref, [
-        (key: key, title: title, detail: 'From Things to sort'),
+        (key: key, title: title, detail: 'From Review centre'),
       ], said: 'Skipped $title.');
     }
 

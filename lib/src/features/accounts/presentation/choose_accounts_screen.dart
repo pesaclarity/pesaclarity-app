@@ -10,7 +10,7 @@ import '../../sms/presentation/scan_range_tile.dart';
 import '../application/my_accounts_providers.dart';
 import 'institution_list.dart';
 
-/// My accounts › Add or remove accounts: switch institutions on or off at
+/// Accounts › Manage accounts: switch institutions on or off at
 /// any time.
 class ChooseAccountsScreen extends ConsumerWidget {
   const ChooseAccountsScreen({super.key});
@@ -23,7 +23,7 @@ class ChooseAccountsScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Semantics(
           identifier: SemanticIds.titleChooseAccounts,
-          child: const Text('Add or remove accounts'),
+          child: const Text('Manage accounts'),
         ),
       ),
       // Ledger: each account a line with its switch; the rest keeps the

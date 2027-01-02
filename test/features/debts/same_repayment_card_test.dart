@@ -13,6 +13,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
 import 'package:pesaclarity/src/data/repositories/debts_repository.dart';
+import 'package:pesaclarity/src/data/repositories/ledger_answers.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/features/debts/application/hand_repayment_suggestions.dart';
 import 'package:pesaclarity/src/features/debts/presentation/loan_detail_screen.dart';
@@ -159,11 +160,19 @@ void main() {
     final sms = (await tester.runAsync(
       () => db.select(db.transactions).getSingle(),
     ))!;
+    // Kept in dismissed matches alone since version 116 (was: the
+    // `debts.notSameRepayment` setting held the pair too).
     expect(
-      (await tester.runAsync(
+      await tester.runAsync(
+        () => LedgerAnswers.dismissed(db, LedgerAnswers.handRepayment),
+      ),
+      [(hand.id, sms.id)],
+    );
+    expect(
+      await tester.runAsync(
         () => DriftAppSettingsRepository(db).readJson(notSameRepaymentKey),
-      ))!['pairs'],
-      ['${hand.id}:${sms.id}'],
+      ),
+      isNull,
     );
 
     // Opened again: still not asked.

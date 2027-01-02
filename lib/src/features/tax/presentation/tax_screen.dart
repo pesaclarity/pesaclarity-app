@@ -108,7 +108,7 @@ class TaxScreen extends ConsumerWidget {
       GroupedSection(
         children: [
           LabelValueRow(
-            label: view.services ? 'Fees earned' : 'Sales',
+            label: view.services ? 'Fees earned' : 'Revenue',
             value: plain(f.incomeMinor),
             detail: through,
           ),
@@ -214,13 +214,13 @@ class TaxScreen extends ConsumerWidget {
         key: const Key('tax-owed'),
         label: 'Turnover Tax you may owe',
         figure: '${BaseCurrency.code} ${plain(view.owedMinor)}',
-        caption: 'An estimate, $rate of sales',
+        caption: 'An estimate, $rate of revenue',
       ),
       const SizedBox(height: 12),
       GroupedSection(
         children: [
           LabelValueRow(
-            label: 'Sales in $lastName',
+            label: 'Revenue in $lastName',
             value: plain(last.salesMinor),
           ),
           LabelValueRow(
@@ -249,7 +249,7 @@ class TaxScreen extends ConsumerWidget {
       GroupedSection(
         children: [
           LabelValueRow(
-            label: 'Sales this month',
+            label: 'Revenue this month',
             value: plain(now.salesMinor),
             detail: periodText(
               report.ReportPeriod(
@@ -268,7 +268,7 @@ class TaxScreen extends ConsumerWidget {
         ],
       ),
       ..._sentences(context, [
-        'Sales over the last 12 months are ${plain(view.yearSalesMinor)}, '
+        'Revenue over the last 12 months is ${plain(view.yearSalesMinor)}, '
             'inside the Turnover Tax band of '
             '${plain(view.pack.turnoverFromMinor)} to '
             '${plain(view.pack.turnoverUpToMinor)}.',
@@ -291,12 +291,12 @@ class TaxScreen extends ConsumerWidget {
       key: const Key('tax-owed'),
       label: 'Turnover Tax',
       figure: '${BaseCurrency.code} ${plain(0)}',
-      caption: 'Sales are below the Turnover Tax band',
+      caption: 'Revenue is below the Turnover Tax band',
     ),
     ..._sentences(context, [
-      'Sales over the last 12 months are ${plain(view.yearSalesMinor)}. '
+      'Revenue over the last 12 months is ${plain(view.yearSalesMinor)}. '
           'Turnover Tax starts at ${plain(view.pack.turnoverFromMinor)} a '
-          'year, at ${rateText(view.pack.turnoverRate)} of sales.',
+          'year, at ${rateText(view.pack.turnoverRate)} of revenue.',
     ]),
   ];
 

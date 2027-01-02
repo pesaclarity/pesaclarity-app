@@ -42,7 +42,9 @@ Map<int?, int> spendingByCategory(
       continue;
     }
     final amount = switch (journal?.partsOf(entry)) {
-      final posted? => posted.spendingMinor,
+      // Loan interest the journal posts is a financial cost, not spending
+      // (HX-35), as the records alone read it.
+      final posted? => postsLoanInterest(entry) ? 0 : posted.spendingMinor,
       null => _spendingOf(entry),
     };
     if (amount != 0) {

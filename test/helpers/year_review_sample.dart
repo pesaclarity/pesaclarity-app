@@ -1,7 +1,10 @@
 import 'package:pesaclarity/src/domain/enums.dart';
+import 'package:pesaclarity/src/domain/hours/hours.dart';
 import 'package:pesaclarity/src/domain/ledger/ledger_entry.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/domain/wrapped/year_review.dart';
+
+import 'wrap_ledger.dart';
 
 /// A made-up person's year and the one before: pay on the 1st, rent by
 /// paybill, money home to Mum, groceries weekly, a December spike, a few
@@ -10,7 +13,7 @@ YearReview sampleYearReview({
   int year = 2026,
   CalendarDate? today,
   String? name = 'Amani',
-  List<BusinessYear> businesses = const [],
+  List<WrapBusinessLine> businesses = const [],
 }) {
   var id = 0;
   LedgerEntry e(
@@ -87,7 +90,7 @@ YearReview sampleYearReview({
           ),
       ],
   ];
-  return YearReview.of(
+  return wrapReview(
     entries,
     year: year,
     today: today ?? CalendarDate(year, 12, 5),
@@ -102,17 +105,95 @@ YearReview sampleYearReview({
   );
 }
 
-/// A made-up services business's year.
-BusinessYear sampleBusinessYear() => const BusinessYear(
+/// A made-up services business, as Personal's story lists it.
+const sampleBusinessLine = (
   name: 'Amani Studio',
-  daysWorked: 182,
-  minutes: 1240 * 60,
-  clients: 3,
-  busiestProject: 'Website',
-  busiestMinutes: 410 * 60,
-  invoiced: {'KES': 98000000},
-  invoices: 12,
-  paidOnTime: 9,
+  currency: 'KES',
   profitMinor: 54000000,
-  profitBeforeMinor: 43000000,
 );
+
+/// A made-up services business's year and the one before: a client's
+/// monthly payment filed as income, desk rent with its fee, a laptop in
+/// June, hours worked in March and three invoices (one paid on time, one
+/// late, one in US dollars still unpaid past its due date).
+YearReview sampleBusinessReview({int year = 2026, CalendarDate? today}) {
+  var id = 0;
+  LedgerEntry e(
+    CalendarDate day,
+    int shillings, {
+    bool inflow = false,
+    CategoryType type = CategoryType.expense,
+    int fee = 0,
+    String? payee,
+  }) => LedgerEntry(
+    id: ++id,
+    accountId: 1,
+    occurredAt: day.startInstant.add(const Duration(hours: 10)),
+    amountMinor: shillings * 100,
+    direction: inflow
+        ? TransactionDirection.inflow
+        : TransactionDirection.outflow,
+    kind: inflow ? TransactionKind.received : TransactionKind.paybill,
+    payeeName: payee,
+    payeeId: payee?.hashCode,
+    categoryType: type,
+    feeMinor: fee * 100,
+  );
+  return wrapReview(
+    [
+      for (final y in [year - 1, year])
+        for (var m = 1; m <= 12; m++) ...[
+          e(
+            CalendarDate(y, m, 3),
+            y == year ? 90000 : 70000,
+            inflow: true,
+            type: CategoryType.income,
+            payee: 'Sample Client',
+          ),
+          e(CalendarDate(y, m, 6), 15000, payee: 'Desk rent', fee: 50),
+          if (m == 6) e(CalendarDate(y, m, 20), 40000, payee: 'Laptop'),
+        ],
+    ],
+    year: year,
+    today: today ?? CalendarDate(year, 12, 5),
+    space: wrapStudio,
+    hours: [
+      for (var d = 1; d <= 20; d++)
+        HourEntry(
+          id: d,
+          client: 'Sample Client',
+          project: 'Website',
+          what: 'Build',
+          day: CalendarDate(year, 3, d),
+          minutes: 360,
+        ),
+    ],
+    invoices: [
+      (
+        issuedOn: CalendarDate(year, 2, 1),
+        dueOn: CalendarDate(year, 3, 1),
+        amountMinor: 9000000,
+        currency: 'KES',
+        client: 'Sample Client',
+        paidOn: CalendarDate(year, 2, 20),
+      ),
+      (
+        issuedOn: CalendarDate(year, 4, 1),
+        dueOn: CalendarDate(year, 5, 1),
+        amountMinor: 9000000,
+        currency: 'KES',
+        client: 'Sample Client',
+        paidOn: CalendarDate(year, 5, 15),
+      ),
+      (
+        issuedOn: CalendarDate(year, 9, 1),
+        dueOn: CalendarDate(year, 10, 1),
+        amountMinor: 120000,
+        currency: 'USD',
+        client: 'Sample Agency',
+        paidOn: null,
+      ),
+    ],
+    name: 'Amani',
+  );
+}

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
+import 'package:pesaclarity/src/domain/spaces/space.dart';
 import 'package:pesaclarity/src/domain/time/calendar.dart';
 import 'package:pesaclarity/src/domain/wrapped/money_type.dart';
 import 'package:pesaclarity/src/domain/wrapped/year_compare.dart';
@@ -17,16 +18,31 @@ import 'package:pesaclarity/src/features/wrapped/presentation/your_year_screen.d
 import 'package:pesaclarity/src/theme/app_theme.dart';
 
 import '../../helpers/test_app.dart';
+import '../../helpers/wrap_ledger.dart';
 import '../../helpers/year_review_sample.dart';
 import '../app_status/app_status_fakes.dart';
 
-List<Override> _wrapOverrides(CalendarDate today, {List<int>? years}) => [
+List<Override> _wrapOverrides(
+  CalendarDate today, {
+  List<int>? years,
+  List<WrapSpace> spaces = const [wrapPersonal],
+  List<String> unread = const [],
+}) => [
   wrapStillProvider.overrideWithValue(true),
   wrapTodayProvider.overrideWithValue(today),
   yearReviewProvider.overrideWith(
-    (ref, year) async => sampleYearReview(year: year, today: today),
+    (ref, key) async => key.spaceId == personalSpaceId
+        ? sampleYearReview(year: key.year, today: today)
+        : sampleBusinessReview(year: key.year, today: today),
   ),
-  yearsWithDataProvider.overrideWith((ref) async => years ?? [today.year]),
+  yearsWithDataProvider.overrideWith(
+    (ref) async => (
+      years: [
+        for (final y in years ?? [today.year]) (year: y, spaces: spaces),
+      ],
+      unread: unread,
+    ),
+  ),
 ];
 
 Future<void> _next(WidgetTester tester) async {
@@ -79,7 +95,7 @@ void main() {
     expect(find.text('Your 2026'), findsNothing);
   });
 
-  testAppWidgets('replays any past year from Your years', (tester) async {
+  testAppWidgets('replays any past year from Annual reviews', (tester) async {
     await pumpApp(
       tester,
       db: openTestDatabase(),
@@ -87,14 +103,65 @@ void main() {
     );
     await finishOnboarding(tester);
     await tapText(tester, 'Insights');
-    await tapText(tester, 'Your years');
+    await tapText(tester, 'Annual reviews');
     expect(find.text('Your 2026 so far'), findsOneWidget);
     await tapText(tester, 'Your 2025');
-    expect(find.textContaining('2025 was a lot.'), findsOneWidget);
+    expect(find.text('Your 2025.'), findsOneWidget);
+  });
+
+  testAppWidgets('each space has its own year, and an unread one is named', (
+    tester,
+  ) async {
+    await pumpApp(
+      tester,
+      db: openTestDatabase(),
+      overrides: _wrapOverrides(
+        CalendarDate(2026, 6, 10),
+        years: [2025],
+        spaces: const [wrapPersonal, wrapStudio],
+        unread: const ['Second Shop'],
+      ),
+    );
+    await finishOnboarding(tester);
+    await tapText(tester, 'Insights');
+    await tapText(tester, 'Annual reviews');
+    // Both spaces, each named, and the space that could not be read.
+    expect(find.text('Your 2025'), findsNWidgets(2));
+    expect(find.text('Personal · Replay your story'), findsOneWidget);
+    expect(find.text('Sample Studio · Replay your story'), findsOneWidget);
+    expect(find.text("Couldn't read Second Shop"), findsOneWidget);
+    await tapText(tester, 'Sample Studio · Replay your story');
+    expect(find.textContaining('Sample Studio.'), findsOneWidget);
+  });
+
+  testWidgets('a failed read is never shown as an empty year', (tester) async {
+    var reads = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          wrapStillProvider.overrideWithValue(true),
+          yearReviewProvider.overrideWith((ref, key) async {
+            reads++;
+            if (reads == 1) throw StateError('database busy');
+            return sampleYearReview(year: key.year);
+          }),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const YourYearScreen(year: 2026, spaceId: personalSpaceId),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining("Couldn't read your 2026"), findsOneWidget);
+    expect(find.textContaining('Nothing to look back on'), findsNothing);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Hey Amani'), findsOneWidget);
   });
 
   testWidgets('quiz, flip and the share card', (tester) async {
-    final review = sampleYearReview(businesses: [sampleBusinessYear()]);
+    final review = sampleYearReview(businesses: [sampleBusinessLine]);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -108,7 +175,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(review.cards, contains(WrapCard.business));
+    expect(review.cards, contains(WrapCard.businesses));
     await _next(tester);
 
     // The quiz waits for an answer.
@@ -119,8 +186,9 @@ void main() {
     expect(find.textContaining('it was April'), findsOneWidget);
     await _next(tester);
     await _next(tester);
+    await _next(tester);
 
-    // The money type waits for the flip.
+    // The spending personality waits for the flip.
     expect(find.text('Tap to reveal'), findsOneWidget);
     await tester.tap(find.text('Tap to reveal'));
     await tester.pumpAndSettle();
@@ -245,14 +313,18 @@ void main() {
   ) async {
     final scans = <String>[
       'pcshare-join:nope',
+      // The first version's code, which holds no period.
+      'pcyear1:planner.30.5.20.45.10.60',
       const YearCompareCard(
         type: MoneyType.planner,
-        keptPercent: 30,
+        year: 2026,
+        days: 339,
+        savingsPercent: 30,
         familyPercent: 5,
         billPercent: 20,
         weekendPercent: 45,
         cashPercent: 10,
-        noSpendDays: 60,
+        quietDays: 60,
       ).encode(),
     ];
     final review = sampleYearReview();
@@ -276,11 +348,84 @@ void main() {
     expect(find.byKey(const Key('compare-title')), findsNothing);
     await tester.tap(find.text('Scan their code'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('from an older Pesa Clarity'), findsOneWidget);
+    await tester.tap(find.text('Scan their code'));
+    await tester.pumpAndSettle();
     expect(
       find.text('${review.now.moneyType.type.label} meets The Planner'),
       findsOneWidget,
     );
     expect(find.byKey(const Key('compare-problem')), findsNothing);
+  });
+
+  testWidgets('every card reads aloud in full, personal and business', (
+    tester,
+  ) async {
+    final handle = tester.ensureSemantics();
+    for (final review in [
+      sampleYearReview(businesses: [sampleBusinessLine]),
+      sampleBusinessReview(),
+    ]) {
+      for (final card in review.cards) {
+        await tester.pumpWidget(
+          ProviderScope(
+            key: UniqueKey(),
+            overrides: [wrapStillProvider.overrideWithValue(true)],
+            child: MaterialApp(
+              theme: AppTheme.light,
+              home: Scaffold(
+                body: WrapStory(review: review, start: card, revealed: true),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final label = tester
+            .getSemantics(find.byType(SingleChildScrollView).first)
+            .getSemanticsData()
+            .label;
+        expect(label.trim(), isNotEmpty, reason: card.name);
+        // Plain words only: the old leaks/kept wording is gone.
+        for (final old in ['kept', 'leak', 'Legendary', 'brought in']) {
+          expect(label, isNot(contains(old)), reason: '${card.name}: $label');
+        }
+      }
+    }
+    handle.dispose();
+  });
+
+  testWidgets('a business year: profit, invoices and no friend compare', (
+    tester,
+  ) async {
+    final review = sampleBusinessReview();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [wrapStillProvider.overrideWithValue(true)],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: Scaffold(body: WrapShareSheet(review: review)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Annual comparison'), findsNothing);
+    final sheet = find.byType(WrapShareSheet);
+    Finder inSheet(String text) =>
+        find.descendant(of: sheet, matching: find.text(text));
+    // Hidden by default: dots for revenue and profit, no client names.
+    expect(inSheet('KES •••••'), findsWidgets);
+    expect(inSheet('Sample Client'), findsNothing);
+    expect(
+      find.descendant(
+        of: sheet,
+        matching: find.text('My business · 2026 so far'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: sheet, matching: find.textContaining('Studio')),
+      findsNothing,
+    );
   });
 }
 

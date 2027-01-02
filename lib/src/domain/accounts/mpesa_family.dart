@@ -4,6 +4,8 @@
 // Pochi la Biashara, the person's own business wallet, is read from its
 // own messages.
 
+import 'mpesa_lines.dart' show lineReference;
+
 /// The account reference of the person's own Pochi la Biashara: M-Pesa's
 /// messages for money paid into it print "New Pochi balance", which the
 /// readers keep as its own account, `Pochi`.
@@ -12,8 +14,37 @@ const pochiReference = 'pochi';
 /// What a Pochi la Biashara account is called.
 const pochiName = 'Pochi la Biashara';
 
-/// Whether [reference] is a Pochi la Biashara account's.
-bool isPochiReference(String? reference) => reference == pochiReference;
+/// Whether [reference] is a Pochi la Biashara account's: the first line's
+/// `pochi`, or another line's `pochi:N` (D-27).
+bool isPochiReference(String? reference) => pochiLineOf(reference) != null;
+
+/// The reference of the Pochi la Biashara on line [lineId] (D-27): the
+/// first line's, or one on M-Pesa not split into lines, is `pochi`, as it
+/// always was; another line's is `pochi:N`. Nothing kept is rewritten.
+String pochiReferenceOn(String? lineId) => lineId == null || lineId == '1'
+    ? pochiReference
+    : '$pochiReference:$lineId';
+
+/// The line account reference a Pochi la Biashara [reference] is on, kept
+/// with a message into it that waits ([pochiAskReason]): null for the
+/// first line's, which may be M-Pesa not split into lines.
+String? lineReferenceOfPochi(String? reference) =>
+    switch (pochiLineOf(reference)) {
+      null || '1' => null,
+      final line => lineReference(line),
+    };
+
+/// The line a Pochi la Biashara [reference] is on: `1` for `pochi`, `N`
+/// for `pochi:N` (D-27); null for any other reference.
+String? pochiLineOf(String? reference) {
+  if (reference == pochiReference) return '1';
+  const prefix = '$pochiReference:';
+  if (reference != null && reference.startsWith(prefix)) {
+    final line = reference.substring(prefix.length);
+    return line.isEmpty ? null : line;
+  }
+  return null;
+}
 
 /// Whether [ownAccount], the own account a message rule read, is the
 /// person's Pochi la Biashara.

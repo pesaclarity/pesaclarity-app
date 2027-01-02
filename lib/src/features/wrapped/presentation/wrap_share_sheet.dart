@@ -35,9 +35,10 @@ Future<void> showWrapShareSheet(BuildContext context, YearReview review) =>
       builder: (_) => WrapShareSheet(review: review),
     );
 
-/// Share my year: the card's size, whether amounts and names are hidden
-/// (they are, until the person says otherwise), comparing with a friend,
-/// and the button that shares the card as a picture of that size.
+/// Share my year: the card's size, whether amounts, rates and names are
+/// hidden (they are, until the person says otherwise), comparing with a
+/// friend (Personal only), and the button that shares the card as a picture
+/// of that size.
 class WrapShareSheet extends ConsumerStatefulWidget {
   const WrapShareSheet({super.key, required this.review});
 
@@ -78,8 +79,7 @@ class _WrapShareSheetState extends ConsumerState<WrapShareSheet> {
   Widget build(BuildContext context) {
     final r = widget.review;
     final muted = PesaColors.of(context).textMuted;
-    final type = r.now.moneyType.type;
-    final colours = wrapPalette[wrapColourOf(type)];
+    final colours = wrapPalette[wrapColourOfReview(r)];
     return SheetBody(
       title: 'Share my ${r.year}',
       children: [
@@ -102,7 +102,7 @@ class _WrapShareSheetState extends ConsumerState<WrapShareSheet> {
         Semantics(
           label:
               'Preview, ${_size.label} ${_size.ratioText}. '
-              '${_hidden ? 'Amounts and names are hidden.' : 'Amounts and names are shown.'}',
+              '${_hidden ? 'Amounts, rates and names are hidden.' : 'Amounts, rates and names are shown.'}',
           image: true,
           excludeSemantics: true,
           child: Center(
@@ -145,24 +145,25 @@ class _WrapShareSheetState extends ConsumerState<WrapShareSheet> {
           onChanged: (v) => setState(() => _hidden = v),
           title: const Text('Hide amounts and names'),
           subtitle: Text(
-            'A supermarket instead of its name, dots for amounts',
+            'Dots for amounts and rates, plain words for names',
             style: TextStyle(color: muted),
           ),
         ),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Compare with a friend'),
-          subtitle: Text(
-            'Swap money types by QR code. No amounts.',
-            style: TextStyle(color: muted),
-          ),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => WrapCompareScreen(review: r),
+        if (!r.isBusiness)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Annual comparison'),
+            subtitle: Text(
+              'Swap spending personalities by QR code. No amounts.',
+              style: TextStyle(color: muted),
+            ),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => WrapCompareScreen(review: r),
+              ),
             ),
           ),
-        ),
         const SizedBox(height: 12),
         FilledButton(
           style: FilledButton.styleFrom(

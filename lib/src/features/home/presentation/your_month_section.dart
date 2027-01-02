@@ -107,6 +107,11 @@ class YourMonthSection extends ConsumerWidget {
                     : _plain(context, untilNext.onHandMinor),
                 note: untilNext.balanceUnknown
                     ? 'A bank balance is missing'
+                    // A part, never shown as the whole (D-30).
+                    : untilNext.withoutRate.isNotEmpty
+                    ? BalanceText.withoutNoRate([
+                        for (final a in untilNext.withoutRate) a.name,
+                      ])
                     : held == null && goalsNote == null && cashNote == null
                     ? second(untilNext.onHandMinor)
                     : [?held, ?goalsNote, ?cashNote].join(' · '),
@@ -135,11 +140,17 @@ class YourMonthSection extends ConsumerWidget {
                   ),
                 ),
               ),
-            if (onHandParts != null && !onHandParts.known)
-              const FigureTile(
+            if (onHandParts != null && !onHandParts.complete)
+              FigureTile(
                 label: 'Runway at this pace',
                 value: 'Not known',
-                note: 'A bank balance is missing',
+                note: onHandParts.notRead.isNotEmpty
+                    ? BalanceText.notReadShort
+                    : !onHandParts.known
+                    ? 'A bank balance is missing'
+                    : BalanceText.noRateLeftOut(
+                        onHandParts.leftOutAccountIds.length,
+                      ),
               )
             else if (_runwayLabel(forecast) case final runway?)
               FigureTile(

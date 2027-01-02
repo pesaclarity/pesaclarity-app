@@ -39,6 +39,7 @@ import 'plan_budget_rows.dart';
 import 'plan_item_sheet.dart';
 import 'plan_starters.dart';
 import 'same_payment_sheet.dart';
+import 'which_bills_sheet.dart';
 
 /// Plan tab: what's coming, and is it covered?
 class PlanScreen extends ConsumerStatefulWidget {
@@ -208,7 +209,7 @@ class _MyPlanEntry extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final plan = ref.watch(untilNextMoneyProvider).value;
     final unit = Money.major(1).minorUnits;
-    final summary = plan == null
+    final summary = plan == null || plan.noFigure
         ? null
         : 'Lasts to ${dayLabel(plan.lastDay)} · '
               '${shownMoney(context, (plan.dailyMinor + unit ~/ 2) ~/ unit * unit)}/day';
@@ -700,7 +701,8 @@ class _LinesSection extends ConsumerWidget {
                     ),
                     ?markPaidRowFor(view, group.single),
                     ?samePaymentTagFor(view, group.single),
-                  ] else
+                    ?toPlaceTagFor(view, group.single, lines),
+                  ] else ...[
                     _BillWithParts(
                       parts: group,
                       describe: _describe(group.first, names),
@@ -711,6 +713,8 @@ class _LinesSection extends ConsumerWidget {
                         line: group.first,
                       ),
                     ),
+                    ?toPlaceTagFor(view, group.first, lines),
+                  ],
                 ],
               ],
             ),

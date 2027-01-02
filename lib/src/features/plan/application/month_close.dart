@@ -4,6 +4,8 @@ import '../../../data/repositories/plan_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/books/journal_balances.dart';
 import '../../../domain/enums.dart';
+import '../../../domain/ledger/ledger_entry.dart';
+import '../../../domain/plan/bill_placements.dart';
 import '../../../domain/plan/month_plan.dart';
 import '../../../domain/plan/month_snapshot.dart';
 import '../../../domain/plan/plan_inputs.dart';
@@ -39,15 +41,7 @@ Future<List<YearMonth>> closeFinishedMonths({
       from: month.startInstant,
       to: month.endInstant,
     );
-    final monthPlan = await plan.monthPlan(month);
-    final marked = await markedPaid?.call(monthPlan);
-    final review = MonthReview.of(
-      monthPlan,
-      entries,
-      journal: journal,
-      markedPaidMinor: marked?.byCategory ?? const {},
-      heldOut: marked?.heldOut ?? const {},
-    );
+    final review = await _review(plan, month, entries, journal, markedPaid);
     await plan.saveSnapshot(MonthSnapshot.freeze(review, now: now));
   }
   return months;
@@ -153,15 +147,7 @@ Future<bool> settleCarriedArrears({
       for (final a in [...handedOn, ...tracked.where((a) => a.month == month)])
         if (a.leftMinor != a.frozenMinor) a.categoryId,
     };
-    final monthPlan = await plan.monthPlan(month);
-    final marked = await markedPaid?.call(monthPlan);
-    final review = MonthReview.of(
-      monthPlan,
-      entries,
-      journal: journal,
-      markedPaidMinor: marked?.byCategory ?? const {},
-      heldOut: marked?.heldOut ?? const {},
-    );
+    final review = await _review(plan, month, entries, journal, markedPaid);
     for (final category in review.categories) {
       final id = category.categoryId;
       if (!review.plan.isBillCategory(id)) continue;
@@ -226,4 +212,25 @@ Future<CarriedArrear> _leave(
     ),
   );
   return arrear.copyWith(itemId: saved, leftMinor: left);
+}
+
+/// [month]'s review from [entries], with its bills marked paid and the
+/// payments placed on bills (Phase 1, S3).
+Future<MonthReview> _review(
+  PlanRepository plan,
+  YearMonth month,
+  List<LedgerEntry> entries,
+  JournalBalances? journal,
+  MarkedPaid? markedPaid,
+) async {
+  final monthPlan = await plan.monthPlan(month);
+  final marked = await markedPaid?.call(monthPlan);
+  return MonthReview.of(
+    monthPlan,
+    entries,
+    journal: journal,
+    markedPaidMinor: marked?.byCategory ?? const {},
+    heldOut: marked?.heldOut ?? const {},
+    placements: marked?.placements ?? BillPlacements.none,
+  );
 }

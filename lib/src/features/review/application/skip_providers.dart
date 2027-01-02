@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/time/clock.dart';
+import '../../../data/repositories/accounts_repository.dart';
 import '../../../data/repositories/app_settings_repository.dart';
 import '../../../data/repositories/ledger_history.dart';
 import '../../../data/repositories/skipped_items_repository.dart';
@@ -26,7 +27,7 @@ final skippedKeysProvider = Provider<Set<String>>(
   },
 );
 
-/// One item to skip: its key and how the Skipped list names it.
+/// One item to skip: its key and how the Deferred items list names it.
 typedef ToSkip = ({String key, String title, String detail});
 
 /// Skips [items] now. They leave the lists and counts that ask about
@@ -157,6 +158,37 @@ final allUnsortedItemsProvider = FutureProvider<List<UnsortedItem>>((
             twin[e.id] != null && paidIn(byId[twin[e.id]]!) != paidIn(e),
       ),
   ]..sort((a, b) => b.entry.occurredAt.compareTo(a.entry.occurredAt));
+});
+
+/// A card payment in another currency and its account's debit near it,
+/// when no rate was kept for their day ([mayBeUnratedCardTwins]; L-9).
+typedef UnratedCardPair = ({LedgerEntry card, LedgerEntry debit});
+
+/// "Same payment?" for card payments with no rate (Phase 2, L-9): each
+/// card payment left in another currency and the nearest debit on its
+/// account that may be the same payment, from where sorting starts,
+/// leaving out pairs the person kept as two. Read over every transaction,
+/// sorted or not: the question is whether money left once or twice.
+final unratedCardPairsProvider = FutureProvider<List<UnratedCardPair>>((
+  ref,
+) async {
+  ref.watch(ledgerChangesProvider);
+  final from = await ref.watch(sortFromProvider.future);
+  final kept = await ref.watch(keptBothProvider.future);
+  final accounts = await ref.watch(accountsRepositoryProvider).all();
+  final entries = await readLedgerHistory(
+    ref,
+    from: DateTime.utc(1970),
+    to: DateTime.utc(3000),
+  );
+  return [
+    for (final p in unratedCardPairs(
+      entries,
+      accountCurrency: {for (final a in accounts) a.id: a.currency},
+      answered: (a, b) => kept.contains(KeptBothController.pairKey(a, b)),
+    ))
+      if (from.asks(p.card.date)) p,
+  ];
 });
 
 /// The rows of [rows] that look like one payment kept twice, each to the

@@ -174,8 +174,8 @@ class _PlanItemFormState extends ConsumerState<PlanItemForm> {
     final line = widget.line;
     final title = switch (line?.source) {
       null => switch (_purpose) {
-        PlanItemPurpose.budget => 'New budget',
-        PlanItemPurpose.bill => 'New bill',
+        PlanItemPurpose.budget => 'Create budget',
+        PlanItemPurpose.bill => 'Create bill',
         PlanItemPurpose.line => 'Add to ${monthLabel(widget.month)}',
       },
       PlanLineSource.recurring => 'Edit repeating item',

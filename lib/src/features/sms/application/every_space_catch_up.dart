@@ -11,11 +11,13 @@ import '../../../data/repositories/institutions_repository.dart';
 import '../../../data/repositories/message_reads_repository.dart';
 import '../../../data/repositories/review_inbox_repository.dart';
 import '../../../data/repositories/sms_scan_marks_repository.dart';
+import '../../../data/repositories/space_move_repository.dart';
 import '../../../data/repositories/transactions_repository.dart';
 import '../../../domain/spaces/space.dart';
 import '../../accounts/application/institution_catalogue.dart';
 import '../../accounts/application/mpesa_lines_providers.dart';
 import '../../spaces/application/routing_providers.dart';
+import '../../spaces/application/space_accounts.dart';
 import '../data/sms_source.dart';
 import '../domain/scan_range.dart';
 import 'scan_range_provider.dart';
@@ -87,6 +89,20 @@ Future<Map<String, SmsIngestSummary>> catchUpEverySpace(
   ];
   if (others.isEmpty) return const {};
   final ids = {for (final space in listed) space.id};
+  // Moves between spaces cut short last time are finished first (D-29),
+  // so nothing is read twice or left in two spaces.
+  try {
+    await SpaceMoveRecovery(spaces.open, nameOf: spaces.nameOf).run(ids);
+    // Then owners whose payments had not all moved (HX-3), and what
+    // arrived since on accounts a business keeps whose owner is another
+    // space (HX-4).
+    final mpesaLines = await ref.read(mpesaLinesProvider.future);
+    final accounts = ref.read(spaceAccountsServiceProvider);
+    await accounts.finishPending(mpesaLines);
+    await accounts.followOwners(mpesaLines);
+  } on Object catch (e, s) {
+    debugPrint('Finishing moves between spaces failed: $e\n$s');
+  }
   final catalogue = ref.read(institutionCatalogueProvider);
   final source = ref.read(smsSourceProvider);
   final parse = ref.read(smsParseBatchProvider);
@@ -156,6 +172,16 @@ Future<Map<String, SmsIngestSummary>> catchUpEverySpace(
         }
       } finally {
         if (close) await db.close();
+      }
+      // And in a business, payments on an account whose owner is another
+      // space follow it there (HX-4), once its database is closed here.
+      if ((results[space.id]?.added ?? 0) > 0 && space.id != personalSpaceId) {
+        await ref
+            .read(spaceAccountsServiceProvider)
+            .followOwners(
+              await ref.read(mpesaLinesProvider.future),
+              from: space.id,
+            );
       }
     } on Object catch (error) {
       if (kDebugMode) debugPrint('Reading for ${space.id} failed: $error');

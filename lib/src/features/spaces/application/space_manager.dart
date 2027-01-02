@@ -247,7 +247,7 @@ class SpaceManager {
         }
       }
       if (range) {
-        await clearSpaceRange(db, from, to);
+        await clearSpaceRange(db, from, to, at: _now);
         if (held == HeldOnClear.apart) await keepOwnersPart(db, kept);
         return false;
       }

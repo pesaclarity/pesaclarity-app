@@ -17,9 +17,21 @@ import '../application/fuliza_still_owed.dart';
 /// What the "Still owed?" question says (audit FZ-1).
 abstract final class StillOwedText {
   static const row = 'Fuliza: still owed?';
+  static String rowOn(String? line) =>
+      line == null ? row : 'Fuliza on $line: still owed?';
   static String rowDetail(String amount, String? since) => since == null
       ? '$amount · no Fuliza message in 3 months'
       : '$amount · no Fuliza message since $since';
+  static String rowDetailTyped(String amount) =>
+      '$amount · a balance you set doesn’t show it paid';
+  static String rowDetailUnread(String amount) =>
+      '$amount · a Fuliza message wasn’t read';
+  static const whyUnread =
+      'A Fuliza message came that couldn’t be read. It may show this paid: '
+      'see Message review.';
+  static const whyTyped =
+      'You set the M-Pesa balance above zero. Money in the wallet doesn’t '
+      'show Fuliza paid.';
   static String title(String amount) => 'Do you still owe Fuliza $amount?';
   static String why(String? since) => since == null
       ? 'No Fuliza message in 3 months, and nothing shows it paid.'
@@ -31,7 +43,7 @@ abstract final class StillOwedText {
   static const yes = 'Yes, still owed';
   static const findPayment = 'I paid it: find the payment';
   static const different = 'I owe a different amount';
-  static const owedNow = 'What you owe now';
+  static const owedNow = 'Outstanding debt now';
   static const save = 'Save';
   static const differentEffect =
       'Kept as an item to explain. Owed counts the records until a message '
@@ -45,30 +57,48 @@ abstract final class StillOwedText {
 String? _day(CalendarDate? d) =>
     d == null ? null : '${d.day} ${monthLabel(d.yearMonth).split(' ').first}';
 
-/// "Fuliza: still owed?" in Things to sort, while the question is open.
+/// "Fuliza: still owed?" in Review centre, while the question is open.
 class FulizaStillOwedCard extends ConsumerWidget {
   const FulizaStillOwedCard({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final q = ref.watch(fulizaStillOwedProvider).value;
-    if (q == null) return const SizedBox.shrink();
-    return Card(
-      child: ListTile(
-        key: const Key('sort-fuliza-still-owed'),
-        title: const Text(StillOwedText.row),
-        subtitle: Text(
-          StillOwedText.rowDetail(
-            shownMoney(context, q.owedMinor),
-            _day(q.lastSeen),
+    // One question per M-Pesa line (FZ-1).
+    final questions =
+        ref.watch(fulizaStillOwedAllProvider).value ??
+        const <FulizaStillOwed>[];
+    if (questions.isEmpty) return const SizedBox.shrink();
+    return Column(
+      children: [
+        for (final (i, q) in questions.indexed)
+          Card(
+            child: ListTile(
+              key: i == 0
+                  ? const Key('sort-fuliza-still-owed')
+                  : Key('sort-fuliza-still-owed-${q.accountId}'),
+              title: Text(StillOwedText.rowOn(q.accountName)),
+              subtitle: Text(
+                q.afterUnread
+                    ? StillOwedText.rowDetailUnread(
+                        shownMoney(context, q.owedMinor),
+                      )
+                    : q.afterTypedBalance
+                    ? StillOwedText.rowDetailTyped(
+                        shownMoney(context, q.owedMinor),
+                      )
+                    : StillOwedText.rowDetail(
+                        shownMoney(context, q.owedMinor),
+                        _day(q.lastSeen),
+                      ),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => showAppSheet<void>(
+                context: context,
+                builder: (_) => FulizaStillOwedSheet(question: q),
+              ),
+            ),
           ),
-        ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => showAppSheet<void>(
-          context: context,
-          builder: (_) => FulizaStillOwedSheet(question: q),
-        ),
-      ),
+      ],
     );
   }
 }
@@ -122,7 +152,11 @@ class _FulizaStillOwedSheetState extends ConsumerState<FulizaStillOwedSheet> {
     );
     return SheetBody(
       title: StillOwedText.title(owed),
-      subtitle: StillOwedText.why(since),
+      subtitle: q.afterUnread
+          ? StillOwedText.whyUnread
+          : q.afterTypedBalance
+          ? StillOwedText.whyTyped
+          : StillOwedText.why(since),
       children: [
         Card(
           margin: EdgeInsets.zero,

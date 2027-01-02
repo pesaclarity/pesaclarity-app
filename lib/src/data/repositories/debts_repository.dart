@@ -95,7 +95,17 @@ abstract interface class DebtsRepository {
 
   /// [repaidBetween] by the currency of the debt repaid, so net worth
   /// never adds one currency's units to another's (audit E12).
-  Future<Map<String, int>> repaidBetweenByCurrency(DateTime from, DateTime to);
+  /// Principal repaid between [from] and [to], by currency, leaving out
+  /// the debts in [excluding].
+  Future<Map<String, int>> repaidBetweenByCurrency(
+    DateTime from,
+    DateTime to, {
+    Set<int> excluding = const {},
+  });
+
+  /// Links debt [debtId] to the account it is owed on, or unlinks it with
+  /// null (NW-2, NW-3).
+  Future<void> setAccount(int debtId, int? accountId);
 
   /// Every debt with what is owed now: the confirmed balance, or else the
   /// starting balance, less the repayments linked since. Family loans carry
@@ -337,14 +347,16 @@ class DriftDebtsRepository implements DebtsRepository {
   @override
   Future<Map<String, int>> repaidBetweenByCurrency(
     DateTime from,
-    DateTime to,
-  ) async {
+    DateTime to, {
+    Set<int> excluding = const {},
+  }) async {
     final currencyOf = {
       for (final row in await _db.select(_db.debts).get()) row.id: row.currency,
     };
     final out = <String, int>{};
     for (final MapEntry(key: id, value: repayments)
         in (await _repaymentsByDebt()).entries) {
+      if (excluding.contains(id)) continue;
       final currency = currencyOf[id] ?? BaseCurrency.code;
       for (final r in repayments) {
         if (!r.at.isBefore(from) && r.at.isBefore(to)) {
@@ -355,6 +367,12 @@ class DriftDebtsRepository implements DebtsRepository {
     }
     return out;
   }
+
+  @override
+  Future<void> setAccount(int debtId, int? accountId) =>
+      (_db.update(_db.debts)..where((d) => d.id.equals(debtId))).write(
+        DebtsCompanion(accountId: Value(accountId)),
+      );
 
   @override
   Future<void> answerGap(
@@ -720,6 +738,7 @@ Debt _toDebt(
     isFormal: row.isFormal,
     instalments: remainingInstalments,
     payeeId: row.payeeId,
+    accountId: row.accountId,
     identifiers: identifiers,
     nextDue: _nextDue(row, repayments, dueSource),
     lastPayment: repayments.isEmpty

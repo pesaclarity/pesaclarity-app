@@ -142,9 +142,9 @@ The questions as asked:
 |---|---|---|
 | C7a, C7b | fail | FX-1; then move to `test/` |
 | D15 | fail | Decided; move to `test/` |
-| T3-L3, T3-W3 | fail | D-7 |
-| Fuliza P4, P5 | fail | D-9 |
-| Journal P3b, P4 | fail | D-9 |
+| T3-L3, T3-W3 | fail | D-7; done in Phase 1 batch G (doc 23 §7) |
+| Fuliza P4, P5 | fail | D-9; done in Phase 1 batch G (doc 23 §7) |
+| Journal P3b, P4 | fail | D-9; done in Phase 1 batch G (doc 23 §7) |
 | 9 others | pass | Move to `test/` now |
 
 Rules for this release:

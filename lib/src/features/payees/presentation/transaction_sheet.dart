@@ -31,8 +31,11 @@ import '../../invoices/presentation/invoice_payment_widgets.dart';
 import '../../lending/application/lending_actions.dart';
 import '../../lending/application/lending_providers.dart';
 import '../../lending/presentation/loan_from_transaction.dart';
+import '../../plan/presentation/which_bills_sheet.dart';
 import '../../savings/application/savings_providers.dart';
 import '../../spaces/application/spaces_providers.dart';
+import '../../spaces/presentation/space_accounts_screen.dart'
+    show OwnerNotConfirmed;
 import '../../split/application/split_providers.dart';
 import '../../split/presentation/split_screen.dart';
 import '../application/payee_actions.dart';
@@ -285,6 +288,7 @@ class _Body extends ConsumerWidget {
           ),
         if (r.transferPairId != null)
           Text('Own transfer, not spending', style: theme.textTheme.bodySmall),
+        OwnerNotConfirmed(accountId: r.accountId),
         TransactionActions(
           id: r.id,
           name: title,
@@ -294,8 +298,12 @@ class _Body extends ConsumerWidget {
           occurredAt: r.occurredAt,
           outflow: !isIn,
           onEdit: () => showEditTransactionSheet(context, detail.manualEntry),
+          accountId: r.accountId,
         ),
-        if (isIn) InvoiceSuggestionCard(transactionId: r.id),
+        if (isIn)
+          InvoiceSuggestionCard(transactionId: r.id)
+        else
+          WhichBillsButton(id: r.id, at: r.occurredAt),
         const SizedBox(height: 16),
         PaymentRateCard(r),
         Card(

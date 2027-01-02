@@ -56,7 +56,7 @@ class _ClientsListState extends ConsumerState<ClientsListScreen> {
       if (!_archived)
         IconButton(
           key: const Key('clients-new'),
-          tooltip: 'New client',
+          tooltip: 'Create client',
           icon: const Icon(Icons.add),
           onPressed: () => showClientForm(context),
         ),
@@ -88,7 +88,7 @@ class _ClientsListState extends ConsumerState<ClientsListScreen> {
           icon: Icons.people_outline,
           title: 'No clients yet',
           line: 'Clients you bill.',
-          action: 'New client',
+          action: 'Create client',
           actionKey: const Key('clients-empty-new'),
           onAction: () => showClientForm(context),
         )
@@ -211,7 +211,7 @@ class _ClientTile extends ConsumerWidget {
   }
 }
 
-/// New client, or Edit for [client] (mockup 03 B). Returns the saved id.
+/// Create client, or Edit for [client] (mockup 03 B). Returns the saved id.
 Future<int?> showClientForm(BuildContext context, {ClientRow? client}) =>
     showAppSheet<int>(
       context: context,
@@ -282,7 +282,7 @@ class _ClientFormState extends ConsumerState<_ClientForm> {
   @override
   Widget build(BuildContext context) {
     return SheetBody(
-      title: widget.client == null ? 'New client' : 'Client',
+      title: widget.client == null ? 'Create client' : 'Client',
       children: [
         SheetTextField('client-form', 'name', 'Name', _name),
         SheetTextField('client-form', 'pin', 'KRA PIN (optional)', _pin),

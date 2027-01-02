@@ -326,7 +326,7 @@ class DocumentSettingsScreen extends ConsumerWidget {
               ),
             ),
           ]),
-          ...ledgerGroup(title: 'Look', [
+          ...ledgerGroup(title: 'Appearance', [
             ListTile(
               key: const Key('documents-numbering'),
               title: const Text('Numbering'),
@@ -364,7 +364,7 @@ class DocumentSettingsScreen extends ConsumerWidget {
             ),
             ListTile(
               key: const Key('documents-invoice-look'),
-              title: const Text('Invoice look'),
+              title: const Text('Invoice appearance'),
               subtitle: Text(
                 '${s.invoiceLayout.label} · ${s.invoiceColour.label}',
                 style: muted,

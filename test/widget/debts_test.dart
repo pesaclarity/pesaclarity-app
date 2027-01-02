@@ -73,7 +73,9 @@ void main() {
   testWidgets('starts with a way to add the first debt', (tester) async {
     await pump(tester);
     expect(find.text('No debts recorded'), findsOneWidget);
-    expect(find.text('REMAINING'), findsNothing);
+    // The hero's label is "Outstanding debt" (Phase 1 mockup 7, D-14; it
+    // was "Remaining", then "What you owe").
+    expect(find.text('OUTSTANDING DEBT'), findsNothing);
 
     // The empty state's one action.
     await tester.tap(find.byKey(const Key('debts-empty-add')));
@@ -97,7 +99,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await settle(tester);
 
-    expect(find.text('REMAINING'), findsOneWidget);
+    expect(find.text('OUTSTANDING DEBT'), findsOneWidget);
     expect(find.text('KES 12,000'), findsOneWidget);
     expect(find.text('Test Bank'), findsOneWidget);
     expect(find.textContaining('12.5% p.a.'), findsOneWidget);

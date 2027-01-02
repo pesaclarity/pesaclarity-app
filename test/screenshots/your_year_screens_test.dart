@@ -1,6 +1,6 @@
 // "Your year" for the marketing screenshots and the accessibility check:
-// every card of a made-up person's year, with a business (README,
-// Screenshots).
+// every card of a made-up person's year, with a business line, and every
+// card of a made-up business's year (README, Screenshots).
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pesaclarity/src/domain/wrapped/money_type.dart';
@@ -16,33 +16,39 @@ import '../helpers/year_review_sample.dart';
 import 'harness.dart';
 
 void main() {
-  final review = sampleYearReview(businesses: [sampleBusinessYear()]);
-  for (final card in review.cards) {
-    for (final revealed in [
-      false,
-      if (card == WrapCard.quiz || card == WrapCard.moneyType) true,
-    ]) {
-      final name = 'your-year-${card.name}${revealed ? '-revealed' : ''}';
-      screenshot(name, (tester) async {
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              wrapStillProvider.overrideWithValue(true),
-              wrapSoundOnProvider.overrideWithBuild((ref, _) async => false),
-            ],
-            child: shotApp(
-              Scaffold(
-                body: WrapStory(
-                  review: review,
-                  start: card,
-                  revealed: revealed,
+  final review = sampleYearReview(businesses: [sampleBusinessLine]);
+  final business = sampleBusinessReview();
+  for (final (prefix, story) in [
+    ('your-year', review),
+    ('your-year-business', business),
+  ]) {
+    for (final card in story.cards) {
+      for (final revealed in [
+        false,
+        if (card == WrapCard.quiz || card == WrapCard.moneyType) true,
+      ]) {
+        final name = '$prefix-${card.name}${revealed ? '-revealed' : ''}';
+        screenshot(name, (tester) async {
+          await tester.pumpWidget(
+            ProviderScope(
+              overrides: [
+                wrapStillProvider.overrideWithValue(true),
+                wrapSoundOnProvider.overrideWithBuild((ref, _) async => false),
+              ],
+              child: shotApp(
+                Scaffold(
+                  body: WrapStory(
+                    review: story,
+                    start: card,
+                    revealed: revealed,
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-        await snap(tester);
-      });
+          );
+          await snap(tester);
+        });
+      }
     }
   }
 
@@ -67,12 +73,14 @@ void main() {
                   ? null
                   : YearCompareCard(
                       type: friend,
-                      keptPercent: 31,
+                      year: review.year,
+                      days: 336,
+                      savingsPercent: 31,
                       familyPercent: 6,
                       billPercent: 22,
                       weekendPercent: 18,
                       cashPercent: 12,
-                      noSpendDays: 58,
+                      quietDays: 58,
                     ),
             ),
           ),

@@ -20,15 +20,17 @@ void main() {
   );
   const categories = {12: (key: 'loan_received', type: CategoryType.debt)};
 
-  LedgerEntry loan({bool borrowedForDebt = false}) => inflow(
-    at: eat(2026, 11, 5),
-    amount: kes(15000),
-    kind: TransactionKind.bank,
-    categoryId: 12,
-    categoryType: CategoryType.debt,
-    inPersonalSpace: true,
-    borrowedForDebt: borrowedForDebt,
-  );
+  LedgerEntry loan({bool borrowedForDebt = false, int amount = 1500000}) =>
+      inflow(
+        id: 40,
+        at: eat(2026, 11, 5),
+        amount: amount,
+        kind: TransactionKind.bank,
+        categoryId: 12,
+        categoryType: CategoryType.debt,
+        inPersonalSpace: true,
+        borrowedForDebt: borrowedForDebt,
+      );
 
   LedgerEntry repayment(int amount, {bool repaysDebt = false}) => entry(
     at: eat(2026, 11, 10),
@@ -45,7 +47,9 @@ void main() {
     int owed = 0,
     int repaid = 0,
     int taken = 0,
+    Set<int> notBorrowed = const {},
   }) => NetWorth.at(
+    notBorrowed: notBorrowed,
     now: eat(2026, 11, 20),
     accounts: [mpesa],
     balances: JournalBalances.ofRecords(
@@ -100,22 +104,73 @@ void main() {
     expect(nw.changeThisMonthMinor, 0);
   });
 
-  test('a loan entered in Debts by hand, not linked, counts once', () {
-    final nw = worth([loan()], owed: kes(15000), taken: kes(15000));
-    expect(nw.valueMinor, kes(50000));
-    expect(nw.outsideDebtsMinor, 0);
+  // Phase 1, NW-1 (doc 22, decision D-4): these two once expected the
+  // larger of Debts and the unlinked loan, which hid an unrelated loan
+  // (50,000 + 30,000 showed 50,000). A debt typed by hand and money that
+  // came in unlinked now both count until the person links them; the
+  // unlinked loan is asked about ("Is this one of your debts?").
+  test('a loan entered in Debts by hand, not linked, counts beside it and '
+      'is asked about', () {
+    final history = [loan()];
+    final nw = worth(history, owed: kes(15000), taken: kes(15000));
+    expect(nw.debtsMinor, kes(30000));
+    expect(nw.valueMinor, kes(35000));
+    expect(nw.outsideDebtsMinor, kes(15000));
     expect(nw.changeThisMonthMinor, 0);
+    expect(borrowingOutsideDebts([mpesa], history).map((b) => b.entry.id), [
+      40,
+    ]);
+    // Linked, it counts once.
+    final linked = worth(
+      [loan(borrowedForDebt: true)],
+      owed: kes(15000),
+      taken: kes(15000),
+    );
+    expect(linked.valueMinor, kes(50000));
+    expect(linked.changeThisMonthMinor, 0);
   });
 
-  test('repaying that debt through a linked repayment counts once', () {
+  test('a repayment linked to a debt comes off that debt, not the unlinked '
+      'loan', () {
     final nw = worth(
       [loan(), repayment(kes(5000), repaysDebt: true)],
       owed: kes(10000),
       repaid: kes(5000),
       taken: kes(15000),
     );
-    expect(nw.debtsMinor, kes(10000));
-    expect(nw.valueMinor, kes(50000));
+    expect(nw.outsideDebtsMinor, kes(15000));
+    expect(nw.debtsMinor, kes(25000));
+    expect(nw.valueMinor, kes(35000));
+    final linked = worth(
+      [loan(borrowedForDebt: true), repayment(kes(5000), repaysDebt: true)],
+      owed: kes(10000),
+      repaid: kes(5000),
+      taken: kes(15000),
+    );
+    expect(linked.debtsMinor, kes(10000));
+    expect(linked.valueMinor, kes(50000));
+  });
+
+  test('NW-1: 50,000 in Debts and an unrelated 30,000 borrowed owe 80,000', () {
+    final history = [loan(amount: kes(30000))];
+    final nw = worth(history, owed: kes(50000), taken: kes(30000));
+    expect(nw.debtsMinor, kes(80000));
+    expect(nw.valueMinor, kes(80000 - 80000));
+    // The debt was there before the month; the loan came in this month.
+    expect(nw.startOfMonthMinor, kes(50000 - 50000));
+    expect(nw.changeThisMonthMinor, 0);
+  });
+
+  test('NW-1: money the person says was not borrowed is not owed', () {
+    final history = [loan(amount: kes(30000))];
+    final nw = worth(
+      history,
+      owed: kes(50000),
+      taken: kes(30000),
+      notBorrowed: {40},
+    );
+    expect(nw.debtsMinor, kes(50000));
+    expect(borrowingOutsideDebts([mpesa], history, notBorrowed: {40}), isEmpty);
   });
 
   test('a family loan filed as borrowed for a debt counts once', () {

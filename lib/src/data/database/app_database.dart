@@ -2,14 +2,19 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../../core/money/exact_rate.dart';
 import '../../core/money/exchange_rates.dart';
 import '../../core/perf/startup_timeline.dart';
+import '../../domain/accounts/mpesa_family.dart' show pochiAskReason;
+import '../../domain/accounts/mpesa_lines.dart' show whichLineReason;
 import '../../domain/books/books.dart';
 import '../../domain/categories/default_categories.dart';
 import '../../domain/categories/system_categories.dart';
 import '../../domain/enums.dart';
+import '../../domain/goals/goals_aside.dart';
 import '../../domain/people/reminder_text.dart';
 import '../../domain/plan/month_snapshot.dart';
+import '../../domain/reader/notice_format.dart';
 import '../../domain/spaces/space.dart';
 import '../../domain/spaces/space_categories.dart';
 import '../../domain/time/calendar.dart';
@@ -21,7 +26,8 @@ import '../repositories/journal_guard.dart';
 import '../repositories/journal_repository.dart';
 import '../repositories/ledger_answers.dart';
 import '../repositories/loan_ledger.dart' show observeStatedDebtBalancesSql;
-import '../repositories/own_moves.dart' show ownMoveAnswersKey;
+import '../repositories/own_moves.dart'
+    show ownMoveAnswersKey, readOwnMoveAnswers;
 import '../repositories/plan_repository.dart';
 import '../repositories/rate_store.dart';
 import '../repositories/sacco_links.dart';
@@ -122,6 +128,8 @@ part 'app_database.g.dart';
     SplitRules,
     BillParts,
     AccountRates,
+    AccountRateHistory,
+    AccountOwners,
     Clients,
     ClientMerges,
     ClientMergeMoves,
@@ -177,13 +185,17 @@ part 'app_database.g.dart';
     KeptAsideGoals,
     DismissedMatches,
     Evidence,
+    BillAllocations,
+    TransactionVersions,
+    MessageRules,
+    SpaceMoves,
   ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 104;
+  static const latestSchemaVersion = 116;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -237,6 +249,64 @@ class AppDatabase extends _$AppDatabase {
               _at(16) &&
               await _exists('table', payees.actualTableName)) {
             await _addColumnIfMissing(m, payees, payees.askPurpose);
+          }
+          // Phase 1, FX-1 (D-4): the rate a person got kept exactly beside
+          // its millionths. Two columns added; nothing stored changes.
+          // Earlier steps read transactions with every column, so it goes
+          // first.
+          if (from < 105 && _at(105)) {
+            await _addColumnIfMissing(m, transactions, transactions.fxRateNum);
+            await _addColumnIfMissing(m, transactions, transactions.fxRateDen);
+          }
+          // Phase 3 (D-22): why a row is in its space, and what a kept
+          // figure measures. Earlier steps read transactions and kept
+          // figures with every column, so these go first; the version 113
+          // step below adds the rest.
+          if (from < 113 && _at(113)) {
+            if (await _exists('table', transactions.actualTableName)) {
+              await _addColumnIfMissing(
+                m,
+                transactions,
+                transactions.routeSource,
+              );
+            }
+            if (await _exists('table', balanceObservations.actualTableName)) {
+              await _addColumnIfMissing(
+                m,
+                balanceObservations,
+                balanceObservations.measure,
+              );
+            }
+          }
+          // Phase 1, FX-3 (D-4): a consulting posting keeps its functional
+          // value exactly. One column added; nothing stored changes. First,
+          // as earlier steps read postings with every column; a file from
+          // before the journal gets it with the table.
+          if (from < 106 &&
+              _at(106) &&
+              await _exists('table', postings.actualTableName)) {
+            await _addColumnIfMissing(m, postings, postings.functionalMinor);
+          }
+          // Phase 1, FX-7 (approved 28 Dec 2026): a rate typed the other way
+          // round keeps the figure as typed. One column added; nothing
+          // stored changes. First, as earlier steps read fx_snapshots with
+          // every column.
+          if (from < 107 &&
+              _at(107) &&
+              await _exists('table', fxSnapshots.actualTableName)) {
+            await _addColumnIfMissing(
+              m,
+              fxSnapshots,
+              fxSnapshots.inverseRateMicros,
+            );
+          }
+          // Phase 1, NW-2/NW-3 (D-4): a debt can name the account it is
+          // owed on. One column added; nothing stored changes. First, as
+          // earlier steps read debts with every column.
+          if (from < 108 &&
+              _at(108) &&
+              await _exists('table', debts.actualTableName)) {
+            await _addColumnIfMissing(m, debts, debts.accountId);
           }
           if (from < 2 && _at(2)) {
             await m.addColumn(transactions, transactions.kind);
@@ -1043,6 +1113,72 @@ class AppDatabase extends _$AppDatabase {
           if (from < 104 && _at(104)) {
             await transaction(() => _fulizaItems(m));
           }
+          // Phase 1, NW-1 (D-4): borrowing no debt holds can have an item
+          // ("Is this one of your debts?"). The table is rebuilt for its
+          // new rule; every row is kept.
+          if (from < 108 && _at(108)) {
+            await transaction(() => _borrowingItems(m));
+          }
+          // Phase 1, S3 (D-10): payments placed on bills. A new table;
+          // nothing stored changes.
+          if (from < 109 && _at(109)) {
+            await transaction(() async {
+              await _createTablesIfMissing(m, [billAllocations]);
+              for (final index in [
+                billAllocationsTransaction,
+                billAllocationsRecurring,
+                billAllocationsItem,
+              ]) {
+                await _createIndexIfMissing(m, index);
+              }
+            });
+          }
+          // Phase 1, S4 (D-10, D-12): who deleted a transaction and from
+          // where, when it was put back, each edit's earlier values, and a
+          // tombstone that can be cut down to what stops reimport. Columns
+          // and a table added; tombstones rebuilt with every row kept.
+          if (from < 110 && _at(110)) {
+            await transaction(() => _deletionLifecycle(m));
+          }
+          // Phase 1, S5 and S6 (D-10): message rules, with the notice
+          // formats remembered so far copied in (the setting stays); and
+          // balance observations rebuilt to keep a balance enquiry's
+          // balance with no transaction, every row kept.
+          if (from < 111 && _at(111)) {
+            await transaction(() => _messageRules(m));
+          }
+          // Phase 2 (D-15, D-17, D-19): the day a one-off was ticked paid,
+          // the account a waiting message came in on, and the kept enquiry
+          // a gap's answer is for. Columns added; nothing else changes.
+          if (from < 112 && _at(112)) {
+            await transaction(() => _phase2Columns(m));
+          }
+          // Phase 3 (D-22): who owns each account identity, why a row is
+          // in its space, each rate with the day it took effect (one from
+          // each rate kept before), and what a kept figure measures.
+          // Tables and columns added; every row kept.
+          if (from < 113 && _at(113)) {
+            await transaction(() => _phase3Schema(m));
+          }
+          // Hardening (D-29): a record of each move between spaces, and
+          // whether an account's transactions are all where its owner
+          // says. Table and column added; every row kept, every owner
+          // `placed`.
+          if (from < 114 && _at(114)) {
+            await transaction(() => _hardeningSchema(m));
+          }
+          // HX-40: goals kept aside and carried arrears in their tables
+          // alone. No table or column changes; a setting leaves only once
+          // its table holds the same.
+          if (from < 115 && _at(115)) {
+            await transaction(_retireSettingCopies);
+          }
+          // Rates, own rates, own-move answers and dismissed matches in
+          // their tables alone, as version 115 did for two others. No table
+          // or column changes.
+          if (from < 116 && _at(116)) {
+            await transaction(_retireRateAndAnswerCopies);
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1091,6 +1227,401 @@ class AppDatabase extends _$AppDatabase {
         newColumns: [if (hasStated.isEmpty) reconciliationItems.statedMinor],
       ),
     );
+  }
+
+  /// Version 108 (NW-1): [reconciliationItems] rebuilt to allow a
+  /// `borrowing` subject. Every row and its index are kept. Skipped when
+  /// the table already allows it, as one made or rebuilt by this app at
+  /// version 108 does.
+  Future<void> _borrowingItems(Migrator m) async {
+    final sql = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = "
+      "'reconciliation_items'",
+    ).map((r) => r.read<String>('sql')).getSingleOrNull();
+    if (sql == null || sql.contains("'borrowing'")) return;
+    await m.alterTable(TableMigration(reconciliationItems));
+  }
+
+  /// Version 112 (Phase 2; D-15, D-17, D-19). Safe to run more than once:
+  /// [budgetItems] gains `paid_on`, [reviewItems] `account_id` and
+  /// [reconciliationExceptions] `observation_id`, each null on every row,
+  /// so a one-off ticked before counts on its month's last day and a
+  /// waiting message fits only a rule for its whole institution.
+  Future<void> _phase2Columns(Migrator m) async {
+    for (final (table, column)
+        in <(TableInfo<Table, Object?>, GeneratedColumn<Object>)>[
+          (budgetItems, budgetItems.paidOn),
+          (reviewItems, reviewItems.accountId),
+          (reconciliationExceptions, reconciliationExceptions.observationId),
+        ]) {
+      if (await _exists('table', table.actualTableName)) {
+        await _addColumnIfMissing(m, table, column);
+      }
+    }
+  }
+
+  /// Version 114 (D-29). Safe to run more than once: [spaceMoves] created
+  /// and [accountOwners] gains `placement` (`placed` on every row).
+  /// Version 115 (HX-40): goals kept aside and carried arrears, kept in
+  /// `kept_aside_goals` and `carried_arrears` since version 102 and in the
+  /// settings beside them, are kept in the tables alone. Each setting first
+  /// gives its table what the table lacks, as version 102 did, never
+  /// replacing a row. It is then removed only if the table and the setting,
+  /// read as the app read them, now say the same; one that differs stays
+  /// where it is, unread, and the table is what the app goes by. Safe to
+  /// run again.
+  Future<void> _retireSettingCopies() async {
+    final settings = DriftAppSettingsRepository(this);
+
+    final keptJson = await settings.readJson(LedgerAnswers.keptAsideKey);
+    if (keptJson != null) {
+      final fromSetting = KeptAsideSettings.fromJson(keptJson).byGoal;
+      for (final MapEntry(key: id, value: k) in fromSetting.entries) {
+        await into(keptAsideGoals).insert(
+          KeptAsideGoalsCompanion.insert(
+            goalId: Value(id),
+            gapMinor: Value(k.gapMinor),
+            seenDipMinor: Value(k.seenDipMinor),
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+      }
+      final inTable = (await LedgerAnswers.keptAside(this)).byGoal;
+      final same =
+          inTable.length == fromSetting.length &&
+          fromSetting.entries.every(
+            (e) =>
+                inTable[e.key]?.gapMinor == e.value.gapMinor &&
+                inTable[e.key]?.seenDipMinor == e.value.seenDipMinor,
+          );
+      if (same) await _removeSetting(LedgerAnswers.keptAsideKey);
+    }
+
+    final arrearsRow =
+        await (select(appSettings)..where(
+              (s) => s.key.equals(DriftPlanRepository.carriedArrearsKey),
+            ))
+            .getSingleOrNull();
+    if (arrearsRow != null) {
+      final decoded = _decode(arrearsRow.value);
+      final fromSetting = [
+        if (decoded case final List<Object?> list)
+          for (final json in list) ?CarriedArrear.fromJson(json),
+      ];
+      if (fromSetting.isNotEmpty &&
+          (await select(carriedArrears).get()).isEmpty) {
+        await writeCarriedArrears(this, fromSetting);
+      }
+      final inTable = await DriftPlanRepository(this).carriedArrears();
+      String text(List<CarriedArrear> list) =>
+          jsonEncode([for (final a in list) a.toJson()]);
+      if (text(inTable) == text(fromSetting)) {
+        await _removeSetting(DriftPlanRepository.carriedArrearsKey);
+      }
+    }
+  }
+
+  /// Version 116: each day's rates (`rate_snapshots`), the latest rates
+  /// (`currency.rates`), the person's own rates (in `currency.settings`),
+  /// own-move answers (`ledger.ownMoveAnswers`) and dismissed matches
+  /// (`plan.notSamePayment`, `debts.notSameRepayment`), kept in their
+  /// tables since version 102 and written beside them since, are kept in
+  /// the tables alone. As in version 115, each first gives its table what
+  /// the table lacks, never replacing a row, and leaves only if the table
+  /// then says the same, read as the app read it; one that differs stays,
+  /// unread. A day's snapshot leaves on its own; own rates leave
+  /// `currency.settings`, whose other values stay. Safe to run again.
+  Future<void> _retireRateAndAnswerCopies() async {
+    final settings = DriftAppSettingsRepository(this);
+
+    final snapshots = <String, ExchangeRates>{};
+    final snapshotRows = await _exists('table', rateSnapshots.actualTableName)
+        ? await select(rateSnapshots).get()
+        : const <RateSnapshotRecord>[];
+    for (final row in snapshotRows) {
+      final day = _dayOf(row.day);
+      final saved = switch (_decode(row.rates)) {
+        final Map<String, Object?> json => ExchangeRates.fromSaved(json),
+        _ => null,
+      };
+      if (day == null || saved == null) continue;
+      await RateStore.copyDay(this, day, saved);
+      snapshots[row.day] = saved;
+    }
+    if (snapshots.isNotEmpty) {
+      final kept = {
+        for (final d in (await RateStore.days(this)).days)
+          d.day.toString(): d.rates,
+      };
+      for (final MapEntry(key: day, value: saved) in snapshots.entries) {
+        if (RateStore.keeps(kept[day], saved)) {
+          await (delete(rateSnapshots)..where((r) => r.day.equals(day))).go();
+        }
+      }
+    }
+
+    if (await settings.readJson(currencyRatesKey) case final json?) {
+      if (ExchangeRates.fromSaved(json) case final saved?) {
+        final hasLatest =
+            await (selectOnly(datedRates)
+                  ..addColumns([datedRates.id])
+                  ..where(datedRates.kind.equals('latest'))
+                  ..limit(1))
+                .getSingleOrNull();
+        if (hasLatest == null) await RateStore.copyLatest(this, saved);
+        if (RateStore.keeps(await RateStore.latest(this), saved)) {
+          await _removeSetting(currencyRatesKey);
+        }
+      }
+    }
+
+    final currency = await settings.readJson(currencySettingsKey);
+    if (currency != null && currency.containsKey('ownRates')) {
+      final saved = savedOwnRates(currency);
+      if (saved.isNotEmpty && (await select(ownRates).get()).isEmpty) {
+        await RateStore.setOwn(this, savedBaseCurrency(currency), saved);
+      }
+      final kept = await RateStore.own(this);
+      final want = {
+        for (final MapEntry(key: code, value: rate) in saved.entries)
+          code: ?ExactRate.of(rate),
+      };
+      final same =
+          kept.length == want.length &&
+          want.entries.every(
+            (e) => switch (kept[e.key]) {
+              final double got => ExactRate.of(got) == e.value,
+              null => false,
+            },
+          );
+      if (same) {
+        await settings.writeJson(currencySettingsKey, {
+          for (final MapEntry(:key, :value) in currency.entries)
+            if (key != 'ownRates') key: value,
+        });
+      }
+    }
+
+    if (await settings.readJson(ownMoveAnswersKey) case final json?) {
+      final saved = {
+        for (final MapEntry(:key, :value) in json.entries)
+          if (value is bool) key: value,
+      };
+      for (final MapEntry(key: sender, value: yes) in saved.entries) {
+        await into(ownMoveAnswers).insert(
+          OwnMoveAnswersCompanion.insert(senderKey: sender, yes: yes),
+          mode: InsertMode.insertOrIgnore,
+        );
+      }
+      final kept = await readOwnMoveAnswers(this);
+      if (kept.length == saved.length &&
+          saved.entries.every((e) => kept[e.key] == e.value)) {
+        await _removeSetting(ownMoveAnswersKey);
+      }
+    }
+
+    for (final (kind, key) in [
+      (LedgerAnswers.planPayment, LedgerAnswers.notSamePaymentKey),
+      (LedgerAnswers.handRepayment, LedgerAnswers.notSameRepaymentKey),
+    ]) {
+      final json = await settings.readJson(key);
+      if (json == null) continue;
+      final saved = <(int, int)>{
+        for (final p in json['pairs'] is List ? json['pairs'] as List : [])
+          if (p is String)
+            if (p.split(':') case [final a, final b])
+              if ((int.tryParse(a), int.tryParse(b)) case (final r?, final t?))
+                (r, t),
+      };
+      for (final (r, t) in saved) {
+        await into(dismissedMatches).insert(
+          DismissedMatchesCompanion.insert(
+            kind: kind,
+            recordId: r,
+            transactionId: t,
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+      }
+      final kept = (await LedgerAnswers.dismissed(this, kind)).toSet();
+      if (kept.length == saved.length && kept.containsAll(saved)) {
+        await _removeSetting(key);
+      }
+    }
+  }
+
+  static CalendarDate? _dayOf(String text) {
+    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(text);
+    return m == null
+        ? null
+        : CalendarDate(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
+  }
+
+  Future<void> _removeSetting(String key) =>
+      (delete(appSettings)..where((s) => s.key.equals(key))).go();
+
+  Future<void> _hardeningSchema(Migrator m) async {
+    await _createTablesIfMissing(m, [spaceMoves]);
+    await _createIndexIfMissing(m, spaceMovesState);
+    if (await _exists('table', accountOwners.actualTableName)) {
+      await _addColumnIfMissing(m, accountOwners, accountOwners.placement);
+    }
+  }
+
+  /// Version 113 (Phase 3, D-22). Safe to run more than once:
+  /// [accountOwners] and [accountRateHistory] created, the history given
+  /// one `existing` row per [accountRates] row as of its `rate_set_at`
+  /// (once), [transactions] gains `route_source` (null on every row) and
+  /// [balanceObservations] `measure` (`balance` on every row).
+  Future<void> _phase3Schema(Migrator m) async {
+    await _createTablesIfMissing(m, [accountOwners, accountRateHistory]);
+    await _createIndexIfMissing(m, accountOwnersIdentity);
+    await _createIndexIfMissing(m, accountRateHistoryAccount);
+    if (await _exists('table', transactions.actualTableName)) {
+      await _addColumnIfMissing(m, transactions, transactions.routeSource);
+    }
+    if (await _exists('table', balanceObservations.actualTableName)) {
+      await _addColumnIfMissing(
+        m,
+        balanceObservations,
+        balanceObservations.measure,
+      );
+    }
+    if (await _exists('table', accountRates.actualTableName)) {
+      await customStatement(
+        'INSERT INTO account_rate_history (account_id, rate_basis_points, '
+        'effective_from, source, recorded_at) SELECT r.account_id, '
+        "r.rate_basis_points, r.rate_set_at, 'existing', r.rate_set_at FROM "
+        'account_rates r WHERE NOT EXISTS (SELECT 1 FROM '
+        'account_rate_history h WHERE h.account_id = r.account_id AND '
+        'h.effective_from = r.rate_set_at)',
+      );
+    }
+  }
+
+  /// Version 111 (Phase 1, S5, S6). Safe to run more than once:
+  /// [messageRules] created, each notice format in the
+  /// `review_notice_formats` setting copied in as a rule once (the setting
+  /// is left as it was), [reviewItems] gains its rule, and
+  /// [balanceObservations] is rebuilt to allow `enquiry` with a message
+  /// hash, every row and index kept. Skipped where already done.
+  Future<void> _messageRules(Migrator m) async {
+    await _createTablesIfMissing(m, [messageRules]);
+    await _createIndexIfMissing(m, messageRulesInstitution);
+    if (await _exists('table', reviewItems.actualTableName)) {
+      await _addColumnIfMissing(m, reviewItems, reviewItems.ruleId);
+    }
+    if (await _exists('table', appSettings.actualTableName)) {
+      await customStatement(
+        'INSERT INTO message_rules (institution_id, kind, fingerprint, '
+        'action, enabled, created_at, match_count) SELECT i.key, '
+        "'other', f.value, 'set_aside', 1, "
+        "CAST(strftime('%s', 'now') AS INTEGER), 0 FROM app_settings s, "
+        'json_each(s.value) i, json_each(i.value) f WHERE s.key = '
+        "'review_notice_formats' AND json_valid(s.value) AND "
+        "json_type(s.value) = 'object' AND i.type = 'array' AND f.type = "
+        "'text' AND NOT EXISTS (SELECT 1 FROM message_rules r WHERE "
+        'r.institution_id = i.key AND r.fingerprint = f.value)',
+      );
+    }
+    await _setAsideByFormats();
+    final sql = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = "
+      "'balance_observations'",
+    ).map((r) => r.read<String>('sql')).getSingleOrNull();
+    if (sql == null || sql.contains("'enquiry'")) return;
+    // The table is rebuilt from today's definition: a column added after
+    // version 111 (measure, version 113) is new here too.
+    final hasMeasure = await customSelect(
+      "SELECT 1 FROM pragma_table_info('balance_observations') "
+      "WHERE name = 'measure'",
+    ).get();
+    await m.alterTable(
+      TableMigration(
+        balanceObservations,
+        newColumns: [
+          balanceObservations.messageHash,
+          if (hasMeasure.isEmpty) balanceObservations.measure,
+        ],
+      ),
+    );
+  }
+
+  /// The messages waiting that a format copied in as a rule sets aside
+  /// (version 111) get that rule, as before they were set aside by it with
+  /// no record of which; each rule counts them. Messages a reader read,
+  /// waiting for their line or Pochi, never are.
+  Future<void> _setAsideByFormats() async {
+    final rules = await customSelect(
+      'SELECT id, institution_id, fingerprint FROM message_rules WHERE '
+      'fingerprint IS NOT NULL',
+    ).get();
+    if (rules.isEmpty) return;
+    final byInstitution = <String, Map<String, int>>{};
+    for (final r in rules) {
+      (byInstitution[r.read<String>('institution_id')] ??= {})[r.read<String>(
+        'fingerprint',
+      )] = r.read<int>(
+        'id',
+      );
+    }
+    final waiting = await customSelect(
+      'SELECT id, institution_id, body FROM review_items WHERE resolved_at '
+      'IS NULL AND rule_id IS NULL AND body IS NOT NULL AND reason NOT IN '
+      '(?, ?)',
+      variables: [
+        Variable.withString(whichLineReason),
+        Variable.withString(pochiAskReason),
+      ],
+    ).get();
+    final counts = <int, int>{};
+    for (final w in waiting) {
+      final format = noticeFormat(w.read<String>('body'));
+      final rule = byInstitution[w.read<String>('institution_id')]?[format];
+      if (rule == null) continue;
+      await customStatement(
+        'UPDATE review_items SET rule_id = ? WHERE id = ?',
+        [rule, w.read<int>('id')],
+      );
+      counts[rule] = (counts[rule] ?? 0) + 1;
+    }
+    for (final MapEntry(key: rule, value: n) in counts.entries) {
+      await customStatement(
+        'UPDATE message_rules SET match_count = match_count + ? WHERE id = ?',
+        [n, rule],
+      );
+    }
+  }
+
+  /// Version 110 (Phase 1, S4). Safe to run more than once; nothing
+  /// stored changes meaning: [deletedTransactions] gains who deleted, from
+  /// where and when put back; [transactionVersions] is created; and
+  /// [tombstones] is rebuilt so a purged one can drop its amount and way
+  /// (D-12), every row and index kept. Skipped where already done.
+  Future<void> _deletionLifecycle(Migrator m) async {
+    if (await _exists('table', deletedTransactions.actualTableName)) {
+      for (final column in [
+        deletedTransactions.deletedBy,
+        deletedTransactions.source,
+        deletedTransactions.restoredAt,
+      ]) {
+        await _addColumnIfMissing(m, deletedTransactions, column);
+      }
+    }
+    await _createTablesIfMissing(m, [transactionVersions]);
+    await _createIndexIfMissing(m, transactionVersionsTransaction);
+    final sql = await customSelect(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = "
+      "'tombstones'",
+    ).map((r) => r.read<String>('sql')).getSingleOrNull();
+    if (sql == null || sql.contains('purged_at')) return;
+    await m.alterTable(
+      TableMigration(tombstones, newColumns: [tombstones.purgedAt]),
+    );
+    // Its evidence triggers go with the old table.
+    if (await _exists('table', evidence.actualTableName)) {
+      await createEvidenceTriggers(this);
+    }
   }
 
   /// Version 100: [transferEvidence] filled with every pair stored so far

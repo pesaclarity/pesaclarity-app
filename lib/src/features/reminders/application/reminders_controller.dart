@@ -244,12 +244,14 @@ class ReminderSync {
         entries,
         markedPaidMinor: markedNow.byCategory,
         heldOut: markedNow.heldOut,
+        placements: markedNow.placements,
       ),
       MonthReview.of(
         nextMonth,
         const [],
         markedPaidMinor: markedNext.byCategory,
         heldOut: markedNext.heldOut,
+        placements: markedNext.placements,
       ),
     ];
     final bills = <DuePayment>[];
@@ -334,7 +336,10 @@ class ReminderSync {
     final reminders = dailyAmountReminders(
       settings: daily,
       now: now,
-      dailyMinor: untilNext?.dailyMinor,
+      // No amount while On hand is unknown or leaves an account out (D-30).
+      dailyMinor: untilNext == null || untilNext.noFigure
+          ? null
+          : untilNext.dailyMinor,
       spentTodayMinor: untilNext?.spentTodayMinor ?? 0,
       runNow: within?.runNow ?? 0,
       freezesHeld: within?.freezesHeld ?? 0,

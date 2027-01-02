@@ -1,5 +1,5 @@
 // Settings › This space pages in the Ledger design (Accounts, Categories,
-// Payees, Currency and the converter, Business or personal), with made-up
+// Payees, Currency and the converter, Transaction routing), with made-up
 // records, for the accessibility check and docs/audit/screenshots.
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';

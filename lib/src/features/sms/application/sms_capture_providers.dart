@@ -24,6 +24,7 @@ import '../../accounts/application/mpesa_lines_providers.dart';
 import '../../accounts/application/my_accounts_providers.dart';
 import '../../categoriser/application/auto_categoriser.dart';
 import '../../categoriser/application/categoriser_providers.dart';
+import '../../spaces/application/ownership_providers.dart';
 import '../../spaces/application/routing_providers.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../data/sms_source.dart';
@@ -292,6 +293,16 @@ final liveSmsCaptureProvider = StreamProvider<SmsIngestSummary>((ref) async* {
       if (notice != null) ref.invalidate(recheckNoticeProvider);
     } on Object catch (error) {
       if (kDebugMode) debugPrint('Rechecking messages failed: $error');
+    }
+    if (!ref.mounted) return;
+    // Who owned each account before ownership was kept, recorded once, and
+    // an owner for each account found since (D-24): one found in Personal
+    // is nobody's yet, and its money stays there until it is answered.
+    try {
+      await ref.read(recordExistingOwnersProvider)();
+      await ref.read(recordFoundOwnersProvider)();
+    } on Object catch (error) {
+      if (kDebugMode) debugPrint('Recording account owners failed: $error');
     }
     if (!ref.mounted) return;
     // Every message again, in the background, once the readers are newer

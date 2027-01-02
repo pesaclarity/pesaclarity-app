@@ -454,7 +454,8 @@ class _RepaymentsState extends State<_Repayments> {
 }
 
 /// How much of the last payment was interest, with the way to say so:
-/// "All counted as principal · Add interest" until someone does.
+/// "Interest not given · Add interest" until someone does: the whole
+/// payment lowers what is owed, as no interest is made up (HX-35).
 class _InterestLine extends StatelessWidget {
   const _InterestLine({
     required this.debt,

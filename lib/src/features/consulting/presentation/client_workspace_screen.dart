@@ -125,7 +125,7 @@ class _ClientWorkspaceScreenState extends ConsumerState<ClientWorkspaceScreen> {
           LedgerRow(
             key: const Key('client-new-engagement'),
             icon: Icons.add,
-            title: 'New engagement',
+            title: 'Create engagement',
             chevron: false,
             onTap: () =>
                 context.push(AppRoutes.consultingNewEngagement(v.client.id)),

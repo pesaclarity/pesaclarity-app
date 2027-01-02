@@ -4,6 +4,7 @@ import '../enums.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_role.dart';
 import '../time/calendar.dart';
+import 'bill_placements.dart';
 import 'plan_inputs.dart';
 
 /// Where a plan line came from.
@@ -273,10 +274,19 @@ enum PlanStatus {
 
 /// A plan line with what has been paid towards it.
 class LineProgress {
-  const LineProgress(this.line, this.paidMinor, {this.guessedMinor = 0});
+  const LineProgress(
+    this.line,
+    this.paidMinor, {
+    this.guessedMinor = 0,
+    this.placedMinor = 0,
+  });
 
   final PlanLine line;
   final int paidMinor;
+
+  /// What of [paidMinor] was placed on this bill: by the person, a mark,
+  /// or the transaction matched to it (Phase 1, S3).
+  final int placedMinor;
 
   /// What payments whose category was only guessed would pay of this line
   /// beyond [paidMinor]. They never pay a bill on their own (audit SB-6):
@@ -297,12 +307,18 @@ class CategoryProgress {
     required this.actualMinor,
     required this.lines,
     this.movedMinor = 0,
+    this.toPlaceMinor = 0,
   });
 
   final int? categoryId;
   final int plannedMinor;
   final int actualMinor;
   final List<LineProgress> lines;
+
+  /// Payments in this category that pay no bill yet: it has more than one
+  /// bill owing and they do not cover them all, so which bill they paid is
+  /// the person's to say ("Which bills?", Phase 1, SB-6b).
+  final int toPlaceMinor;
 
   /// What this month's moves added to [plannedMinor]; negative when money
   /// was moved out.
@@ -325,7 +341,11 @@ class CategoryProgress {
 
 /// A month's plan set against what actually happened.
 class MonthReview {
-  const MonthReview({required this.plan, required this.categories});
+  const MonthReview({
+    required this.plan,
+    required this.categories,
+    this.paidOutsideMinor = const {},
+  });
 
   /// Compares [plan] with the outgoings in [entries] whose Nairobi date falls
   /// in the plan's month.
@@ -354,6 +374,19 @@ class MonthReview {
   /// but never pays a bill on its own (audit SB-6): a 32,000 send guessed as
   /// Rent leaves Rent owed, with the guess in [LineProgress.guessedMinor]
   /// for the person to confirm.
+  ///
+  /// A bill is paid by what [placements] put on it (Phase 1, S3): a
+  /// payment placed by the person, a bill marked paid, or the transaction
+  /// matched to that mark, whatever month the payment is in (SB-9). The
+  /// rest of a category's payments pay its bills in due order only while
+  /// that is clear: one bill (with its parts and arrears) owing, or enough
+  /// to pay every bill owing. Otherwise they pay none, and wait in
+  /// [CategoryProgress.toPlaceMinor] for the person to place (SB-6b).
+  ///
+  /// A one-off or an arrear ticked paid counts as paid outside the app for
+  /// what its transactions did not pay (SB-16, D-20): read once without
+  /// it, then again with that rest as a mark on its own line, so nothing
+  /// counts twice. The rest is in [paidOutsideMinor].
   factory MonthReview.of(
     MonthPlan plan,
     Iterable<LedgerEntry> entries, {
@@ -361,10 +394,75 @@ class MonthReview {
     JournalBalances? journal,
     Map<int?, int> markedPaidMinor = const {},
     Set<int> heldOut = const {},
+    BillPlacements placements = BillPlacements.none,
+  }) {
+    final list = entries is List<LedgerEntry> ? entries : entries.toList();
+    MonthReview read(Map<int?, int> marked, BillPlacements placed) =>
+        MonthReview._of(
+          plan,
+          list,
+          currency: currency,
+          journal: journal,
+          markedPaidMinor: marked,
+          heldOut: heldOut,
+          placements: placed,
+        );
+    final first = read(markedPaidMinor, placements);
+    final rest = <PlanLine, int>{};
+    for (final c in first.categories) {
+      for (final l in c.lines) {
+        final id = l.line.sourceId;
+        final left = l.line.amountMinor - l.paidMinor;
+        if (l.line.isMarkedPaid &&
+            l.line.source != PlanLineSource.recurring &&
+            id != null &&
+            left > 0) {
+          rest[l.line] = left;
+        }
+      }
+    }
+    if (rest.isEmpty) return first;
+    final marked = {...markedPaidMinor};
+    final marks = {...placements.marks};
+    final from = {...placements.markedFromCategory};
+    for (final MapEntry(key: line, value: amount) in rest.entries) {
+      final bill = BillRef.item(line.sourceId!);
+      marked[line.categoryId] = (marked[line.categoryId] ?? 0) + amount;
+      marks[bill] = (marks[bill] ?? 0) + amount;
+      from[line.categoryId] = (from[line.categoryId] ?? 0) + amount;
+    }
+    final second = read(
+      marked,
+      BillPlacements(
+        byEntry: placements.byEntry,
+        marks: marks,
+        markedFromCategory: from,
+      ),
+    );
+    return MonthReview(
+      plan: plan,
+      categories: second.categories,
+      paidOutsideMinor: {
+        for (final MapEntry(key: line, value: amount) in rest.entries)
+          line.sourceId!: amount,
+      },
+    );
+  }
+
+  factory MonthReview._of(
+    MonthPlan plan,
+    List<LedgerEntry> entries, {
+    String? currency,
+    JournalBalances? journal,
+    Map<int?, int> markedPaidMinor = const {},
+    Set<int> heldOut = const {},
+    BillPlacements placements = BillPlacements.none,
   }) {
     currency ??= BaseCurrency.code;
     final actuals = <int?, int>{...markedPaidMinor};
     final guessed = <int?, int>{};
+    // What of each category's actual pays only the bill it was placed on.
+    final placedOut = <int?, int>{...placements.markedFromCategory};
     for (final entry in entries) {
       if (entry.currency != currency || !plan.month.contains(entry.date)) {
         continue;
@@ -376,12 +474,35 @@ class MonthReview {
       final amount = _actualOf(entry, journal?.partsOf(entry));
       if (amount != 0) {
         actuals[entry.categoryId] = (actuals[entry.categoryId] ?? 0) + amount;
+        final wanted = placements.fromEntries[entry.id] ?? 0;
+        final placed = amount <= 0
+            ? 0
+            : wanted < amount
+            ? wanted
+            : amount;
+        if (placed > 0) {
+          placedOut[entry.categoryId] =
+              (placedOut[entry.categoryId] ?? 0) + placed;
+        }
         if (entry.categoryIsAuto &&
             entry.categoryId != null &&
             plan.isBillCategory(entry.categoryId)) {
-          guessed[entry.categoryId] = (guessed[entry.categoryId] ?? 0) + amount;
+          guessed[entry.categoryId] =
+              (guessed[entry.categoryId] ?? 0) + amount - placed;
         }
       }
+    }
+
+    // What is placed on each line: a bill's amount fills its parts in turn.
+    final placedOn = Map<PlanLine, int>.identity();
+    final left = {...placements.onBills};
+    for (final line in plan.outgoingLines) {
+      final bill = billOf(line);
+      final have = bill == null ? 0 : left[bill] ?? 0;
+      if (have <= 0) continue;
+      final take = have < line.amountMinor ? have : line.amountMinor;
+      placedOn[line] = take;
+      left[bill!] = have - take;
     }
 
     final linesByCategory = <int?, List<PlanLine>>{};
@@ -402,6 +523,9 @@ class MonthReview {
           actuals[id] ?? 0,
           guessed: guessed[id] ?? 0,
           moved: plan.movedInto(id),
+          placedOut: placedOut[id] ?? 0,
+          placedOn: placedOn,
+          oneAtATime: plan.isBillCategory(id),
         ),
     ]..sort((a, b) => _categoryOrder(a.categoryId, b.categoryId));
 
@@ -410,6 +534,11 @@ class MonthReview {
 
   final MonthPlan plan;
   final List<CategoryProgress> categories;
+
+  /// Budget item id to what of a one-off or an arrear ticked paid counts as
+  /// paid outside the app: its amount less what its transactions paid
+  /// (SB-16, D-20).
+  final Map<int, int> paidOutsideMinor;
 
   YearMonth get month => plan.month;
 
@@ -444,7 +573,8 @@ class MonthReview {
 /// entry's postings, when the journal has it.
 int _actualOf(LedgerEntry entry, PostedParts? posted) {
   final role = roleOf(entry);
-  if (role == LedgerRole.reversal && entry.isInflow) {
+  if ((role == LedgerRole.reversal || role == LedgerRole.loanInterest) &&
+      entry.isInflow) {
     return posted?.spendingMinor ?? -entry.amountMinor;
   }
   if (!entry.isOutflow) return 0;
@@ -455,9 +585,11 @@ int _actualOf(LedgerEntry entry, PostedParts? posted) {
     if (role != LedgerRole.spending) return 0;
     return posted?.spendingMinor ?? entry.amountMinor;
   }
+  // A Plan line counts what was paid in its category: loan interest too,
+  // a financial cost rather than spending (HX-35).
   if (posted != null) {
     return switch (role) {
-      LedgerRole.spending => posted.spendingMinor,
+      LedgerRole.spending || LedgerRole.loanInterest => posted.spendingMinor,
       LedgerRole.tax => posted.taxMinor,
       LedgerRole.saving => posted.savingMinor,
       // What the person paid towards the debt, as its message says: the
@@ -472,6 +604,7 @@ int _actualOf(LedgerEntry entry, PostedParts? posted) {
   }
   return switch (role) {
     LedgerRole.spending ||
+    LedgerRole.loanInterest ||
     LedgerRole.tax ||
     LedgerRole.saving ||
     LedgerRole.debtRepayment => entry.amountMinor,
@@ -482,27 +615,67 @@ int _actualOf(LedgerEntry entry, PostedParts? posted) {
   };
 }
 
+/// The bill [line] is, for placing payments on; null for an unsaved line.
+BillRef? billOf(PlanLine line) {
+  final id = line.sourceId;
+  if (id == null) return null;
+  return switch (line.source) {
+    PlanLineSource.recurring => switch (line.dueDate) {
+      final due? => BillRef.recurring(id, due),
+      null => null,
+    },
+    PlanLineSource.oneOff || PlanLineSource.arrears => BillRef.item(id),
+  };
+}
+
+/// Which bill [line] belongs to when filling in due order: a bill's parts
+/// and its carried arrears are one bill.
+String _billGroup(PlanLine line) => line.billName ?? line.name;
+
 CategoryProgress _progressOf(
   int? categoryId,
   List<PlanLine> lines,
   int actual, {
   int guessed = 0,
   int moved = 0,
+  int placedOut = 0,
+  Map<PlanLine, int> placedOn = const {},
+  bool oneAtATime = false,
 }) {
   final ordered = [...lines]..sort(_lineOrder);
   // Only payments whose category is confirmed pay the lines (SB-6); the
-  // guessed ones are offered against what is still owed.
-  final confirmed = actual - (guessed > 0 ? guessed : 0);
+  // guessed ones are offered against what is still owed. What was placed
+  // on a bill pays that bill only (S3).
+  final confirmed = actual - (guessed > 0 ? guessed : 0) - placedOut;
   var available = confirmed > 0 ? confirmed : 0;
   var offered = guessed > 0 ? guessed : 0;
+  int placedFor(PlanLine l) => placedOn[l] ?? 0;
+  int owing(PlanLine l) => l.isMarkedPaid ? 0 : l.amountMinor - placedFor(l);
+  // Several bills owing and not enough for all of them: which one a
+  // payment paid is not clear, so it pays none (SB-6b).
+  final open = [
+    for (final l in ordered)
+      if (owing(l) > 0) l,
+  ];
+  final unclear =
+      oneAtATime &&
+      {for (final l in open) _billGroup(l)}.length > 1 &&
+      available < open.fold(0, (s, l) => s + owing(l));
+  final toPlace = unclear ? available : 0;
+  if (unclear) available = 0;
   final progress = <LineProgress>[];
   for (final line in ordered) {
-    final paid = available < line.amountMinor ? available : line.amountMinor;
-    available -= paid;
+    final placed = placedFor(line);
+    final due = line.amountMinor - placed;
+    final fill = available < due ? available : due;
+    available -= fill;
+    final paid = placed + fill;
     final owed = line.isMarkedPaid ? 0 : line.amountMinor - paid;
     final guess = offered < owed ? offered : owed;
     offered -= guess;
-    progress.add(LineProgress(line, paid, guessedMinor: guess));
+    progress.add(
+      LineProgress(line, paid, guessedMinor: guess, placedMinor: placed),
+    );
   }
   return CategoryProgress(
     categoryId: categoryId,
@@ -510,6 +683,7 @@ CategoryProgress _progressOf(
     actualMinor: actual,
     lines: List.unmodifiable(progress),
     movedMinor: moved,
+    toPlaceMinor: toPlace,
   );
 }
 

@@ -89,7 +89,7 @@ class SpacesSheet extends ConsumerWidget {
             Navigator.of(context).pop();
             context.push(AppRoutes.addSpace);
           },
-          child: const Text('Add a space'),
+          child: const Text('Create space'),
         ),
       ],
     );

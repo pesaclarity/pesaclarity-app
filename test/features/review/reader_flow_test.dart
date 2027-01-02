@@ -232,7 +232,7 @@ void main() {
     await openThingsToSort(tester);
     await tester.tap(find.byKey(const Key('home-review')));
     await tester.pumpAndSettle();
-    expect(find.text('Messages to check'), findsOneWidget);
+    expect(find.text('Message review'), findsOneWidget);
     expect(find.textContaining('Suggested: Money out · 1,250'), findsOneWidget);
 
     await tester.tap(find.textContaining('Dear Customer'));
@@ -286,7 +286,13 @@ void main() {
     expect(find.textContaining('Suggested: A notice'), findsOneWidget);
     await tester.tap(find.textContaining('verification code'));
     await tester.pumpAndSettle();
-    await tapText(tester, "It's not money");
+    await tapText(tester, 'Not a transaction');
+    // D-14: it opens the Not money sheet; "Ignore this message" is chosen.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+    await tapText(tester, 'Set aside');
     expect(find.byKey(const Key('home-review')), findsNothing);
     expect(
       await tester.runAsync(() => db.select(db.transactions).get()),

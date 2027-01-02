@@ -194,7 +194,7 @@ class _MoneyScreenState extends ConsumerState<MoneyScreen> {
   }
 }
 
-/// This month's profit as the lead figure, then the month's sales and
+/// This month's profit as the lead figure, then the month's revenue and
 /// costs as lines, each opening its records in Activity.
 class _MonthLines extends ConsumerWidget {
   const _MonthLines({required this.today});
@@ -224,9 +224,9 @@ class _MonthLines extends ConsumerWidget {
           minor: profit,
           currency: ref.watch(baseCurrencyProvider),
           caption: profit < 0
-              ? 'Costs are more than sales'
+              ? 'Costs are more than revenue'
               : sales > 0
-              ? '${(profit * 100 / sales).round()}% of sales'
+              ? '${(profit * 100 / sales).round()}% of revenue'
               : null,
           belowZero: profit < 0,
         ),
@@ -234,7 +234,7 @@ class _MonthLines extends ConsumerWidget {
         LedgerRow(
           key: const Key('money-month-sales'),
           icon: Icons.south_west,
-          title: 'Sales',
+          title: 'Revenue',
           value: shownMoney(context, sales),
           onTap: () => open(ActivityType.moneyIn),
         ),

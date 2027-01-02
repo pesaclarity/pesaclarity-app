@@ -10,9 +10,12 @@ import '../../sharing/presentation/share_scanner.dart';
 import '../../sharing/presentation/share_screens.dart' show ShareQrCode;
 
 /// Why a scanned [text] is not a friend's year, or null when it is.
-String? yearCodeProblem(String? text) => YearCompareCard.decode(text) == null
-    ? "That code isn't a Pesa Clarity year."
-    : null;
+String? yearCodeProblem(String? text) => YearCompareCard.decode(text) != null
+    ? null
+    : YearCompareCard.isOlder(text)
+    ? 'That code is from an older Pesa Clarity. Ask your friend to update '
+          'the app and show it again.'
+    : "That code isn't a Pesa Clarity year.";
 
 /// Reads a friend's year code with the camera; null if the person backs
 /// out. Tests swap it.
@@ -30,9 +33,10 @@ final wrapCompareScanProvider =
           ),
     );
 
-/// Compare with a friend: each phone shows its QR code, holding only the
-/// money type and a few percents, and scans the other's. Then "The X meets
-/// The Y" and what the two years have in common.
+/// Annual comparison: each phone shows its QR code, holding only the
+/// spending personality, the days its year covers and a few percents, and
+/// scans the other's. Then "The X meets The Y" and what the two years have
+/// in common, when they cover the same days.
 class WrapCompareScreen extends ConsumerStatefulWidget {
   const WrapCompareScreen({super.key, required this.review, this.theirs});
 
@@ -46,7 +50,7 @@ class WrapCompareScreen extends ConsumerStatefulWidget {
 }
 
 class _WrapCompareScreenState extends ConsumerState<WrapCompareScreen> {
-  late final _mine = YearCompareCard.of(widget.review.now);
+  late final _mine = YearCompareCard.of(widget.review.year, widget.review.now);
   late YearCompareCard? _theirs = widget.theirs;
   String? _problem;
 
@@ -66,7 +70,7 @@ class _WrapCompareScreenState extends ConsumerState<WrapCompareScreen> {
     final muted = PesaColors.of(context).textMuted;
     final theirs = _theirs;
     return Scaffold(
-      appBar: AppBar(title: const Text('Compare with a friend')),
+      appBar: AppBar(title: const Text('Annual comparison')),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           Layout.gutter,
@@ -104,8 +108,9 @@ class _WrapCompareScreenState extends ConsumerState<WrapCompareScreen> {
             const SizedBox(height: 24),
           ],
           Text(
-            'Show this to your friend, then scan theirs. It holds your money '
-            'type and a few percents: no amounts, no names.',
+            'Show this to your friend, then scan theirs. It holds your '
+            'spending personality, the days your year covers and a few '
+            'percents: no amounts, no names.',
             style: theme.textTheme.bodyMedium!.copyWith(color: muted),
           ),
           const SizedBox(height: 16),

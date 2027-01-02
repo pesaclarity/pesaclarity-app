@@ -2,9 +2,12 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../../domain/accounts/mpesa_family.dart' show pochiLineOf;
+import '../../domain/accounts/mpesa_lines.dart' show lineOfReference;
 import '../../domain/categories/default_categories.dart';
 import '../../domain/ledger/ledger_entry.dart';
 import '../../domain/ledger/own_transfers.dart';
+import '../../domain/savings/savings_lines.dart';
 import '../../domain/savings/savings_pockets.dart';
 import '../../domain/savings/savings_product.dart';
 import '../../domain/savings/savings_prompt.dart';
@@ -103,12 +106,16 @@ Future<SavingsSync> linkSavingsPayments(
   Iterable<int> transactionIds, {
   List<SavingsProduct> products = savingsProducts,
 }) => db.transaction(() async {
-  final kept = await _keptAccounts(db, products);
+  var kept = await _keptAccounts(db, products);
   if (kept.isEmpty) return const SavingsSync();
   final rows = await _rowsById(db, transactionIds);
   final partners = await _rowsById(db, [
     for (final r in rows.values) ?r.transferPairId,
   ]);
+  // A move on a line whose account of the product is not made yet (D-31).
+  if (await _openLineAccounts(db, rows.values, kept, partners)) {
+    kept = await _keptAccounts(db, products);
+  }
   var done = const SavingsSync();
   for (final account in kept) {
     final id = account.account.id;
@@ -117,7 +124,10 @@ Future<SavingsSync> linkSavingsPayments(
     final mine = [
       for (final r in rows.values)
         if (r.accountId == id ||
-            account.concerns(r) ||
+            account.concerns(
+              r,
+              pairedOn: partners[r.transferPairId]?.accountId,
+            ) ||
             partners[r.transferPairId]?.accountId == id)
           r,
     ];
@@ -143,14 +153,44 @@ Future<SavingsSync> linkSavingsPayments(
 /// and linked; one the person matched by hand or said went to another
 /// account, and one in another currency than the account, is left alone and
 /// counted as skipped.
+///
+/// A product kept per M-Pesa line (D-31) gets an account for a line whose
+/// moves have none yet, and [accountId] then brings its other lines'
+/// accounts in step too: a payment leaves one only for another.
 Future<SavingsSync> syncSavingsAccounts(
   AppDatabase db, {
   int? accountId,
   List<SavingsProduct> products = savingsProducts,
 }) => db.transaction(() async {
+  var kept = await _keptAccounts(db, products);
+  String? productOf(int? id) => id == null
+      ? null
+      : kept.where((k) => k.account.id == id).firstOrNull?.account.product;
+  final perLine = <SavingsProduct>{
+    for (final k in kept)
+      if (keptPerLine(k.product) &&
+          (accountId == null || k.account.product == productOf(accountId)))
+        k.product!,
+  };
+  if (perLine.isNotEmpty) {
+    final rows = [for (final p in perLine) ...await _named(db, p).get()];
+    final partners = await _rowsById(db, [
+      for (final r in rows) ?r.transferPairId,
+    ]);
+    if (await _openLineAccounts(db, rows, kept, partners)) {
+      kept = await _keptAccounts(db, products);
+    }
+  }
+  final lineProduct = keptPerLine(savingsProductById(productOf(accountId)))
+      ? productOf(accountId)
+      : null;
   var done = const SavingsSync();
-  for (final account in await _keptAccounts(db, products)) {
-    if (accountId != null && account.account.id != accountId) continue;
+  for (final account in kept) {
+    if (accountId != null &&
+        account.account.id != accountId &&
+        (lineProduct == null || account.account.product != lineProduct)) {
+      continue;
+    }
     done += await _sync(db, account);
   }
   return done;
@@ -254,7 +294,7 @@ Future<void> settleSavingsReadings(
 /// A savings account the app keeps, with the product it is when this app
 /// knows it.
 class _Kept {
-  _Kept(this.account, this.product, {this.primary = true});
+  _Kept(this.account, this.product, {this.primary = true, this.lines});
 
   final Account account;
   final SavingsProduct? product;
@@ -264,15 +304,31 @@ class _Kept {
   /// messages made (two Etica accounts, say) never takes them twice.
   final bool primary;
 
-  /// What [row], on another account, is to this one's product.
-  SavingsMove? moveOf(TransactionRecord row) =>
-      product == null || !primary ? null : _moveOf(row, product!);
+  /// Which line's account takes a move of a product kept per line (D-31).
+  final _Lines? lines;
+
+  /// What [row], on another account, is to this one's product. A product
+  /// kept per line takes it here only when this is the account for its
+  /// line (see [_Lines.targetOf]); [pairedOn] is the account its other
+  /// side is on, if any.
+  SavingsMove? moveOf(TransactionRecord row, {int? pairedOn}) {
+    final product = this.product;
+    if (product == null) return null;
+    final lines = this.lines;
+    if (lines != null && keptPerLine(product)) {
+      return lines.targetOf(product.id, row, pairedOn: pairedOn) == account.id
+          ? _moveOf(row, product)
+          : null;
+    }
+    return primary ? _moveOf(row, product) : null;
+  }
 
   /// Whether [row], on another account, may belong here: it names the
   /// product, or the person said it moved to or from this account.
-  bool concerns(TransactionRecord row) =>
+  bool concerns(TransactionRecord row, {int? pairedOn}) =>
       row.accountId != account.id &&
-      (row.transferAccountId == account.id || moveOf(row) != null);
+      (row.transferAccountId == account.id ||
+          moveOf(row, pairedOn: pairedOn) != null);
 }
 
 SavingsMove? _moveOf(
@@ -293,16 +349,24 @@ Future<List<_Kept>> _keptAccounts(
   List<SavingsProduct> products,
 ) async {
   final seen = <String>{};
+  final accounts =
+      await (db.select(db.accounts)
+            ..where((a) => a.product.isNotNull())
+            ..orderBy([(a) => OrderingTerm.asc(a.id)]))
+          .get();
+  final lines =
+      accounts.any(
+        (a) => keptPerLine(savingsProductById(a.product, products: products)),
+      )
+      ? await _linesOf(db, accounts, products)
+      : null;
   return [
-    for (final a
-        in await (db.select(db.accounts)
-              ..where((a) => a.product.isNotNull())
-              ..orderBy([(a) => OrderingTerm.asc(a.id)]))
-            .get())
+    for (final a in accounts)
       _Kept(
         a,
         savingsProductById(a.product, products: products),
         primary: seen.add(a.product!),
+        lines: lines,
       ),
   ];
 }
@@ -313,17 +377,33 @@ Future<List<_Kept>> _keptAccounts(
 /// landed on; otherwise a new account is made, named [name] or after the
 /// product, opened at [at] and, for an M-Pesa family member, under the
 /// wallet its first move was on. A product kept already keeps its account.
+///
+/// A product kept per M-Pesa line (D-31) gets an account for each line its
+/// moves were on, each under its line's wallet; the id returned is the
+/// one for the line of [transactionId], the payment the question was asked
+/// under, else for the line of its first move.
 Future<int> keepSavingsAccount(
   AppDatabase db,
   SavingsProduct product, {
   required DateTime at,
   String? name,
+  int? transactionId,
 }) => db.transaction(() async {
   final accounts = await (db.select(
     db.accounts,
   )..orderBy([(a) => OrderingTerm.asc(a.id)])).get();
   for (final a in accounts) {
     if (a.product == product.id) return a.id;
+  }
+  if (keptPerLine(product)) {
+    return _keepOnLines(
+      db,
+      product,
+      accounts,
+      at: at,
+      name: name,
+      transactionId: transactionId,
+    );
   }
   if (product.institutionId case final institution?) {
     for (final a in accounts) {
@@ -378,6 +458,478 @@ Future<int> keepSavingsAccount(
           ),
         ),
       );
+});
+
+// One account per M-Pesa line (D-31). M-Shwari and Ziidi are known by
+// their product and the line whose wallet moves money to and from them: a
+// move on line 2 goes to line 2's account, made under line 2's wallet,
+// never into line 1's. Where one account already holds moves from two
+// lines, nothing is split or merged: the person is asked
+// ([savingsLineQuestions]) and their answer kept ([answerSavingsLines]).
+
+/// The line an account is on: an M-Pesa line's, a Pochi la Biashara's, or
+/// `1` for M-Pesa not split into lines and any other account.
+String _lineOfAccount(Account account) =>
+    lineOfReference(account.reference) ?? pochiLineOf(account.reference) ?? '1';
+
+/// Which account of a product kept per line (D-31) takes each move, from
+/// the accounts as they are and the person's answers.
+class _Lines {
+  _Lines({
+    required this.accounts,
+    required this.byLine,
+    required this.lineOfKept,
+    required this.plain,
+    required this.seen,
+    required this.together,
+    required this.answers,
+  });
+
+  /// Every account, by id.
+  final Map<int, Account> accounts;
+
+  /// Each product's accounts by the line they are for.
+  final Map<String, Map<String, int>> byLine;
+
+  /// The line each of those accounts is for.
+  final Map<int, String> lineOfKept;
+
+  /// Each product's account with no line in its reference, as every such
+  /// account was before D-31.
+  final Map<String, int> plain;
+
+  /// The lines the moves in each of those accounts came on.
+  final Map<int, Set<String>> seen;
+
+  /// Products whose account with no line takes the moves of a line that
+  /// has no account of its own: the person said "Same account", or it
+  /// holds two lines' moves already and they have not answered yet, so
+  /// nothing changes until they do.
+  final Set<String> together;
+
+  /// The answers kept, by product id.
+  final Map<String, String> answers;
+
+  String lineOf(int accountId) {
+    final account = accounts[accountId];
+    return account == null ? '1' : _lineOfAccount(account);
+  }
+
+  /// The account of [productId] that takes [row]: the one it is already
+  /// mirrored on or matched with ([pairedOn]), so nothing kept moves; else
+  /// its line's; else, while the product's lines are [together], the one
+  /// with no line. Null when its line needs an account of its own.
+  int? targetOf(String productId, TransactionRecord row, {int? pairedOn}) {
+    final mine = byLine[productId]?.values.toSet() ?? const <int>{};
+    final all = {...mine, ?plain[productId]};
+    for (final a in accounts.values) {
+      if (a.product == productId) all.add(a.id);
+    }
+    if (pairedOn != null && all.contains(pairedOn)) return pairedOn;
+    final named = row.transferAccountId;
+    if (named != null && all.contains(named)) return named;
+    final line = lineOf(row.accountId);
+    if (byLine[productId]?[line] case final id?) return id;
+    if (together.contains(productId)) return plain[productId];
+    return null;
+  }
+}
+
+/// [_Lines] for the savings accounts [kept].
+Future<_Lines> _linesOf(
+  AppDatabase db,
+  List<Account> kept,
+  List<SavingsProduct> products,
+) async {
+  final accounts = {
+    for (final a in await db.select(db.accounts).get()) a.id: a,
+  };
+  final plain = <String, int>{};
+  for (final a in kept) {
+    final product = savingsProductById(a.product, products: products);
+    if (!keptPerLine(product)) continue;
+    if (savingsLineOfReference(product!.id, a.reference) == null) {
+      plain.putIfAbsent(product.id, () => a.id);
+    }
+  }
+  final seen = await _linesSeen(db, plain.values, accounts);
+  final answers = await savingsLineAnswers(db);
+  final byLine = <String, Map<String, int>>{};
+  final lineOfKept = <int, String>{};
+  for (final a in kept) {
+    final product = savingsProductById(a.product, products: products);
+    if (!keptPerLine(product)) continue;
+    final String line;
+    if (savingsLineOfReference(product!.id, a.reference) case final named?) {
+      line = named;
+    } else if (plain[product.id] != a.id) {
+      continue;
+    } else {
+      // The account with no line is the line its moves came on; with two
+      // or none, the line of the wallet it is under.
+      final lines = seen[a.id] ?? const <String>{};
+      final wallet = accounts[a.familyOf];
+      line = lines.length == 1
+          ? lines.single
+          : wallet == null
+          ? '1'
+          : _lineOfAccount(wallet);
+    }
+    lineOfKept[a.id] = line;
+    (byLine[product.id] ??= {}).putIfAbsent(line, () => a.id);
+  }
+  return _Lines(
+    accounts: accounts,
+    byLine: byLine,
+    lineOfKept: lineOfKept,
+    plain: plain,
+    seen: seen,
+    together: {
+      for (final MapEntry(key: product, value: id) in plain.entries)
+        if (answers[product] == linesTogether ||
+            (answers[product] == null && (seen[id]?.length ?? 0) > 1))
+          product,
+    },
+    answers: answers,
+  );
+}
+
+/// The lines the money moved in and out of each of [accountIds] came on,
+/// by the account each mirror names.
+Future<Map<int, Set<String>>> _linesSeen(
+  AppDatabase db,
+  Iterable<int> accountIds,
+  Map<int, Account> accounts,
+) async {
+  final ids = accountIds.toList();
+  if (ids.isEmpty) return const {};
+  final t = db.transactions;
+  final e = db.savingsEntries;
+  final rows =
+      await (db.selectOnly(t, distinct: true).join([
+              innerJoin(e, e.transactionId.equalsExp(t.id)),
+            ])
+            ..addColumns([t.accountId, t.transferAccountId])
+            ..where(
+              t.accountId.isIn(ids) &
+                  t.transferAccountId.isNotNull() &
+                  e.kind.isInValues([
+                    SavingsEntryKind.paidIn,
+                    SavingsEntryKind.takenOut,
+                  ]),
+            ))
+          .get();
+  final out = <int, Set<String>>{};
+  for (final r in rows) {
+    final from = accounts[r.read(t.transferAccountId)];
+    final on = r.read(t.accountId);
+    if (from == null || on == null) continue;
+    (out[on] ??= <String>{}).add(_lineOfAccount(from));
+  }
+  return out;
+}
+
+/// The wallet of line [line] among [accounts]: its line account, else the
+/// M-Pesa account not split into lines for the first line.
+Account? _walletOn(Iterable<Account> accounts, String line) {
+  final wallets = [
+    for (final a in accounts)
+      if (a.type == AccountType.mpesa) a,
+  ];
+  return wallets
+          .where((a) => lineOfReference(a.reference) == line)
+          .firstOrNull ??
+      wallets.where((a) => _lineOfAccount(a) == line).firstOrNull;
+}
+
+/// Opens the accounts [rows] need: a move of a product kept per line, on a
+/// line with no account of the product yet, while the product is kept and
+/// not declined (D-31). Each opens at its line's first move, under its
+/// line's wallet. Returns whether any was opened.
+Future<bool> _openLineAccounts(
+  AppDatabase db,
+  Iterable<TransactionRecord> rows,
+  List<_Kept> kept,
+  Map<int, TransactionRecord> partners,
+) async {
+  final lines = kept.firstOrNull?.lines;
+  if (lines == null) return false;
+  final perLine = {
+    for (final k in kept)
+      if (keptPerLine(k.product)) k.product!.id: k.product!,
+  };
+  if (perLine.isEmpty) return false;
+  final declined = await declinedSavingsProducts(db);
+  final firstAt = <(String, String), DateTime>{};
+  for (final r in rows) {
+    final on = lines.accounts[r.accountId];
+    if (on == null || on.product != null || on.type.isBetweenSpaces) continue;
+    // Matched with, or said to be, a move to another account: left alone.
+    final partner = partners[r.transferPairId];
+    if (r.transferAccountId != null && partner == null) continue;
+    for (final product in perLine.values) {
+      if (declined.contains(product.id)) continue;
+      if (r.currency != product.currency) continue;
+      if (_moveOf(r, product) == null) continue;
+      final pairedOn = partner?.accountId;
+      if (lines.targetOf(product.id, r, pairedOn: pairedOn) != null) continue;
+      if (partner != null &&
+          lines.accounts[pairedOn]?.product == null &&
+          _pairedByHand(r, partner)) {
+        continue;
+      }
+      final key = (product.id, lines.lineOf(r.accountId));
+      final had = firstAt[key];
+      if (had == null || r.occurredAt.isBefore(had)) {
+        firstAt[key] = r.occurredAt;
+      }
+    }
+  }
+  for (final MapEntry(key: (productId, line), value: at) in firstAt.entries) {
+    await _openOnLine(
+      db,
+      perLine[productId]!,
+      line,
+      at: at,
+      lines: await _linesOf(
+        db,
+        await (db.select(db.accounts)
+              ..where((a) => a.product.isNotNull())
+              ..orderBy([(a) => OrderingTerm.asc(a.id)]))
+            .get(),
+        [...perLine.values],
+      ),
+    );
+  }
+  return firstAt.isNotEmpty;
+}
+
+/// Opens [product]'s account on line [line] at [at], under that line's
+/// wallet, and returns its id. Its reference keys the line
+/// ([savingsReferenceOn]). Once the product has an account on another line,
+/// each is named after its line, unless the person named it.
+Future<int> _openOnLine(
+  AppDatabase db,
+  SavingsProduct product,
+  String line, {
+  required DateTime at,
+  required _Lines lines,
+}) async {
+  final siblings = [
+    for (final a in lines.accounts.values)
+      if (a.product == product.id) a,
+  ]..sort((a, b) => a.id.compareTo(b.id));
+  final wallet = _walletOn(lines.accounts.values, line);
+  final id = await db
+      .into(db.accounts)
+      .insert(
+        AccountsCompanion.insert(
+          name: siblings.isEmpty
+              ? product.name
+              : savingsNameOnLine(product.name, line),
+          type: product.type,
+          currency: Value(product.currency),
+          openingDate: at,
+          product: Value(product.id),
+          institutionId: Value(product.institutionId),
+          reference: Value(
+            savingsReferenceOn(
+              product.id,
+              line,
+              plainTaken: lines.plain.containsKey(product.id),
+            ),
+          ),
+          familyOf: Value(wallet?.id),
+        ),
+      );
+  // The account already there now shares its product: named apart too.
+  for (final other in siblings) {
+    final theirs = lines.lineOfKept[other.id];
+    if (theirs == null || other.name != product.name) continue;
+    await (db.update(db.accounts)..where((a) => a.id.equals(other.id))).write(
+      AccountsCompanion(name: Value(savingsNameOnLine(product.name, theirs))),
+    );
+  }
+  return id;
+}
+
+/// [keepSavingsAccount] for a product kept per line: an account for each
+/// line its moves were on, opened at that line's first move (or [at],
+/// when earlier) under the wallet that move was on. With no move, one
+/// account with no line, as before.
+Future<int> _keepOnLines(
+  AppDatabase db,
+  SavingsProduct product,
+  List<Account> accounts, {
+  required DateTime at,
+  String? name,
+  int? transactionId,
+}) async {
+  final byId = {for (final a in accounts) a.id: a};
+  final first = <String, TransactionRecord>{};
+  String? asked;
+  for (final r in await _named(db, product).get()) {
+    final on = byId[r.accountId];
+    if (on == null || on.product != null || on.type.isBetweenSpaces) continue;
+    if (_moveOf(r, product) == null) continue;
+    final line = _lineOfAccount(on);
+    first.putIfAbsent(line, () => r);
+    if (r.id == transactionId) asked = line;
+  }
+  if (first.isEmpty) {
+    return db
+        .into(db.accounts)
+        .insert(
+          AccountsCompanion.insert(
+            name: name ?? product.name,
+            type: product.type,
+            currency: Value(product.currency),
+            openingDate: at,
+            product: Value(product.id),
+            institutionId: Value(product.institutionId),
+          ),
+        );
+  }
+  final mine = asked ?? first.keys.first;
+  final ids = <String, int>{};
+  for (final MapEntry(key: line, value: r) in first.entries) {
+    final from = byId[r.accountId]!;
+    ids[line] = await db
+        .into(db.accounts)
+        .insert(
+          AccountsCompanion.insert(
+            name: first.length == 1 || (line == mine && name != null)
+                ? name ?? product.name
+                : savingsNameOnLine(product.name, line),
+            type: product.type,
+            currency: Value(product.currency),
+            openingDate: r.occurredAt.isBefore(at) ? r.occurredAt : at,
+            product: Value(product.id),
+            institutionId: Value(product.institutionId),
+            reference: Value(savingsReferenceOn(product.id, line)),
+            familyOf: Value(from.type == AccountType.mpesa ? from.id : null),
+          ),
+        );
+  }
+  return ids[mine]!;
+}
+
+/// The answers to "Are they two accounts?" (D-31), by product id:
+/// [linesTogether] or [linesApart].
+Future<Map<String, String>> savingsLineAnswers(AppDatabase db) async {
+  final row = await (db.select(
+    db.appSettings,
+  )..where((s) => s.key.equals(savingsLinesKey))).getSingleOrNull();
+  if (row == null) return {};
+  try {
+    final decoded = jsonDecode(row.value);
+    return {
+      if (decoded is Map)
+        for (final MapEntry(:key, :value) in decoded.entries)
+          if (key is String && (value == linesTogether || value == linesApart))
+            key: value as String,
+    };
+  } on FormatException {
+    return {};
+  }
+}
+
+/// The questions to ask (D-31): each product kept per line whose one
+/// account holds moves from two lines or more, not answered yet. Each line
+/// shows the last balance its messages printed of the account, if any did.
+Future<List<SavingsLineQuestion>> savingsLineQuestions(
+  AppDatabase db, {
+  List<SavingsProduct> products = savingsProducts,
+}) async {
+  final lines = (await _keptAccounts(db, products)).firstOrNull?.lines;
+  if (lines == null) return const [];
+  final out = <SavingsLineQuestion>[];
+  for (final MapEntry(key: productId, value: accountId)
+      in lines.plain.entries) {
+    if (lines.answers.containsKey(productId)) continue;
+    final seen = lines.seen[accountId] ?? const <String>{};
+    if (seen.length < 2) continue;
+    final mirrors = [
+      for (final e in await savingsEntriesOf(db, accountId))
+        if (isSavingsMirror(e)) e.row,
+    ];
+    final paid = await _rowsById(db, [
+      for (final m in mirrors) ?m.transferPairId,
+    ]);
+    final reported = <String, TransactionRecord>{};
+    for (final m in mirrors) {
+      final row = paid[m.transferPairId];
+      if (row == null || row.otherBalanceMinor == null) continue;
+      final line = lines.lineOf(m.transferAccountId!);
+      final had = reported[line];
+      if (had == null || !row.occurredAt.isBefore(had.occurredAt)) {
+        reported[line] = row;
+      }
+    }
+    out.add(
+      SavingsLineQuestion(
+        product: savingsProductById(productId, products: products)!,
+        accountId: accountId,
+        currency: lines.accounts[accountId]!.currency,
+        lines: [
+          for (final line in seen.toList()..sort(_byLineId))
+            SavingsLineSeen(
+              lineId: line,
+              reportedMinor: reported[line]?.otherBalanceMinor,
+              at: reported[line]?.occurredAt,
+            ),
+        ],
+      ),
+    );
+  }
+  return out;
+}
+
+int _byLineId(String a, String b) {
+  final byNumber = (int.tryParse(a) ?? 0).compareTo(int.tryParse(b) ?? 0);
+  return byNumber != 0 ? byNumber : a.compareTo(b);
+}
+
+/// The person's answer to "Are they two accounts?" for [productId] (D-31),
+/// kept so it is not asked again. "Same account" ([together]) keeps every
+/// line's moves going to the one account. "Keep two" opens an account for
+/// each other line its moves came on, at [at], under that line's wallet,
+/// and that line's moves go there from now on. Moves already in the one
+/// account stay there: nothing kept is split or moved.
+Future<void> answerSavingsLines(
+  AppDatabase db,
+  String productId, {
+  required bool together,
+  required DateTime at,
+  List<SavingsProduct> products = savingsProducts,
+}) => db.transaction(() async {
+  final answers = {
+    ...await savingsLineAnswers(db),
+    productId: together ? linesTogether : linesApart,
+  };
+  await db
+      .into(db.appSettings)
+      .insertOnConflictUpdate(
+        AppSettingsCompanion.insert(
+          key: savingsLinesKey,
+          value: jsonEncode(answers),
+        ),
+      );
+  final product = savingsProductById(productId, products: products);
+  final lines = (await _keptAccounts(db, products)).firstOrNull?.lines;
+  final plain = lines?.plain[productId];
+  if (product == null || lines == null || plain == null) return;
+  if (!together) {
+    final seen = (lines.seen[plain] ?? const <String>{}).toList()
+      ..sort(_byLineId);
+    var now = lines;
+    for (final line in seen) {
+      if (now.byLine[productId]?[line] != null) continue;
+      await _openOnLine(db, product, line, at: at, lines: now);
+      now = (await _keptAccounts(db, products)).first.lines!;
+    }
+  }
+  await syncSavingsAccounts(db, accountId: plain, products: products);
 });
 
 /// The M-Pesa family members (decision 0026: M-Shwari, Ziidi, Etica MMF)
@@ -811,14 +1363,17 @@ Future<SavingsSync> _sync(
 
   for (var row in candidates) {
     final named = row.transferAccountId == account.id;
-    final move = kept.moveOf(row);
+    final partner = partners[row.transferPairId];
+    final mirror = mirrorOf[row.id];
+    final move = kept.moveOf(
+      row,
+      pairedOn: mirror != null ? account.id : partner?.accountId,
+    );
     if (move == null && !named) continue;
     if (row.currency != account.currency) {
       if (move != null) skipped++;
       continue;
     }
-    final partner = partners[row.transferPairId];
-    final mirror = mirrorOf[row.id];
     if (partner != null && partner.id != mirror?.row.id) {
       // Its other side is already on this account, as the person matched
       // it there.

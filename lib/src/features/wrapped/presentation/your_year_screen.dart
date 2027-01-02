@@ -12,20 +12,29 @@ import '../application/wrapped_providers.dart';
 import 'wrap_share_sheet.dart';
 import 'wrapped_cards.dart';
 
-/// "Your year" for [year], played as a story over the whole screen.
+/// "Your year" for [year] of [spaceId] (the space it opens on by itself
+/// when null), played as a story over the whole screen.
 class YourYearScreen extends ConsumerWidget {
-  const YourYearScreen({super.key, required this.year});
+  const YourYearScreen({super.key, required this.year, this.spaceId});
 
   final int year;
+  final String? spaceId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final review = ref.watch(yearReviewProvider(year));
+    final space = spaceId ?? ref.watch(wrapDefaultSpaceProvider(year)).value;
+    final key = space == null ? null : (year: year, spaceId: space);
+    final review = key == null ? null : ref.watch(yearReviewProvider(key));
     return Scaffold(
       backgroundColor: wrapPalette[2].$1,
       body: switch (review) {
         AsyncData(value: final r?) when !r.isEmpty => WrapStory(review: r),
-        AsyncData() || AsyncError() => _Nothing(year: year),
+        AsyncData() => _Nothing(text: 'Nothing to look back on in $year yet.'),
+        // A read that failed is never shown as an empty year.
+        AsyncError() => _Nothing(
+          text: "Couldn't read your $year. Nothing was changed.",
+          onRetry: () => ref.invalidate(yearReviewProvider(key!)),
+        ),
         _ => const Center(
           child: CircularProgressIndicator(color: Colors.white),
         ),
@@ -35,9 +44,10 @@ class YourYearScreen extends ConsumerWidget {
 }
 
 class _Nothing extends StatelessWidget {
-  const _Nothing({required this.year});
+  const _Nothing({required this.text, this.onRetry});
 
-  final int year;
+  final String text;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -56,11 +66,24 @@ class _Nothing extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          WrapText(
-            'Nothing to look back on in $year yet.',
-            size: 22,
-            weight: FontWeight.w800,
-          ),
+          WrapText(text, size: 22, weight: FontWeight.w800),
+          if (onRetry != null) ...[
+            const SizedBox(height: 16),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: BrandTokens.text,
+                minimumSize: const Size.fromHeight(52),
+              ),
+              onPressed: onRetry,
+              child: const WrapText(
+                'Try again',
+                size: 16,
+                weight: FontWeight.w800,
+                color: BrandTokens.text,
+              ),
+            ),
+          ],
           const Spacer(),
         ],
       ),
@@ -84,7 +107,8 @@ class WrapStory extends ConsumerStatefulWidget {
   /// The card to start on, for screenshots.
   final WrapCard start;
 
-  /// Starts with the quiz answered and the money type turned over.
+  /// Starts with the quiz answered and the spending personality turned
+  /// over.
   final bool revealed;
 
   @override
@@ -111,7 +135,11 @@ class _WrapStoryState extends ConsumerState<WrapStory>
 
   late var _index = math.max(0, _cards.indexOf(widget.start));
   var _paused = false;
-  late int? _answer = widget.revealed ? widget.review.now.topMonth : null;
+  late int? _answer = widget.revealed
+      ? (widget.review.isBusiness
+            ? widget.review.now.topInMonth
+            : widget.review.now.topMonth)
+      : null;
   late var _open = widget.revealed;
 
   List<WrapCard> get _cards => widget.review.cards;
@@ -193,8 +221,10 @@ class _WrapStoryState extends ConsumerState<WrapStory>
 
   bool _counts(WrapCard card) =>
       card == WrapCard.moneyIn ||
-      card == WrapCard.leaks ||
-      card == WrapCard.business;
+      card == WrapCard.cashFlow ||
+      card == WrapCard.costs ||
+      card == WrapCard.profit ||
+      card == WrapCard.invoices;
 
   void _answered(int month) {
     _play(WrapSound.reveal);
@@ -214,13 +244,17 @@ class _WrapStoryState extends ConsumerState<WrapStory>
       WrapCard.intro => introCard(r),
       WrapCard.quiz => quizCard(r, answer: _answer, onAnswer: _answered),
       WrapCard.moneyIn => moneyInCard(r),
+      WrapCard.cashFlow => cashFlowCard(r),
       WrapCard.moneyType => moneyTypeCard(r, open: _open, onOpen: _flipped),
       WrapCard.places => placesCard(r),
       WrapCard.person => personCard(r),
       WrapCard.rhythm => rhythmCard(r),
-      WrapCard.leaks => leaksCard(r),
-      WrapCard.glowUp => glowUpCard(r),
-      WrapCard.business => businessCard(r),
+      WrapCard.profit => profitCard(r),
+      WrapCard.work => workCard(r),
+      WrapCard.invoices => invoicesCard(r),
+      WrapCard.costs => costsCard(r),
+      WrapCard.habits => habitsCard(r),
+      WrapCard.businesses => businessesCard(r),
       WrapCard.share => _shareView(r),
     };
   }
@@ -229,7 +263,7 @@ class _WrapStoryState extends ConsumerState<WrapStory>
     final title = yearTitle(r);
     return WrapCardView(
       summary:
-          'Your share card. Amounts and names are hidden. '
+          'Your share card. Amounts, rates and names are hidden. '
           '${[for (final (l, v) in shareRows(r, hidden: true)) '$l: $v'].join('. ')}',
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -262,7 +296,7 @@ class _WrapStoryState extends ConsumerState<WrapStory>
     final card = _cards[_index];
     final view = _view(card);
     final colours =
-        wrapPalette[(wrapColourOf(widget.review.now.moneyType.type) + _index) %
+        wrapPalette[(wrapColourOfReview(widget.review) + _index) %
             wrapPalette.length];
     final title = yearTitle(widget.review);
     final still = _still;

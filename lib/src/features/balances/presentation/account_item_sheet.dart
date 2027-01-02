@@ -34,7 +34,7 @@ abstract final class AccountItemText {
 /// What an open item of Fuliza owed says (audit FZ-1).
 abstract final class FulizaItemText {
   static String toExplain(String amount) => 'Fuliza: $amount to explain';
-  static const sortDetail = 'What you owe differs from the records';
+  static const sortDetail = 'Outstanding debt differs from the records';
   static String title(String day) => 'Fuliza owed on $day';
   static const why = 'You said a different amount from what the records count.';
   static const youSaid = 'You said you owe';
@@ -91,7 +91,7 @@ class AccountItemButtons extends ConsumerWidget {
   }
 }
 
-/// One card per open account item, in Things to sort.
+/// One card per open account item, in Review centre.
 class AccountItemCards extends ConsumerWidget {
   const AccountItemCards({super.key});
 

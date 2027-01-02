@@ -211,7 +211,9 @@ void main() {
       'insightsSummaryProvider': (c) => c.read(insightsSummaryProvider.future),
       'leakageReviewProvider': (c) => c.read(leakageReviewProvider.future),
       'consultingWhtProvider': (c) => c.read(consultingWhtProvider.future),
-      'yearReviewProvider': (c) => c.read(yearReviewProvider(2026).future),
+      'yearReviewProvider': (c) => c.read(
+        yearReviewProvider((year: 2026, spaceId: personalSpaceId)).future,
+      ),
     };
     for (final MapEntry(key: name, value: read) in reads.entries) {
       test(name, () async {

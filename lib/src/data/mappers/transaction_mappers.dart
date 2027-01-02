@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart';
 import 'package:ujumbe/ujumbe.dart';
 
+import '../../core/money/exact_rate.dart';
 import '../../domain/ledger/manual_entry.dart';
 import '../../domain/ledger/transaction_info.dart';
 import '../../domain/reader/parsed_transactions.dart';
@@ -19,6 +20,11 @@ extension TransactionRecordToInfo on TransactionRecord {
     currency: currency,
     source: source,
     fxRateMicros: fxRateMicros,
+    rateGotExact: ExactRate.kept(
+      micros: fxRateMicros,
+      numerator: fxRateNum,
+      denominator: fxRateDen,
+    ),
     fxRateCurrency: fxRateCurrency,
     payeeId: payeeId,
     counterpartyKind: counterpartyKind,

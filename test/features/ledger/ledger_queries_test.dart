@@ -163,8 +163,10 @@ void main() {
     final all = scope();
     expect(q.income(all).value, kes(50000));
     expect(q.moneyIn(all).value, kes(50000));
-    expect(q.spending(all).value, kes(12000 + 1000));
-    expect(q.charges(all).value, kes(30));
+    // Loan interest is a financial cost, never spending (HX-35; was:
+    // spending 12,000 + 1,000 of interest, charges 30).
+    expect(q.spending(all).value, kes(12000));
+    expect(q.charges(all).value, kes(30 + 1000));
     expect(q.moneyOut(all).value, kes(13030));
     expect(q.cash(all).value, kes(10000 + 39970));
     expect(
@@ -218,7 +220,7 @@ void main() {
     await pumpEventQueue();
     final third = await queries();
     expect(third.generation, greaterThan(first.generation));
-    expect(third.spending(s).value, kes(13000 + 500));
+    expect(third.spending(s).value, kes(12000 + 500));
   });
 
   test('a filter picks postings and never changes the basis', () async {
@@ -226,13 +228,15 @@ void main() {
     final whole = q.totals(scope()).value;
 
     // Picking every account picks the same transactions by the same
-    // journal rules: only the interest, on no account, leaves.
+    // journal rules: only the interest, on no account, leaves: from
+    // financial costs, where loan interest counts (HX-35; was: spending).
     final every = q
         .totals(scope(accounts: AccountScope.ids({mpesa, kcb})))
         .value;
     expect(every.incomeMinor, whole.incomeMinor);
     expect(every.moneyInMinor, whole.moneyInMinor);
-    expect(every.feesMinor, whole.feesMinor);
+    expect(every.feesMinor, whole.feesMinor - kes(1000));
+    expect(every.spendingMinor, whole.spendingMinor);
     expect(every.spendingMinor, kes(12000));
 
     // Picking KCB alone: the move to M-Pesa, not picked, is money out.
@@ -246,10 +250,13 @@ void main() {
         .totals(scope(recon: ReconFilter.excludeInferred))
         .value;
     expect(unconfirmedOut, whole);
-    expect(unconfirmedOut.spendingMinor, kes(13000));
+    expect(unconfirmedOut.spendingMinor, kes(12000));
+    expect(unconfirmedOut.feesMinor, kes(30 + 1000));
 
     // The basis is the one choice of rules: on cash, interest no cash
-    // paid is not spending.
+    // paid is not a financial cost (HX-35; was: not spending, 13,000 on
+    // accrual).
     expect(q.spending(scope(basis: Basis.cash)).value, kes(12000));
+    expect(q.charges(scope(basis: Basis.cash)).value, kes(30));
   });
 }

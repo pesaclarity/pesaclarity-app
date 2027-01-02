@@ -154,6 +154,15 @@ void main() {
       expect(plan(pace: kes(100)).runsOutEarly, isFalse);
     });
 
+    test('SB-10: a chosen daily amount above what the money allows is held '
+        'to it', () {
+      // KES 3,000 a day over 14 days leaves KES 214.28 a day.
+      final r = plan(pinned: kes(800));
+      expect(r.pinned, isTrue);
+      expect(r.pinHeldDown, isTrue);
+      expect(r.dailyMinor, kes(3000) ~/ 14);
+    });
+
     test('a chosen daily amount is kept, and what it leaves is spare', () {
       final r = plan(pinned: kes(150));
       expect(r.pinned, isTrue);

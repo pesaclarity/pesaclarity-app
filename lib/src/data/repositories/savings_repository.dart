@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/savings/savings_account.dart';
+import '../../domain/savings/savings_lines.dart';
 import '../../domain/savings/savings_pockets.dart';
 import '../../domain/savings/savings_product.dart';
 import '../../domain/savings/savings_prompt.dart';
@@ -140,6 +141,21 @@ abstract interface class SavingsRepository {
 
   /// Emits whenever something the savings screens show may have changed.
   Stream<void> watchChanges();
+
+  /// "Ziidi messages came from Line 1 and Line 2. Are they two accounts?"
+  /// (D-31): each product kept per M-Pesa line whose one account already
+  /// holds two lines' moves, not answered yet.
+  Future<List<SavingsLineQuestion>> lineQuestions();
+
+  /// The answer to [lineQuestions] for [productId], kept so it is not
+  /// asked again: [together] ("Same account") keeps every line's moves in
+  /// the one account; otherwise ("Keep two") each other line gets its own
+  /// account from [at] on. Nothing already kept is split or moved.
+  Future<void> answerLines(
+    String productId, {
+    required bool together,
+    required DateTime at,
+  });
 }
 
 class DriftSavingsRepository implements SavingsRepository {
@@ -413,6 +429,7 @@ class DriftSavingsRepository implements SavingsRepository {
         product,
         at: at,
         name: _name(name),
+        transactionId: promptedTransactionId,
       );
       for (final draft in pockets) {
         final pocketName = _name(draft.name) ?? draft.code;
@@ -833,6 +850,26 @@ class DriftSavingsRepository implements SavingsRepository {
             readingAt: onAccount.occurredAt,
           )
         : link;
+  }
+
+  @override
+  Future<List<SavingsLineQuestion>> lineQuestions() =>
+      savingsLineQuestions(_db, products: products);
+
+  @override
+  Future<void> answerLines(
+    String productId, {
+    required bool together,
+    required DateTime at,
+  }) async {
+    await answerSavingsLines(
+      _db,
+      productId,
+      together: together,
+      at: at,
+      products: products,
+    );
+    if (!_answers.isClosed) _answers.add(null);
   }
 
   @override

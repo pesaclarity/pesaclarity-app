@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/money/exact_rate.dart';
 import '../../../core/money/exchange_rates.dart';
 import '../../../domain/ledger/transaction_info.dart';
 import '../../../shared/adaptive/adaptive.dart';
@@ -179,13 +180,15 @@ class _RateGotDialogState extends ConsumerState<_RateGotDialog> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    final value = _parse(_rate.text)!;
+    // The rate as typed, kept exactly; typed the other way round, its
+    // exact inverse, never 1 / value as a float (Phase 1, FX-1).
+    final typed = ExactRate.of(_parse(_rate.text)!)!;
     final navigator = Navigator.of(context);
     await saveRateGot(
       ref,
       widget.record.id,
       currency: widget.base,
-      rate: _baseFirst ? value : 1 / value,
+      rate: _baseFirst ? typed : typed.inverse,
     );
     navigator.pop();
   }

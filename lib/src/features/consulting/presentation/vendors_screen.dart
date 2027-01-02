@@ -69,7 +69,7 @@ class _VendorsState extends ConsumerState<VendorsScreen> {
                 child: FilledButton(
                   key: const Key('vendors-new'),
                   onPressed: () => showVendorForm(context),
-                  child: const Text('New vendor'),
+                  child: const Text('Create vendor'),
                 ),
               ),
               top: 16,
@@ -192,7 +192,7 @@ class _VendorFormState extends ConsumerState<_VendorForm> {
   @override
   Widget build(BuildContext context) {
     return SheetBody(
-      title: widget.vendor == null ? 'New vendor' : 'Vendor',
+      title: widget.vendor == null ? 'Create vendor' : 'Vendor',
       children: [
         SheetTextField('vendor-form', 'name', 'Name', _name),
         Wrap(

@@ -1,3 +1,4 @@
+import '../../core/money/exact_rate.dart';
 import '../../core/money/money.dart';
 import '../enums.dart';
 import '../money/amount_checks.dart';
@@ -17,6 +18,15 @@ const outsidePaymentIdBase = 1 << 39;
 /// The id of the entry for bill [paymentId] marked paid outside the app.
 int outsidePaymentEntryId(int paymentId) => -(outsidePaymentIdBase + paymentId);
 
+/// Where, among bills paid outside the app, one-offs and arrears ticked
+/// paid start (SB-16), so their ids never meet a plan payment's.
+const tickedItemIdBase = 1 << 38;
+
+/// The id of the entry for budget item [itemId] ticked paid outside the
+/// app: its [LedgerEntry.outsidePaymentId] is `tickedItemIdBase + itemId`.
+int tickedItemEntryId(int itemId) =>
+    outsidePaymentEntryId(tickedItemIdBase + itemId);
+
 /// Where the ids of loan interest adjustment entries start, below the hand
 /// payment interest ones.
 const interestAdjustmentIdBase = 1 << 41;
@@ -24,6 +34,14 @@ const interestAdjustmentIdBase = 1 << 41;
 /// The id of the entry for loan interest adjustment [adjustmentId].
 int interestAdjustmentEntryId(int adjustmentId) =>
     -(interestAdjustmentIdBase + adjustmentId);
+
+/// Where the ids of kept balance enquiries start (L-4), below loan
+/// interest adjustments'. Such an entry moves nothing: it only closes a
+/// balance check's gap.
+const enquiryIdBase = 1 << 42;
+
+/// The id of the entry for kept balance enquiry [observationId].
+int enquiryEntryId(int observationId) => -(enquiryIdBase + observationId);
 
 /// One transaction as the ledger rules see it: immutable, amounts in integer
 /// minor units, with its payee's category already resolved.
@@ -42,6 +60,7 @@ class LedgerEntry {
     this.subcategoryId,
     this.categoryType,
     this.isDailySpending = false,
+    this.isLoanInterest = false,
     this.categoryIsAuto = false,
     this.needsPurpose = false,
     this.transferPairId,
@@ -65,6 +84,7 @@ class LedgerEntry {
     this.originalCurrency,
     this.exchangeCostMinor,
     this.gotRateMicros,
+    this.gotRateExact,
     this.gotRateCurrency,
     this.linkedSpaceId,
     this.heldForAccountId,
@@ -144,6 +164,11 @@ class LedgerEntry {
   /// Whether [categoryId] counts towards the day-to-day budget.
   final bool isDailySpending;
 
+  /// Whether [categoryId] is Loan interest (or one of its subcategories):
+  /// a financial cost, never ordinary spending, however it was recorded
+  /// (HX-35). See `LedgerRole.loanInterest`.
+  final bool isLoanInterest;
+
   /// Whether [categoryId] was auto-assigned by ML/rules prediction.
   final bool categoryIsAuto;
 
@@ -210,6 +235,10 @@ class LedgerEntry {
   /// [gotRateCurrency] bought this many millionths of this entry's
   /// currency. Null when none was kept.
   final int? gotRateMicros;
+
+  /// The same rate kept exactly (Phase 1, FX-1), when it was; conversions
+  /// use it in place of [gotRateMicros].
+  final ExactRate? gotRateExact;
   final String? gotRateCurrency;
 
   /// The space on the other side of money between spaces (decision 0027):
@@ -341,7 +370,14 @@ class LedgerEntry {
   /// Whether this is a loan's dated interest adjustment (see
   /// [interestAdjustmentEntryId]): interest the lender added that raised
   /// what is owed, spending under Loan interest on no account.
-  bool get isInterestAdjustment => id <= -interestAdjustmentIdBase;
+  bool get isInterestAdjustment =>
+      id <= -interestAdjustmentIdBase && id > -enquiryIdBase;
+
+  /// Whether it stands for a kept balance enquiry (L-4).
+  bool get isEnquiry => id <= -enquiryIdBase;
+
+  /// The kept balance enquiry's own id, for [isEnquiry].
+  int? get enquiryObservationId => isEnquiry ? -id - enquiryIdBase : null;
 
   /// The adjustment's own id, for a loan interest adjustment.
   int? get interestAdjustmentId =>
@@ -406,6 +442,7 @@ class LedgerEntry {
     required bool isDailySpending,
     required String? note,
     required bool last,
+    bool isLoanInterest = false,
     int? awayHeldForAccountId,
   }) => _with(
     amountMinor: amountMinor,
@@ -417,6 +454,7 @@ class LedgerEntry {
     subcategoryId: subcategoryId,
     categoryType: categoryType,
     isDailySpending: isDailySpending,
+    isLoanInterest: isLoanInterest,
     categoryIsAuto: false,
     note: note,
     splitWholeMinor: wholeMinor,
@@ -456,6 +494,7 @@ class LedgerEntry {
         subcategoryId: null,
         categoryType: CategoryType.expense,
         isDailySpending: false,
+        isLoanInterest: false,
         categoryIsAuto: false,
         interestPartMinor: interest,
         splitParts: null,
@@ -483,6 +522,7 @@ class LedgerEntry {
     Object? claimedBalanceMinor = _keep,
     Object? owedAfterMinor = _keep,
     bool? isDailySpending,
+    bool? isLoanInterest,
     bool? categoryIsAuto,
     bool? hiddenFromTotals,
     int? splitWholeMinor,
@@ -507,6 +547,7 @@ class LedgerEntry {
       subcategoryId: keep(subcategoryId, this.subcategoryId),
       categoryType: keep(categoryType, this.categoryType),
       isDailySpending: isDailySpending ?? this.isDailySpending,
+      isLoanInterest: isLoanInterest ?? this.isLoanInterest,
       categoryIsAuto: categoryIsAuto ?? this.categoryIsAuto,
       needsPurpose: needsPurpose,
       transferPairId: keep(transferPairId, this.transferPairId),
@@ -531,6 +572,7 @@ class LedgerEntry {
       originalCurrency: originalCurrency,
       exchangeCostMinor: keep(exchangeCostMinor, this.exchangeCostMinor),
       gotRateMicros: gotRateMicros,
+      gotRateExact: gotRateExact,
       gotRateCurrency: gotRateCurrency,
       linkedSpaceId: linkedSpaceId,
       heldForAccountId: heldForAccountId,

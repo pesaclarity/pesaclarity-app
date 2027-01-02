@@ -135,6 +135,51 @@ void main() {
     expect(await charges(), 0);
   });
 
+  // Audit SB-12: marked paid from M-Pesa, which the app reads, but no
+  // message yet. The 32,000 is still in M-Pesa's balance, so it stays set
+  // aside until the transaction comes.
+  Future<int> markRentPaidFromMpesa() => container
+      .read(planPaymentsRepositoryProvider)
+      .markPaid(
+        recurringId: rent,
+        dueOn: _dueOn,
+        amountMinor: 3200000,
+        paidOn: CalendarDate(2026, 10, 26),
+        accountId: mpesa,
+      );
+
+  test('SB-12: a mark from a tracked account waiting for its message '
+      'keeps the bill set aside', () async {
+    final before = (await fresh(untilNextMoneyProvider))!;
+    await markRentPaidFromMpesa();
+    final after = (await fresh(untilNextMoneyProvider))!;
+    expect(after.billsMinor, 3200000);
+    expect(after.onHandMinor, before.onHandMinor);
+  });
+
+  test('SB-12: once its message comes, nothing is set aside twice', () async {
+    await markRentPaidFromMpesa();
+    // At 07:00, before the clock's 08:00, so it is in M-Pesa's balance now.
+    await db
+        .into(db.transactions)
+        .insert(
+          TransactionsCompanion.insert(
+            accountId: mpesa,
+            occurredAt: DateTime.utc(2026, 10, 26, 4),
+            amountMinor: 3200000,
+            direction: TransactionDirection.outflow,
+            kind: const Value(TransactionKind.paybill),
+            source: TransactionSource.sms,
+            categoryOverrideId: Value(rentCategory),
+          ),
+        );
+    final after = (await fresh(untilNextMoneyProvider))!;
+    // The transaction counts against the bill; the mark no longer holds
+    // anything back.
+    expect(after.billsMinor, 0);
+    expect(after.bills, isEmpty);
+  });
+
   test('undone, the bill is due again', () async {
     final id = await markRentPaid();
     await container.read(planPaymentsRepositoryProvider).undo(id);

@@ -11,18 +11,22 @@ import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../theme/pesa_colors.dart';
 import '../../payees/presentation/transaction_sheet.dart';
+import '../application/review_providers.dart';
 import '../application/skip_providers.dart';
+import 'message_rules_screen.dart';
 import 'sort_from_widgets.dart';
 
-/// Profile › Sorting: what was skipped, to sort later.
+/// Profile › Review settings: what was skipped, to sort later, and the message
+/// rules.
 class SortingScreen extends ConsumerWidget {
   const SortingScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final skipped = ref.watch(skippedItemsProvider).value ?? const [];
+    final rules = ref.watch(messageRulesProvider).value ?? const [];
     return Scaffold(
-      appBar: AppBar(title: const Text('Sorting')),
+      appBar: AppBar(title: const Text('Review settings')),
       body: ListView(
         padding: ledgerList(context, top: 0).copyWith(top: 8),
         children: [
@@ -30,10 +34,18 @@ class SortingScreen extends ConsumerWidget {
           const LedgerHair(),
           LedgerRow(
             key: const Key('sorting-skipped'),
-            title: 'Skipped',
+            title: 'Deferred items',
             subtitle: 'In your totals and Activity, not asked about',
             value: '${skipped.length}',
             onTap: () => context.push(AppRoutes.skipped),
+          ),
+          const LedgerHair(),
+          LedgerRow(
+            key: const Key('sorting-rules'),
+            title: RuleText.tile,
+            subtitle: RuleText.tileNote,
+            value: '${rules.length}',
+            onTap: () => context.push(AppRoutes.messageRules),
           ),
         ],
       ),
@@ -72,7 +84,7 @@ class SkippedScreen extends ConsumerWidget {
       } else if (kind == 'message' && id != null) {
         await context.push(AppRoutes.reviewMessage(id));
       } else {
-        showNote(context, '${s.title} is back in Things to sort.');
+        showNote(context, '${s.title} is back in Review centre.');
       }
     }
 
@@ -90,7 +102,7 @@ class SkippedScreen extends ConsumerWidget {
     );
 
     return Scaffold(
-      appBar: AppBar(title: Text('Skipped (${skipped.length})')),
+      appBar: AppBar(title: Text('Deferred items (${skipped.length})')),
       body: LedgerPageList(
         children: [
           const LedgerNote(

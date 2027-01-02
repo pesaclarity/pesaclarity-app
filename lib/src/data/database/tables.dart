@@ -410,6 +410,13 @@ class Debts extends Table {
   /// The payee repayments go to, for suggesting which debt a payment repays.
   IntColumn get payeeId => integer().nullable().references(Payees, #id)();
 
+  /// Version 108 (Phase 1, NW-2/NW-3): the account this debt is owed on,
+  /// when it is that account's own borrowing: an overdraft on its bank
+  /// account, or Fuliza on its M-Pesa account. The account's balance
+  /// already counts it, so it is counted once, by this link, never by
+  /// matching amounts. Null for every other debt.
+  IntColumn get accountId => integer().nullable().references(Accounts, #id)();
+
   /// Position in the user's own payoff order; null when not placed.
   IntColumn get customOrder => integer().nullable()();
 
@@ -643,6 +650,15 @@ class Transactions extends Table {
   TextColumn get fxRateCurrency =>
       text().withLength(min: 3, max: 3).nullable()();
 
+  /// Version 105 (Phase 1, FX-1; decision D-4): the same rate as
+  /// [fxRateMicros], exactly, as [fxRateNum] over [fxRateDen], from the two
+  /// amounts when both are known (a card payment and the account's debit
+  /// for it) or the rate as typed. Read only while [fxRateMicros] still
+  /// agrees with it, so a writer that changes the micros alone never meets
+  /// a stale ratio. Null on rows kept before 105: they read as before.
+  IntColumn get fxRateNum => integer().nullable()();
+  IntColumn get fxRateDen => integer().nullable()();
+
   /// Version 84 (doc 15 §A.6, approved 2026-12-15): this money in KES for
   /// tax, at [taxKesRateMicros] (one unit of [currency] in millionths of
   /// KES), with where the rate came from in [taxKesRateSource]. Null means
@@ -785,6 +801,16 @@ class Transactions extends Table {
   /// total. Only a row read from a message or a statement is hidden.
   BoolColumn get hiddenFromTotals =>
       boolean().withDefault(const Constant(false))();
+
+  /// Version 113 (Phase 3, D-22): why this row is in its space. `user`
+  /// when the person moved or kept it, `rule` for a rule they made,
+  /// `account` for the owner of its account, `line` for its line's space.
+  /// A bulk reroute moves only rows not set by the person. Null for rows
+  /// from before, whose choices stay in the setting that kept them.
+  TextColumn get routeSource => text().nullable().check(
+    // ignore: recursive_getters
+    routeSource.isIn(const ['rule', 'user', 'account', 'line']),
+  )();
 }
 
 /// What a payment switched to another space leaves on its account where
@@ -851,6 +877,16 @@ class DeletedTransactions extends Table {
 
   /// What it was and what pointed at it, as JSON.
   TextColumn get snapshot => text()();
+
+  /// Version 110 (Phase 1, S4): who deleted it (`person`, or the app step
+  /// that did, such as `balance_check`) and from where (`transaction`,
+  /// `balance_check`, `space_clear`). Null for deletions before 110.
+  TextColumn get deletedBy => text().nullable()();
+  TextColumn get source => text().nullable()();
+
+  /// Version 110: when it was put back. The row stays as history; Recently
+  /// deleted lists only those not put back.
+  DateTimeColumn get restoredAt => dateTime().nullable()();
 
   @override
   Set<Column> get primaryKey => {transactionId};
@@ -947,15 +983,24 @@ class Tombstones extends Table {
 
   /// The code it printed, its amount, way and kind: with the account, what
   /// a statement line of the same money also prints.
+  ///
+  /// Version 110 (Phase 1, D-12): once purged, 30 days after the deletion,
+  /// the code is kept only as `h:` and its SHA-256, and the amount, way and
+  /// kind are cleared: the message hashes, the account and the day are
+  /// enough to stop it coming back.
   TextColumn get receiptNo => text().nullable()();
-  IntColumn get amountMinor => integer()();
-  TextColumn get direction => textEnum<TransactionDirection>()();
+  IntColumn get amountMinor => integer().nullable()();
+  TextColumn get direction => textEnum<TransactionDirection>().nullable()();
   TextColumn get kind => textEnum<TransactionKind>().nullable()();
 
   /// When the money moved, as the transaction said: a message that prints
-  /// no code or time is told apart from the next like it by this.
+  /// no code or time is told apart from the next like it by this. Once
+  /// purged, the start of that day only.
   DateTimeColumn get occurredAt => dateTime()();
   DateTimeColumn get deletedAt => dateTime()();
+
+  /// Version 110: when it was cut down to what stops reimport (D-12).
+  DateTimeColumn get purgedAt => dateTime().nullable()();
 
   @override
   Set<Column> get primaryKey => {transactionId};
@@ -1028,6 +1073,11 @@ class Postings extends Table {
   /// The rate the person got for the transaction behind it, in millionths,
   /// as on the transaction. Null uses the rates of its day.
   IntColumn get rateMicros => integer().nullable()();
+
+  /// What the line was worth in the functional currency when posted, kept
+  /// exactly rather than rebuilt from [rateMicros] (Phase 1, FX-3). Null
+  /// for lines posted before version 106, which still read [rateMicros].
+  IntColumn get functionalMinor => integer().nullable()();
 }
 
 class TransactionTags extends Table {
@@ -1095,6 +1145,11 @@ class BudgetItems extends Table {
   IntColumn get amountMinor => integer()();
   TextColumn get kind => textEnum<BudgetItemKind>()();
   BoolColumn get isPaid => boolean().withDefault(const Constant(false))();
+
+  /// Version 112 (Phase 2, SB-16, D-15): the day it was ticked paid, kept
+  /// inside its month. Null while not paid, and for one ticked before
+  /// version 112, which counts on its month's last day.
+  DateTimeColumn get paidOn => dateTime().nullable()();
 
   /// Its stable id in a shared space (decision 0031): a UUID, the same on
   /// every member's phone. Given to every row, shared or not.
@@ -1257,6 +1312,75 @@ class ReviewItems extends Table {
   /// Why the parser produced no transaction, for debugging packs.
   TextColumn get reason => text()();
   DateTimeColumn get resolvedAt => dateTime().nullable()();
+
+  /// Version 111 (Phase 1, S5): the message rule that set it aside. Set
+  /// aside, it waits with its text, out of Messages to check; undoing the
+  /// rule clears this and it waits to be checked again.
+  IntColumn get ruleId => integer().nullable().references(
+    MessageRules,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+
+  /// Version 112 (Phase 2, L-8, D-17): the account the message came in on,
+  /// when its line is known. Null for one waiting from before, which only
+  /// a rule for the whole institution fits.
+  IntColumn get accountId => integer().nullable().references(
+    Accounts,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+}
+
+/// Version 111 (Phase 1, S5; D-10, D-14): "Ignore similar messages". Messages
+/// no reader read that fit [pattern] (or, for a format remembered before
+/// version 111, [fingerprint]) from [institutionId], and [sender] when
+/// set, are set aside: those waiting when it is made, and later ones.
+/// [action] `keep_balance` also keeps a balance enquiry's balance as
+/// evidence. Kept on the phone only.
+@DataClassName('MessageRuleRow')
+@TableIndex(name: 'message_rules_institution', columns: {#institutionId})
+class MessageRules extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get institutionId => text()();
+
+  /// Narrower scope, when set: one sender, or one account.
+  TextColumn get sender => text().nullable()();
+  IntColumn get accountId => integer().nullable().references(
+    Accounts,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+
+  /// `balance_enquiry`, `promotion`, `loan_offer`, `failure`, `otp`,
+  /// `reminder` or `other`.
+  TextColumn get kind => text()();
+
+  /// `MessagePattern.toJson`: the words of the message, with its amounts,
+  /// dates, times and codes as fields that take any value.
+  TextColumn get pattern => text().nullable()();
+
+  /// A notice format remembered before version 111 (`noticeFormat`): a
+  /// fingerprint only, never text.
+  TextColumn get fingerprint => text().nullable()();
+
+  /// `set_aside` or `keep_balance`.
+  TextColumn get action => text()();
+  BoolColumn get enabled => boolean().withDefault(const Constant(true))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get disabledAt => dateTime().nullable()();
+
+  /// How many messages it has set aside.
+  IntColumn get matchCount => integer().withDefault(const Constant(0))();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (kind IN ('balance_enquiry', 'promotion', 'loan_offer', "
+        "'failure', 'otp', 'reminder', 'other'))",
+    "CHECK (action IN ('set_aside', 'keep_balance'))",
+    'CHECK ((pattern IS NULL) != (fingerprint IS NULL))',
+    'CHECK (pattern IS NULL OR json_valid(pattern))',
+  ];
 }
 
 /// "Read messages like this the same way": the layout of a message the
@@ -2390,7 +2514,7 @@ class DailyAmounts extends Table {
   Set<Column> get primaryKey => {day};
 }
 
-/// What the person skipped in Things to sort, Not yet sorted and Messages
+/// What the person skipped in Review centre, Not yet sorted and Messages
 /// to check: it leaves those lists and their counts but stays in totals
 /// and Activity, and waits in Profile › Sorting › Skipped to be sorted
 /// later. Nothing learns from a skipped item.
@@ -2513,6 +2637,178 @@ class AccountRates extends Table {
 
   @override
   Set<Column<Object>> get primaryKey => {accountId};
+}
+
+/// Version 113 (Phase 3, D-22, D-25): each yearly rate an account earned and
+/// the day it took effect, so an estimate uses the rate in force on each
+/// day. Rows from before are one per [AccountRates] row, as of when it was
+/// set (`existing`). Estimates only: never income.
+@DataClassName('AccountRateHistoryRow')
+@TableIndex(
+  name: 'account_rate_history_account',
+  columns: {#accountId, #effectiveFrom},
+  unique: true,
+)
+class AccountRateHistory extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get accountId =>
+      integer().references(Accounts, #id, onDelete: KeyAction.cascade)();
+
+  /// Yearly rate in basis points (1,120 = 11.2%), before tax.
+  IntColumn get rateBasisPoints => integer()();
+
+  /// When this rate took effect.
+  DateTimeColumn get effectiveFrom => dateTime()();
+
+  /// `simple` or `compound`; null until a source says (D-25).
+  TextColumn get interestKind => text().nullable().check(
+    // ignore: recursive_getters
+    interestKind.isIn(const ['simple', 'compound']),
+  )();
+
+  /// How often compound interest is added: `daily`, `monthly`,
+  /// `quarterly` or `yearly`; null for simple interest or until known.
+  TextColumn get compounding => text().nullable().check(
+    // ignore: recursive_getters
+    compounding.isIn(const ['daily', 'monthly', 'quarterly', 'yearly']),
+  )();
+
+  /// Where the rate came from: `user` (typed), `existing` (copied from the
+  /// rate kept before version 113), `message` or `statement`.
+  TextColumn get source => text().check(
+    // ignore: recursive_getters
+    source.isIn(const ['user', 'existing', 'message', 'statement']),
+  )();
+
+  DateTimeColumn get recordedAt => dateTime()();
+}
+
+/// Version 113 (Phase 3, D-22, D-24, D-27): who each account identity
+/// belongs to, kept in Personal's database only: a line, wallet, Pochi,
+/// till, paybill, product or bank account, by its value (a line's
+/// reference, `pochi:<lineId>`, a till number). `exclusive` to one space,
+/// `shared` between spaces, or `unassigned` until the person answers, when
+/// its money goes to Personal marked "Owner not confirmed" (D-24).
+@DataClassName('AccountOwnerRow')
+@TableIndex(
+  name: 'account_owners_identity',
+  columns: {#identityKind, #identityValue},
+  unique: true,
+)
+class AccountOwners extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  TextColumn get identityKind => text().check(
+    // ignore: recursive_getters
+    identityKind.isIn(const [
+      'line',
+      'wallet',
+      'pochi',
+      'till',
+      'paybill',
+      'product',
+      'bank_account',
+    ]),
+  )();
+  TextColumn get identityValue => text().withLength(min: 1)();
+
+  TextColumn get state => text().check(
+    // ignore: recursive_getters
+    state.isIn(const ['exclusive', 'shared', 'unassigned']),
+  )();
+
+  /// The space an `exclusive` identity belongs to; for a `shared` one, the
+  /// space it is shared with besides Personal. Null when `unassigned`.
+  TextColumn get spaceId => text().nullable()();
+
+  /// `user` (the person said), `existing` (an account that was in its
+  /// space before version 113, D-24) or `inferred`.
+  TextColumn get source => text().check(
+    // ignore: recursive_getters
+    source.isIn(const ['user', 'existing', 'inferred']),
+  )();
+
+  /// When the person confirmed it; null until they do.
+  DateTimeColumn get confirmedAt => dateTime().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  /// Version 114 (D-29): whether every transaction of this identity is in
+  /// the space this row says. `pending` from the moment the owner is set
+  /// until the moves are checked; `placed` once nothing is left behind.
+  /// Rows from before version 114 are `placed`.
+  TextColumn get placement => text()
+      .withDefault(const Constant('placed'))
+      .check(
+        // ignore: recursive_getters
+        placement.isIn(const ['pending', 'placed']),
+      )();
+
+  @override
+  List<String> get customConstraints => [
+    "CHECK (state <> 'exclusive' OR space_id IS NOT NULL)",
+    "CHECK (state <> 'unassigned' OR space_id IS NULL)",
+    "CHECK (source <> 'user' OR confirmed_at IS NOT NULL)",
+  ];
+}
+
+/// Version 114 (D-29): one row per transaction moved into this space, kept
+/// in the space it moved TO and written in the same database transaction
+/// as the copy, so the copy never exists without its record. The space it
+/// came from still holds the original until that side is finished; a move
+/// cut short (the app closed, a database that would not open) is finished
+/// from this row on the next start ([SpaceMoveRecovery]). `copied` until
+/// the original is gone from [sourceSpaceId] and checked, then `verified`;
+/// `failed` after [attempts] reach the limit, for the person to see.
+@DataClassName('SpaceMoveRow')
+@TableIndex(name: 'space_moves_state', columns: {#state})
+class SpaceMoves extends Table {
+  IntColumn get id => integer().autoIncrement()();
+
+  /// A random id for the move, the same in logs and on every retry.
+  TextColumn get operationId => text().withLength(min: 1).unique()();
+
+  /// How the move was made, which says how to finish it: `switch_away`,
+  /// `switch_back`, `move_home`, `move_outright`, `for_me`, `for_business`.
+  TextColumn get kind => text().check(
+    // ignore: recursive_getters
+    kind.isIn(const [
+      'switch_away',
+      'switch_back',
+      'move_home',
+      'move_outright',
+      'for_me',
+      'for_business',
+    ]),
+  )();
+  TextColumn get sourceSpaceId => text().withLength(min: 1)();
+
+  /// The original's id in [sourceSpaceId]. Ids there are never reused.
+  IntColumn get sourceTransactionId => integer()();
+
+  /// The copy here; null once the copy is deleted or moved on.
+  IntColumn get targetTransactionId => integer().nullable()();
+
+  /// What the original looked like, to know it again on a retry.
+  IntColumn get amountMinor => integer()();
+  DateTimeColumn get occurredAt => dateTime()();
+
+  /// The link both sides share, where the move keeps one.
+  TextColumn get linkId => text().nullable()();
+
+  /// Whether what was sent to Firefly III for the original came along.
+  BoolColumn get keptInFirefly =>
+      boolean().withDefault(const Constant(false))();
+
+  TextColumn get state => text().check(
+    // ignore: recursive_getters
+    state.isIn(const ['copied', 'verified', 'failed']),
+  )();
+  IntColumn get attempts => integer().withDefault(const Constant(0))();
+
+  /// Why the last attempt to finish stopped, for the person and support.
+  TextColumn get error => text().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get updatedAt => dateTime()();
 }
 
 // ---------------------------------------------------------------------------
@@ -2790,6 +3086,13 @@ class FxSnapshots extends Table {
   TextColumn get enteredRate => text().nullable()();
   BoolColumn get enteredInverse =>
       boolean().withDefault(const Constant(false))();
+
+  /// The figure typed the other way round, in millionths: 1 [toCurrency]
+  /// = [inverseRateMicros] / 1e6 [fromCurrency], exactly as typed (Phase 1,
+  /// FX-7). Amounts convert by dividing by it, so the six-decimal
+  /// [rateMicros] never stands in for it. Null unless [enteredInverse], and
+  /// for snapshots kept before version 107.
+  IntColumn get inverseRateMicros => integer().nullable()();
 
   /// When the person confirmed it (required before issue).
   DateTimeColumn get confirmedAt => dateTime().nullable()();
@@ -3081,6 +3384,15 @@ class ReconciliationExceptions extends Table {
   /// checkpoint is gone.
   IntColumn get checkpointId => integer().nullable().references(
     Transactions,
+    #id,
+    onDelete: KeyAction.setNull,
+  )();
+
+  /// Version 112 (Phase 2, L-4, D-19): the kept balance enquiry the gap
+  /// closes on, for a gap whose later balance is an enquiry, not a
+  /// transaction ([checkpointId] is then null).
+  IntColumn get observationId => integer().nullable().references(
+    BalanceObservations,
     #id,
     onDelete: KeyAction.setNull,
   )();
@@ -3414,19 +3726,36 @@ class BalanceObservations extends Table {
   IntColumn get balanceMinor => integer()();
   TextColumn get currency => text().withLength(min: 3, max: 3)();
 
-  /// `message`, `statement`, `typed`, `lender` or `opening`.
+  /// `message`, `statement`, `typed`, `lender`, `opening` or (version
+  /// 111, S6) `enquiry`: a balance enquiry's balance, or one a message
+  /// marked not a transaction printed, kept by its [messageHash] with no
+  /// transaction.
   TextColumn get kind => text()();
   IntColumn get transactionId =>
       integer().nullable().references(Transactions, #id)();
   IntColumn get importId => integer().nullable().references(Imports, #id)();
   DateTimeColumn get recordedAt => dateTime()();
 
+  /// Version 111 (S6): the message an `enquiry` balance came from.
+  TextColumn get messageHash => text().nullable()();
+
+  /// Version 113 (Phase 3, D-22): what [balanceMinor] measures: `balance`,
+  /// what the account holds or the debt owes (every row from before), or
+  /// `owed`, a total owed on the account read from an enquiry, such as
+  /// Fuliza's. A balance check reads only `balance` rows.
+  TextColumn get measure => text()
+      .withDefault(const Constant('balance'))
+      // ignore: recursive_getters
+      .check(measure.isIn(const ['balance', 'owed']))();
+
   @override
   List<String> get customConstraints => [
     'CHECK ((account_id IS NULL) != (debt_id IS NULL))',
-    "CHECK (kind IN ('message', 'statement', 'typed', 'lender', 'opening'))",
+    "CHECK (kind IN ('message', 'statement', 'typed', 'lender', 'opening', "
+        "'enquiry'))",
     "CHECK (kind <> 'message' OR transaction_id IS NOT NULL)",
     "CHECK (kind <> 'statement' OR import_id IS NOT NULL)",
+    "CHECK (kind <> 'enquiry' OR message_hash IS NOT NULL)",
   ];
 }
 
@@ -3446,8 +3775,10 @@ class BalanceObservations extends Table {
 class ReconciliationItems extends Table {
   IntColumn get id => integer().autoIncrement()();
 
-  /// `account`, `debt`, `savings_pocket` or (version 104, audit FZ-1)
-  /// `fuliza`, the Fuliza owed on the M-Pesa account of that id; and its
+  /// `account`, `debt`, `savings_pocket`, (version 104, audit FZ-1)
+  /// `fuliza`, the Fuliza owed on the M-Pesa account of that id, or
+  /// (version 108, NW-1) `borrowing`, money borrowed in the transaction of
+  /// that id that no debt holds ("Is this one of your debts?"); and its
   /// id.
   TextColumn get subjectKind => text()();
   IntColumn get subjectId => integer()();
@@ -3484,7 +3815,7 @@ class ReconciliationItems extends Table {
   List<String> get customConstraints => [
     'CHECK (amount_minor <> 0)',
     "CHECK (subject_kind IN ('account', 'debt', 'savings_pocket', "
-        "'fuliza'))",
+        "'fuliza', 'borrowing'))",
     "CHECK (status IN ('open', 'resolved', 'dismissed'))",
     "CHECK (resolution IS NULL OR resolution IN ('interest', 'fee', "
         "'missing_transaction', 'correction', 'opening'))",
@@ -3701,4 +4032,72 @@ class Evidence extends Table {
     "CHECK (kind IN ('set_aside', 'moved', 'tombstone', 'deleted', "
         "'declined_pair'))",
   ];
+}
+
+/// Version 109 (Phase 1, S3; audits SB-6b, SB-6c, SB-9): how much of a
+/// payment went to which bill. A bill is paid by what is placed on it, so
+/// two bills in one category no longer share one pot. One payment can
+/// cover several bills and a bill can take several payments; a payment
+/// can pay a bill due in another month. Undo keeps the row and sets
+/// [undoneAt]; nothing is deleted.
+///
+/// The bill is a recurring bill on one due date, or a budget item (a
+/// one-off or carried arrears) for its month. Marking a bill paid without
+/// a transaction stays in plan_payments.
+@DataClassName('BillAllocation')
+@TableIndex(name: 'bill_allocations_transaction', columns: {#transactionId})
+@TableIndex(name: 'bill_allocations_recurring', columns: {#recurringId, #dueOn})
+@TableIndex(name: 'bill_allocations_item', columns: {#budgetItemId})
+class BillAllocations extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get transactionId =>
+      integer().references(Transactions, #id, onDelete: KeyAction.cascade)();
+  IntColumn get recurringId => integer().nullable().references(
+    Recurring,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+
+  /// The recurring bill's due date this pays; null for a budget item.
+  DateTimeColumn get dueOn => dateTime().nullable()();
+  IntColumn get budgetItemId => integer().nullable().references(
+    BudgetItems,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+
+  /// Above zero, in [currency].
+  IntColumn get amountMinor => integer()();
+  TextColumn get currency => text().withLength(min: 3, max: 3)();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get undoneAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => [
+    'CHECK (amount_minor > 0)',
+    'CHECK ((recurring_id IS NULL) <> (budget_item_id IS NULL))',
+    'CHECK (recurring_id IS NULL OR due_on IS NOT NULL)',
+  ];
+}
+
+/// Version 110 (Phase 1, S4): a transaction's values just before each edit,
+/// for its history and for Undo. [before] holds the edited fields as JSON.
+/// Undo puts them back and sets [undoneAt]; nothing is deleted until the
+/// transaction itself is purged, 30 days after it is deleted. No reference
+/// to the transaction: its history outlives a delete and a restore.
+@DataClassName('TransactionVersion')
+@TableIndex(name: 'transaction_versions_transaction', columns: {#transactionId})
+class TransactionVersions extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  IntColumn get transactionId => integer()();
+  TextColumn get before => text()();
+
+  /// Who changed it (`person`, or the app step) and from where.
+  TextColumn get changedBy => text()();
+  TextColumn get source => text()();
+  DateTimeColumn get changedAt => dateTime()();
+  DateTimeColumn get undoneAt => dateTime().nullable()();
+
+  @override
+  List<String> get customConstraints => ['CHECK (json_valid(before))'];
 }

@@ -96,16 +96,16 @@ void main() {
 
   testWidgets('shows the four settings and the daily amount', (tester) async {
     await open(tester);
-    expect(find.text('Money comes in'), findsOneWidget);
+    expect(find.text('Income schedule'), findsOneWidget);
     expect(find.text('25 Dec · Monthly'), findsOneWidget);
-    expect(find.text('Make it last until'), findsOneWidget);
+    expect(find.text('Planning period'), findsOneWidget);
     expect(find.text('The day before money comes in'), findsOneWidget);
     expect(find.text('24 Dec'), findsOneWidget);
-    expect(find.text('My daily pace'), findsOneWidget);
+    expect(find.text('Daily spending limit'), findsOneWidget);
     expect(find.text('2,900'), findsOneWidget);
     // An average shows in whole shillings.
     expect(find.text('2,900.00'), findsNothing);
-    expect(find.text('Protect first'), findsOneWidget);
+    expect(find.text('Reserved funds'), findsOneWidget);
     expect(find.text('YOU CAN SPEND A DAY'), findsOneWidget);
     expect(find.textContaining('23 days to 24 Dec'), findsOneWidget);
     expect(find.textContaining('KES 31,500 protected'), findsOneWidget);

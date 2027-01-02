@@ -219,6 +219,48 @@ void main() {
     expect((await byAccount(personal))['line:2'], hasLength(2));
   });
 
+  test('an unread message keeps the line its SIM is on, once split '
+      '(L-8, D-17)', () async {
+    final phone = FakeSmsSource(inbox: _twoLines());
+    final c = await app(sms: phone);
+    await scan(c, personal);
+    await c.read(lineSplitControllerProvider.notifier).split({
+      '1': const LineSetting(spaceId: personalSpaceId, name: 'My line'),
+      '2': const LineSetting(spaceId: personalSpaceId, name: 'Shop line'),
+    });
+    String offer(int ref) =>
+        'Dear Customer, enjoy double data this weekend. Dial *000# to buy '
+        'a bundle. T&Cs apply. Ref $ref';
+    phone.inbox
+      ..add(
+        LineSmsMessage(
+          sender: 'MPESA',
+          body: offer(1),
+          receivedAt: DateTime.utc(2026, 11, 20, 8),
+          line: 'sim:5',
+        ),
+      )
+      ..add(
+        SmsMessage(
+          sender: 'MPESA',
+          body: offer(2),
+          receivedAt: DateTime.utc(2026, 11, 20, 8, 1),
+        ),
+      );
+    await scan(c, personal);
+
+    final shopLine = await (personal.select(
+      personal.accounts,
+    )..where((a) => a.reference.equals('line:2'))).getSingle();
+    final waiting = await (personal.select(
+      personal.reviewItems,
+    )..orderBy([(r) => OrderingTerm(expression: r.receivedAt)])).get();
+    expect(
+      [for (final r in waiting) (r.body, r.accountId)],
+      [(offer(1), shopLine.id), (offer(2), null)],
+    );
+  });
+
   test('a line given to a business is read there, with its payments and '
       'balance, and not in Personal', () async {
     final phone = FakeSmsSource(inbox: _twoLines());
