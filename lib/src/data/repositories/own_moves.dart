@@ -14,8 +14,8 @@ export '../../domain/ledger/own_move_question.dart';
 
 /// Where a space's settings kept the person's answers to "Was this a move
 /// between your accounts?", by sender ([moveSenderKey]): true for Yes.
-/// Still written for one release; read from [OwnMoveAnswers] since
-/// version 102 (DB-43).
+/// Read from [OwnMoveAnswers] since version 102 (DB-43); written beside it
+/// until version 116, which removes it once the table holds the same.
 const ownMoveAnswersKey = 'ledger.ownMoveAnswers';
 
 /// The person's own numbers and accounts, from [accounts] (decision 0030,
@@ -62,31 +62,22 @@ Future<Map<String, bool>> readOwnMoveAnswers(AppDatabase db) async => {
 };
 
 /// Remembers [yes] as the answer for every move with [senderKey], in
-/// [OwnMoveAnswers] and, for one release, the [ownMoveAnswersKey] setting
-/// as before, so a file taken back to version 101 still has it.
+/// [OwnMoveAnswers] alone: the [ownMoveAnswersKey] setting is no longer
+/// written (version 116).
 Future<void> rememberOwnMoveAnswer(
   AppDatabase db,
   String senderKey, {
   required bool yes,
   DateTime? at,
-}) => db.transaction(() async {
-  await db
-      .into(db.ownMoveAnswers)
-      .insertOnConflictUpdate(
-        OwnMoveAnswersCompanion.insert(
-          senderKey: senderKey,
-          yes: yes,
-          answeredAt: Value(at ?? DateTime.now()),
-        ),
-      );
-  final settings = DriftAppSettingsRepository(db);
-  final kept = await settings.readJson(ownMoveAnswersKey);
-  await settings.writeJson(ownMoveAnswersKey, {
-    for (final MapEntry(:key, :value) in (kept ?? const {}).entries)
-      if (value is bool) key: value,
-    senderKey: yes,
-  });
-});
+}) => db
+    .into(db.ownMoveAnswers)
+    .insertOnConflictUpdate(
+      OwnMoveAnswersCompanion.insert(
+        senderKey: senderKey,
+        yes: yes,
+        answeredAt: Value(at ?? DateTime.now()),
+      ),
+    );
 
 /// How each pair in [db] was proven ([PairEvidence]), by its two sides.
 /// A row may outlive its pair; readers check the sides still point at each

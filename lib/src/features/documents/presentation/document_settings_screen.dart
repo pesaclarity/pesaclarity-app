@@ -364,7 +364,7 @@ class DocumentSettingsScreen extends ConsumerWidget {
             ),
             ListTile(
               key: const Key('documents-invoice-look'),
-              title: const Text('Invoice look'),
+              title: const Text('Invoice appearance'),
               subtitle: Text(
                 '${s.invoiceLayout.label} · ${s.invoiceColour.label}',
                 style: muted,

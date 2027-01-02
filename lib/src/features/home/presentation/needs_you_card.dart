@@ -173,7 +173,7 @@ class FinancialHealthCard extends ConsumerWidget {
               ? 'Unrecognised messages (1)'
               : 'Unrecognised messages ($unread)',
           detail:
-              'Recognised, but the amount or balance could not be read. '
+              'The sender is known, but the amount or balance could not be read. '
               'Balances may be incomplete until checked.',
           action: 'Check',
           important: true,

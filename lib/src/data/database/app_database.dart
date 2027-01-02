@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../../core/money/exact_rate.dart';
 import '../../core/money/exchange_rates.dart';
 import '../../core/perf/startup_timeline.dart';
 import '../../domain/accounts/mpesa_family.dart' show pochiAskReason;
@@ -25,7 +26,8 @@ import '../repositories/journal_guard.dart';
 import '../repositories/journal_repository.dart';
 import '../repositories/ledger_answers.dart';
 import '../repositories/loan_ledger.dart' show observeStatedDebtBalancesSql;
-import '../repositories/own_moves.dart' show ownMoveAnswersKey;
+import '../repositories/own_moves.dart'
+    show ownMoveAnswersKey, readOwnMoveAnswers;
 import '../repositories/plan_repository.dart';
 import '../repositories/rate_store.dart';
 import '../repositories/sacco_links.dart';
@@ -193,7 +195,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 115;
+  static const latestSchemaVersion = 116;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1171,6 +1173,12 @@ class AppDatabase extends _$AppDatabase {
           if (from < 115 && _at(115)) {
             await transaction(_retireSettingCopies);
           }
+          // Rates, own rates, own-move answers and dismissed matches in
+          // their tables alone, as version 115 did for two others. No table
+          // or column changes.
+          if (from < 116 && _at(116)) {
+            await transaction(_retireRateAndAnswerCopies);
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1311,6 +1319,142 @@ class AppDatabase extends _$AppDatabase {
         await _removeSetting(DriftPlanRepository.carriedArrearsKey);
       }
     }
+  }
+
+  /// Version 116: each day's rates (`rate_snapshots`), the latest rates
+  /// (`currency.rates`), the person's own rates (in `currency.settings`),
+  /// own-move answers (`ledger.ownMoveAnswers`) and dismissed matches
+  /// (`plan.notSamePayment`, `debts.notSameRepayment`), kept in their
+  /// tables since version 102 and written beside them since, are kept in
+  /// the tables alone. As in version 115, each first gives its table what
+  /// the table lacks, never replacing a row, and leaves only if the table
+  /// then says the same, read as the app read it; one that differs stays,
+  /// unread. A day's snapshot leaves on its own; own rates leave
+  /// `currency.settings`, whose other values stay. Safe to run again.
+  Future<void> _retireRateAndAnswerCopies() async {
+    final settings = DriftAppSettingsRepository(this);
+
+    final snapshots = <String, ExchangeRates>{};
+    final snapshotRows = await _exists('table', rateSnapshots.actualTableName)
+        ? await select(rateSnapshots).get()
+        : const <RateSnapshotRecord>[];
+    for (final row in snapshotRows) {
+      final day = _dayOf(row.day);
+      final saved = switch (_decode(row.rates)) {
+        final Map<String, Object?> json => ExchangeRates.fromSaved(json),
+        _ => null,
+      };
+      if (day == null || saved == null) continue;
+      await RateStore.copyDay(this, day, saved);
+      snapshots[row.day] = saved;
+    }
+    if (snapshots.isNotEmpty) {
+      final kept = {
+        for (final d in (await RateStore.days(this)).days)
+          d.day.toString(): d.rates,
+      };
+      for (final MapEntry(key: day, value: saved) in snapshots.entries) {
+        if (RateStore.keeps(kept[day], saved)) {
+          await (delete(rateSnapshots)..where((r) => r.day.equals(day))).go();
+        }
+      }
+    }
+
+    if (await settings.readJson(currencyRatesKey) case final json?) {
+      if (ExchangeRates.fromSaved(json) case final saved?) {
+        final hasLatest =
+            await (selectOnly(datedRates)
+                  ..addColumns([datedRates.id])
+                  ..where(datedRates.kind.equals('latest'))
+                  ..limit(1))
+                .getSingleOrNull();
+        if (hasLatest == null) await RateStore.copyLatest(this, saved);
+        if (RateStore.keeps(await RateStore.latest(this), saved)) {
+          await _removeSetting(currencyRatesKey);
+        }
+      }
+    }
+
+    final currency = await settings.readJson(currencySettingsKey);
+    if (currency != null && currency.containsKey('ownRates')) {
+      final saved = savedOwnRates(currency);
+      if (saved.isNotEmpty && (await select(ownRates).get()).isEmpty) {
+        await RateStore.setOwn(this, savedBaseCurrency(currency), saved);
+      }
+      final kept = await RateStore.own(this);
+      final want = {
+        for (final MapEntry(key: code, value: rate) in saved.entries)
+          code: ?ExactRate.of(rate),
+      };
+      final same =
+          kept.length == want.length &&
+          want.entries.every(
+            (e) => switch (kept[e.key]) {
+              final double got => ExactRate.of(got) == e.value,
+              null => false,
+            },
+          );
+      if (same) {
+        await settings.writeJson(currencySettingsKey, {
+          for (final MapEntry(:key, :value) in currency.entries)
+            if (key != 'ownRates') key: value,
+        });
+      }
+    }
+
+    if (await settings.readJson(ownMoveAnswersKey) case final json?) {
+      final saved = {
+        for (final MapEntry(:key, :value) in json.entries)
+          if (value is bool) key: value,
+      };
+      for (final MapEntry(key: sender, value: yes) in saved.entries) {
+        await into(ownMoveAnswers).insert(
+          OwnMoveAnswersCompanion.insert(senderKey: sender, yes: yes),
+          mode: InsertMode.insertOrIgnore,
+        );
+      }
+      final kept = await readOwnMoveAnswers(this);
+      if (kept.length == saved.length &&
+          saved.entries.every((e) => kept[e.key] == e.value)) {
+        await _removeSetting(ownMoveAnswersKey);
+      }
+    }
+
+    for (final (kind, key) in [
+      (LedgerAnswers.planPayment, LedgerAnswers.notSamePaymentKey),
+      (LedgerAnswers.handRepayment, LedgerAnswers.notSameRepaymentKey),
+    ]) {
+      final json = await settings.readJson(key);
+      if (json == null) continue;
+      final saved = <(int, int)>{
+        for (final p in json['pairs'] is List ? json['pairs'] as List : [])
+          if (p is String)
+            if (p.split(':') case [final a, final b])
+              if ((int.tryParse(a), int.tryParse(b)) case (final r?, final t?))
+                (r, t),
+      };
+      for (final (r, t) in saved) {
+        await into(dismissedMatches).insert(
+          DismissedMatchesCompanion.insert(
+            kind: kind,
+            recordId: r,
+            transactionId: t,
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+      }
+      final kept = (await LedgerAnswers.dismissed(this, kind)).toSet();
+      if (kept.length == saved.length && kept.containsAll(saved)) {
+        await _removeSetting(key);
+      }
+    }
+  }
+
+  static CalendarDate? _dayOf(String text) {
+    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(text);
+    return m == null
+        ? null
+        : CalendarDate(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
   }
 
   Future<void> _removeSetting(String key) =>

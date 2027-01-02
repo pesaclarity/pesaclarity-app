@@ -56,7 +56,7 @@ class _ClientsListState extends ConsumerState<ClientsListScreen> {
       if (!_archived)
         IconButton(
           key: const Key('clients-new'),
-          tooltip: 'New client',
+          tooltip: 'Create client',
           icon: const Icon(Icons.add),
           onPressed: () => showClientForm(context),
         ),
@@ -88,7 +88,7 @@ class _ClientsListState extends ConsumerState<ClientsListScreen> {
           icon: Icons.people_outline,
           title: 'No clients yet',
           line: 'Clients you bill.',
-          action: 'New client',
+          action: 'Create client',
           actionKey: const Key('clients-empty-new'),
           onAction: () => showClientForm(context),
         )

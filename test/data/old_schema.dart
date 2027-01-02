@@ -31,6 +31,7 @@ import 'null_memo_guard_migration_test.dart' as v85;
 import 'phase_2_columns_schema_test.dart' as v112;
 import 'phase_3_schema_test.dart' as v113;
 import 'phase_d_schema.dart' as v102;
+import 'retire_rate_settings_schema_test.dart' as v116;
 import 'retire_settings_schema_test.dart' as v115;
 import 'sacco_shares_set_schema_test.dart' as v96;
 import 'schema_v87_migration_test.dart' as v87;
@@ -41,6 +42,7 @@ import 'work_times_test.dart' as v90;
 
 /// The statements that take the current schema back to [version].
 List<String> downgradesTo(int version) => [
+  if (version < 116) ...v116.v116Downgrades,
   if (version < 115) ...v115.v115Downgrades,
   if (version < 114) ...v114.v114Downgrades,
   if (version < 113) ...v113.v113Downgrades,

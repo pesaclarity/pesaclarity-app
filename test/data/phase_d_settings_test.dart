@@ -3,9 +3,10 @@
 // reads the tables: rates (each day's, the latest and the person's own) as
 // exact integer ratios, own-move answers, Plan's carried arrears, goals
 // kept aside, and the likely matches the person turned down. The settings
-// stay and are still written for one release, so a file taken back to
-// version 101 reads what it always read; version 115 (HX-40) stops that for
-// carried arrears and goals kept aside. Synthetic data.
+// stayed and were written for a while, so a file taken back to version 101
+// read what it always read; version 115 (HX-40) stopped that for carried
+// arrears and goals kept aside, and version 116 for the rest. Synthetic
+// data.
 import 'dart:convert';
 import 'dart:io';
 
@@ -246,72 +247,68 @@ void main() {
       (2, 7),
     ]);
 
-    // Nothing was taken from the settings.
+    // Version 116 then removes each setting its table now matches (were:
+    // both settings kept beside the tables, before version 116).
     final settings = DriftAppSettingsRepository(db);
-    expect(await settings.readJson(ownMoveAnswersKey), _answers);
-    expect(await settings.readJson(currencyRatesKey), _latest);
+    expect(await settings.readJson(ownMoveAnswersKey), isNull);
+    expect(await settings.readJson(currencyRatesKey), isNull);
   });
 
-  test(
-    'the settings are still written beside the tables (dual write)',
-    () async {
-      await version101();
-      final db = AppDatabase(NativeDatabase(file));
-      addTearDown(db.close);
-      final settings = DriftAppSettingsRepository(db);
+  test('the tables alone are written, no setting beside them', () async {
+    await version101();
+    final db = AppDatabase(NativeDatabase(file));
+    addTearDown(db.close);
+    final settings = DriftAppSettingsRepository(db);
 
-      await rememberOwnMoveAnswer(db, 'accounts:5>6', yes: true);
-      expect((await readOwnMoveAnswers(db))['accounts:5>6'], isTrue);
-      expect(
-        (await settings.readJson(ownMoveAnswersKey))?['accounts:5>6'],
-        isTrue,
-      );
+    // Own-move answers and dismissed matches: the tables alone since
+    // version 116 (were: the settings written too).
+    await rememberOwnMoveAnswer(db, 'accounts:5>6', yes: true);
+    expect((await readOwnMoveAnswers(db))['accounts:5>6'], isTrue);
+    expect(await settings.readJson(ownMoveAnswersKey), isNull);
 
-      await LedgerAnswers.dismiss(db, LedgerAnswers.planPayment, 20, 21);
-      expect(
-        (await settings.readJson(LedgerAnswers.notSamePaymentKey))?['pairs'],
-        ['20:21', '4:9', '6:12'],
-      );
+    await LedgerAnswers.dismiss(db, LedgerAnswers.planPayment, 20, 21);
+    expect(await LedgerAnswers.dismissed(db, LedgerAnswers.planPayment), [
+      (4, 9),
+      (6, 12),
+      (20, 21),
+    ]);
+    expect(await settings.readJson(LedgerAnswers.notSamePaymentKey), isNull);
 
-      // Carried arrears and goals kept aside are written to their tables
-      // alone since version 115 (HX-40; were: written to the settings too).
-      final arrear = CarriedArrear.fromJson(_arrears.first)!;
-      await DriftPlanRepository(db).saveCarriedArrears([arrear]);
-      expect(await DriftPlanRepository(db).carriedArrears(), hasLength(1));
-      final arrearsSetting =
-          await (db.select(db.appSettings)..where(
-                (s) => s.key.equals(DriftPlanRepository.carriedArrearsKey),
-              ))
-              .getSingleOrNull();
-      expect(arrearsSetting, isNull);
+    // Carried arrears and goals kept aside are written to their tables
+    // alone since version 115 (HX-40; were: written to the settings too).
+    final arrear = CarriedArrear.fromJson(_arrears.first)!;
+    await DriftPlanRepository(db).saveCarriedArrears([arrear]);
+    expect(await DriftPlanRepository(db).carriedArrears(), hasLength(1));
+    final arrearsSetting =
+        await (db.select(db.appSettings)..where(
+              (s) => s.key.equals(DriftPlanRepository.carriedArrearsKey),
+            ))
+            .getSingleOrNull();
+    expect(arrearsSetting, isNull);
 
-      await LedgerAnswers.saveKeptAside(
-        db,
-        KeptAsideSettings({3: KeptAside(gapMinor: 700000)}),
-      );
-      expect((await LedgerAnswers.keptAside(db)).byGoal.keys, [3]);
-      expect(await settings.readJson(LedgerAnswers.keptAsideKey), isNull);
+    await LedgerAnswers.saveKeptAside(
+      db,
+      KeptAsideSettings({3: KeptAside(gapMinor: 700000)}),
+    );
+    expect((await LedgerAnswers.keptAside(db)).byGoal.keys, [3]);
+    expect(await settings.readJson(LedgerAnswers.keptAsideKey), isNull);
 
-      final rates = ExchangeRates.fromSaved({
-        ..._latest,
-        'fetchedAt': DateTime.utc(2026, 12, 23, 6).toIso8601String(),
-      })!;
-      await RateStore.keepDay(db, CalendarDate(2026, 12, 23), rates);
-      final snapshot = await (db.select(
-        db.rateSnapshots,
-      )..where((r) => r.day.equals('2026-12-23'))).getSingle();
-      expect(
-        ExchangeRates.fromSaved(
-          jsonDecode(snapshot.rates) as Map<String, Object?>,
-        )?.rates,
-        rates.rates,
-      );
-      expect(
-        (await RateStore.days(db)).on(CalendarDate(2026, 12, 23))?.day,
-        CalendarDate(2026, 12, 23),
-      );
-    },
-  );
+    final rates = ExchangeRates.fromSaved({
+      ..._latest,
+      'fetchedAt': DateTime.utc(2026, 12, 23, 6).toIso8601String(),
+    })!;
+    // A day's rates: the rate store alone since version 116 (were:
+    // `rate_snapshots` written too).
+    await RateStore.keepDay(db, CalendarDate(2026, 12, 23), rates);
+    final snapshot = await (db.select(
+      db.rateSnapshots,
+    )..where((r) => r.day.equals('2026-12-23'))).getSingleOrNull();
+    expect(snapshot, isNull);
+    expect(
+      (await RateStore.days(db)).on(CalendarDate(2026, 12, 23))?.day,
+      CalendarDate(2026, 12, 23),
+    );
+  });
 
   test('running the step again adds nothing (idempotent)', () async {
     await version101();

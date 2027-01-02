@@ -55,7 +55,8 @@ void main() {
         'base': 'KES',
         'chosen': true,
         'secondary': 'USD',
-        'ownRates': <String, Object?>{},
+        // Own rates are in the rate store alone since version 116 (was:
+        // 'ownRates': {} here too).
       },
     );
     final fresh = container();

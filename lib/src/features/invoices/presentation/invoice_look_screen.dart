@@ -26,7 +26,7 @@ class InvoiceLookScreen extends ConsumerWidget {
     void save(DocumentSettings next) =>
         ref.read(documentSettingsProvider.notifier).save(next);
     return Scaffold(
-      appBar: AppBar(title: const Text('Invoice look')),
+      appBar: AppBar(title: const Text('Invoice appearance')),
       body: s == null
           ? loaded.hasError
                 ? ErrorView(

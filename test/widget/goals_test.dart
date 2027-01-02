@@ -233,7 +233,7 @@ void main() {
     // Ledger: the goals lead, under the title; no lead card.
     expect(find.byType(HeroFigureCard), findsNothing);
     // The title's New goal, and the empty state's one action.
-    expect(find.text('New goal'), findsNWidgets(2));
+    expect(find.text('Create goal'), findsNWidgets(2));
     expect(find.text('Add a debt'), findsNothing);
     expect(find.text('Loans, cards and family loans'), findsOneWidget);
     expect(find.text('No goals yet'), findsOneWidget);

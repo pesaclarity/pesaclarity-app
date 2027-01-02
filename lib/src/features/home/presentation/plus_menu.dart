@@ -189,7 +189,7 @@ PlusMenuSpec plusMenuFor(
         ),
         PlusAction(
           'expense',
-          'Record expense',
+          'Record business expense',
           Icons.receipt_outlined,
           (c) => c.push<void>(AppRoutes.consultingExpenses),
         ),

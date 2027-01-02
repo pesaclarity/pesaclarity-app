@@ -108,7 +108,6 @@ class CurrencySettings {
     'base': base,
     'chosen': chosen,
     'secondary': ?secondary,
-    'ownRates': ownRates,
   };
 }
 
@@ -179,8 +178,8 @@ class CurrencyService extends AsyncNotifier<CurrencySettings> {
 
   Future<CurrencySettings> _current() async => state.value ?? await future;
 
-  /// Saves [next]: own rates into the rate store, and everything into the
-  /// settings as before version 102, for one release.
+  /// Saves [next]: own rates into the rate store alone (version 116), the
+  /// rest into the settings.
   Future<void> _write(CurrencySettings next) async {
     await _settings.writeJson(settingsKey, next.toJson());
     await _history.setOwn(next.base, next.ownRates, ref.read(clockProvider)());
@@ -293,7 +292,6 @@ class CurrencyService extends AsyncNotifier<CurrencySettings> {
     try {
       final rates = await ref.read(ratesClientProvider).fetch(current.base);
       if (rates == null) return false;
-      await _settings.writeJson(ratesKey, rates.toJson());
       await _history.keepLatest(rates);
       await _history.keep(CalendarDate.local(rates.fetchedAt), rates);
       final history = await _history.read();

@@ -69,7 +69,7 @@ class _VendorsState extends ConsumerState<VendorsScreen> {
                 child: FilledButton(
                   key: const Key('vendors-new'),
                   onPressed: () => showVendorForm(context),
-                  child: const Text('New vendor'),
+                  child: const Text('Create vendor'),
                 ),
               ),
               top: 16,

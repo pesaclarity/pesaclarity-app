@@ -149,14 +149,20 @@ messages". Firefly's "Not yet sorted" category name stays, as it is sync output.
 | D-33 | A Fuliza repayment counts even when its borrowing is older than the records. It settles a liability: debt repaid, a cash outflow, never income, spending or a cost. No borrowing is made up. Interest and fees count as costs only where a message shows them; with no breakdown it stays one amount owed from before the records. Missing history affects how complete the records are, never the M-Pesa balance. Earlier messages read in later update the figures without counting the repayment twice |
 | D-34 | Savings on two lines: after "Keep two", earlier history stays in the shared account and only new moves go to each line's own account. A Ziidi line with no balance in its messages shows "No balance in its messages" |
 | D-37 | Schema v115 approved for HX-40: goals kept aside and carried arrears in their tables alone (owner, 1 Jan 2027) |
+| D-38 | Naming questions in §7 approved: "Create …" buttons, "Record business expense", the Unrecognised messages detail and "Invoice appearance" (owner, 2 Jan 2027) |
+| D-39 | Schema v116 approved: rates, own rates, own-move answers and dismissed matches in their tables alone (owner, 2 Jan 2027) |
 | D-36 | Loan interest, however recorded, is a financial cost: not ordinary spending; in financial costs, total expenses and cash outflow; not principal reduction; leakage only if deemed avoidable. Counted exactly once (owner, 1 Jan 2027) |
 | D-35 | An account a business keeps, set to Shared or No space yet, keeps its payments in that business. Only a business of its own, or Personal as its own, moves them. One rule (`paymentsGoTo`) for the preview, the change, finishing after a stop, later payments and Undo |
 
 ## 4. Genuine samples needed
 
-Partial Fuliza repayment with debt still owed; Fuliza, Ziidi and M-Shwari
-balance enquiries; KCB M-Pesa; money received through your own Till or Paybill.
-Real wording and amounts, with every name, number, reference and link replaced.
+Partial Fuliza repayment with debt still owed (owner checking); Ziidi and
+M-Shwari balance enquiries (owner to share); KCB M-Pesa. Real wording and
+amounts, with every name, number, reference and link replaced.
+
+Dropped (owner, 2 Jan 2027): a Fuliza balance enquiry (the owner has not seen
+one; none is assumed to exist) and money received through your own Till or
+Paybill (not available yet).
 
 ## 5. Order of work
 
@@ -189,7 +195,8 @@ Branch `feat/financial-integrity-hardening`.
 | HX-32 follow-up | Done | The space summary counts the month's records in another currency (own transfers aside), which In, out and profit leave out as the books do, and Home says "Without N records in another currency". `space_summary_test.dart` |
 | Review, low | Done | Financial health names what it leaves out as "records in another currency": it converts none, rate or not. The Personal Your year card reads "Money in less spending and fees", as its money in includes payments not yet classified |
 | HX-35 | Done | D-36. Loan interest is a financial cost however it was recorded: filed under Loan interest (role `loanInterest`), a repayment's interest part, or added by a lender or paid by hand (journal adjustments). Counted once in `LedgerTotals.feesMinor` (`loanInterestMinor` names it); out of spending, categories and priorities; still in money out, the books' expenses (postings unchanged, nothing reposted) and a category's own plan; never off what is owed; leakage only under a leakage category. Home's "fees" and Insights' "in fees" show fees alone; Insights financial costs and Your year list Loan interest, which Your year no longer adds twice. A payment with no interest given reads "Interest not given": nothing is made up. Tests that asserted the old rule assert the new one, each noting the old value: `accounting_invariants_characterisation_test`, `loan_interest_adjustment_test`, `cross_feature_agreement_test`, `ledger_queries_test` (three tests), `system_category_visibility_test`, `loan_interest_adjustment_out_test`. Interest added by a lender or paid by hand is flagged on its stand-in record too, so reading without the journal agrees. `loan_interest_cost_test.dart`. Not done: a count of payments with no interest given, as only the last payment carries it |
-| HX-40 | Done | D-37. Schema v115, no table or column change. Each setting (`goals.keptAside`, `plan.carried_arrears`) gives its table what the table lacks, never replacing a row, and is removed only if both then read the same; one that differs stays, unread, and the table is what the app goes by. The app no longer writes either setting. `retire_settings_schema_test.dart`. Two tests that asserted the dual write assert the table alone (`phase_d_settings_test`, `goals_aside_test`). The other version-102 settings (rates, own rates, own-move answers, dismissed matches) are still written beside their tables |
+| HX-40 | Done | D-37. Schema v115, no table or column change. Each setting (`goals.keptAside`, `plan.carried_arrears`) gives its table what the table lacks, never replacing a row, and is removed only if both then read the same; one that differs stays, unread, and the table is what the app goes by. The app no longer writes either setting. `retire_settings_schema_test.dart`. Two tests that asserted the dual write assert the table alone (`phase_d_settings_test`, `goals_aside_test`). The other version-102 settings followed in v116 (D-39) |
+| v116 | Done | D-39. Schema v116, no table or column change. Each day's rates (`rate_snapshots`), the latest rates (`currency.rates`), own rates (in `currency.settings`), own-move answers (`ledger.ownMoveAnswers`) and dismissed matches (`plan.notSamePayment`, `debts.notSameRepayment`) give their tables what the tables lack, never replacing a row, and leave only if both then read the same; one that differs stays, unread. A day's snapshot leaves on its own; own rates leave `currency.settings`, whose base and currencies stay. The app writes the tables alone. `retire_rate_settings_schema_test.dart`. Rule-change updates, old values in each comment: `phase_d_settings_test` (the two settings after the v102 step are now removed; the dual-write test asserts the tables alone) `same_repayment_card_test` (the pair is in dismissed matches, the setting null) and `second_currency_test` (saved currency settings no longer hold `ownRates`) |
 | HX-50, 51, 52, 55, 60, 61, 62 | Done | Merged from `feat/hx-year-messages`. After review, suppliers paid from the owner's account count as cash out, and a rule's sender check looks only at its own institution |
 | HX-62 limits | Known | A friend's QR code carries covered days, not dates, so two stretches of equal length are compared. On the first days of a month with no record yet, the current year is not compared |
 | HX-63 | Done | Repayment of Fuliza owed from before the records counts as debt repaid (D-33); earlier messages read in later are walked. `fuliza_before_records_test.dart` |
@@ -200,12 +207,11 @@ Branch `feat/financial-integrity-hardening`.
 
 ## 7. Unresolved
 
-Naming questions for the owner, left as they were:
+Naming questions, approved by the owner on 2 Jan 2027 (D-38) and done:
 
-- Buttons still say "New client", "New engagement", "New vendor", "New budget" and "New goal" while the screens they open are titled "Create …". The matrix covers the Plus menu and titles only.
-- "New bill" sits beside "Create budget" in the same Plan sheet.
-- The consulting Plus menu keeps "Record expense": it opens business expenses, not money out.
-- The Needs you card says "Unrecognised messages" while its detail reads "Recognised, but the amount or balance could not be read".
-- "Invoice look" (row and screen) keeps its name; only the "Look" group headings became "Appearance".
-- The cash book's empty note "Sales and costs show here…" and "What you owe Fuliza shows as a debt on M-Pesa" (My accounts settings) are prose, not labels.
-- The privacy policy (`assets/policy/privacy_policy.md`) still says "Messages to check": it is versioned legal text.
+- "New client", "New engagement", "New vendor", "New budget", "New goal" and "New bill" now say "Create …", like the screens they open.
+- The consulting Plus menu says "Record business expense": it opens business expenses, not money out.
+- The Needs you detail under "Unrecognised messages" reads "The sender is known, but the amount or balance could not be read".
+- "Invoice look" is "Invoice appearance" (row and screen), like the "Appearance" headings.
+- The cash book's empty note and the Fuliza line in My accounts settings are prose and stay.
+- The privacy policy still says "Messages to check". It is versioned legal text: a new version asks every person to review it again, so the wording changes with the next policy change that needs a new version, not on its own.
