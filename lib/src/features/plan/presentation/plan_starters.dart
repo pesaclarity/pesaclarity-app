@@ -49,7 +49,7 @@ class PlanStarters extends ConsumerWidget {
       icon: Icons.calendar_month_outlined,
       title: 'No budgets yet',
       line: 'Start with one. Add detail when you need it.',
-      action: 'New budget',
+      action: 'Create budget',
       actionKey: const Key('plan-empty-new'),
       onAction: () => showPlanItemSheet(
         context,

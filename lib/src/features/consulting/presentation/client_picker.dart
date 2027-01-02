@@ -27,7 +27,7 @@ Future<ClientView?> pickConsultingClient(BuildContext context, String title) =>
                 key: const Key('pick-client-new'),
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.person_add_alt),
-                title: const Text('New client'),
+                title: const Text('Create client'),
                 onTap: () async {
                   final nav = Navigator.of(context);
                   final id = await showClientForm(context);

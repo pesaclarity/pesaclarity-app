@@ -34,7 +34,7 @@ const _ids = {
   'Create client': 'client',
   'Create engagement': 'engagement',
   'Create invoice': 'invoice',
-  'Record expense': 'expense',
+  'Record business expense': 'expense',
   'Add milestone': 'milestone',
   'Create vendor': 'vendor',
   'Record payment': 'pay',
@@ -92,7 +92,10 @@ void main() {
     expect([...tops]..sort(), tops);
     // One group open at a time; together they hold all eight.
     for (final (group, labels) in [
-      ('Money', ['Record payment', 'Create invoice', 'Record expense']),
+      (
+        'Money',
+        ['Record payment', 'Create invoice', 'Record business expense'],
+      ),
       ('Work', ['Log time', 'Create engagement', 'Add milestone']),
       ('Contacts', ['Create client', 'Create vendor']),
     ]) {

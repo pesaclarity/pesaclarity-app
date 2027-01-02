@@ -72,7 +72,7 @@ class GoalsScreen extends ConsumerWidget {
                         today: overview.value?.today ?? CalendarDate.today(),
                       ),
                       icon: const Icon(Icons.add, size: 18),
-                      label: const Text('New goal'),
+                      label: const Text('Create goal'),
                     ),
                   ),
                 ],
@@ -104,7 +104,7 @@ class GoalsScreen extends ConsumerWidget {
           icon: Icons.flag_outlined,
           title: 'No goals yet',
           line: 'Keep money aside for one thing.',
-          action: 'New goal',
+          action: 'Create goal',
           actionKey: const Key('goals-empty-new'),
           onAction: () => showGoalSheet(context, today: overview.today),
         )

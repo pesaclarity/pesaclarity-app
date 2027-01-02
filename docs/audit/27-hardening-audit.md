@@ -149,14 +149,19 @@ messages". Firefly's "Not yet sorted" category name stays, as it is sync output.
 | D-33 | A Fuliza repayment counts even when its borrowing is older than the records. It settles a liability: debt repaid, a cash outflow, never income, spending or a cost. No borrowing is made up. Interest and fees count as costs only where a message shows them; with no breakdown it stays one amount owed from before the records. Missing history affects how complete the records are, never the M-Pesa balance. Earlier messages read in later update the figures without counting the repayment twice |
 | D-34 | Savings on two lines: after "Keep two", earlier history stays in the shared account and only new moves go to each line's own account. A Ziidi line with no balance in its messages shows "No balance in its messages" |
 | D-37 | Schema v115 approved for HX-40: goals kept aside and carried arrears in their tables alone (owner, 1 Jan 2027) |
+| D-38 | Naming questions in §7 approved: "Create …" buttons, "Record business expense", the Unrecognised messages detail and "Invoice appearance" (owner, 2 Jan 2027) |
 | D-36 | Loan interest, however recorded, is a financial cost: not ordinary spending; in financial costs, total expenses and cash outflow; not principal reduction; leakage only if deemed avoidable. Counted exactly once (owner, 1 Jan 2027) |
 | D-35 | An account a business keeps, set to Shared or No space yet, keeps its payments in that business. Only a business of its own, or Personal as its own, moves them. One rule (`paymentsGoTo`) for the preview, the change, finishing after a stop, later payments and Undo |
 
 ## 4. Genuine samples needed
 
-Partial Fuliza repayment with debt still owed; Fuliza, Ziidi and M-Shwari
-balance enquiries; KCB M-Pesa; money received through your own Till or Paybill.
-Real wording and amounts, with every name, number, reference and link replaced.
+Partial Fuliza repayment with debt still owed (owner checking); Ziidi and
+M-Shwari balance enquiries (owner to share); KCB M-Pesa. Real wording and
+amounts, with every name, number, reference and link replaced.
+
+Dropped (owner, 2 Jan 2027): a Fuliza balance enquiry (the owner has not seen
+one; none is assumed to exist) and money received through your own Till or
+Paybill (not available yet).
 
 ## 5. Order of work
 
@@ -200,12 +205,11 @@ Branch `feat/financial-integrity-hardening`.
 
 ## 7. Unresolved
 
-Naming questions for the owner, left as they were:
+Naming questions, approved by the owner on 2 Jan 2027 (D-38) and done:
 
-- Buttons still say "New client", "New engagement", "New vendor", "New budget" and "New goal" while the screens they open are titled "Create …". The matrix covers the Plus menu and titles only.
-- "New bill" sits beside "Create budget" in the same Plan sheet.
-- The consulting Plus menu keeps "Record expense": it opens business expenses, not money out.
-- The Needs you card says "Unrecognised messages" while its detail reads "Recognised, but the amount or balance could not be read".
-- "Invoice look" (row and screen) keeps its name; only the "Look" group headings became "Appearance".
-- The cash book's empty note "Sales and costs show here…" and "What you owe Fuliza shows as a debt on M-Pesa" (My accounts settings) are prose, not labels.
-- The privacy policy (`assets/policy/privacy_policy.md`) still says "Messages to check": it is versioned legal text.
+- "New client", "New engagement", "New vendor", "New budget", "New goal" and "New bill" now say "Create …", like the screens they open.
+- The consulting Plus menu says "Record business expense": it opens business expenses, not money out.
+- The Needs you detail under "Unrecognised messages" reads "The sender is known, but the amount or balance could not be read".
+- "Invoice look" is "Invoice appearance" (row and screen), like the "Appearance" headings.
+- The cash book's empty note and the Fuliza line in My accounts settings are prose and stay.
+- The privacy policy still says "Messages to check". It is versioned legal text: a new version asks every person to review it again, so the wording changes with the next policy change that needs a new version, not on its own.
