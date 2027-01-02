@@ -1,12 +1,14 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../domain/spaces/move_outcome.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../shared/widgets/app_sheet.dart';
 import '../../../shared/widgets/choice_menu.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../payees/application/payee_actions.dart';
+import '../../spaces/application/move_note.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../application/activity_providers.dart';
 
@@ -48,14 +50,14 @@ class MoveChosenBar extends ConsumerWidget {
               icon: Icons.drive_file_move_outline,
               tooltip: 'Switch to another space',
               onPressed: () async {
-                final moved = await showAppSheet<String>(
+                final note = await showAppSheet<String>(
                   context: context,
                   builder: (_) =>
                       _MoveSheet(ids: chosen.toList(), others: others),
                 );
-                if (moved != null && context.mounted) {
+                if (note != null && context.mounted) {
                   onDone();
-                  showNote(context, 'Moved to $moved.');
+                  showNote(context, note);
                 }
               },
             ),
@@ -153,10 +155,24 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
               : () async {
                   setState(() => _busy = true);
                   final navigator = Navigator.of(context);
+                  // One that fails does not stop the rest, and the note
+                  // says what happened to each (D-41).
+                  final outcomes = <MoveOutcome, int>{};
                   for (final id in widget.ids) {
-                    await moveToSpace(ref, id, _to.id, toCategoryId: _category);
+                    MoveOutcome outcome;
+                    try {
+                      outcome = await moveToSpace(
+                        ref,
+                        id,
+                        _to.id,
+                        toCategoryId: _category,
+                      );
+                    } on Object {
+                      outcome = MoveOutcome.waiting;
+                    }
+                    outcomes.update(outcome, (n) => n + 1, ifAbsent: () => 1);
                   }
-                  navigator.pop(_to.name);
+                  navigator.pop(moveNote(_to.name, outcomes));
                 },
           child: Text('Move $things'),
         ),
