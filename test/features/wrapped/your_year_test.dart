@@ -315,10 +315,15 @@ void main() {
       'pcshare-join:nope',
       // The first version's code, which holds no period.
       'pcyear1:planner.30.5.20.45.10.60',
+      // Owner decision 2027-01-02: the new code carries its dates (was a
+      // pcyear2 card of 339 days).
       const YearCompareCard(
         type: MoneyType.planner,
         year: 2026,
-        days: 339,
+        firstDay: 1,
+        lastDay: 339,
+        months: 0xfff,
+        enough: true,
         savingsPercent: 30,
         familyPercent: 5,
         billPercent: 20,
@@ -326,6 +331,10 @@ void main() {
         cashPercent: 10,
         quietDays: 60,
       ).encode(),
+      // An older pcyear2 code: read, but only the type is compared.
+      'pcyear2:planner.2026.339.30.5.20.45.10.60',
+      // A friend with too few records: nothing is compared.
+      'pcyear3:planner.2026.1.59.3.30.5.20.45.10.6',
     ];
     final review = sampleYearReview();
     await tester.pumpWidget(
@@ -356,6 +365,31 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const Key('compare-problem')), findsNothing);
+    expect(find.textContaining('% of income'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Scan another'), 200);
+    await tester.tap(find.text('Scan another'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('${review.now.moneyType.type.label} meets The Planner'),
+      findsOneWidget,
+    );
+    expect(
+      find.text(
+        "Your friend's code has no dates, so the figures can't be matched. "
+        'Only spending personalities are compared.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('% of income'), findsNothing);
+    await tester.scrollUntilVisible(find.text('Scan another'), 200);
+    await tester.tap(find.text('Scan another'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('compare-title')), findsNothing);
+    expect(find.byKey(const Key('compare-refused')), findsOneWidget);
+    expect(
+      find.textContaining("Your friend's records are too few to compare."),
+      findsOneWidget,
+    );
   });
 
   testWidgets('every card reads aloud in full, personal and business', (

@@ -27,6 +27,7 @@ import 'journal_guard_migration_test.dart' as guard;
 import 'ledger_controls_migration_test.dart' as ledger;
 import 'links_and_foundations_schema_test.dart' as v101;
 import 'message_rules_schema_test.dart' as v111;
+import 'move_fingerprint_schema_test.dart' as v117;
 import 'null_memo_guard_migration_test.dart' as v85;
 import 'phase_2_columns_schema_test.dart' as v112;
 import 'phase_3_schema_test.dart' as v113;
@@ -42,6 +43,7 @@ import 'work_times_test.dart' as v90;
 
 /// The statements that take the current schema back to [version].
 List<String> downgradesTo(int version) => [
+  if (version < 117) ...v117.v117Downgrades,
   if (version < 116) ...v116.v116Downgrades,
   if (version < 115) ...v115.v115Downgrades,
   if (version < 114) ...v114.v114Downgrades,

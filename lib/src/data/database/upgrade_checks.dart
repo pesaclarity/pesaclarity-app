@@ -1,4 +1,29 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
+
+/// The app setting naming what an upgrade step left in a setting (or in
+/// `rate_snapshots`) rather than lose it: `{"kept": ["<name>: <why>"]}`,
+/// where why is `conflict` (the table says otherwise), `unparsable` (an
+/// entry the app could not read) or `unstorable` (a rate the exact store
+/// cannot hold). Names only, never a value or amount.
+const upgradeLeftoversKey = 'upgrade.leftovers.v1';
+
+/// The names saved as [upgradeLeftoversKey]'s [value]; empty for none.
+Set<String> upgradeLeftovers(String? value) {
+  if (value == null) return {};
+  try {
+    return switch (jsonDecode(value)) {
+      {'kept': final List<Object?> kept} => {
+        for (final name in kept)
+          if (name is String) name,
+      },
+      _ => {},
+    };
+  } on FormatException {
+    return {};
+  }
+}
 
 /// Figures read before and after an upgrade to show it changed no money
 /// (docs/audit/17-upgrade-safety.md): each account's balance in minor
@@ -11,6 +36,7 @@ class UpgradeFigures {
     required this.balances,
     required this.counts,
     required this.journal,
+    this.leftovers = const {},
   });
 
   /// Account id → inflows less outflows, in the account's minor units.
@@ -22,6 +48,10 @@ class UpgradeFigures {
   /// Currency → the journal's postings summed (zero when balanced); empty
   /// before the journal existed.
   final Map<String, int> journal;
+
+  /// What upgrade steps left in settings rather than lose it, by name
+  /// ([upgradeLeftoversKey]).
+  final Set<String> leftovers;
 
   /// The tables whose rows an upgrade must keep.
   static const tables = [
@@ -74,12 +104,29 @@ class UpgradeFigures {
         journal[r.read<String>('c')] = r.read<int>('s');
       }
     }
-    return UpgradeFigures(balances: balances, counts: counts, journal: journal);
+    var leftovers = <String>{};
+    if ((await columns('app_settings')).containsAll(['key', 'value'])) {
+      final row = await db
+          .customSelect(
+            'SELECT value FROM app_settings WHERE key = ?',
+            variables: [Variable.withString(upgradeLeftoversKey)],
+          )
+          .getSingleOrNull();
+      leftovers = upgradeLeftovers(row?.read<String>('value'));
+    }
+    return UpgradeFigures(
+      balances: balances,
+      counts: counts,
+      journal: journal,
+      leftovers: leftovers,
+    );
   }
 
   /// What differs in [after], named without any amount: "balance of
-  /// account 3", "rows in transactions", "journal in KES". A table or
-  /// journal that did not exist before is not compared.
+  /// account 3", "rows in transactions", "journal in KES", and each thing
+  /// an upgrade step newly left in a setting, as "kept currency.rates:
+  /// unstorable". A table or journal that did not exist before is not
+  /// compared.
   List<String> differences(UpgradeFigures after) => [
     for (final id in {...balances.keys, ...after.balances.keys})
       if ((balances[id] ?? 0) != (after.balances[id] ?? 0))
@@ -88,5 +135,7 @@ class UpgradeFigures {
       if (after.counts[t] != n) 'rows in $t',
     for (final MapEntry(key: c, value: s) in journal.entries)
       if ((after.journal[c] ?? 0) != s) 'journal in $c',
+    for (final name in after.leftovers)
+      if (!leftovers.contains(name)) 'kept $name',
   ];
 }

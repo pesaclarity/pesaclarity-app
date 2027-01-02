@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../hours/hours.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_queries.dart';
@@ -148,8 +150,10 @@ class InvoiceTiming {
 
 /// A space that earns to make a profit, over one stretch: its books'
 /// revenue, costs and profit ([YearLedger.profitAndLoss], the Profit and
-/// Loss report's), its cash in and out, what customers owed and stock at
-/// the end, the days and hours worked, its customers and invoices.
+/// Loss report's), its operating cash in and out, what it borrowed and
+/// repaid and the owner's own money (each apart, never in cash flow), what
+/// customers owed and stock at the end, the days and hours worked, its
+/// customers and invoices.
 /// Consultants, shops and farms each show what they keep: a figure the
 /// space has nothing of is left out, never shown as zero.
 class BusinessYear {
@@ -165,6 +169,8 @@ class BusinessYear {
     this.taxPaidMinor = 0,
     this.ownerMoneyInMinor = 0,
     this.ownerMoneyOutMinor = 0,
+    this.borrowedMinor = 0,
+    this.debtRepaidMinor = 0,
     required this.receivablesMinor,
     required this.stockMinor,
     required this.daysWorked,
@@ -220,20 +226,26 @@ class BusinessYear {
       costsMinor: pnl?.costsMinor ?? 0,
       profitBeforeMinor: before?.profitAndLoss?.profitMinor,
       cashInMinor: cash?.moneyInMinor ?? 0,
-      // Everything the business paid out on a cash basis: spending
+      // What running the business paid out on a cash basis: spending
       // (stock bought for cash included), charges, tax and what settled
-      // supplier bills (stock and costs bought on credit). The owner's
-      // own money is apart ([ownerMoneyOutMinor]).
+      // supplier bills (stock and costs bought on credit). Every part is
+      // a figure of the shared query layer, read by [YearLedger]; only
+      // the sum is made here. Debt repaid and the owner's own money are
+      // apart ([debtRepaidMinor], [ownerMoneyOutMinor]).
       cashOutMinor: cash == null
           ? 0
-          : cash.spendingMinor +
-                cash.feesMinor +
-                cash.taxMinor +
-                ledger.suppliersPaidMinor,
+          : cash.moneyOutMinor + cash.taxMinor + ledger.suppliersPaidMinor,
       suppliersPaidMinor: ledger.suppliersPaidMinor,
       taxPaidMinor: cash?.taxMinor ?? 0,
       ownerMoneyInMinor: ledger.ownerInMinor,
       ownerMoneyOutMinor: ledger.ownerOutMinor,
+      borrowedMinor: cash?.borrowingMinor ?? 0,
+      // The totals file a supplier payment under debt repaid; it is
+      // already in cash out ([suppliersPaidMinor]), so it is taken off
+      // here to be shown once.
+      debtRepaidMinor: cash == null
+          ? 0
+          : math.max(0, cash.debtRepaymentMinor - ledger.suppliersPaidMinor),
       receivablesMinor: ledger.receivablesMinor,
       stockMinor: ledger.stockMinor,
       daysWorked: days.length,
@@ -258,11 +270,13 @@ class BusinessYear {
   /// Profit the same days a year before; null with nothing to compare.
   final int? profitBeforeMinor;
 
-  /// Money received, on a cash basis.
+  /// Money received, on a cash basis. Never borrowing ([borrowedMinor]) or
+  /// the owner's own money ([ownerMoneyInMinor]).
   final int cashInMinor;
 
   /// Money out, on a cash basis: spending, charges, tax paid and what was
-  /// paid to suppliers. Never the owner's own money ([ownerMoneyOutMinor]).
+  /// paid to suppliers. Never debt repaid ([debtRepaidMinor]) or the
+  /// owner's own money ([ownerMoneyOutMinor]).
   final int cashOutMinor;
 
   /// Of [cashOutMinor], what settled supplier bills (stock and costs
@@ -278,6 +292,14 @@ class BusinessYear {
   /// The owner's own money taken out (Paid yourself): never a cost or cash
   /// out.
   final int ownerMoneyOutMinor;
+
+  /// Money borrowed, on a cash basis: owed back, never cash in or revenue.
+  final int borrowedMinor;
+
+  /// The principal of debt repayments, on a cash basis, other than what
+  /// settled supplier bills ([suppliersPaidMinor], in cash out): never
+  /// cash out or a cost.
+  final int debtRepaidMinor;
 
   /// What customers owed at the end of the stretch.
   final int receivablesMinor;
@@ -300,17 +322,24 @@ class BusinessYear {
   /// report shows it.
   int get profitMinor => revenueMinor - costsMinor;
 
-  /// Net cash flow: cash in less cash out.
-  int get netCashFlowMinor => cashInMinor - cashOutMinor;
+  /// Operating cash flow: cash in less cash out. Borrowing, debt repaid
+  /// and the owner's own money are not in it.
+  int get operatingCashFlowMinor => cashInMinor - cashOutMinor;
+
+  /// Whether there is cash to show: operating cash, debt or owner money.
+  bool get hasCash =>
+      cashInMinor != 0 ||
+      cashOutMinor != 0 ||
+      borrowedMinor != 0 ||
+      debtRepaidMinor != 0 ||
+      ownerMoneyInMinor != 0 ||
+      ownerMoneyOutMinor != 0;
 
   /// Whether there is anything to say.
   bool get hasNews =>
       revenueMinor != 0 ||
       costsMinor != 0 ||
-      cashInMinor != 0 ||
-      cashOutMinor != 0 ||
-      ownerMoneyInMinor != 0 ||
-      ownerMoneyOutMinor != 0 ||
+      hasCash ||
       daysWorked > 0 ||
       timing.issued > 0 ||
       sales > 0;
@@ -503,11 +532,7 @@ class YearReview {
         WrapCard.intro,
         if (now.quizInMonths != null) WrapCard.quiz,
         if (b.revenueMinor != 0 || b.costsMinor != 0) WrapCard.profit,
-        if (b.cashInMinor != 0 ||
-            b.cashOutMinor != 0 ||
-            b.ownerMoneyInMinor != 0 ||
-            b.ownerMoneyOutMinor != 0)
-          WrapCard.cashFlow,
+        if (b.hasCash) WrapCard.cashFlow,
         if (b.hasWork) WrapCard.work,
         if (b.timing.issued > 0) WrapCard.invoices,
         if (now.financialCostsMinor > 0) WrapCard.costs,

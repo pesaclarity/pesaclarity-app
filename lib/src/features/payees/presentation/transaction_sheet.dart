@@ -8,6 +8,7 @@ import '../../../domain/export/export_tables.dart';
 import '../../../domain/ledger/ledger_entry.dart';
 import '../../../domain/ledger/transaction_detail.dart';
 import '../../../domain/lending/loan_link.dart';
+import '../../../domain/spaces/move_outcome.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../domain/time/calendar.dart';
 import '../../../shared/format/date_labels.dart';
@@ -33,6 +34,7 @@ import '../../lending/application/lending_providers.dart';
 import '../../lending/presentation/loan_from_transaction.dart';
 import '../../plan/presentation/which_bills_sheet.dart';
 import '../../savings/application/savings_providers.dart';
+import '../../spaces/application/move_note.dart';
 import '../../spaces/application/spaces_providers.dart';
 import '../../spaces/presentation/space_accounts_screen.dart'
     show OwnerNotConfirmed;
@@ -474,13 +476,21 @@ class _MoveToSpace extends ConsumerWidget {
     if (target == null || !context.mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final navigator = Navigator.of(context);
-    await moveToSpace(ref, transactionId, target.id);
+    MoveOutcome outcome;
+    try {
+      outcome = await moveToSpace(ref, transactionId, target.id);
+    } on Object {
+      // A copy already written is finished when the app opens again.
+      outcome = MoveOutcome.waiting;
+    }
     navigator.pop();
     // The sheet closes with the switch, so the note goes to the screen
     // below.
     messenger
       ?..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text('Moved to ${target.name}.')));
+      ..showSnackBar(
+        SnackBar(content: Text(oneMoveNote(target.name, outcome))),
+      );
   }
 
   Future<void> _forMe(BuildContext context, WidgetRef ref) async {

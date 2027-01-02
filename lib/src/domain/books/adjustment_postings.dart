@@ -1,4 +1,5 @@
 import '../../core/money/money.dart';
+import '../debts/added_interest.dart';
 import '../enums.dart';
 import '../ledger/ledger_entry.dart';
 import '../ledger/ledger_role.dart';
@@ -114,6 +115,7 @@ List<JournalEntry> adjustmentEntries({
   Iterable<StockEntry> stock = const [],
   Iterable<WithheldTax> withheld = const [],
   Iterable<LoanInterestPosting> interestAdjustments = const [],
+  Iterable<AddedInterestCleared> interestCleared = const [],
   Iterable<LedgerEntry> restocks = const [],
   Iterable<LedgerEntry> handInterest = const [],
   Iterable<HandRepayment> handRepayments = const [],
@@ -340,8 +342,32 @@ List<JournalEntry> adjustmentEntries({
           BookAccount.borrowed,
           a.amountMinor,
         ),
+    // A repayment's interest part that paid interest the lender had added
+    // (D-40): it comes off what is owed, not a second cost. The repayment
+    // posted it under Loan interest; this moves it to Borrowed, dated with
+    // the repayment: Dr Borrowed, Cr Loan interest. One entry per
+    // adjustment it cleared, so each loan's sub-ledger finds its debt.
+    for (final c in interestCleared)
+      if (c.amountMinor > 0)
+        entry(
+          JournalSource.interestAdjustment,
+          c.adjustmentId,
+          'paid-${c.transactionId}',
+          c.at,
+          c.currency,
+          BookAccount.borrowed,
+          loanInterestAccount(categories),
+          c.amountMinor,
+        ),
   ];
 }
+
+/// Whether [entry], an interest adjustment entry, is interest a
+/// repayment paid off interest the lender had added (D-40), rather than
+/// interest added.
+bool isAddedInterestPaid(JournalEntry entry) =>
+    entry.source == JournalSource.interestAdjustment &&
+    entry.memo?.contains('/paid-') == true;
 
 /// Posts one stock move.
 JournalEntry _stockEntry(StockEntry m) {

@@ -8,6 +8,7 @@ import 'package:pesaclarity/src/data/database/app_database.dart';
 import 'package:pesaclarity/src/data/database/database_providers.dart';
 import 'package:pesaclarity/src/data/repositories/account_owners_repository.dart';
 import 'package:pesaclarity/src/data/repositories/app_settings_repository.dart';
+import 'package:pesaclarity/src/data/repositories/space_move_repository.dart';
 import 'package:pesaclarity/src/data/repositories/transactions_repository.dart';
 import 'package:pesaclarity/src/domain/ledger/own_transfers.dart';
 import 'package:pesaclarity/src/domain/spaces/account_ownership.dart';
@@ -129,6 +130,71 @@ Future<void> _until(WidgetTester tester, bool Function() done) async {
 }
 
 void main() {
+  testAppWidgets('a move that stopped is listed under Moves to check, and '
+      'Keep in Personal settles it (D-41)', (tester) async {
+    final s = _Spaces();
+    addTearDown(s.close);
+    Future<(AppDatabase, bool)> open(String id) async =>
+        (id == 'duka' ? s.duka : s.personal, false);
+    final recovery = SpaceMoveRecovery(open);
+    await tester.runAsync(() async {
+      await s.seed();
+      final first = await s.personal.select(s.personal.transactions).get();
+      await s.personal.customStatement(
+        'CREATE TEMP TRIGGER stop_delete BEFORE DELETE ON transactions '
+        "BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+      );
+      try {
+        await DriftSpaceMoveRepository(
+          s.personal,
+          open,
+        ).move(first.first.id, 'duka');
+      } on Object {
+        // Cut short after the copy, as the test means.
+      }
+      await s.personal.customStatement('DROP TRIGGER stop_delete');
+      await s.duka.customStatement('DELETE FROM transactions');
+      await recovery.run([personalSpaceId, 'duka']);
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...s.overrides(),
+          spaceMoveRecoveryProvider.overrideWithValue(recovery),
+          stoppedMovesProvider.overrideWith(
+            (ref) => ref.watch(spaceMoveRecoveryProvider).stopped(['duka']),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const SpaceAccountsScreen(),
+        ),
+      ),
+    );
+    await _until(
+      tester,
+      () => find.text('Moves to check').evaluate().isNotEmpty,
+    );
+
+    expect(find.text('Moves to check'), findsOneWidget);
+    expect(find.text('JOHN DOE'), findsOneWidget);
+    expect(
+      find.text('The copy in Duka is gone. It counts in Personal.'),
+      findsOneWidget,
+    );
+    expect(find.text('Use the copy'), findsNothing, reason: 'no copy left');
+    expect(find.text('Try again'), findsOneWidget);
+
+    await tester.tap(find.text('Keep in Personal'));
+    await _until(tester, () => find.text('Moves to check').evaluate().isEmpty);
+
+    expect(find.text('Moves to check'), findsNothing);
+    final kept = await tester.runAsync(
+      () => s.personal.select(s.personal.transactions).get(),
+    );
+    expect(kept, hasLength(4), reason: 'nothing removed');
+  });
+
   testAppWidgets('lists the account under Personal; the sheet and preview '
       'move it to Duka, and Undo brings it back', (tester) async {
     final s = _Spaces();

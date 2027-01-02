@@ -136,7 +136,8 @@ Books booksBefore(Iterable<JournalEntry> live, DateTime to) => Books.of(
 );
 
 /// The adjustment entries that are a period's income, spending, fees or tax
-/// on accrual: interest a lender added or that was paid by hand, bills paid
+/// on accrual: interest a lender added (and what repayments later paid of
+/// it, D-40) or that was paid by hand, bills paid
 /// from outside the app, credit sales and purchases and withheld tax.
 /// Stock bought to sell and stock moves reclassify money already counted
 /// when it was paid (the books' cost of sales, not spending), and what was
@@ -317,13 +318,15 @@ class LedgerQueries {
       totals(scope).map((t) => t.spendingMinor);
 
   /// Financial costs: transaction costs, Fuliza's charges, what exchanges
-  /// cost and loan interest (HX-35), which money out counts once.
+  /// cost and loan interest incurred (HX-35), each counted once.
   LedgerFigure<int> charges(FinancialScope scope) =>
       totals(scope).map((t) => t.feesMinor);
 
-  /// Money out: spending and charges.
+  /// Money out: spending and charges, with loan interest as it was paid:
+  /// interest a lender added to a loan moved no money (D-40,
+  /// [LedgerTotals.moneyOutMinor]).
   LedgerFigure<int> moneyOut(FinancialScope scope) =>
-      totals(scope).map((t) => t.spendingMinor + t.feesMinor);
+      totals(scope).map((t) => t.moneyOutMinor);
 
   /// Totals for each day of [shown] (entries of the scope's accounts the
   /// page lists), by the rules of [totals]: only those entries count, so
@@ -591,8 +594,7 @@ class LedgerQueries {
   /// less money out, a figure named "cash" where it shows.
   LedgerFigure<int> profit(FinancialScope scope) {
     if (scope.basis == Basis.cash) {
-      return totals(scope)
-          .map((t) => t.moneyInMinor - (t.spendingMinor + t.feesMinor));
+      return totals(scope).map((t) => t.moneyInMinor - t.moneyOutMinor);
     }
     return profitAndLossOf(scope).map((p) => p.profitMinor);
   }

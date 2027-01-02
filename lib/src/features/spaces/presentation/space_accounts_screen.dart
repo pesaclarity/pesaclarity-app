@@ -5,6 +5,7 @@ import '../../../core/money/balance_visibility.dart' show maskedDigits;
 import '../../../core/money/money.dart';
 import '../../../core/money/money_format.dart';
 import '../../../domain/spaces/account_ownership.dart';
+import '../../../domain/spaces/move_outcome.dart';
 import '../../../domain/spaces/space.dart';
 import '../../../shared/widgets/amounts_hidden.dart';
 import '../../../shared/widgets/app_sheet.dart';
@@ -12,6 +13,7 @@ import '../../../shared/widgets/ledger_page.dart';
 import '../../../shared/widgets/marks.dart';
 import '../../../shared/widgets/states.dart';
 import '../../../shared/widgets/value_tile.dart';
+import '../application/move_note.dart';
 import '../application/space_accounts.dart';
 import '../application/spaces_providers.dart';
 
@@ -113,6 +115,7 @@ class _Groups extends StatelessWidget {
       lazy: false,
       top: 0,
       children: [
+        _StoppedMoves(spaces),
         ...group('Unassigned accounts', noSpace),
         for (final s in spaces)
           ...group(
@@ -131,6 +134,118 @@ class _Groups extends StatelessWidget {
             key: Key('ownership-confirmed-note'),
           ),
       ],
+    );
+  }
+}
+
+/// Moves to check (D-41): each move between spaces that stopped, why, and
+/// the person's three ways to settle it. Nothing when none stopped.
+class _StoppedMoves extends ConsumerWidget {
+  const _StoppedMoves(this.spaces);
+
+  final List<Space> spaces;
+
+  static const _months = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final moves = ref.watch(stoppedMovesProvider).value ?? const [];
+    if (moves.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    Future<void> settle(StoppedMove m, MoveSettlement how) async {
+      final messenger = ScaffoldMessenger.of(context);
+      final container = ProviderScope.containerOf(context, listen: false);
+      bool done;
+      try {
+        done = await settleStoppedMove(container, m, how);
+      } on Object {
+        done = false;
+      }
+      container
+        ..invalidate(spaceAccountsProvider)
+        ..invalidate(stoppedMovesProvider);
+      if (how == MoveSettlement.tryAgain) {
+        showNoteOn(
+          messenger,
+          done ? 'Moved.' : 'It stopped again. It still counts once.',
+        );
+      } else if (!done) {
+        showNoteOn(messenger, 'That could not be done. Nothing changed.');
+      }
+    }
+
+    Widget card(StoppedMove m) {
+      final from = _nameOf(spaces, m.fromSpaceId);
+      final to = _nameOf(spaces, m.toSpaceId);
+      final day = m.occurredAt.toLocal();
+      return Padding(
+        key: Key('stopped-move-${m.operationId}'),
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // The amount goes under the name when both do not fit on one
+            // line (large text), so no word is broken.
+            SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 12,
+                children: [
+                  Text(
+                    m.name ?? 'Transaction',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                  Text(
+                    '${m.currency} '
+                    '${_plain(context, m.amountMinor, m.currency)}',
+                    style: theme.textTheme.titleMedium,
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              '${day.day} ${_months[day.month - 1]} · $from to $to',
+              style: theme.textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            Text(stoppedMoveNote(m, from, to)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton(
+                  key: Key('stopped-move-keep-${m.operationId}'),
+                  onPressed: () => settle(m, MoveSettlement.keepHere),
+                  child: Text('Keep in $from'),
+                ),
+                if (m.canUseCopy)
+                  OutlinedButton(
+                    key: Key('stopped-move-copy-${m.operationId}'),
+                    onPressed: () => settle(m, MoveSettlement.useCopy),
+                    child: const Text('Use the copy'),
+                  ),
+                OutlinedButton(
+                  key: Key('stopped-move-again-${m.operationId}'),
+                  onPressed: () => settle(m, MoveSettlement.tryAgain),
+                  child: const Text('Try again'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: ledgerGroup(title: 'Moves to check', note: '${moves.length}', [
+        for (final m in moves) card(m),
+      ]),
     );
   }
 }
@@ -273,23 +388,48 @@ Future<void> makeOwnerChange(
       ..invalidate(unsortedAccountsProvider);
   }
 
-  final AccountOwner? previous;
+  final OwnerChange change;
   try {
-    previous = await service.apply(account, choice);
+    change = await service.change(account, choice);
   } on Object {
-    showNoteOn(messenger, 'That could not be changed. Nothing moved.');
+    // The owner is kept not confirmed before anything moves (D-41): what
+    // moved stays moved, and the next start carries on.
+    refresh();
+    showNoteOn(
+      messenger,
+      'That stopped part way. What moved stays moved; the rest moves when '
+      'the app opens again.',
+    );
     return;
   }
   refresh();
+  final left = change.open;
   showNoteOn(
     messenger,
-    _madeNote(account, choice, spaces),
+    [
+      _madeNote(account, choice, spaces),
+      if (left > 0)
+        left == 1
+            ? '1 payment still to move.'
+            : '$left payments still to move.',
+    ].join(' '),
     action: 'Undo',
     onAction: () async {
       try {
-        await service.undo(account, choice, previous);
+        final back = await service.undoChange(account, choice, change.previous);
+        final open =
+            (back[MoveOutcome.waiting] ?? 0) + (back[MoveOutcome.stopped] ?? 0);
+        if (open > 0) {
+          showNoteOn(
+            messenger,
+            'Undone, but $open ${open == 1 ? 'payment' : 'payments'} still to move back.',
+          );
+        }
       } on Object {
-        showNoteOn(messenger, 'That could not be undone.');
+        showNoteOn(
+          messenger,
+          'Undo stopped part way. What moved back stays; check each space.',
+        );
       }
       refresh();
     },

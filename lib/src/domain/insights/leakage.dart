@@ -76,8 +76,12 @@ class LeakageBreakdown {
       }
       // What an own transfer across currencies cost to exchange.
       fees += entry.exchangeCostMinor ?? 0;
-      // Loan interest, however it was recorded (HX-35).
-      interest += loanInterestOf(entry);
+      // Loan interest incurred, however it was recorded (HX-35), once:
+      // with the journal, interest paid by hand is read from it below, so
+      // its stand-in on no account is not counted here as well.
+      if (journal == null || !entry.isHandPaymentInterest) {
+        interest += loanInterestOf(entry);
+      }
       switch (roleOf(entry)) {
         case LedgerRole.fee:
           fees += entry.amountMinor;
@@ -214,9 +218,11 @@ class LeakageBreakdown {
   /// Leakage that counts: confirmed only.
   int get totalMinor => confirmedMinor;
 
-  /// Loan interest in the period, however it was recorded (HX-35): a
-  /// financial cost, never ordinary spending, and never leakage unless the
-  /// person files it under a leakage category.
+  /// Loan interest incurred in the period, however it was recorded
+  /// (HX-35): a financial cost, never ordinary spending, and never leakage
+  /// unless the person files it under a leakage category. Interest a
+  /// lender added counts when it was added; a repayment's interest that
+  /// later paid it is not counted again (D-40).
   final int loanInterestMinor;
 
   /// Financial costs in the period: fees, Fuliza fees and loan interest.

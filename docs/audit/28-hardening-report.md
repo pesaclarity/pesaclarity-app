@@ -30,8 +30,8 @@ Each space is its own SQLite database. Personal's also holds
 ```
 source space                      target space
 ------------                      ------------
-transactions row  --(1) copy---->  transactions row + tags, split parts,
-                                   edit history
+transactions row  --(1) copy---->  transactions row + tags, edit history
+                                   (split parts are not carried: doc 29, L-10)
                                    space_moves row, state 'copied'
                                    (same SQLite transaction as the copy)
 remove / unpair / link  <--(2)--
@@ -104,7 +104,7 @@ lender-added / hand-paid ─── adjustmentsIn ─────────┘ 
 
 - One path per record, so interest counts once. Spending, categories,
   priorities and "Spending by category" leave it out; money out, Health,
-  Your year, Insights' costs card (interest paid) and a category's own plan
+  Your year, Insights' costs card (interest incurred; doc 29 D-40) and a category's own plan
   keep it.
   "Fees" labels show fees alone (`feesOnlyMinor`).
 - The journal's postings are unchanged (Loan interest stays an expense

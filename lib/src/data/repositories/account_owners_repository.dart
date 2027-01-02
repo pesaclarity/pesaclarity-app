@@ -55,24 +55,36 @@ class AccountOwnersRepository {
           .insert(_companion(owner, at), mode: InsertMode.insertOrIgnore) >
       0;
 
-  /// Keeps [owner] in place of whatever was kept for its identity.
-  Future<void> set(AccountOwner owner, {required DateTime at}) => _db
-      .into(_db.accountOwners)
-      .insert(
-        _companion(owner, at),
-        onConflict: DoUpdate(
-          (_) => AccountOwnersCompanion(
-            state: Value(owner.state.name),
-            spaceId: Value(owner.spaceId),
-            source: Value(owner.source.name),
-            confirmedAt: Value(owner.confirmedAt),
-          ),
-          target: [
-            _db.accountOwners.identityKind,
-            _db.accountOwners.identityValue,
-          ],
-        ),
-      );
+  /// Keeps [owner] in place of whatever was kept for its identity. With
+  /// [pending], its placement is written in the same statement ([setPending]):
+  /// an owner whose payments must still move is never, even for a moment,
+  /// kept as confirmed (D-41).
+  Future<void> set(AccountOwner owner, {required DateTime at, bool? pending}) =>
+      _db
+          .into(_db.accountOwners)
+          .insert(
+            pending == null
+                ? _companion(owner, at)
+                : _companion(
+                    owner,
+                    at,
+                  ).copyWith(placement: Value(pending ? 'pending' : 'placed')),
+            onConflict: DoUpdate(
+              (_) => AccountOwnersCompanion(
+                state: Value(owner.state.name),
+                spaceId: Value(owner.spaceId),
+                source: Value(owner.source.name),
+                confirmedAt: Value(owner.confirmedAt),
+                placement: pending == null
+                    ? const Value.absent()
+                    : Value(pending ? 'pending' : 'placed'),
+              ),
+              target: [
+                _db.accountOwners.identityKind,
+                _db.accountOwners.identityValue,
+              ],
+            ),
+          );
 
   /// Marks [identity]'s owner as not confirmed until its payments have
   /// moved ([pending] true), or confirmed (D-29, HX-3).

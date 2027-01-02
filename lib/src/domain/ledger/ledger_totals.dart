@@ -13,6 +13,8 @@ class LedgerTotals {
     this.spendingMinor = 0,
     this.feesMinor = 0,
     this.loanInterestMinor = 0,
+    this.capitalisedInterestMinor = 0,
+    this.capitalisedInterestPaidMinor = 0,
     this.taxMinor = 0,
     this.savingMinor = 0,
     this.debtRepaymentMinor = 0,
@@ -118,11 +120,17 @@ class LedgerTotals {
   /// records that are no transaction, such as its adjustment entries
   /// (`JournalBalances.adjustmentsIn`, DB-16). They move no account the
   /// app keeps, so money in, own moves and borrowing stay as they are.
+  /// Interest a lender added is a cost and no money out; a repayment's
+  /// interest that paid it is money out and no cost again (D-40).
   LedgerTotals plus(PostedParts posted) => LedgerTotals(
     incomeMinor: incomeMinor + posted.incomeMinor,
     spendingMinor: spendingMinor + posted.spendingMinor,
     feesMinor: feesMinor + posted.allFeesMinor + posted.loanInterestMinor,
     loanInterestMinor: loanInterestMinor + posted.loanInterestMinor,
+    capitalisedInterestMinor:
+        capitalisedInterestMinor + posted.capitalisedInterestMinor,
+    capitalisedInterestPaidMinor:
+        capitalisedInterestPaidMinor + posted.capitalisedInterestPaidMinor,
     taxMinor: taxMinor + posted.taxMinor,
     savingMinor: savingMinor + posted.savingMinor,
     debtRepaymentMinor: debtRepaymentMinor,
@@ -139,6 +147,8 @@ class LedgerTotals {
       other.spendingMinor == spendingMinor &&
       other.feesMinor == feesMinor &&
       other.loanInterestMinor == loanInterestMinor &&
+      other.capitalisedInterestMinor == capitalisedInterestMinor &&
+      other.capitalisedInterestPaidMinor == capitalisedInterestPaidMinor &&
       other.taxMinor == taxMinor &&
       other.savingMinor == savingMinor &&
       other.debtRepaymentMinor == debtRepaymentMinor &&
@@ -153,6 +163,8 @@ class LedgerTotals {
     spendingMinor,
     feesMinor,
     loanInterestMinor,
+    capitalisedInterestMinor,
+    capitalisedInterestPaidMinor,
     taxMinor,
     savingMinor,
     debtRepaymentMinor,
@@ -166,7 +178,10 @@ class LedgerTotals {
   String toString() =>
       'LedgerTotals(income: $incomeMinor, moneyIn: $moneyInMinor, '
       'spending: $spendingMinor, fees: $feesMinor, '
-      'loanInterest: $loanInterestMinor, tax: $taxMinor, '
+      'loanInterest: $loanInterestMinor, '
+      'capitalisedInterest: $capitalisedInterestMinor, '
+      'capitalisedInterestPaid: $capitalisedInterestPaidMinor, '
+      'tax: $taxMinor, '
       'saving: $savingMinor)';
 
   final int incomeMinor;
@@ -176,13 +191,46 @@ class LedgerTotals {
   final int spendingMinor;
 
   /// Financial costs: every fee and charge, Fuliza's included, and loan
-  /// interest however it was recorded (HX-35). Part of money out.
+  /// interest incurred however it was recorded (HX-35), counted once.
+  /// Money out counts what of it was paid ([moneyOutMinor], D-40).
   final int feesMinor;
 
-  /// The loan interest in [feesMinor]: a payment filed under Loan
-  /// interest, a repayment's interest part, and interest a lender added or
-  /// that was paid by hand.
+  /// The loan interest incurred in [feesMinor], a financial cost: a
+  /// payment filed under Loan interest, a repayment's interest part beyond
+  /// interest the lender had already added, interest paid by hand, and
+  /// interest a lender added ([capitalisedInterestMinor]).
   final int loanInterestMinor;
+
+  /// Of [loanInterestMinor], interest a lender added to a loan in the
+  /// period (capitalised, D-40): what is owed rose and it is a cost, but no
+  /// money moved, so it is never money out.
+  final int capitalisedInterestMinor;
+
+  /// Interest paid in the period that the lender had added earlier
+  /// (D-40): a repayment's interest part that cleared capitalised
+  /// interest. Money out, and off what is owed, but no cost: the interest
+  /// added already counted. Not in [loanInterestMinor].
+  final int capitalisedInterestPaidMinor;
+
+  /// Loan interest incurred: [loanInterestMinor], the financial cost.
+  int get interestIncurredMinor => loanInterestMinor;
+
+  /// Loan interest paid in the period, money that left (D-40): interest
+  /// incurred less what a lender added without money moving, and interest
+  /// paid off what a lender had added earlier.
+  int get interestPaidMinor =>
+      loanInterestMinor -
+      capitalisedInterestMinor +
+      capitalisedInterestPaidMinor;
+
+  /// Money out, the figure Home, Insights, Health and the year show:
+  /// spending and financial costs, with loan interest as it was paid, not
+  /// as it was added to a loan (D-40).
+  int get moneyOutMinor =>
+      spendingMinor +
+      feesMinor -
+      capitalisedInterestMinor +
+      capitalisedInterestPaidMinor;
 
   /// Fees and charges alone, without loan interest: what a "fees" label
   /// shows. [feesMinor] is these and loan interest together.
@@ -193,7 +241,10 @@ class LedgerTotals {
   /// the person's own savings accounts.
   final int savingMinor;
 
-  /// Debt repayments excluding the Fuliza fee share.
+  /// Principal repaid on debts: repayments less the Fuliza fee share and
+  /// their interest parts. Interest a repayment paid off what a lender had
+  /// added also came off the debt, but it is interest paid
+  /// ([capitalisedInterestPaidMinor]), never principal (D-40).
   final int debtRepaymentMinor;
   final int borrowingMinor;
 
@@ -290,6 +341,8 @@ class _Tally {
   var spending = 0;
   var fees = 0;
   var loanInterest = 0;
+  var capitalised = 0;
+  var capitalisedPaid = 0;
   var tax = 0;
   var saving = 0;
   var repayment = 0;
@@ -346,15 +399,20 @@ class _Tally {
         saving += entry.isInflow ? -amount : amount;
       case LedgerRole.debtRepayment:
         // A loan's interest is a financial cost; only the principal is
-        // repaid (HX-35).
+        // repaid (HX-35). Interest that paid what the lender had added is
+        // paid, not a second cost (D-40).
         final interest = interestOf(entry);
-        fees += interest + fuliza.feeOf(entry);
-        loanInterest += interest;
+        final paidAdded = clearedInterestOf(entry);
+        fees += interest - paidAdded + fuliza.feeOf(entry);
+        loanInterest += interest - paidAdded;
+        capitalisedPaid += paidAdded;
         repayment += fuliza.principalOf(entry) - interest;
       case LedgerRole.loanInterest:
         final interest = loanInterestOf(entry);
         fees += interest;
         loanInterest += interest;
+        // Added to a loan by the lender: a cost, no money out (D-40).
+        if (isCapitalisedInterest(entry)) capitalised += interest;
       case LedgerRole.borrowing:
         borrowing += amount;
       case LedgerRole.ownTransfer:
@@ -384,6 +442,8 @@ class _Tally {
     spendingMinor: spending,
     feesMinor: fees,
     loanInterestMinor: loanInterest,
+    capitalisedInterestMinor: capitalised,
+    capitalisedInterestPaidMinor: capitalisedPaid,
     taxMinor: tax,
     savingMinor: saving,
     debtRepaymentMinor: repayment,

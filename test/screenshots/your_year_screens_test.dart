@@ -74,7 +74,10 @@ void main() {
                   : YearCompareCard(
                       type: friend,
                       year: review.year,
-                      days: 336,
+                      firstDay: 1,
+                      lastDay: 336,
+                      months: 0xfff,
+                      enough: true,
                       savingsPercent: 31,
                       familyPercent: 6,
                       billPercent: 22,

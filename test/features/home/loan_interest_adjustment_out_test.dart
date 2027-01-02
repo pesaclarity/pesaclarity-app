@@ -1,6 +1,7 @@
 // L1 (personal): interest a lender added to a loan (Debts › Check against
-// lender) is a cost in the period the journal posts it, on Home as in the
-// books. Synthetic data only.
+// lender) is a cost in the period the journal posts it, as in the books;
+// no money moved, so Home's money out leaves it out (D-40). Synthetic data
+// only.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,8 +20,10 @@ import 'package:pesaclarity/src/features/home/application/home_period_providers.
 import '../../helpers/test_app.dart';
 
 void main() {
-  test('an interest adjustment is money out in the month of its statement, '
-      'where the journal posts it', () async {
+  // D-40 rule change: was "an interest adjustment is money out in the
+  // month of its statement" (accrued interest counted as money out).
+  test('an interest adjustment is a cost in the month of its statement, '
+      'where the journal posts it, and no money out', () async {
     final db = openTestDatabase();
     await db
         .into(db.accounts)
@@ -72,7 +75,8 @@ void main() {
     final home = await c.read(
       homePeriodViewProvider(HomePeriod.thisMonth).future,
     );
-    expect(home.sums.outMinor, 1000000);
+    // D-40 rule change: was 1000000 (accrued interest counted as money out).
+    expect(home.sums.outMinor, 0);
     // Never a line of its own.
     expect(home.days, isEmpty);
 

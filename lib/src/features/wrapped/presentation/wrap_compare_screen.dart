@@ -34,9 +34,10 @@ final wrapCompareScanProvider =
     );
 
 /// Annual comparison: each phone shows its QR code, holding only the
-/// spending personality, the days its year covers and a few percents, and
+/// spending personality, the dates its year covers and a few percents, and
 /// scans the other's. Then "The X meets The Y" and what the two years have
-/// in common, when they cover the same days.
+/// in common, when both have enough records and cover the same dates; or
+/// why nothing is compared, when one has too few.
 class WrapCompareScreen extends ConsumerStatefulWidget {
   const WrapCompareScreen({super.key, required this.review, this.theirs});
 
@@ -69,6 +70,7 @@ class _WrapCompareScreenState extends ConsumerState<WrapCompareScreen> {
     final theme = Theme.of(context);
     final muted = PesaColors.of(context).textMuted;
     final theirs = _theirs;
+    final refusal = theirs == null ? null : compareRefusal(_mine, theirs);
     return Scaffold(
       appBar: AppBar(title: const Text('Annual comparison')),
       body: ListView(
@@ -89,11 +91,17 @@ class _WrapCompareScreenState extends ConsumerState<WrapCompareScreen> {
                   children: [
                     Semantics(
                       header: true,
-                      child: Text(
-                        '${_mine.type.label} meets ${theirs.type.label}',
-                        key: const Key('compare-title'),
-                        style: theme.textTheme.titleLarge,
-                      ),
+                      child: refusal != null
+                          ? Text(
+                              'Not enough records',
+                              key: const Key('compare-refused'),
+                              style: theme.textTheme.titleLarge,
+                            )
+                          : Text(
+                              '${_mine.type.label} meets ${theirs.type.label}',
+                              key: const Key('compare-title'),
+                              style: theme.textTheme.titleLarge,
+                            ),
                     ),
                     const SizedBox(height: 8),
                     for (final line in compareLines(_mine, theirs))
@@ -109,7 +117,7 @@ class _WrapCompareScreenState extends ConsumerState<WrapCompareScreen> {
           ],
           Text(
             'Show this to your friend, then scan theirs. It holds your '
-            'spending personality, the days your year covers and a few '
+            'spending personality, the dates your year covers and a few '
             'percents: no amounts, no names.',
             style: theme.textTheme.bodyMedium!.copyWith(color: muted),
           ),

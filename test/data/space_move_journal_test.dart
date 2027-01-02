@@ -174,8 +174,13 @@ void main() {
 
       expect(await inPersonal(), 1);
       final [record] = await records();
-      expect(record.state, 'copied');
+      // D-41 rule change: was 'copied' (tried again up to five times). A
+      // changed original cannot come right by trying again: it stops at
+      // once for the person, and the copy is left out of totals.
+      expect(record.state, 'failed');
       expect(record.error, contains('changed'));
+      final copy = await business.select(business.transactions).getSingle();
+      expect(copy.hiddenFromTotals, isTrue);
     });
   });
 

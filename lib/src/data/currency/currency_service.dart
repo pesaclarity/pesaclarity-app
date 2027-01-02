@@ -137,7 +137,7 @@ class CurrencyService extends AsyncNotifier<CurrencySettings> {
       json,
       rates: rates,
       history: history,
-      ownRates: await _history.own(),
+      ownRates: await _history.own(base: savedBaseCurrency(json)),
     );
   }
 
@@ -179,11 +179,23 @@ class CurrencyService extends AsyncNotifier<CurrencySettings> {
   Future<CurrencySettings> _current() async => state.value ?? await future;
 
   /// Saves [next]: own rates into the rate store alone (version 116), the
-  /// rest into the settings.
-  Future<void> _write(CurrencySettings next) async {
-    await _settings.writeJson(settingsKey, next.toJson());
+  /// rest into the settings, in one transaction, so the settings never name
+  /// a base the own rates are not kept against. Own rates the upgrade left
+  /// in the settings because they differ from the store (names in
+  /// `upgrade.leftovers.v1`) stay there as they were, unread.
+  Future<void> _write(CurrencySettings next) => _history.atomically(() async {
+    Object? leftover;
+    try {
+      leftover = (await _settings.readJson(settingsKey))?['ownRates'];
+    } on Object {
+      // Unreadable: the save still goes ahead, as [choose] promises.
+    }
+    await _settings.writeJson(settingsKey, {
+      ...next.toJson(),
+      'ownRates': ?leftover,
+    });
     await _history.setOwn(next.base, next.ownRates, ref.read(clockProvider)());
-  }
+  });
 
   Future<void> _save(CurrencySettings next) async {
     await _write(next);

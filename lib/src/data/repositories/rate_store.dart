@@ -46,9 +46,11 @@ abstract final class RateStore {
               ..limit(1))
             .getSingleOrNull();
     if (newest == null) return null;
-    final set = await (db.select(
-      db.datedRates,
-    )..where((r) => r.kind.equals(_latest) & r.day.equals(newest.day))).get();
+    final set =
+        await (db.select(db.datedRates)
+              ..where((r) => r.kind.equals(_latest) & r.day.equals(newest.day))
+              ..orderBy([(r) => OrderingTerm.asc(r.id)]))
+            .get();
     return _ratesOf(set);
   }
 
@@ -62,14 +64,21 @@ abstract final class RateStore {
     );
   }
 
-  static ExchangeRates _ratesOf(List<DatedRateRow> set) => ExchangeRates(
-    base: set.first.base,
-    rates: {
-      for (final r in set)
-        r.currency: ExactRate(r.rateNumerator, r.rateDenominator).value,
-    },
-    fetchedAt: set.first.fetchedAt.toUtc(),
-  );
+  /// One set of rates: the rows against the base of the first kept
+  /// ([set] is in the order kept). A row against another base is left out,
+  /// never read as if it were against this one.
+  static ExchangeRates _ratesOf(List<DatedRateRow> set) {
+    final base = set.first.base;
+    return ExchangeRates(
+      base: base,
+      rates: {
+        for (final r in set)
+          if (r.base == base)
+            r.currency: ExactRate(r.rateNumerator, r.rateDenominator).value,
+      },
+      fetchedAt: set.first.fetchedAt.toUtc(),
+    );
+  }
 
   /// Keeps [rates] as [day]'s, unless that day already has rates: the
   /// first rates of a day stay, so amounts from that day keep their value.
@@ -100,6 +109,37 @@ abstract final class RateStore {
     await _insert(db, _day, day, rates);
   }
 
+  /// [rates] as [day]'s in [DatedRates], as [copyDay] does, and for a day
+  /// that already has some rates against the same base, each currency of
+  /// [rates] it lacks; one it has is never replaced. A day kept against
+  /// another base is left as it is. For the upgrade from `rate_snapshots`
+  /// (version 116), which kept the same day whole.
+  static Future<void> completeDay(
+    AppDatabase db,
+    CalendarDate day,
+    ExchangeRates rates,
+  ) async {
+    final kept = await (db.select(
+      db.datedRates,
+    )..where((r) => r.kind.equals(_day) & r.day.equals(day.toString()))).get();
+    if (kept.isEmpty) return _insert(db, _day, day, rates);
+    if (kept.any((r) => r.base != rates.base)) return;
+    final have = {for (final r in kept) r.currency};
+    await _insert(
+      db,
+      _day,
+      day,
+      ExchangeRates(
+        base: rates.base,
+        rates: {
+          for (final MapEntry(key: code, value: rate) in rates.rates.entries)
+            if (!have.contains(code)) code: rate,
+        },
+        fetchedAt: rates.fetchedAt,
+      ),
+    );
+  }
+
   /// Keeps [rates] as the latest fetched, in place of any fetched earlier
   /// the same local day.
   static Future<void> copyLatest(AppDatabase db, ExchangeRates rates) async {
@@ -110,11 +150,13 @@ abstract final class RateStore {
     await _insert(db, _latest, day, rates);
   }
 
-  /// Whether [kept], read from this store, holds what [saved] would have
-  /// been kept as: the same base and fetch time, and each rate [saved] has
-  /// that an exact ratio can hold at the same ratio, with none beside it.
+  /// Whether [kept], read from this store, holds all of [saved]: the same
+  /// base and fetch time, and each rate [saved] has at the same ratio, with
+  /// none beside it. False when a rate of [saved] is one an exact ratio
+  /// cannot hold ([unstorable]): the store could not keep it.
   static bool keeps(ExchangeRates? kept, ExchangeRates saved) {
     if (kept == null ||
+        unstorable(saved.rates) ||
         kept.base != saved.base ||
         !kept.fetchedAt.toUtc().isAtSameMomentAs(saved.fetchedAt.toUtc())) {
       return false;
@@ -132,6 +174,13 @@ abstract final class RateStore {
         );
   }
 
+  /// Whether any of [rates] is one the store cannot keep: not a positive
+  /// rate a 64-bit exact ratio holds ([ExactRate.of]), or not against a
+  /// three-letter code.
+  static bool unstorable(Map<String, double> rates) => rates.entries.any(
+    (e) => e.key.length != 3 || ExactRate.of(e.value) == null,
+  );
+
   static Future<void> _insert(
     AppDatabase db,
     String kind,
@@ -140,7 +189,8 @@ abstract final class RateStore {
   ) => db.batch((b) {
     b.insertAll(db.datedRates, [
       for (final MapEntry(key: code, value: rate) in rates.rates.entries)
-        if (ExactRate.of(rate) case final exact?)
+        if (ExactRate.of(rate) case final exact?
+            when code.length == 3 && rates.base.length == 3)
           DatedRatesCompanion.insert(
             kind: kind,
             day: day.toString(),
@@ -153,11 +203,36 @@ abstract final class RateStore {
     ], mode: InsertMode.insertOrIgnore);
   });
 
-  /// The rates the person set: one base unit buys that much of a currency.
-  static Future<Map<String, double>> own(AppDatabase db) async => {
-    for (final r in await db.select(db.ownRates).get())
-      r.currency: ExactRate(r.rateNumerator, r.rateDenominator).value,
-  };
+  /// The rates the person set: one [base] unit buys that much of a
+  /// currency. Only rows against [base] are read; a row against another
+  /// base is left out, never read as if it were against [base]. With no
+  /// [base], the rows against the base most of them share (the first by
+  /// code on a tie), so rates against two bases are never mixed.
+  static Future<Map<String, double>> own(AppDatabase db, {String? base}) async {
+    final rows = await db.select(db.ownRates).get();
+    final against = base ?? _commonBase(rows);
+    return {
+      for (final r in rows)
+        if (r.base == against)
+          r.currency: ExactRate(r.rateNumerator, r.rateDenominator).value,
+    };
+  }
+
+  static String? _commonBase(List<OwnRateRow> rows) {
+    final count = <String, int>{};
+    for (final r in rows) {
+      count[r.base] = (count[r.base] ?? 0) + 1;
+    }
+    String? best;
+    for (final MapEntry(key: b, value: n) in count.entries) {
+      if (best == null ||
+          n > count[best]! ||
+          (n == count[best]! && b.compareTo(best) < 0)) {
+        best = b;
+      }
+    }
+    return best;
+  }
 
   /// Makes [rates] the person's own rates against [base]: one for a
   /// currency no longer in them is taken out, as the setting it replaces
@@ -173,7 +248,7 @@ abstract final class RateStore {
     };
     final exact = {
       for (final MapEntry(key: code, value: rate) in rates.entries)
-        code: ?ExactRate.of(rate),
+        if (code.length == 3) code: ?ExactRate.of(rate),
     };
     await (db.delete(
       db.ownRates,

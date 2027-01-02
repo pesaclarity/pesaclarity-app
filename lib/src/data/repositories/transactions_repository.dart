@@ -27,6 +27,7 @@ import '../mappers/account_mappers.dart';
 import '../mappers/category_mappers.dart';
 import '../mappers/payee_mappers.dart';
 import '../mappers/transaction_mappers.dart';
+import 'added_interest_reader.dart';
 import 'ledger_change_gate.dart';
 import 'lending_repository.dart';
 import 'loan_ledger.dart' show paidFromOutside;
@@ -1306,7 +1307,11 @@ class DriftTransactionsRepository implements TransactionsRepository {
 
 /// [entries] with each loan repayment that paid interest read as its
 /// principal and its interest, under Loan interest (audit PF-02), so totals
-/// by category count the interest as spending.
+/// by category count the interest as a cost. What of the interest paid
+/// interest a lender had added to the loan earlier stays with the
+/// principal, as interest paid and no second cost (D-40,
+/// [readAddedInterest]); a repayment read in another currency than its own
+/// keeps all its interest under Loan interest.
 Future<List<LedgerEntry>> withLoanInterest(
   AppDatabase db,
   List<LedgerEntry> entries,
@@ -1315,11 +1320,13 @@ Future<List<LedgerEntry>> withLoanInterest(
   final category = await (db.select(
     db.categories,
   )..where((c) => c.key.equals(loanInterestCategoryKey))).getSingleOrNull();
+  final paidAdded = await addedInterestPaidByTransaction(db);
   return [
     for (final e in entries)
       ...e.asLoanParts(
         interest: interestOf(e),
         interestCategoryId: category?.id,
+        cleared: e.originalCurrency == null ? paidAdded[e.id] ?? 0 : 0,
       ),
   ];
 }

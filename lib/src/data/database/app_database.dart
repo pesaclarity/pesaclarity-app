@@ -37,6 +37,7 @@ import '../repositories/stored_currency.dart';
 import '../repositories/withholding_history.dart';
 import 'integrity_triggers.dart';
 import 'tables.dart';
+import 'upgrade_checks.dart';
 import 'upgrade_guard.dart';
 
 export '../../domain/enums.dart';
@@ -195,7 +196,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 116;
+  static const latestSchemaVersion = 117;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1179,6 +1180,15 @@ class AppDatabase extends _$AppDatabase {
           if (from < 116 && _at(116)) {
             await transaction(_retireRateAndAnswerCopies);
           }
+          // Moves keep what the original and its copy held, and how the
+          // person settled one that could not finish (D-41). Two empty
+          // columns; no row is rewritten.
+          if (from < 117 &&
+              _at(117) &&
+              await _exists('table', spaceMoves.actualTableName)) {
+            await _addColumnIfMissing(m, spaceMoves, spaceMoves.fingerprint);
+            await _addColumnIfMissing(m, spaceMoves, spaceMoves.resolution);
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1268,13 +1278,28 @@ class AppDatabase extends _$AppDatabase {
   /// gives its table what the table lacks, as version 102 did, never
   /// replacing a row. It is then removed only if the table and the setting,
   /// read as the app read them, now say the same; one that differs stays
-  /// where it is, unread, and the table is what the app goes by. Safe to
-  /// run again.
+  /// where it is, unread, and the table is what the app goes by. An entry
+  /// the app could not read is never dropped: when all the rest is in the
+  /// table, the setting keeps those entries alone; when nothing else is in
+  /// it, it stays as it is. What stays is named, without values, under
+  /// [upgradeLeftoversKey]. Safe to run again.
   Future<void> _retireSettingCopies() async {
     final settings = DriftAppSettingsRepository(this);
 
-    final keptJson = await settings.readJson(LedgerAnswers.keptAsideKey);
-    if (keptJson != null) {
+    const keptKey = LedgerAnswers.keptAsideKey;
+    final keptJson = await settings.readJson(keptKey);
+    final goals = keptJson?['goals'];
+    if (keptJson == null) {
+      if (await _hasSetting(keptKey)) await _keptBack(keptKey, _unparsable);
+    } else if (goals != null && goals is! Map) {
+      await _keptBack(keptKey, _unparsable);
+    } else {
+      // As KeptAsideSettings.fromJson leaves them out.
+      final unread = <String, Object?>{
+        if (goals is Map)
+          for (final MapEntry(:key, :value) in goals.entries)
+            if (int.tryParse('$key') == null || value is! Map) '$key': value,
+      };
       final fromSetting = KeptAsideSettings.fromJson(keptJson).byGoal;
       for (final MapEntry(key: id, value: k) in fromSetting.entries) {
         await into(keptAsideGoals).insert(
@@ -1286,37 +1311,61 @@ class AppDatabase extends _$AppDatabase {
           mode: InsertMode.insertOrIgnore,
         );
       }
-      final inTable = (await LedgerAnswers.keptAside(this)).byGoal;
-      final same =
-          inTable.length == fromSetting.length &&
-          fromSetting.entries.every(
-            (e) =>
-                inTable[e.key]?.gapMinor == e.value.gapMinor &&
-                inTable[e.key]?.seenDipMinor == e.value.seenDipMinor,
-          );
-      if (same) await _removeSetting(LedgerAnswers.keptAsideKey);
+      if (fromSetting.isEmpty && unread.isNotEmpty) {
+        await _keptBack(keptKey, _unparsable);
+      } else {
+        final inTable = (await LedgerAnswers.keptAside(this)).byGoal;
+        final same =
+            inTable.length == fromSetting.length &&
+            fromSetting.entries.every(
+              (e) =>
+                  inTable[e.key]?.gapMinor == e.value.gapMinor &&
+                  inTable[e.key]?.seenDipMinor == e.value.seenDipMinor,
+            );
+        if (!same) {
+          await _keptBack(keptKey, _conflict);
+        } else if (unread.isEmpty) {
+          await _removeSetting(keptKey);
+        } else {
+          await settings.writeJson(keptKey, {...keptJson, 'goals': unread});
+          await _keptBack(keptKey, _unparsable);
+        }
+      }
     }
 
-    final arrearsRow =
-        await (select(appSettings)..where(
-              (s) => s.key.equals(DriftPlanRepository.carriedArrearsKey),
-            ))
-            .getSingleOrNull();
+    const arrearsKey = DriftPlanRepository.carriedArrearsKey;
+    final arrearsRow = await (select(
+      appSettings,
+    )..where((s) => s.key.equals(arrearsKey))).getSingleOrNull();
     if (arrearsRow != null) {
       final decoded = _decode(arrearsRow.value);
-      final fromSetting = [
-        if (decoded case final List<Object?> list)
-          for (final json in list) ?CarriedArrear.fromJson(json),
-      ];
-      if (fromSetting.isNotEmpty &&
-          (await select(carriedArrears).get()).isEmpty) {
-        await writeCarriedArrears(this, fromSetting);
+      final fromSetting = <CarriedArrear>[];
+      final unread = <Object?>[];
+      for (final json in decoded is List ? decoded : const []) {
+        if (CarriedArrear.fromJson(json) case final a?) {
+          fromSetting.add(a);
+        } else {
+          unread.add(json);
+        }
       }
-      final inTable = await DriftPlanRepository(this).carriedArrears();
-      String text(List<CarriedArrear> list) =>
-          jsonEncode([for (final a in list) a.toJson()]);
-      if (text(inTable) == text(fromSetting)) {
-        await _removeSetting(DriftPlanRepository.carriedArrearsKey);
+      if (decoded is! List || (fromSetting.isEmpty && unread.isNotEmpty)) {
+        await _keptBack(arrearsKey, _unparsable);
+      } else {
+        if (fromSetting.isNotEmpty &&
+            (await select(carriedArrears).get()).isEmpty) {
+          await writeCarriedArrears(this, fromSetting);
+        }
+        final inTable = await DriftPlanRepository(this).carriedArrears();
+        String text(List<CarriedArrear> list) =>
+            jsonEncode([for (final a in list) a.toJson()]);
+        if (text(inTable) != text(fromSetting)) {
+          await _keptBack(arrearsKey, _conflict);
+        } else if (unread.isEmpty) {
+          await _removeSetting(arrearsKey);
+        } else {
+          await _writeSetting(arrearsKey, jsonEncode(unread));
+          await _keptBack(arrearsKey, _unparsable);
+        }
       }
     }
   }
@@ -1329,33 +1378,48 @@ class AppDatabase extends _$AppDatabase {
   /// the tables alone. As in version 115, each first gives its table what
   /// the table lacks, never replacing a row, and leaves only if the table
   /// then says the same, read as the app read it; one that differs stays,
-  /// unread. A day's snapshot leaves on its own; own rates leave
-  /// `currency.settings`, whose other values stay. Safe to run again.
+  /// unread. A day whose rates are partly kept gets the currencies it
+  /// lacks, when kept against the same base. A day's snapshot leaves on its
+  /// own; own rates leave `currency.settings`, whose other values stay, and
+  /// must be against the base it names. Rates the store cannot hold
+  /// exactly, and entries the app could not read, are never dropped: the
+  /// setting or snapshot keeps them (the unread entries alone, when all the
+  /// rest is in the table), named without values under
+  /// [upgradeLeftoversKey]. Safe to run again.
   Future<void> _retireRateAndAnswerCopies() async {
     final settings = DriftAppSettingsRepository(this);
 
-    final snapshots = <String, ExchangeRates>{};
+    final snapshots = <String, (ExchangeRates, {bool unread})>{};
     final snapshotRows = await _exists('table', rateSnapshots.actualTableName)
         ? await select(rateSnapshots).get()
         : const <RateSnapshotRecord>[];
+    const snapshotName = 'rate_snapshots';
     for (final row in snapshotRows) {
       final day = _dayOf(row.day);
-      final saved = switch (_decode(row.rates)) {
-        final Map<String, Object?> json => ExchangeRates.fromSaved(json),
+      final json = switch (_decode(row.rates)) {
+        final Map<String, Object?> json => json,
         _ => null,
       };
-      if (day == null || saved == null) continue;
-      await RateStore.copyDay(this, day, saved);
-      snapshots[row.day] = saved;
+      final saved = json == null ? null : ExchangeRates.fromSaved(json);
+      if (day == null || json == null || saved == null) {
+        await _keptBack(snapshotName, _unparsable);
+        continue;
+      }
+      await RateStore.completeDay(this, day, saved);
+      snapshots[row.day] = (saved, unread: _dropsRates(json));
     }
     if (snapshots.isNotEmpty) {
       final kept = {
         for (final d in (await RateStore.days(this)).days)
           d.day.toString(): d.rates,
       };
-      for (final MapEntry(key: day, value: saved) in snapshots.entries) {
-        if (RateStore.keeps(kept[day], saved)) {
+      for (final MapEntry(key: day, value: (saved, :unread))
+          in snapshots.entries) {
+        final reason = _whyRatesStay(kept[day], saved, unread: unread);
+        if (reason == null) {
           await (delete(rateSnapshots)..where((r) => r.day.equals(day))).go();
+        } else {
+          await _keptBack(snapshotName, reason);
         }
       }
     }
@@ -1369,36 +1433,85 @@ class AppDatabase extends _$AppDatabase {
                   ..limit(1))
                 .getSingleOrNull();
         if (hasLatest == null) await RateStore.copyLatest(this, saved);
-        if (RateStore.keeps(await RateStore.latest(this), saved)) {
+        final reason = _whyRatesStay(
+          await RateStore.latest(this),
+          saved,
+          unread: _dropsRates(json),
+        );
+        if (reason == null) {
           await _removeSetting(currencyRatesKey);
+        } else {
+          await _keptBack(currencyRatesKey, reason);
         }
+      } else {
+        await _keptBack(currencyRatesKey, _unparsable);
       }
+    } else if (await _hasSetting(currencyRatesKey)) {
+      await _keptBack(currencyRatesKey, _unparsable);
     }
 
     final currency = await settings.readJson(currencySettingsKey);
     if (currency != null && currency.containsKey('ownRates')) {
-      final saved = savedOwnRates(currency);
-      if (saved.isNotEmpty && (await select(ownRates).get()).isEmpty) {
-        await RateStore.setOwn(this, savedBaseCurrency(currency), saved);
+      const name = '$currencySettingsKey ownRates';
+      final base = savedBaseCurrency(currency);
+      final raw = currency['ownRates'];
+      // As savedOwnRates reads them, less any the store cannot hold.
+      final saved = <String, double>{};
+      final unread = <String, Object?>{};
+      final why = <String>{};
+      final entries = raw is Map
+          ? raw.entries
+          : const <MapEntry<Object?, Object?>>[];
+      for (final MapEntry(:key, :value) in entries) {
+        if (key is String && value is num && value > 0) {
+          if (RateStore.unstorable({key: value.toDouble()})) {
+            unread[key] = value;
+            why.add(_unstorable);
+          } else {
+            saved[key] = value.toDouble();
+          }
+        } else {
+          unread['$key'] = value;
+          why.add(_unparsable);
+        }
       }
-      final kept = await RateStore.own(this);
-      final want = {
-        for (final MapEntry(key: code, value: rate) in saved.entries)
-          code: ?ExactRate.of(rate),
-      };
-      final same =
-          kept.length == want.length &&
-          want.entries.every(
-            (e) => switch (kept[e.key]) {
-              final double got => ExactRate.of(got) == e.value,
-              null => false,
-            },
-          );
-      if (same) {
-        await settings.writeJson(currencySettingsKey, {
-          for (final MapEntry(:key, :value) in currency.entries)
-            if (key != 'ownRates') key: value,
-        });
+      if (raw != null && raw is! Map) {
+        await _keptBack(name, _unparsable);
+      } else if (saved.isEmpty && unread.isNotEmpty) {
+        for (final w in why) {
+          await _keptBack(name, w);
+        }
+      } else {
+        if (saved.isNotEmpty && (await select(ownRates).get()).isEmpty) {
+          await RateStore.setOwn(this, base, saved);
+        }
+        // The same rates against the same base: a rate kept against
+        // another base is another rate.
+        final kept = await select(ownRates).get();
+        final same =
+            kept.length == saved.length &&
+            kept.every(
+              (r) =>
+                  r.base == base &&
+                  switch (saved[r.currency]) {
+                    final double rate =>
+                      ExactRate(r.rateNumerator, r.rateDenominator) ==
+                          ExactRate.of(rate),
+                    null => false,
+                  },
+            );
+        if (!same) {
+          await _keptBack(name, _conflict);
+        } else {
+          await settings.writeJson(currencySettingsKey, {
+            for (final MapEntry(:key, :value) in currency.entries)
+              if (key != 'ownRates') key: value,
+            if (unread.isNotEmpty) 'ownRates': unread,
+          });
+          for (final w in why) {
+            await _keptBack(name, w);
+          }
+        }
       }
     }
 
@@ -1407,17 +1520,32 @@ class AppDatabase extends _$AppDatabase {
         for (final MapEntry(:key, :value) in json.entries)
           if (value is bool) key: value,
       };
-      for (final MapEntry(key: sender, value: yes) in saved.entries) {
-        await into(ownMoveAnswers).insert(
-          OwnMoveAnswersCompanion.insert(senderKey: sender, yes: yes),
-          mode: InsertMode.insertOrIgnore,
-        );
+      final unread = {
+        for (final MapEntry(:key, :value) in json.entries)
+          if (value is! bool) key: value,
+      };
+      if (saved.isEmpty && unread.isNotEmpty) {
+        await _keptBack(ownMoveAnswersKey, _unparsable);
+      } else {
+        for (final MapEntry(key: sender, value: yes) in saved.entries) {
+          await into(ownMoveAnswers).insert(
+            OwnMoveAnswersCompanion.insert(senderKey: sender, yes: yes),
+            mode: InsertMode.insertOrIgnore,
+          );
+        }
+        final kept = await readOwnMoveAnswers(this);
+        if (kept.length != saved.length ||
+            !saved.entries.every((e) => kept[e.key] == e.value)) {
+          await _keptBack(ownMoveAnswersKey, _conflict);
+        } else if (unread.isEmpty) {
+          await _removeSetting(ownMoveAnswersKey);
+        } else {
+          await settings.writeJson(ownMoveAnswersKey, unread);
+          await _keptBack(ownMoveAnswersKey, _unparsable);
+        }
       }
-      final kept = await readOwnMoveAnswers(this);
-      if (kept.length == saved.length &&
-          saved.entries.every((e) => kept[e.key] == e.value)) {
-        await _removeSetting(ownMoveAnswersKey);
-      }
+    } else if (await _hasSetting(ownMoveAnswersKey)) {
+      await _keptBack(ownMoveAnswersKey, _unparsable);
     }
 
     for (final (kind, key) in [
@@ -1425,14 +1553,37 @@ class AppDatabase extends _$AppDatabase {
       (LedgerAnswers.handRepayment, LedgerAnswers.notSameRepaymentKey),
     ]) {
       final json = await settings.readJson(key);
-      if (json == null) continue;
-      final saved = <(int, int)>{
-        for (final p in json['pairs'] is List ? json['pairs'] as List : [])
-          if (p is String)
-            if (p.split(':') case [final a, final b])
-              if ((int.tryParse(a), int.tryParse(b)) case (final r?, final t?))
-                (r, t),
-      };
+      final pairs = json?['pairs'];
+      if (json == null) {
+        if (await _hasSetting(key)) await _keptBack(key, _unparsable);
+        continue;
+      }
+      if (pairs != null && pairs is! List) {
+        await _keptBack(key, _unparsable);
+        continue;
+      }
+      (int, int)? pairOf(Object? p) => p is String
+          ? switch (p.split(':')) {
+              [final a, final b] => switch ((
+                int.tryParse(a),
+                int.tryParse(b),
+              )) {
+                (final r?, final t?) => (r, t),
+                _ => null,
+              },
+              _ => null,
+            }
+          : null;
+      final list = pairs is List ? pairs : const <Object?>[];
+      final saved = <(int, int)>{for (final p in list) ?pairOf(p)};
+      final unread = [
+        for (final p in list)
+          if (pairOf(p) == null) p,
+      ];
+      if (saved.isEmpty && unread.isNotEmpty) {
+        await _keptBack(key, _unparsable);
+        continue;
+      }
       for (final (r, t) in saved) {
         await into(dismissedMatches).insert(
           DismissedMatchesCompanion.insert(
@@ -1444,11 +1595,67 @@ class AppDatabase extends _$AppDatabase {
         );
       }
       final kept = (await LedgerAnswers.dismissed(this, kind)).toSet();
-      if (kept.length == saved.length && kept.containsAll(saved)) {
+      if (kept.length != saved.length || !kept.containsAll(saved)) {
+        await _keptBack(key, _conflict);
+      } else if (unread.isEmpty) {
         await _removeSetting(key);
+      } else {
+        await settings.writeJson(key, {...json, 'pairs': unread});
+        await _keptBack(key, _unparsable);
       }
     }
   }
+
+  /// Why saved rates must stay beside the store's [kept]: null when the
+  /// store keeps them all ([RateStore.keeps]).
+  static String? _whyRatesStay(
+    ExchangeRates? kept,
+    ExchangeRates saved, {
+    required bool unread,
+  }) {
+    if (unread) return _unparsable;
+    if (RateStore.keeps(kept, saved)) return null;
+    return RateStore.unstorable(saved.rates) ? _unstorable : _conflict;
+  }
+
+  /// Whether saved rates [json] hold a rate [ExchangeRates.fromJson] leaves
+  /// out: not a currency code with a positive number.
+  static bool _dropsRates(Map<String, Object?> json) =>
+      switch (json['rates'] ?? json['conversion_rates']) {
+        final Map<Object?, Object?> rates => rates.entries.any(
+          (e) => !(e.key is String && e.value is num && (e.value! as num) > 0),
+        ),
+        _ => false,
+      };
+
+  // Why a setting stayed after an upgrade step, for [upgradeLeftoversKey].
+  static const _conflict = 'conflict';
+  static const _unparsable = 'unparsable';
+  static const _unstorable = 'unstorable';
+
+  /// Names [name] under [upgradeLeftoversKey] as kept for [why]: the
+  /// setting (or table) name and the reason, never a value.
+  Future<void> _keptBack(String name, String why) async {
+    final row = await (select(
+      appSettings,
+    )..where((s) => s.key.equals(upgradeLeftoversKey))).getSingleOrNull();
+    final names = upgradeLeftovers(row?.value);
+    if (!names.add('$name: $why')) return;
+    await _writeSetting(
+      upgradeLeftoversKey,
+      jsonEncode({'kept': names.toList()..sort()}),
+    );
+  }
+
+  Future<bool> _hasSetting(String key) async =>
+      await (select(
+        appSettings,
+      )..where((s) => s.key.equals(key))).getSingleOrNull() !=
+      null;
+
+  Future<void> _writeSetting(String key, String value) => into(
+    appSettings,
+  ).insertOnConflictUpdate(AppSettingsCompanion.insert(key: key, value: value));
 
   static CalendarDate? _dayOf(String text) {
     final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$').firstMatch(text);

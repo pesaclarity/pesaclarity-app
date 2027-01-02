@@ -15,6 +15,20 @@
 # Needs GH_TOKEN, GH_REPO, GITHUB_SHA and RUN_URL, and gh and jq on the path.
 set -euo pipefail
 
+# GitHub's release API sometimes answers 500 or 502 for a moment: each call
+# is tried up to four times, 5, 10 and 20 seconds apart.
+retry() {
+  local wait=5 n
+  for n in 1 2 3 4; do
+    if "$@"; then return 0; fi
+    [ "$n" = 4 ] && break
+    echo "Attempt $n of: $* failed; again in ${wait}s." >&2
+    sleep "$wait"
+    wait=$((wait * 2))
+  done
+  return 1
+}
+
 dir="$1" tag="$2"
 [ -f "$dir/manifest.json" ] || { echo "No manifest.json in $dir" >&2; exit 1; }
 digest="$(jq -r .digest "$dir/manifest.json")"
@@ -50,20 +64,20 @@ Drawn by $RUN_URL"
 
 files=("$dir"/*.png "$dir/manifest.json")
 if gh release view "$tag" > /dev/null 2>&1; then
-  gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" \
+  retry gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" \
     -f sha="$GITHUB_SHA" -F force=true > /dev/null
-  gh release upload "$tag" "${files[@]}" --clobber
-  gh release edit "$tag" --title "$title" --notes "$notes" \
+  retry gh release upload "$tag" "${files[@]}" --clobber
+  retry gh release edit "$tag" --title "$title" --notes "$notes" \
     --prerelease --latest=false
   # Remove files for screens that are no longer drawn.
   keep="$(for f in "${files[@]}"; do basename "$f"; done)"
   gh release view "$tag" --json assets --jq '.assets[].name' |
     while read -r asset; do
       if ! grep -qxF "$asset" <<< "$keep"; then
-        gh release delete-asset "$tag" "$asset" --yes
+        retry gh release delete-asset "$tag" "$asset" --yes
       fi
     done
 else
-  gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" \
+  retry gh release create "$tag" "${files[@]}" --target "$GITHUB_SHA" \
     --title "$title" --notes "$notes" --prerelease --latest=false
 fi

@@ -130,7 +130,7 @@ class SpaceSummary {
         SpaceKind.rentalProperty ||
         SpaceKind.savingsGroup => totals.incomeMinor,
       },
-      outMinor: totals.spendingMinor + totals.feesMinor + totals.taxMinor,
+      outMinor: totals.moneyOutMinor + totals.taxMinor,
       balanceMinor: balanceMinor,
       balanceWithout: balanceWithout,
       otherCurrencyCount: otherCurrency,
