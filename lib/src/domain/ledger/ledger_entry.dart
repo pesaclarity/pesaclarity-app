@@ -99,6 +99,7 @@ class LedgerEntry {
     this.lentRepaidMinor,
     this.loanPartMinor,
     this.interestPartMinor,
+    this.clearsAddedInterestMinor,
     this.inPersonalSpace = false,
     this.hiddenFromTotals = false,
     this.splitWholeMinor,
@@ -306,6 +307,14 @@ class LedgerEntry {
   /// when nobody said, which reads as all principal.
   final int? interestPartMinor;
 
+  /// For a loan repayment read for totals by category, what of its
+  /// interest part paid interest the lender had added to the loan earlier
+  /// (decision D-40, `clearAddedInterest`): it came off what is owed and
+  /// is interest paid, never a second cost (see `clearedInterestOf`). Null
+  /// when it cleared none, or nobody worked it out: a repayment read whole
+  /// counts its interest part as the journal posts it.
+  final int? clearsAddedInterestMinor;
+
   /// Whether the entry is in the Personal space (audit PF-09, LG-11): read
   /// from the space its database holds (`AppDatabase.spaceKind`), never
   /// stored per row, since every row of a space's database is that space's.
@@ -467,38 +476,54 @@ class LedgerEntry {
   /// (audit PF-02): what went off the loan, in its own category, and the
   /// interest under [interestCategoryId], an expense. One part, itself,
   /// when it has no interest part.
+  ///
+  /// What of the interest [cleared] interest the lender had added earlier
+  /// (D-40) went off the loan too, so it stays with the first part, marked
+  /// as interest paid ([clearsAddedInterestMinor]); only the rest of the
+  /// interest is the expense.
   List<LedgerEntry> asLoanParts({
     required int interest,
     required int? interestCategoryId,
+    int cleared = 0,
   }) {
     if (interest <= 0 || isSplitPart) return [this];
-    final principal = amountMinor - interest;
+    final paidAdded = cleared <= 0
+        ? 0
+        : cleared > interest
+        ? interest
+        : cleared;
+    final principal = amountMinor - interest + paidAdded;
+    final cost = interest - paidAdded;
     return [
       if (principal > 0)
         _with(
           amountMinor: principal,
           splitWholeMinor: amountMinor,
           splitIndex: 0,
-          interestPartMinor: null,
-          balanceAfterMinor: null,
-          claimedBalanceMinor: null,
-          owedAfterMinor: null,
+          interestPartMinor: paidAdded > 0 ? paidAdded : null,
+          clearsAddedInterestMinor: paidAdded > 0 ? paidAdded : null,
+          // The last part keeps the balances the message reported.
+          balanceAfterMinor: cost > 0 ? null : balanceAfterMinor,
+          claimedBalanceMinor: cost > 0 ? null : claimedBalanceMinor,
+          owedAfterMinor: cost > 0 ? null : owedAfterMinor,
           splitParts: null,
         ),
-      _with(
-        amountMinor: interest,
-        feeMinor: principal > 0 ? 0 : feeMinor,
-        splitWholeMinor: amountMinor,
-        splitIndex: 1,
-        categoryId: interestCategoryId,
-        subcategoryId: null,
-        categoryType: CategoryType.expense,
-        isDailySpending: false,
-        isLoanInterest: false,
-        categoryIsAuto: false,
-        interestPartMinor: interest,
-        splitParts: null,
-      ),
+      if (cost > 0)
+        _with(
+          amountMinor: cost,
+          feeMinor: principal > 0 ? 0 : feeMinor,
+          splitWholeMinor: amountMinor,
+          splitIndex: 1,
+          categoryId: interestCategoryId,
+          subcategoryId: null,
+          categoryType: CategoryType.expense,
+          isDailySpending: false,
+          isLoanInterest: false,
+          categoryIsAuto: false,
+          interestPartMinor: cost,
+          clearsAddedInterestMinor: null,
+          splitParts: null,
+        ),
     ];
   }
 
@@ -530,6 +555,7 @@ class LedgerEntry {
     Object? awayHeldForAccountId = _keep,
     Object? splitParts = _keep,
     Object? interestPartMinor = _keep,
+    Object? clearsAddedInterestMinor = _keep,
   }) {
     T keep<T>(Object? given, T own) =>
         identical(given, _keep) ? own : given as T;
@@ -587,6 +613,10 @@ class LedgerEntry {
       lentRepaidMinor: lentRepaidMinor,
       loanPartMinor: loanPartMinor,
       interestPartMinor: keep(interestPartMinor, this.interestPartMinor),
+      clearsAddedInterestMinor: keep(
+        clearsAddedInterestMinor,
+        this.clearsAddedInterestMinor,
+      ),
       inPersonalSpace: inPersonalSpace,
       hiddenFromTotals: hiddenFromTotals ?? this.hiddenFromTotals,
       splitWholeMinor: splitWholeMinor ?? this.splitWholeMinor,

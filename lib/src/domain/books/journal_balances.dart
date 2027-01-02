@@ -23,6 +23,8 @@ class PostedParts {
     this.fulizaRepaidMinor = 0,
     this.collectedMinor = 0,
     this.loanInterestMinor = 0,
+    this.capitalisedInterestMinor = 0,
+    this.capitalisedInterestPaidMinor = 0,
   });
 
   /// Reads one transaction's net postings, by account.
@@ -99,11 +101,21 @@ class PostedParts {
   /// (the net credit to Owed to you and Payments to match).
   final int collectedMinor;
 
-  /// Loan interest a lender added or that was paid by hand, from the
+  /// Loan interest a lender added or that was paid by hand, less what
+  /// repayments paid of interest a lender had added (D-40), from the
   /// journal's adjustments ([JournalBalances.adjustmentsIn]); never in
   /// [spendingMinor] (HX-35). Zero for a transaction's own postings: its
   /// interest is read from its role (`LedgerTotals`).
   final int loanInterestMinor;
+
+  /// Of [loanInterestMinor], interest a lender added to a loan: the debt
+  /// rose and it is a cost, but no money moved (D-40). Never money out.
+  final int capitalisedInterestMinor;
+
+  /// Interest a repayment paid that the lender had added earlier (D-40):
+  /// money out and off what is owed, taken off [loanInterestMinor] here
+  /// because the interest added already counted as the cost.
+  final int capitalisedInterestPaidMinor;
 
   /// Every fee and charge, Fuliza's included.
   int get allFeesMinor => feesMinor + fulizaChargesMinor;
@@ -350,12 +362,29 @@ class JournalBalances {
     // Interest a lender added or paid by hand posts to Loan interest, an
     // expense in the books; read apart, as a financial cost (HX-35).
     final interestLines = <BookAccount, int>{};
+    // Interest a lender added, and what repayments paid of it (D-40).
+    var capitalised = 0;
+    var capitalisedPaid = 0;
     for (final e in _data._adjustments[currency] ?? const <JournalEntry>[]) {
       if (e.at.isBefore(from) || !e.at.isBefore(to)) continue;
       if (sources != null && !sources.contains(e.source)) continue;
       final into = isLoanInterestAdjustment(e) ? interestLines : lines;
       for (final l in e.lines) {
         into[l.account] = (into[l.account] ?? 0) + l.amountMinor;
+      }
+      if (e.source == JournalSource.interestAdjustment) {
+        var interest = 0;
+        for (final l in e.lines) {
+          if (l.account.kind == BookAccountKind.spendingCategory ||
+              l.account.kind == BookAccountKind.uncategorisedSpending) {
+            interest += l.amountMinor;
+          }
+        }
+        if (isAddedInterestPaid(e)) {
+          capitalisedPaid -= interest;
+        } else {
+          capitalised += interest;
+        }
       }
     }
     final parts = PostedParts.of(lines);
@@ -370,6 +399,8 @@ class JournalBalances {
       fulizaRepaidMinor: parts.fulizaRepaidMinor,
       collectedMinor: parts.collectedMinor,
       loanInterestMinor: PostedParts.of(interestLines).spendingMinor,
+      capitalisedInterestMinor: capitalised,
+      capitalisedInterestPaidMinor: capitalisedPaid,
     );
   }
 

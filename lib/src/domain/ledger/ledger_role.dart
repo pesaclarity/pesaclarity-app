@@ -278,6 +278,19 @@ int interestOf(LedgerEntry entry) {
   return part > entry.amountMinor ? entry.amountMinor : part;
 }
 
+/// What of [entry]'s interest part ([interestOf]) paid interest the
+/// lender had added to the loan earlier (decision D-40): it came off what
+/// is owed and is interest paid, money out, but never a second cost, since
+/// the interest added counted as the cost. Zero unless the entry carries
+/// it ([LedgerEntry.clearsAddedInterestMinor], set for totals by category);
+/// the journal moves it to Borrowed with an adjustment entry of its own.
+int clearedInterestOf(LedgerEntry entry) {
+  final cleared = entry.clearsAddedInterestMinor;
+  if (cleared == null || cleared <= 0) return 0;
+  final interest = interestOf(entry);
+  return cleared > interest ? interest : cleared;
+}
+
 /// Whether what [entry]'s journal entry posts to a category is loan
 /// interest: filed under Loan interest, or a loan repayment's interest part.
 bool postsLoanInterest(LedgerEntry entry) => switch (roleOf(entry)) {
@@ -290,13 +303,21 @@ bool postsLoanInterest(LedgerEntry entry) => switch (roleOf(entry)) {
 /// (less interest given back), or the interest part of a loan repayment.
 /// Each entry has one role, so interest counts once, however it was
 /// recorded. What a lender added or what was paid by hand comes from the
-/// journal's adjustments (`JournalBalances.adjustmentsIn`).
+/// journal's adjustments (`JournalBalances.adjustmentsIn`). A repayment's
+/// interest that paid interest the lender had added is no cost again
+/// ([clearedInterestOf], D-40).
 int loanInterestOf(LedgerEntry entry) => switch (roleOf(entry)) {
   LedgerRole.loanInterest =>
     entry.isOutflow ? entry.amountMinor : -entry.amountMinor,
-  LedgerRole.debtRepayment => interestOf(entry),
+  LedgerRole.debtRepayment => interestOf(entry) - clearedInterestOf(entry),
   _ => 0,
 };
+
+/// Whether [entry] stands for interest a lender added to a loan (an
+/// interest adjustment read on no account): a cost, but no money moved
+/// (D-40).
+bool isCapitalisedInterest(LedgerEntry entry) =>
+    entry.isInterestAdjustment && roleOf(entry) == LedgerRole.loanInterest;
 
 /// What [entry] adds to income as it reads alone: its amount when it is
 /// income, less money given back (a reversal going out), otherwise zero.
