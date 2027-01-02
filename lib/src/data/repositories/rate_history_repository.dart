@@ -29,6 +29,11 @@ abstract interface class RateHistoryRepository {
   /// Makes [rates] the person's own rates against [base], set [at] (the
   /// store only: the caller still writes `currency.settings`).
   Future<void> setOwn(String base, Map<String, double> rates, DateTime at);
+
+  /// Runs [work] in one transaction of the database the rates are kept in,
+  /// so a setting written beside them in the same database is kept with
+  /// them or not at all.
+  Future<T> atomically<T>(Future<T> Function() work);
 }
 
 class DriftRateHistoryRepository implements RateHistoryRepository {
@@ -59,6 +64,9 @@ class DriftRateHistoryRepository implements RateHistoryRepository {
   @override
   Future<void> setOwn(String base, Map<String, double> rates, DateTime at) =>
       RateStore.setOwn(_db, base, rates, setAt: at);
+
+  @override
+  Future<T> atomically<T>(Future<T> Function() work) => _db.transaction(work);
 }
 
 /// Rates kept with the open space, as its currency settings are.
