@@ -137,7 +137,7 @@ class CurrencyService extends AsyncNotifier<CurrencySettings> {
       json,
       rates: rates,
       history: history,
-      ownRates: await _history.own(),
+      ownRates: await _history.own(base: savedBaseCurrency(json)),
     );
   }
 

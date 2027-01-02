@@ -116,7 +116,7 @@ Future<CurrencyConverter> _readStoredConverter(AppDatabase db) async {
   return CurrencyConverter(
     base: savedBaseCurrency(json),
     rates: rates,
-    ownRates: await RateStore.own(db),
+    ownRates: await RateStore.own(db, base: savedBaseCurrency(json)),
     history: history,
   );
 }

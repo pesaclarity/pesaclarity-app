@@ -46,9 +46,11 @@ abstract final class RateStore {
               ..limit(1))
             .getSingleOrNull();
     if (newest == null) return null;
-    final set = await (db.select(
-      db.datedRates,
-    )..where((r) => r.kind.equals(_latest) & r.day.equals(newest.day))).get();
+    final set =
+        await (db.select(db.datedRates)
+              ..where((r) => r.kind.equals(_latest) & r.day.equals(newest.day))
+              ..orderBy([(r) => OrderingTerm.asc(r.id)]))
+            .get();
     return _ratesOf(set);
   }
 
@@ -62,14 +64,21 @@ abstract final class RateStore {
     );
   }
 
-  static ExchangeRates _ratesOf(List<DatedRateRow> set) => ExchangeRates(
-    base: set.first.base,
-    rates: {
-      for (final r in set)
-        r.currency: ExactRate(r.rateNumerator, r.rateDenominator).value,
-    },
-    fetchedAt: set.first.fetchedAt.toUtc(),
-  );
+  /// One set of rates: the rows against the base of the first kept
+  /// ([set] is in the order kept). A row against another base is left out,
+  /// never read as if it were against this one.
+  static ExchangeRates _ratesOf(List<DatedRateRow> set) {
+    final base = set.first.base;
+    return ExchangeRates(
+      base: base,
+      rates: {
+        for (final r in set)
+          if (r.base == base)
+            r.currency: ExactRate(r.rateNumerator, r.rateDenominator).value,
+      },
+      fetchedAt: set.first.fetchedAt.toUtc(),
+    );
+  }
 
   /// Keeps [rates] as [day]'s, unless that day already has rates: the
   /// first rates of a day stay, so amounts from that day keep their value.
@@ -153,11 +162,36 @@ abstract final class RateStore {
     ], mode: InsertMode.insertOrIgnore);
   });
 
-  /// The rates the person set: one base unit buys that much of a currency.
-  static Future<Map<String, double>> own(AppDatabase db) async => {
-    for (final r in await db.select(db.ownRates).get())
-      r.currency: ExactRate(r.rateNumerator, r.rateDenominator).value,
-  };
+  /// The rates the person set: one [base] unit buys that much of a
+  /// currency. Only rows against [base] are read; a row against another
+  /// base is left out, never read as if it were against [base]. With no
+  /// [base], the rows against the base most of them share (the first by
+  /// code on a tie), so rates against two bases are never mixed.
+  static Future<Map<String, double>> own(AppDatabase db, {String? base}) async {
+    final rows = await db.select(db.ownRates).get();
+    final against = base ?? _commonBase(rows);
+    return {
+      for (final r in rows)
+        if (r.base == against)
+          r.currency: ExactRate(r.rateNumerator, r.rateDenominator).value,
+    };
+  }
+
+  static String? _commonBase(List<OwnRateRow> rows) {
+    final count = <String, int>{};
+    for (final r in rows) {
+      count[r.base] = (count[r.base] ?? 0) + 1;
+    }
+    String? best;
+    for (final MapEntry(key: b, value: n) in count.entries) {
+      if (best == null ||
+          n > count[best]! ||
+          (n == count[best]! && b.compareTo(best) < 0)) {
+        best = b;
+      }
+    }
+    return best;
+  }
 
   /// Makes [rates] the person's own rates against [base]: one for a
   /// currency no longer in them is taken out, as the setting it replaces

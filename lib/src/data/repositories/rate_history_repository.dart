@@ -22,8 +22,9 @@ abstract interface class RateHistoryRepository {
   /// writes the `currency.rates` setting for one release).
   Future<void> keepLatest(ExchangeRates rates);
 
-  /// The rates the person set: one base unit buys that much of a currency.
-  Future<Map<String, double>> own();
+  /// The rates the person set: one [base] unit buys that much of a
+  /// currency. Rates kept against another base are left out.
+  Future<Map<String, double>> own({String? base});
 
   /// Makes [rates] the person's own rates against [base], set [at] (the
   /// store only: the caller still writes `currency.settings`).
@@ -52,7 +53,8 @@ class DriftRateHistoryRepository implements RateHistoryRepository {
       RateStore.copyLatest(_db, rates);
 
   @override
-  Future<Map<String, double>> own() => RateStore.own(_db);
+  Future<Map<String, double>> own({String? base}) =>
+      RateStore.own(_db, base: base);
 
   @override
   Future<void> setOwn(String base, Map<String, double> rates, DateTime at) =>
