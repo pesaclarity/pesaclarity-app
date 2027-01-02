@@ -24,10 +24,12 @@
 // interest the app had not recorded (an adjustment entry on no account).
 // - Income 50,000; money in 50,000.
 // - Spending 14,000; charges 30; loan interest 2,000, a financial cost
-//   (HX-35), so financial costs 2,030; money out 16,030.
+//   (HX-35), so financial costs 2,030. The interest was added to the loan
+//   and moved no money (D-40), so money out is 14,030, not 16,030.
 // - Debt 102,000 (Fuliza owes nothing); net worth 47,970 - 102,000 =
 //   -54,030.
-// - Books: income 50,000, costs 16,030, so 33,970 = money in - money out.
+// - Books: income 50,000, costs 16,030 (the interest among them), so
+//   33,970.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
@@ -294,7 +296,10 @@ void main() {
     final spending = kes(14000);
     final charges = kes(30);
     final financialCosts = charges + kes(2000);
-    final moneyOut = spending + financialCosts;
+    // D-40 rule change: was spending + financialCosts, 16,030 (accrued
+    // interest counted as money out). The books' costs keep the interest.
+    final costs = spending + financialCosts;
+    final moneyOut = spending + charges;
     final debt = kes(102000);
     final netWorth = kes(47970) - debt;
     final today = CalendarDate(2026, 11, 28);
@@ -319,8 +324,8 @@ void main() {
     expect(home.sums.outMinor, moneyOut);
     expect(home.sums.feesMinor, charges);
 
-    // Activity: the week of the statement (16 to 22 Nov) counts the
-    // interest, as the screen reads it.
+    // Activity: the week of the statement (16 to 22 Nov) has no money out
+    // for the interest, which moved no money (D-40).
     final week = WeekInOut.ofTotals(
       CalendarDate(2026, 11, 16),
       queries
@@ -333,7 +338,9 @@ void main() {
           )
           .value,
     );
-    expect(week.outMinor, kes(2000));
+    // D-40 rule change: was kes(2000) (accrued interest counted as money
+    // out).
+    expect(week.outMinor, 0);
 
     // Insights: the month's totals and the totals under its period.
     final insights = (await read(insightsSummaryProvider.future)).current;
@@ -386,15 +393,16 @@ void main() {
     expect(goals.netWorth.valueMinor, netWorth);
     expect(queries.debt(scope, registers: _registers(debt)).value, debt);
 
-    // Books: the month's profit and loss is money in less money out.
+    // Books: the month's profit and loss keeps the interest as a cost
+    // (D-40: a cost, not money out).
     final pnl = await read(
       businessProfitProvider(
         ReportPeriod(month.firstDay, month.next.firstDay, 'November'),
       ).future,
     );
     expect(pnl.incomeMinor, income);
-    expect(pnl.costsMinor, moneyOut);
-    expect(pnl.profitMinor, income - moneyOut);
+    expect(pnl.costsMinor, costs);
+    expect(pnl.profitMinor, income - costs);
 
     // Exports: spending by category adds up to the month's spending.
     final workbook = await container

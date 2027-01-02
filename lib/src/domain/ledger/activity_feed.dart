@@ -282,7 +282,7 @@ class WeekInOut {
       WeekInOut(
         start: start,
         inMinor: totals.moneyInMinor,
-        outMinor: totals.spendingMinor + totals.feesMinor,
+        outMinor: totals.moneyOutMinor,
       );
 
   /// The day the week starts on.
@@ -341,8 +341,8 @@ Map<CalendarDate, int> dayNets(
 /// fees. Days that counted nothing are left out.
 Map<CalendarDate, int> netsByDay(Map<CalendarDate, LedgerTotals> byDay) => {
   for (final MapEntry(key: day, value: t) in byDay.entries)
-    if (t.moneyInMinor != 0 || t.spendingMinor + t.feesMinor != 0)
-      day: t.moneyInMinor - (t.spendingMinor + t.feesMinor),
+    if (t.moneyInMinor != 0 || t.moneyOutMinor != 0)
+      day: t.moneyInMinor - t.moneyOutMinor,
 };
 
 /// The first day of the week on or before [date] (see [weekStartOn]).

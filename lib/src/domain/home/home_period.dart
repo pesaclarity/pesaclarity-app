@@ -79,7 +79,7 @@ class InOut {
     );
     return InOut(
       inMinor: totals.moneyInMinor,
-      outMinor: totals.spendingMinor + totals.feesMinor,
+      outMinor: totals.moneyOutMinor,
       feesMinor: totals.feesOnlyMinor,
     );
   }
@@ -87,7 +87,7 @@ class InOut {
   /// Money in and out of [totals].
   factory InOut.ofTotals(LedgerTotals totals) => InOut(
     inMinor: totals.moneyInMinor,
-    outMinor: totals.spendingMinor + totals.feesMinor,
+    outMinor: totals.moneyOutMinor,
     feesMinor: totals.feesOnlyMinor,
   );
 

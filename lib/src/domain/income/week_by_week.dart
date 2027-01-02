@@ -145,8 +145,7 @@ class WeekByWeek {
           start: start,
           inMinor: totals.moneyInMinor,
           outMinor:
-              totals.spendingMinor +
-              totals.feesMinor +
+              totals.moneyOutMinor +
               totals.taxMinor +
               totals.debtRepaymentMinor,
         ),

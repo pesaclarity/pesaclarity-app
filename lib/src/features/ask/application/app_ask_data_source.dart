@@ -199,7 +199,7 @@ class AppAskDataSource implements AskDataSource {
     return AskFlowTotals(
       moneyInMinor: totals.moneyInMinor,
       spendingMinor: totals.spendingMinor,
-      moneyOutMinor: totals.spendingMinor + totals.feesMinor,
+      moneyOutMinor: totals.moneyOutMinor,
     );
   }
 

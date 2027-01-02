@@ -112,7 +112,7 @@ class YearFigures {
     final dailyTotal = weekday.fold(0, (s, v) => s + v);
     final months = [
       for (final t in ledger.months.values)
-        if (t.spendingMinor + t.feesMinor > 0) t.spendingMinor + t.feesMinor,
+        if (t.moneyOutMinor > 0) t.moneyOutMinor,
     ];
     double share(int part, int whole) =>
         whole <= 0 ? 0 : (part / whole).clamp(0.0, 1.0);
@@ -244,7 +244,7 @@ class YearFigures {
     for (var m = 1; m <= 12; m++)
       switch (ledger.months[YearMonth(from.year, m)]) {
         null => 0,
-        final t => t.spendingMinor + t.feesMinor,
+        final t => t.moneyOutMinor,
       },
   ];
 

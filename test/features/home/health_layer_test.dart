@@ -10,8 +10,9 @@
 //   so 1 of 1 planned categories is within budget. Read as the whole
 //   payment, Rent would be 30,000 and over.
 // - A lender's statement on 20 September says 2,000 of interest was added
-//   that the app had not recorded. Home's September money out counts it,
-//   so Health's spending does too: 30,000 + 2,000 = 32,000.
+//   that the app had not recorded. It moved no money (D-40), so Home's
+//   September money out leaves it out, and Health's spending agrees:
+//   30,000 (was 30,000 + 2,000 = 32,000).
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -140,10 +141,14 @@ void main() {
   test('interest a lender added counts as Home counts it', () async {
     await seed(interest: true);
     final health = (await container.read(healthIndexProvider.future))!;
-    expect(health.index.inputs.spendingMinor, kes(32000));
+    // D-40 rule change: was kes(32000) (accrued interest counted as money
+    // out).
+    expect(health.index.inputs.spendingMinor, kes(30000));
     final home = await container.read(
       homePeriodViewProvider(HomePeriod.lastMonth).future,
     );
-    expect(home.sums.outMinor, kes(32000));
+    // D-40 rule change: was kes(32000) (accrued interest counted as money
+    // out).
+    expect(home.sums.outMinor, kes(30000));
   });
 }

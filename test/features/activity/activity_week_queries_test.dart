@@ -1,14 +1,16 @@
 // Activity's week reads the query layer (doc 20 §7): with no account
-// picked it is the whole space's, as Home's This week, so interest a lender
-// added on no account is in it (DB-16). Synthetic names and numbers only.
+// picked it is the whole space's, as Home's This week (DB-16). Interest a
+// lender added on no account moved no money, so neither counts it as money
+// out (D-40). Synthetic names and numbers only.
 //
 // Thursday 19 November 2026; the week runs from Monday 16 November.
 // - 17 Nov: groceries 1,000 at a till from M-Pesa.
 // - 17 Nov: KCB sends M-Pesa 5,000 (an own transfer, paired).
 // - A bank loan of 100,000 whose lender's statement of 18 November says
 //   102,000: 2,000 of interest, on no account.
-// Out this week: 1,000 + 2,000 = 3,000 (it read 1,000: the interest was
-// left out), as Home's This week says (loan_interest_adjustment_test).
+// Out this week: 1,000, as Home's This week says
+// (loan_interest_adjustment_test). Before D-40 it was 1,000 + 2,000 =
+// 3,000, the interest added counted as money out.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -116,7 +118,9 @@ Future<void> _seed(AppDatabase db) async {
 }
 
 void main() {
-  testAppWidgets("Activity's week is the whole space's, interest included", (
+  // D-40 rule change: was "Activity's week is the whole space's, interest
+  // included" (accrued interest counted as money out).
+  testAppWidgets("Activity's week is the whole space's, as Home's", (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 2400);
@@ -145,6 +149,9 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(find.text('Out this week'), findsOneWidget);
-    expect(find.text('3,000'), findsWidgets);
+    // D-40 rule change: was '3,000' (accrued interest counted as money
+    // out).
+    expect(find.text('1,000'), findsWidgets);
+    expect(find.text('3,000'), findsNothing);
   });
 }

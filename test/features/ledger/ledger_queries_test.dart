@@ -167,7 +167,10 @@ void main() {
     // spending 12,000 + 1,000 of interest, charges 30).
     expect(q.spending(all).value, kes(12000));
     expect(q.charges(all).value, kes(30 + 1000));
-    expect(q.moneyOut(all).value, kes(13030));
+    // D-40 rule change: was kes(13030) (accrued interest counted as money
+    // out). The 1,000 of interest added moved no money; it stays in
+    // charges above.
+    expect(q.moneyOut(all).value, kes(12030));
     expect(q.cash(all).value, kes(10000 + 39970));
     expect(
       q.cash(scope(accounts: AccountScope.ids({mpesa}))).value,

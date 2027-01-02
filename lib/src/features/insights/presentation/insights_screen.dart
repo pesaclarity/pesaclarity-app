@@ -259,7 +259,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
               ? 'Money in · ${period.toLowerCase().startsWith('this') ? period.toLowerCase() : period}'
               : 'Money out · ${period.toLowerCase().startsWith('this') ? period.toLowerCase() : period}',
           figure:
-              'KES ${wholeAmount(filter.moneyIn ? totals.incomeMinor : totals.spendingMinor + totals.feesMinor)}',
+              'KES ${wholeAmount(filter.moneyIn ? totals.incomeMinor : totals.moneyOutMinor)}',
           caption: filter.moneyIn
               ? null
               : '${shownMoney(context, totals.incomeMinor)} in · '

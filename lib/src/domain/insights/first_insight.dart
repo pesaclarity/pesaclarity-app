@@ -84,8 +84,8 @@ class FirstInsight {
   /// ([LedgerTotals.moneyInMinor]).
   int get moneyInMinor => totals.moneyInMinor;
 
-  /// Spending plus fees.
-  int get spendingMinor => totals.spendingMinor + totals.feesMinor;
+  /// Spending plus fees: money out, loan interest as it was paid (D-40).
+  int get spendingMinor => totals.moneyOutMinor;
 
   int get leakageMinor => leakage.totalMinor;
 

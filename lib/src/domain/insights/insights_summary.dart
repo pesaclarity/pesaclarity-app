@@ -26,8 +26,9 @@ class MonthInsight {
 
   int get incomeMinor => totals.incomeMinor;
 
-  /// Spending plus fees, as the Financial Health Index counts it.
-  int get spendingMinor => totals.spendingMinor + totals.feesMinor;
+  /// Spending plus fees, as the Financial Health Index counts it: money
+  /// out, loan interest as it was paid (D-40).
+  int get spendingMinor => totals.moneyOutMinor;
 
   int get leakageMinor => leakage.totalMinor;
 

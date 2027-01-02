@@ -209,7 +209,7 @@ class YearLedger {
       months: months,
       dailyOutMinor: {
         for (final MapEntry(:key, :value) in days.entries)
-          key: value.spendingMinor + value.feesMinor,
+          key: value.moneyOutMinor,
       },
       fulizaChargesMinor: fuliza,
       exchangeMinor: exchange,
@@ -283,8 +283,9 @@ class YearLedger {
   final int ownerInMinor;
   final int ownerOutMinor;
 
-  /// Money out: spending and charges, as Home counts it.
-  int get moneyOutMinor => totals.spendingMinor + totals.feesMinor;
+  /// Money out: spending and charges, as Home counts it, loan interest as
+  /// it was paid (D-40, [LedgerTotals.moneyOutMinor]).
+  int get moneyOutMinor => totals.moneyOutMinor;
 
   /// Charges other than Fuliza's, exchange and loan interest: transaction
   /// costs and bank charges. The four parts add up to

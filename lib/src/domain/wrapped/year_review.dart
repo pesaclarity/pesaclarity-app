@@ -234,10 +234,7 @@ class BusinessYear {
       // apart ([debtRepaidMinor], [ownerMoneyOutMinor]).
       cashOutMinor: cash == null
           ? 0
-          : cash.spendingMinor +
-                cash.feesMinor +
-                cash.taxMinor +
-                ledger.suppliersPaidMinor,
+          : cash.moneyOutMinor + cash.taxMinor + ledger.suppliersPaidMinor,
       suppliersPaidMinor: ledger.suppliersPaidMinor,
       taxPaidMinor: cash?.taxMinor ?? 0,
       ownerMoneyInMinor: ledger.ownerInMinor,

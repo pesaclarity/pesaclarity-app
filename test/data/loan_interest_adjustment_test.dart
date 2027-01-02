@@ -14,6 +14,9 @@
 // interest the journal posted, in the month it is dated in) is kept; the
 // first test dates the statement in December, as the repro meant, and the
 // second keeps 30 November and reads November.
+//
+// D-40 (owner, 2 Jan 2027): interest a lender added moved no money, so it
+// is a cost in the month it is dated in and never money out.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,8 +95,10 @@ Future<int> _homeOut(AppDatabase db, HomePeriod period) async {
 }
 
 void main() {
+  // D-40 rule change: was "an interest adjustment that raises the debt is
+  // in December's money out" (accrued interest counted as money out).
   test(
-    "an interest adjustment that raises the debt is in December's money out",
+    "interest a lender added is December's cost, not its money out",
     () async {
       final db = await _loanWithInterest(CalendarDate(2026, 12, 1));
       addTearDown(db.close);
@@ -145,20 +150,26 @@ void main() {
         1000000,
       );
 
+      // D-40 rule change: was 1000000 (accrued interest counted as money
+      // out). No money moved: the cost is counted above, once.
       expect(
         await _homeOut(db, HomePeriod.thisMonth),
-        posted,
-        reason: "Home's December money out holds the interest, once",
+        0,
+        reason: "Home's December money out leaves out interest only added",
       );
     },
   );
 
+  // D-40 rule change: was "interest dated on a November statement is
+  // November money out" (accrued interest counted as money out).
   test(
-    'interest dated on a November statement is November money out',
+    'interest dated on a November statement is money out in no month',
     () async {
       final db = await _loanWithInterest(CalendarDate(2026, 11, 30));
       addTearDown(db.close);
-      expect(await _homeOut(db, HomePeriod.lastMonth), 1000000);
+      // D-40 rule change: was 1000000 (accrued interest counted as money
+      // out).
+      expect(await _homeOut(db, HomePeriod.lastMonth), 0);
       expect(await _homeOut(db, HomePeriod.thisMonth), 0);
     },
   );
