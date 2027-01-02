@@ -10,7 +10,9 @@ import 'app_settings_repository.dart';
 /// to the setting it came from for one release, so a file taken back to
 /// version 101 reads what it always read; nothing reads the settings now.
 abstract final class LedgerAnswers {
-  /// Where goals kept aside were kept before version 102.
+  /// Where goals kept aside were kept before version 102; written beside
+  /// the table until version 115 (HX-40), which removes it once the table
+  /// holds the same.
   static const keptAsideKey = 'goals.keptAside';
 
   /// Where "Same payment?" No answers were kept before version 102.
@@ -35,17 +37,12 @@ abstract final class LedgerAnswers {
           ),
       });
 
-  /// Makes [settings] the goals kept aside: into [KeptAsideGoals], and the
-  /// [keptAsideKey] setting as before, for one release. A goal turned off
-  /// leaves the table, as it left the setting.
+  /// Makes [settings] the goals kept aside, in [KeptAsideGoals] alone
+  /// (HX-40). A goal turned off leaves the table.
   static Future<void> saveKeptAside(
     AppDatabase db,
     KeptAsideSettings settings,
-  ) => db.transaction(() async {
-    await DriftAppSettingsRepository(db)
-        .writeJson(keptAsideKey, settings.toJson());
-    await copyKeptAside(db, settings);
-  });
+  ) => db.transaction(() => copyKeptAside(db, settings));
 
   /// [settings] into [KeptAsideGoals] only.
   static Future<void> copyKeptAside(

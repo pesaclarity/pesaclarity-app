@@ -10,6 +10,7 @@ import '../../domain/books/books.dart';
 import '../../domain/categories/default_categories.dart';
 import '../../domain/categories/system_categories.dart';
 import '../../domain/enums.dart';
+import '../../domain/goals/goals_aside.dart';
 import '../../domain/people/reminder_text.dart';
 import '../../domain/plan/month_snapshot.dart';
 import '../../domain/reader/notice_format.dart';
@@ -192,7 +193,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.executor, {this.upgradeGuard});
 
   /// The code's schema version, before any database is open.
-  static const latestSchemaVersion = 114;
+  static const latestSchemaVersion = 115;
 
   /// Watches upgrades of this database (docs/audit/17-upgrade-safety.md);
   /// null in tests that do not need it.
@@ -1164,6 +1165,12 @@ class AppDatabase extends _$AppDatabase {
           if (from < 114 && _at(114)) {
             await transaction(() => _hardeningSchema(m));
           }
+          // HX-40: goals kept aside and carried arrears in their tables
+          // alone. No table or column changes; a setting leaves only once
+          // its table holds the same.
+          if (from < 115 && _at(115)) {
+            await transaction(_retireSettingCopies);
+          }
           // Plain English names: the seeded giving category, unless renamed.
           if (from < 17 && _at(17)) {
             await customStatement(
@@ -1247,6 +1254,68 @@ class AppDatabase extends _$AppDatabase {
 
   /// Version 114 (D-29). Safe to run more than once: [spaceMoves] created
   /// and [accountOwners] gains `placement` (`placed` on every row).
+  /// Version 115 (HX-40): goals kept aside and carried arrears, kept in
+  /// `kept_aside_goals` and `carried_arrears` since version 102 and in the
+  /// settings beside them, are kept in the tables alone. Each setting first
+  /// gives its table what the table lacks, as version 102 did, never
+  /// replacing a row. It is then removed only if the table and the setting,
+  /// read as the app read them, now say the same; one that differs stays
+  /// where it is, unread, and the table is what the app goes by. Safe to
+  /// run again.
+  Future<void> _retireSettingCopies() async {
+    final settings = DriftAppSettingsRepository(this);
+
+    final keptJson = await settings.readJson(LedgerAnswers.keptAsideKey);
+    if (keptJson != null) {
+      final fromSetting = KeptAsideSettings.fromJson(keptJson).byGoal;
+      for (final MapEntry(key: id, value: k) in fromSetting.entries) {
+        await into(keptAsideGoals).insert(
+          KeptAsideGoalsCompanion.insert(
+            goalId: Value(id),
+            gapMinor: Value(k.gapMinor),
+            seenDipMinor: Value(k.seenDipMinor),
+          ),
+          mode: InsertMode.insertOrIgnore,
+        );
+      }
+      final inTable = (await LedgerAnswers.keptAside(this)).byGoal;
+      final same =
+          inTable.length == fromSetting.length &&
+          fromSetting.entries.every(
+            (e) =>
+                inTable[e.key]?.gapMinor == e.value.gapMinor &&
+                inTable[e.key]?.seenDipMinor == e.value.seenDipMinor,
+          );
+      if (same) await _removeSetting(LedgerAnswers.keptAsideKey);
+    }
+
+    final arrearsRow =
+        await (select(appSettings)..where(
+              (s) => s.key.equals(DriftPlanRepository.carriedArrearsKey),
+            ))
+            .getSingleOrNull();
+    if (arrearsRow != null) {
+      final decoded = _decode(arrearsRow.value);
+      final fromSetting = [
+        if (decoded case final List<Object?> list)
+          for (final json in list) ?CarriedArrear.fromJson(json),
+      ];
+      if (fromSetting.isNotEmpty &&
+          (await select(carriedArrears).get()).isEmpty) {
+        await writeCarriedArrears(this, fromSetting);
+      }
+      final inTable = await DriftPlanRepository(this).carriedArrears();
+      String text(List<CarriedArrear> list) =>
+          jsonEncode([for (final a in list) a.toJson()]);
+      if (text(inTable) == text(fromSetting)) {
+        await _removeSetting(DriftPlanRepository.carriedArrearsKey);
+      }
+    }
+  }
+
+  Future<void> _removeSetting(String key) =>
+      (delete(appSettings)..where((s) => s.key.equals(key))).go();
+
   Future<void> _hardeningSchema(Migrator m) async {
     await _createTablesIfMissing(m, [spaceMoves]);
     await _createIndexIfMissing(m, spaceMovesState);

@@ -15,7 +15,7 @@ listed in section 5.
 |---|---|---|---|
 | Moves between spaces | HX-1 to HX-12 (HX-13 already held) | — | — |
 | Account identity | HX-20, HX-23 (space kind in labels); HX-21, 22, 24 already held | — | — |
-| Calculations | HX-30, 31, 32 (with the currency note), 35 (D-36), 36, 37, 38, 39, 41, 42; HX-33, 34 already held | HX-40 (needs v115 approval) | — |
+| Calculations | HX-30, 31, 32 (with the currency note), 35 (D-36), 36, 37, 38, 39, 40 (D-37, v115), 41, 42; HX-33, 34 already held | — | — |
 | Messages, Fuliza, interest | HX-50, 51, 52, 55, 63; HX-53 already held | — | HX-54, HX-56 |
 | Your year | HX-60, 61, 62 (with known limits); HX-63, 64 already held | — | — |
 | Naming | 27a applied, display text only | Questions in doc 27 section 7 | — |
@@ -142,10 +142,10 @@ lender-added / hand-paid ─── adjustmentsIn ─────────┘ 
   owner stays `pending` and is placed once every move is verified.
 - A move that keeps failing: `failed` after five tries; both rows stay, so
   nothing is lost and nothing is counted twice without the person seeing it.
-- Going back to an older build in place is not supported once v114 has run,
-  as for every earlier schema: an older app refuses the file ("Schema 114 is
-  newer than this app", `app_database.dart`; RELEASING.md, Rollback). A backup
-  taken before the upgrade restores as before.
+- Going back to an older build in place is not supported once v114 or v115
+  (HX-40) has run, as for every earlier schema: an older app refuses the file
+  ("Schema 115 is newer than this app", `app_database.dart`; RELEASING.md,
+  Rollback). A backup taken before the upgrade restores as before.
 
 ## 4. Test results
 
@@ -193,9 +193,6 @@ Expected values changed, with the reason:
   payment carries its interest. Interest a lender added is in financial
   costs and money out, but Insights' costs card lists only interest paid
   (cash), not what a lender added (accrual).
-- **HX-40.** Goals kept aside and carried arrears are still written to the
-  table and to settings JSON. Stopping the JSON write needs a checked v115
-  migration; needs your approval.
 - **Known limits of owner changes.**
   - An account its home space does not read takes the whole-row path, and
     Undo cannot bring its payments back.
@@ -219,11 +216,11 @@ Expected values changed, with the reason:
 | No destructive change to records | Yes: moves copy before they remove, and never remove a changed original |
 | Accessibility and contrast | Yes: 3,251 screenshots passed (26 min); text contrast 1,416 of 1,416 screens |
 | Approved mockups matched | Yes (Move preview, Account ownership) |
-| Owner decisions | HX-35 decided (D-36) and done; HX-40 and the naming questions open; none blocks the PR |
+| Owner decisions | HX-35 (D-36) and HX-40 (D-37) decided and done; the naming questions open |
 | Genuine samples | Missing; affects parser coverage, not this branch's fixes |
 | On-device check | Not done: encrypted upgrade to v114 on SQLCipher 4.22 |
 | PR to `dev` | Not opened; on your say |
 
-Recommendation: ready for a PR to `dev`; HX-40 follows on the next branch
-with its v115 migration. Not ready for `main` or Play until the
+Recommendation: ready for a PR to `dev`. HX-40 followed on `feat/hx-40`
+with schema v115 (D-37). Not ready for `main` or Play until the
 on-device check passes.

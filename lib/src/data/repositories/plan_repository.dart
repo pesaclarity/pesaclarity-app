@@ -837,8 +837,9 @@ class DriftPlanRepository implements PlanRepository {
   Future<void> deleteBudgetItem(int id) =>
       (_db.delete(_db.budgetItems)..where((b) => b.id.equals(id))).go();
 
-  /// Where [carriedArrears] were kept as JSON before version 102; still
-  /// written for one release, read no more (DB-43).
+  /// Where [carriedArrears] were kept as JSON before version 102. Written
+  /// beside the table until version 115 (HX-40), which removes it once the
+  /// table holds the same; read by that step alone.
   static const carriedArrearsKey = 'plan.carried_arrears';
 
   /// From [CarriedArrears] (version 102, DB-43), in Plan's order.
@@ -857,24 +858,13 @@ class DriftPlanRepository implements PlanRepository {
       ),
   ];
 
-  /// Plan's whole list of carried arrears, as it now stands: into
-  /// [CarriedArrears] in its order, and into the [carriedArrearsKey]
-  /// setting as before, for one release. The list is Plan's working state
-  /// and is written whole, as the setting always was; the closed months'
-  /// frozen figures are in `budget_snapshots` and never change here.
+  /// Plan's whole list of carried arrears, as it now stands, into
+  /// [CarriedArrears] in its order (HX-40: the table alone). The list is
+  /// Plan's working state and is written whole; the closed months' frozen
+  /// figures are in `budget_snapshots` and never change here.
   @override
   Future<void> saveCarriedArrears(List<CarriedArrear> arrears) =>
-      _db.transaction(() async {
-        await _db
-            .into(_db.appSettings)
-            .insertOnConflictUpdate(
-              AppSettingsCompanion.insert(
-                key: carriedArrearsKey,
-                value: jsonEncode([for (final a in arrears) a.toJson()]),
-              ),
-            );
-        await writeCarriedArrears(_db, arrears);
-      });
+      _db.transaction(() => writeCarriedArrears(_db, arrears));
 
   /// Where [leftOver] is kept: `yyyymm:categoryId` keys.
   static const leftOverKey = 'plan.left_over';
